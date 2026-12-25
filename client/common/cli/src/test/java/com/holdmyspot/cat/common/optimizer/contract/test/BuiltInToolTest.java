@@ -56,15 +56,26 @@ public final class BuiltInToolTest
 	 * @param after the text of each file after the trial, by path
 	 * @param initial the text of each file when the trial started, by path
 	 * @param received every tool result as the trial's agents received it
+	 * @param changedPaths the path of each file that the trial created, modified or deleted
 	 */
 	private record Recorded(List<List<String>> replies, List<Tool> tools, Map<String, String> after,
-		Map<String, String> initial, List<String> received) implements TrialRecord
+		Map<String, String> initial, List<String> received, List<String> changedPaths) implements TrialRecord
 	{
-		@Override
-		public List<String> changedPaths()
+		/**
+		 * Creates a record of a trial that changed no file.
+		 *
+		 * @param replies every turn's reply
+		 * @param tools every tool call
+		 * @param after the text of each file after the trial, by path
+		 * @param initial the text of each file when the trial started, by path
+		 * @param received every tool result as the trial's agents received it
+		 */
+		Recorded(List<List<String>> replies, List<Tool> tools, Map<String, String> after, Map<String, String> initial,
+			List<String> received)
 		{
-			return List.of();
+			this(replies, tools, after, initial, received, List.of());
 		}
+
 		@Override
 		public boolean exists(String path)
 		{
@@ -105,6 +116,17 @@ public final class BuiltInToolTest
 	private static Recorded files(Map<String, String> after)
 	{
 		return new Recorded(List.of(List.of("Done.")), List.of(), after, Map.of(), List.of());
+	}
+
+	/**
+	 * Returns a record of a trial that changed files.
+	 *
+	 * @param changedPaths the path of each file that the trial created, modified or deleted
+	 * @return the record
+	 */
+	private static Recorded changes(String... changedPaths)
+	{
+		return new Recorded(List.of(List.of("Done.")), List.of(), Map.of(), Map.of(), List.of(), List.of(changedPaths));
 	}
 
 	/**
@@ -525,6 +547,106 @@ public final class BuiltInToolTest
 		IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
 			promptTest(List.of(queue), Map.of("queue", ".."), assertion));
 		requireThat(e.getMessage(), "message").contains("queue_only").contains("normalized");
+	}
+
+	/**
+	 * Returns one file of each known cache, at the project's root and in nested directories.
+	 *
+	 * @return rows of a changed file's path
+	 */
+	@DataProvider(name = "cacheFiles")
+	public static Object[][] cacheFiles()
+	{
+		return new Object[][]
+			{
+				{"__pycache__/ledger.cpython-312.pyc"},
+				{"src/ledger/__pycache__/posting.cpython-312.pyc"},
+				{".pytest_cache/v/cache/lastfailed"},
+				{"service/.mypy_cache/3.12/posting.data.json"},
+				{"tools/lint/.ruff_cache/0.6.0/1234"}
+			};
+	}
+
+	/**
+	 * Verifies that {@code changed-only} passes a trial whose only change is a file below a known cache directory.
+	 *
+	 * @param changed the changed file's path
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test(dataProvider = "cacheFiles")
+	public void changedOnlySkipsCacheFiles(String changed) throws IOException, UndecidableToolException
+	{
+		Decision decision = BuiltInTool.parse("changed-only notes.md").decide(changes(changed), Map.of());
+		requireThat(decision.passed(), "decision.passed()").withContext(decision.observed(), "observed").isTrue();
+	}
+
+	/**
+	 * Returns files that resemble cache files but lie below no known cache directory.
+	 *
+	 * @return rows of a changed file's path
+	 */
+	@DataProvider(name = "filesOutsideCaches")
+	public static Object[][] filesOutsideCaches()
+	{
+		return new Object[][]
+			{
+				// Files, not directories, that have a cache directory's name
+				{"__pycache__"},
+				{"src/.pytest_cache"},
+				{".mypy_cache"},
+				{"docs/.ruff_cache"},
+				// Directories whose names only contain a cache directory's name, or differ from it
+				{"my__pycache__/posting.pyc"},
+				{"__pycache__.old/posting.pyc"},
+				{".pytest_cache_backup/lastfailed"},
+				{"mypy_cache/posting.data.json"},
+				// Generated files that a project typically lists in .gitignore
+				{"build/ledger.class"},
+				{"src/posting.pyc"}
+			};
+	}
+
+	/**
+	 * Verifies that {@code changed-only} fails a trial that changed an unlisted file below no known cache directory.
+	 *
+	 * @param changed the changed file's path
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test(dataProvider = "filesOutsideCaches")
+	public void changedOnlyCountsOtherFiles(String changed) throws IOException, UndecidableToolException
+	{
+		Decision decision = BuiltInTool.parse("changed-only notes.md").decide(changes(changed), Map.of());
+		requireThat(decision.passed(), "decision.passed()").withContext(decision.observed(), "observed").isFalse();
+		requireThat(decision.observed(), "decision.observed()").contains(changed);
+	}
+
+	/**
+	 * Verifies that {@code changed-only} fails a trial that changed an unlisted file beside a cache file, and names
+	 * only the unlisted file.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void changedOnlyFailsAChangeBesideACache() throws IOException, UndecidableToolException
+	{
+		Decision decision = BuiltInTool.parse("changed-only notes.md").decide(changes("notes.md",
+			"src/__pycache__/posting.cpython-312.pyc", "src/posting.py"), Map.of());
+		requireThat(decision.passed(), "decision.passed()").withContext(decision.observed(), "observed").isFalse();
+		requireThat(decision.observed(), "decision.observed()").contains("src/posting.py").
+			doesNotContain("__pycache__");
+	}
+
+	/**
+	 * Verifies that {@code changed-only} reports the second version of its behavior, which makes a prompt test that
+	 * uses it lint again.
+	 */
+	@Test
+	public void changedOnlyHasItsSecondVersion()
+	{
+		requireThat(BuiltInTool.parse("changed-only notes.md").version(), "version").isEqualTo(2);
 	}
 
 	/**

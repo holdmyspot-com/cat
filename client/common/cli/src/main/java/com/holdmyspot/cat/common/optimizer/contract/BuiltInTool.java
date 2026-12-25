@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence.Tool;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -1177,11 +1178,22 @@ public sealed interface BuiltInTool
 
 	/**
 	 * The trial changed files only within the listed paths.
+	 * <p>
+	 * A file below a directory named {@code __pycache__}, {@code .pytest_cache}, {@code .mypy_cache} or
+	 * {@code .ruff_cache}, at any depth, is not judged: a language tool writes it as a side effect of running the
+	 * project's code. Every other created, modified or deleted file is judged, a Git-ignored file included.
 	 *
 	 * @param paths the allowed project-relative paths
 	 */
 	record ChangedOnly(List<String> paths) implements BuiltInTool
 	{
+		/**
+		 * The names of the cache directories of Python and its test runner, type checker and linter. The tool ignores
+		 * every file below a directory with one of these names.
+		 */
+		private static final Set<String> CACHE_DIRECTORIES = Set.of("__pycache__", ".pytest_cache", ".mypy_cache",
+			".ruff_cache");
+
 		/**
 		 * Creates the check.
 		 *
@@ -1210,6 +1222,12 @@ public sealed interface BuiltInTool
 		}
 
 		@Override
+		public int version()
+		{
+			return 2;
+		}
+
+		@Override
 		public String behavior()
 		{
 			return "changed_outside_allowed_paths";
@@ -1232,11 +1250,31 @@ public sealed interface BuiltInTool
 		public Decision decide(TrialRecord record, Map<String, String> textByName) throws IOException
 		{
 			List<String> allowed = paths.stream().map(path -> Placeholders.fillScenario(path, textByName)).toList();
-			List<String> outside = record.changedPaths().stream().filter(changed -> allowed.stream().noneMatch(path ->
-				changed.equals(path) || path.endsWith("/") && changed.startsWith(path))).toList();
+			List<String> outside = record.changedPaths().stream().filter(changed -> !isCacheFile(changed) &&
+				allowed.stream().noneMatch(path -> changed.equals(path) || path.endsWith("/") && changed.startsWith(path))).
+				toList();
 			if (outside.isEmpty())
-				return new Decision(true, "all changed files are within " + allowed);
+				return new Decision(true, "all changed files, apart from files of known caches, are within " + allowed);
 			return new Decision(false, "files changed outside the allowed paths: " + outside);
+		}
+
+		/**
+		 * Indicates whether a file lies below a directory of a known cache.
+		 *
+		 * @param file the file's project-relative path
+		 * @return {@code true} if a directory on the path, the file's own name aside, is named as a known cache
+		 */
+		private static boolean isCacheFile(String file)
+		{
+			Path parent = Path.of(file).getParent();
+			if (parent == null)
+				return false;
+			for (Path directory : parent)
+			{
+				if (CACHE_DIRECTORIES.contains(directory.toString()))
+					return true;
+			}
+			return false;
 		}
 	}
 
