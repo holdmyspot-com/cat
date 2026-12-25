@@ -20,7 +20,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+
+import com.holdmyspot.cat.common.secrets.StubbedProgramsSecrets;
 
 /**
  * Finds the real programs that the stubs of a {@link StubDirectory} stand in for, so that a runner can deny them to
@@ -65,6 +68,10 @@ public final class StubbedPrograms
 	 */
 	private static final List<String> WINDOWS_EXTENSIONS = List.of("", ".com", ".exe", ".bat", ".cmd", ".ps1");
 	/**
+	 * The start of a path that Git Bash writes for a Windows drive, as in {@code /c/Users}, with the drive letter.
+	 */
+	private static final Pattern GIT_BASH_DRIVE = Pattern.compile("/([A-Za-z])/");
+	/**
 	 * How much of a script is searched for the program that it starts.
 	 */
 	private static final int MAXIMUM_SCRIPT_BYTES = 8192;
@@ -78,6 +85,12 @@ public final class StubbedPrograms
 	 */
 	private static final Pattern RELATIVE_TARGET = Pattern.compile(
 		"(?:%dp0%|%~dp0|\\$basedir\\w*)[\"']*[\\\\/]?[\"']*([^\"'\\s%*\\\\/]+[\\\\/][^\"'\\s%*]+)");
+
+	static
+	{
+		StubbedProgramsSecrets.setStubbedProgramsAccess(StubbedPrograms::findNamedPaths);
+	}
+
 	private final Platform platform;
 	private final Map<String, String> environment;
 	private final List<Path> folders;
@@ -116,6 +129,17 @@ public final class StubbedPrograms
 	 * the home directory's; the file that a link leads to; and the program that a script of the name starts, when a
 	 * Node package manager wrote the script or the script names a program of the same name by its absolute path. The
 	 * harness's own program is included if the directory holds a stub of the harness.
+	 * <p>
+	 * Outside Windows, an absolute path that names a program in a script starts at the root directory, holds at least
+	 * one directory and no space, and ends with the program's command name, as in {@code /opt/tools/name}.
+	 * <p>
+	 * On Windows, such a path starts with a drive letter, as in {@code C:\tools\name} and {@code D:/name}, or at the
+	 * root directory with at least one directory. The name matches in any case and may have an extension that Windows
+	 * runs, as in {@code name.exe}. A path through a directory whose name holds a space or an apostrophe is found only
+	 * if a quote follows the path, and an apostrophe in such a name has to follow a letter, digit or underscore, as in
+	 * {@code O'Brien}. A first directory of one letter is the drive of that letter, as Git Bash writes it:
+	 * {@code /c/tools/name} is {@code C:/tools/name}. A path without an extension stands for the file of that name with
+	 * each extension that Windows runs, and for the file without one.
 	 * <p>
 	 * A stub with a line that holds the text {@code cat:real-program-allowed} has to run the real program of its own
 	 * name, so none of the files that are found for that name are returned, and a link among them does not refuse the
@@ -397,13 +421,10 @@ public final class StubbedPrograms
 	 */
 	private List<Path> files(String name)
 	{
-		List<String> extensions = List.of("");
-		if (platform.isWindows())
-			extensions = WINDOWS_EXTENSIONS;
 		List<Path> files = new ArrayList<>();
 		for (Path folder : folders)
 		{
-			for (String extension : extensions)
+			for (String extension : extensions())
 			{
 				Path file = folder.resolve(name + extension);
 				if (Files.isRegularFile(file))
@@ -411,6 +432,18 @@ public final class StubbedPrograms
 			}
 		}
 		return files;
+	}
+
+	/**
+	 * Returns the extensions of the files that the platform runs by a name without one.
+	 *
+	 * @return the extensions, of which the empty one stands for the name itself
+	 */
+	private List<String> extensions()
+	{
+		if (platform.isWindows())
+			return WINDOWS_EXTENSIONS;
+		return List.of("");
 	}
 
 	/**
@@ -481,17 +514,32 @@ public final class StubbedPrograms
 	 * @return the paths, which may not exist
 	 * @throws IOException if the file cannot be read
 	 */
-	private static Set<Path> scriptTargets(Path program, String name) throws IOException
+	private Set<Path> scriptTargets(Path program, String name) throws IOException
 	{
 		Set<Path> targets = new LinkedHashSet<>();
 		// A program that the user may run but not read is not a script
 		if (!Files.isReadable(program) || isNative(program))
 			return targets;
 		String text = head(program);
-		Matcher absolute = Pattern.compile("(?<![\\w}.*/-])/(?:[\\w.@+-]+/)+" + Pattern.quote(name) + "(?![\\w./-])").
-			matcher(text);
-		while (absolute.find())
-			targets.add(Path.of(absolute.group()).normalize());
+		for (String path : findNamedPaths(text, name, platform))
+		{
+			try
+			{
+				Path target = Path.of(path).normalize();
+				// A program that is named without an extension runs from the file with any extension of the platform
+				if (target.getFileName().toString().equalsIgnoreCase(name))
+				{
+					for (String extension : extensions())
+						targets.add(target.resolveSibling(name + extension));
+				}
+				else
+					targets.add(target);
+			}
+			catch (InvalidPathException _)
+			{
+				// A path that the platform cannot name leads to no program
+			}
+		}
 		Matcher relative = RELATIVE_TARGET.matcher(text);
 		while (relative.find())
 		{
@@ -535,5 +583,76 @@ public final class StubbedPrograms
 		{
 			return new String(input.readNBytes(MAXIMUM_SCRIPT_BYTES), ISO_8859_1);
 		}
+	}
+
+	/**
+	 * Returns the absolute paths by which a script's text names programs of a command name, in the forms that
+	 * {@link #find} describes. A path that is relative to a directory, such as {@code tools/name} or
+	 * {@code $HOME/bin/name}, is not returned.
+	 *
+	 * @param script   the script's text
+	 * @param name     the command name
+	 * @param platform the platform that runs the script
+	 * @return the paths, each once, whether or not a file is at them, with forward slashes on Windows; they are text
+	 *   because the host may be unable to name a path of another platform
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code name} is blank
+	 */
+	private static Set<String> findNamedPaths(String script, String name, Platform platform)
+	{
+		requireThat(script, "script").isNotNull();
+		requireThat(name, "name").isNotBlank();
+		requireThat(platform, "platform").isNotNull();
+		// A path does not start inside another path, a word or a variable's reference
+		String boundary = "(?<![\\w}.*/-])";
+		List<Pattern> patterns;
+		if (platform.isWindows())
+		{
+			String file = Pattern.quote(name) + WINDOWS_EXTENSIONS.stream().filter(extension -> !extension.isEmpty()).
+				map(Pattern::quote).collect(Collectors.joining("|", "(?:", ")?"));
+			// A path after a % or ~ goes on from the directory that %NAME% or ~ stands for
+			String start = boundary + "(?<![%~])(?:[a-z]:[\\\\/]|/[\\w.@+~-]+[\\\\/])";
+			Pattern unquoted = Pattern.compile(start + "(?:[\\w.@+~-]+[\\\\/])*" + file + "(?![\\w./\\\\-])",
+				Pattern.CASE_INSENSITIVE);
+			// Only quotes let a directory's name hold spaces or apostrophes, so such a path has to end where a quote
+			// follows. So that it does not run from one argument into the next, no directory in it ends in a space, which
+			// Windows does not allow, or holds an apostrophe that does not follow a letter, digit or underscore, as one
+			// that opens a quoted text does not.
+			String directory = "(?![^\\\\/]*(?<!\\w)')[^\\x00-\\x1f\"<>:|?*/\\\\]+(?<! )[\\\\/]";
+			Pattern quoted = Pattern.compile(start + "(?:" + directory + ")*" + file + "(?=[\"'])",
+				Pattern.CASE_INSENSITIVE);
+			patterns = List.of(unquoted, quoted);
+		}
+		else
+			patterns = List.of(Pattern.compile(boundary + "/(?:[\\w.@+-]+/)+" + Pattern.quote(name) + "(?![\\w./-])"));
+
+		Set<String> paths = new LinkedHashSet<>();
+		for (Pattern pattern : patterns)
+		{
+			Matcher matcher = pattern.matcher(script);
+			while (matcher.find())
+			{
+				String path = matcher.group();
+				if (platform.isWindows())
+					path = windowsPath(path);
+				paths.add(path);
+			}
+		}
+		return paths;
+	}
+
+	/**
+	 * Returns a path of a Windows script in the form that Java reads on Windows.
+	 *
+	 * @param path the path as the script writes it
+	 * @return the path with forward slashes and, if Git Bash wrote it, with its drive letter
+	 */
+	private static String windowsPath(String path)
+	{
+		String slashed = path.replace('\\', '/');
+		Matcher drive = GIT_BASH_DRIVE.matcher(slashed);
+		if (drive.lookingAt())
+			return drive.group(1).toUpperCase(Locale.ROOT) + ":/" + slashed.substring(drive.end());
+		return slashed;
 	}
 }

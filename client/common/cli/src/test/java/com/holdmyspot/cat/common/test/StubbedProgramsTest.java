@@ -5,6 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.secrets.StubbedProgramsAccess;
+import com.holdmyspot.cat.common.secrets.StubbedProgramsSecrets;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -12,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -23,6 +26,76 @@ public final class StubbedProgramsTest
 	 * A command name that no machine has a program for, so that only the test's own files match it.
 	 */
 	private static final String TOOL = "cat-fixture-tool";
+
+	/**
+	 * Returns each form in which a script on Windows names a program by its absolute path, with the path that the form
+	 * names.
+	 *
+	 * @return the script's text and the path
+	 */
+	@DataProvider
+	public static Object[][] windowsPathForms()
+	{
+		return new Object[][]
+		{
+			// A drive letter with backslashes
+			{"program=C:\\dir\\cat-fixture-tool\n", "C:/dir/cat-fixture-tool"},
+			{"@\"C:\\cat-fixture-tool\" %*\r\n", "C:/cat-fixture-tool"},
+			{"set X=C:\\Users\\RUNNER~1\\cat-fixture-tool\r\n", "C:/Users/RUNNER~1/cat-fixture-tool"},
+			// A drive letter with forward slashes, also of a drive other than the current one
+			{"exec C:/dir/cat-fixture-tool \"$@\"\n", "C:/dir/cat-fixture-tool"},
+			{"exec q:/dir/cat-fixture-tool \"$@\"\n", "q:/dir/cat-fixture-tool"},
+			// The form of Git Bash, whose first directory is the drive letter
+			{"exec /c/dir/cat-fixture-tool \"$@\"\n", "C:/dir/cat-fixture-tool"},
+			{"exec /c/cat-fixture-tool \"$@\"\n", "C:/cat-fixture-tool"},
+			// Each of those forms with an extension that Windows runs, in any case
+			{"C:\\dir\\cat-fixture-tool.exe %*\r\n", "C:/dir/cat-fixture-tool.exe"},
+			{"exec C:/dir/CAT-Fixture-Tool.CMD\n", "C:/dir/CAT-Fixture-Tool.CMD"},
+			{"exec /c/dir/cat-fixture-tool.bat\n", "C:/dir/cat-fixture-tool.bat"},
+			// Each of those forms in quotes, with directories that hold spaces
+			{"\"C:\\Program Files\\x\\cat-fixture-tool\" %*\r\n", "C:/Program Files/x/cat-fixture-tool"},
+			{"set \"X=C:\\Program Files (x86)\\cat-fixture-tool.exe\"\r\n",
+				"C:/Program Files (x86)/cat-fixture-tool.exe"},
+			{"& 'D:/My Tools/cat-fixture-tool.ps1' @args\n", "D:/My Tools/cat-fixture-tool.ps1"},
+			{"exec \"/c/Program Files/x/cat-fixture-tool\" \"$@\"\n", "C:/Program Files/x/cat-fixture-tool"},
+			{"exec '/c/Program Files/cat-fixture-tool.exe'\n", "C:/Program Files/cat-fixture-tool.exe"},
+			// A path after a command or another path, none of which is part of it
+			{"sh -c \"/c/tools/env /c/dir/cat-fixture-tool\"\n", "C:/dir/cat-fixture-tool"},
+			{"exec '/c/Program Files/nodejs/node' '/c/Program Files/x/cat-fixture-tool'\n",
+				"C:/Program Files/x/cat-fixture-tool"},
+			{"/usr/bin/env '/c/Program Files/x/cat-fixture-tool'\n", "C:/Program Files/x/cat-fixture-tool"},
+			{"@('/c/Program Files/nodejs/node','/c/Program Files/x/cat-fixture-tool')\n",
+				"C:/Program Files/x/cat-fixture-tool"},
+			{"sh -c \"/c/tools/env '/c/Program Files/x/cat-fixture-tool'\"\n",
+				"C:/Program Files/x/cat-fixture-tool"},
+			{"sh -c \"/c/tools/env --exec='/c/Program Files/x/cat-fixture-tool'\"\n",
+				"C:/Program Files/x/cat-fixture-tool"},
+			// A directory whose name holds an apostrophe
+			{"\"C:\\Users\\O'Brien\\cat-fixture-tool\" %*\r\n", "C:/Users/O'Brien/cat-fixture-tool"},
+			{"set \"X=C:\\James' Files\\cat-fixture-tool.exe\"\r\n", "C:/James' Files/cat-fixture-tool.exe"}};
+	}
+
+	/**
+	 * Returns texts of a Windows script that name no program of the tool's name by an absolute path.
+	 *
+	 * @return the texts
+	 */
+	@DataProvider
+	public static Object[][] windowsOtherTexts()
+	{
+		return new Object[][]
+		{
+			// Paths relative to a directory or a drive's current directory
+			{"tools\\cat-fixture-tool"}, {"tools/cat-fixture-tool"}, {".\\bin\\cat-fixture-tool"},
+			{"C:cat-fixture-tool"}, {"$HOME/bin/cat-fixture-tool"}, {"${DIR}/bin/cat-fixture-tool"},
+			{"%USERPROFILE%/bin/cat-fixture-tool"}, {"%dp0%/bin/cat-fixture-tool"}, {"~/bin/cat-fixture-tool"},
+			// Paths to another file, or to a directory of the tool's name
+			{"C:\\dir\\cat-fixture-tool-2"}, {"C:\\dir\\cat-fixture-tool.txt"}, {"C:\\dir\\cat-fixture-tool.exe.bak"},
+			{"C:\\dir\\cat-fixture-tool\\data"}, {"/c/dir/cat-fixture-tool/data"}, {"C:\\dir\\my-cat-fixture-tool"},
+			{"\"C:\\Program Files\\cat-fixture-tool\\data\""},
+			// An address, and a switch of a command
+			{"https://host/c/cat-fixture-tool"}, {"tasklist /cat-fixture-tool"}};
+	}
 
 	/**
 	 * Creates the test fixture.
@@ -516,6 +589,8 @@ public final class StubbedProgramsTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			// A script is read as one character for each byte, so a path beyond ASCII would not be found in it
+			requireThat(root.toString(), "temporaryDirectory").matches("\\p{ASCII}*");
 			write(root.resolve("stubs").resolve(TOOL), "stub");
 			Path npmProgram = write(root.resolve("npm/node_modules/tool/cli.js"), "native\0");
 			write(root.resolve("npm/node"), "native\0");
@@ -530,12 +605,89 @@ public final class StubbedProgramsTest
 				basedir_abs=$(CDPATH= cd -P -- "$basedir" && pwd -P)
 				exec "$basedir_abs"/'../global/tool/bin/tool.exe'  "$@"
 				""");
-			Path launcher = write(root.resolve("tools").resolve(TOOL), "#!/bin/sh\nprogram=" + pnpm +
-				"\nexec \"$program\" \"$@\"\n");
+			Path launcher = write(root.resolve("tools").resolve(TOOL), "#!/bin/sh\nprogram=\"" + pnpm +
+				"\"\nexec \"$program\" \"$@\"\n");
 
 			requireThat(find(root, root.resolve("npm")), "npm").containsExactly(List.of(npm, npmProgram));
 			requireThat(find(root, root.resolve("tools")), "launcher").
 				containsExactly(List.of(launcher, pnpm, pnpmProgram));
+		}
+	}
+
+	/**
+	 * Verifies that a script on Windows names a program by its absolute path in each of the forms that Windows and Git
+	 * Bash write, and names no other path of the tool's name.
+	 *
+	 * @param script the script's text
+	 * @param path   the path that the script names
+	 */
+	@Test(dataProvider = "windowsPathForms")
+	public void findsWindowsPathForm(String script, String path)
+	{
+		StubbedProgramsAccess access = StubbedProgramsSecrets.getStubbedProgramsAccess();
+
+		requireThat(access.findNamedPaths(script, TOOL, Platform.WINDOWS_X64), "paths").
+			withContext(script, "script").containsExactly(List.of(path));
+	}
+
+	/**
+	 * Verifies that a text of a Windows script which is no absolute path to a program of the tool's name names none.
+	 *
+	 * @param script the script's text
+	 */
+	@Test(dataProvider = "windowsOtherTexts")
+	public void leavesOtherWindowsTextOut(String script)
+	{
+		StubbedProgramsAccess access = StubbedProgramsSecrets.getStubbedProgramsAccess();
+
+		requireThat(access.findNamedPaths(script, TOOL, Platform.WINDOWS_X64), "paths").
+			withContext(script, "script").isEmpty();
+	}
+
+	/**
+	 * Verifies that a script outside Windows names a program only by a path from the root directory without spaces,
+	 * which is taken as it is written: a drive letter and backslashes mean nothing there.
+	 */
+	@Test
+	public void keepsPathsOfOtherPlatforms()
+	{
+		String script = """
+			exec /c/dir/cat-fixture-tool
+			C:\\dir\\cat-fixture-tool
+			"/opt/my tools/cat-fixture-tool"
+			/opt/cat-fixture-tool.exe
+			""";
+
+		StubbedProgramsAccess access = StubbedProgramsSecrets.getStubbedProgramsAccess();
+
+		requireThat(access.findNamedPaths(script, TOOL, Platform.LINUX_X64), "paths").
+			withContext(script, "script").containsExactly(List.of("/c/dir/cat-fixture-tool"));
+	}
+
+	/**
+	 * Verifies that the program is found behind a script on Windows that names it in quotes, without its extension or
+	 * with a directory that holds a space. The paths are written with forward slashes, which every host can read.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void findsProgramBehindWindowsScript() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			// A script is read as one character for each byte, so a path beyond ASCII would not be found in it
+			requireThat(root.toString(), "temporaryDirectory").matches("\\p{ASCII}*");
+			write(root.resolve("stubs").resolve(TOOL), "stub");
+			Path unnamed = write(root.resolve("programs").resolve(TOOL + ".exe"), "native\0");
+			Path spaced = write(root.resolve("Program Files").resolve(TOOL + ".cmd"), "native\0");
+			String text = "exec \"" + root.resolve("programs").resolve(TOOL).toString().replace('\\', '/') + "\"\n\"" +
+				spaced.toString().replace('\\', '/') + "\" %*\n";
+			Path script = write(root.resolve("tools").resolve(TOOL), text);
+
+			requireThat(StubbedPrograms.find(root.resolve("stubs"), "claude", "claude", false, Platform.WINDOWS_X64,
+				Map.of("Path", root.resolve("tools").toString())), "programs").withContext(text, "script").
+				containsExactly(List.of(script, unnamed, spaced));
 		}
 	}
 
