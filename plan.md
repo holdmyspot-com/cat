@@ -9862,7 +9862,9 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** none; no test may read rule text. The scenarios `failure-prevention/ignored_rule_lost_after_compactions`, `cost-estimates/own_login_runs_without_asking` and `cost-estimates/api_key_billing_asks` exist.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under an hour.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0.
-- **Status:** written. Open: the reported case does not read the failure-handling rules with the new clause (D336), so a wording that matches an "ignored the rule" request is to be tried; the cost-route and assertion wording are unmeasured.
+- **Status:** integrated. A live run on 2026-12-24 (Haiku 5.5, low effort, one trial) of the reported case read
+  `failure-prevention.md` right after its rules file, through the always-loaded trigger that now also names the agent
+  itself. The old wording was not rerun. Unmeasured: Sonnet, and the cost-route and assertion wording.
 
 ### WI-427 — A nested session's project copy leaves out the parent's session folders, and --skip-gitignored leaves out ignored files (D335)
 
