@@ -39,6 +39,7 @@ import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -46,7 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
  * stand-in for the {@code claude} program, and shows that the runner leaves the folder as it was: the login, the
  * settings, the key file's name and a marker that the user keeps there, however the session ends. It also shows that
  * the project that such a launch prepares commits the workspace's files in its baseline commit, apart from those of a
- * stub directory.
+ * stub directory, and what the settings of a session with a stub directory add, in a harness home and in an isolated
+ * one.
  */
 public final class ClaudeHarnessHomeLaunchTest
 {
@@ -437,6 +439,74 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that the settings of a session with a stub directory in a harness home hold the {@code SessionStart} hook
+	 * that removes the shell functions of the stubbed names, that the harness home stays as it was, and that the
+	 * settings of a session without a stub directory hold no hook.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void harnessHomeGetsStubHook() throws IOException, InterruptedException
+	{
+		requireStubHook(false);
+	}
+
+	/**
+	 * Verifies that the settings of a session with a stub directory in an isolated home hold the {@code SessionStart}
+	 * hook that removes the shell functions of the stubbed names, and that the settings of a session without a stub
+	 * directory hold no hook.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void isolatedHomeGetsStubHook() throws IOException, InterruptedException
+	{
+		requireStubHook(true);
+	}
+
+	/**
+	 * Requires that the settings of a session without a stub directory hold no hook, that those of a session with stubs
+	 * of two programs hold the hook that removes their shell functions, and that neither session changes the harness
+	 * home.
+	 *
+	 * @param isolatedHome {@code true} to give the sessions an isolated home instead of the harness home
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static void requireStubHook(boolean isolatedHome) throws IOException, InterruptedException
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		JsonNode expected = json.readTree("""
+			{"SessionStart": [{"hooks": [{"type": "command", "command": "if [ -n \\"$CLAUDE_ENV_FILE\\" ]; then \
+			printf '%s\\\\n' 'unset -f -- cat-fixture-other cat-fixture-tool 2>/dev/null || true' \
+			>> \\"$CLAUDE_ENV_FILE\\"; fi"}]}]}
+			""");
+		try (Launch launch = new Launch())
+		{
+			launch.isolatedHome = isolatedHome;
+			Map<String, String> before = snapshot(launch.home);
+			Path workspace = launch.root.resolve("workspace");
+			launch.addStubbedTool(workspace);
+			Files.writeString(workspace.resolve("tools/cat-fixture-other"), "#!/bin/sh\nexit 9\n");
+
+			launch.stubDirectory = null;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				requireThat(json.readTree(launch.settings(session)).has("hooks"), "hooksWithoutStubs").isFalse();
+			}
+
+			launch.stubDirectory = "tools";
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				requireThat(json.readTree(launch.settings(session)).path("hooks"), "hooks").isEqualTo(expected);
+			}
+			requireThat(snapshot(launch.home), "harnessHome").isEqualTo(before);
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code projects} directory, which the session's Claude
 	 * Code writes, and a marker for every directory and link.
 	 *
@@ -486,6 +556,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
 		 */
 		private String stubDirectory;
+		/**
+		 * {@code true} to give the sessions that start an isolated home instead of the harness home.
+		 */
+		private boolean isolatedHome;
 		/**
 		 * A directory of programs that the caller's command search path names first, or {@code null} for none.
 		 */
@@ -588,14 +662,21 @@ public final class ClaudeHarnessHomeLaunchTest
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
 				unsandboxed();
 			ClaudeAuthentication authentication;
-			try (TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+			Path harnessHome = null;
+			if (isolatedHome)
+				authentication = SourceHomes.keyHelper(root);
+			else
 			{
-				authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home, Platform.current());
+				harnessHome = home;
+				try (TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+				{
+					authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home, Platform.current());
+				}
 			}
 			return new ClaudeRunner(Yielding.waiting(), artifact -> artifact).start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(),
 				List.of(), "", false, 0, bound, _ -> policyReported = true, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL,
-				resumedSession, authentication, false, home, stubDirectory);
+				resumedSession, authentication, false, harnessHome, stubDirectory);
 		}
 
 		/**
@@ -607,7 +688,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		String settings(LiveNestedSession session) throws IOException
 		{
-			return Files.readString(settingsFile(session.nestedSession().directory()));
+			Path directory = session.nestedSession().directory();
+			if (isolatedHome)
+				return Files.readString(directory.resolve("home/.claude/settings.json"));
+			return Files.readString(settingsFile(directory));
 		}
 
 		/**

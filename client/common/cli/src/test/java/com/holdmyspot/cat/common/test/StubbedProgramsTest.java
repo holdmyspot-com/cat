@@ -756,4 +756,28 @@ public final class StubbedProgramsTest
 				containsExactly(List.of(script, program));
 		}
 	}
+
+	/**
+	 * Verifies that the command names of a directory's stubs are those that the search for real programs stands in for:
+	 * each name once, without an extension that Windows runs by the rules of Windows and with it by other rules, and
+	 * none for a directory inside the stub directory.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void namesStubbedCommands() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path stubs = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			for (String file : List.of("Find.CMD", "find.exe", "grep", "my tool.sh"))
+				write(stubs.resolve(file), "stub");
+			write(stubs.resolve("data/sed"), "data");
+
+			requireThat(StubbedPrograms.commandNames(stubs, Platform.WINDOWS_X64), "windows").
+				isEqualTo(List.of("find", "grep", "my tool.sh"));
+			requireThat(StubbedPrograms.commandNames(stubs, Platform.LINUX_X64), "linux").
+				isEqualTo(List.of("Find.CMD", "find.exe", "grep", "my tool.sh"));
+		}
+	}
 }

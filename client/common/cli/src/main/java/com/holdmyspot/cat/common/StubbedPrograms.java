@@ -190,7 +190,7 @@ public final class StubbedPrograms
 		Map<Path, String> denied = new LinkedHashMap<>();
 		Map<Path, String> allowed = new LinkedHashMap<>();
 		Set<String> deniedNames = new LinkedHashSet<>();
-		for (Map.Entry<String, Boolean> stub : search.readStubs(directory).entrySet())
+		for (Map.Entry<String, Boolean> stub : readStubs(directory, platform).entrySet())
 		{
 			String name = stub.getKey();
 			boolean runsRealProgram = stub.getValue();
@@ -210,6 +210,23 @@ public final class StubbedPrograms
 		requireSeparatePrograms(denied, allowed);
 		search.requireUnsharedTargets(denied, deniedNames);
 		return List.copyOf(denied.keySet());
+	}
+
+	/**
+	 * Returns the command names that a directory's stubs have, which are the names whose real programs {@code find}
+	 * stands in for.
+	 *
+	 * @param directory the stub directory
+	 * @param platform  the platform that the session runs on
+	 * @return the names, each once, in the order of the stubs' file names
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the directory or a stub cannot be read
+	 */
+	public static List<String> commandNames(Path directory, Platform platform) throws IOException
+	{
+		requireThat(directory, "directory").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		return List.copyOf(readStubs(directory, platform).keySet());
 	}
 
 	/**
@@ -248,7 +265,7 @@ public final class StubbedPrograms
 		{
 			Path target = program.toRealPath();
 			boolean isLink = Files.isSymbolicLink(program);
-			boolean isDispatcher = DISPATCHERS.contains(commandName(target.getFileName().toString()));
+			boolean isDispatcher = DISPATCHERS.contains(commandName(target.getFileName().toString(), platform));
 			if (isLink || isDispatcher)
 				targets.putIfAbsent(target, program);
 		}
@@ -299,7 +316,7 @@ public final class StubbedPrograms
 			{
 				for (Path entry : entries)
 				{
-					String name = commandName(entry.getFileName().toString());
+					String name = commandName(entry.getFileName().toString(), platform);
 					if (stems.stream().anyMatch(name::contains))
 						continue;
 					Path file = entry;
@@ -331,11 +348,12 @@ public final class StubbedPrograms
 	 * Reads a directory's stubs.
 	 *
 	 * @param directory the stub directory
+	 * @param platform  the platform that the session runs on
 	 * @return each command name that has a stub, in the order of the stubs' file names, with {@code true} if every stub
 	 *   file of that name holds {@code ALLOW_REAL_PROGRAM_MARKER}
 	 * @throws IOException if the directory or a stub cannot be read
 	 */
-	private Map<String, Boolean> readStubs(Path directory) throws IOException
+	private static Map<String, Boolean> readStubs(Path directory, Platform platform) throws IOException
 	{
 		Map<String, Boolean> stubs = new LinkedHashMap<>();
 		try (Stream<Path> entries = Files.list(directory))
@@ -344,7 +362,7 @@ public final class StubbedPrograms
 			{
 				// A stub is a short script that a test's author wrote, so reading it whole takes little memory
 				boolean allows = Files.readString(entry, ISO_8859_1).contains(ALLOW_REAL_PROGRAM_MARKER);
-				stubs.merge(commandName(entry.getFileName().toString()), allows, Boolean::logicalAnd);
+				stubs.merge(commandName(entry.getFileName().toString(), platform), allows, Boolean::logicalAnd);
 			}
 		}
 		return stubs;
@@ -354,9 +372,10 @@ public final class StubbedPrograms
 	 * Returns the command name that runs a file.
 	 *
 	 * @param fileName the file's name
+	 * @param platform the platform that runs the file
 	 * @return the name, without the extension that Windows runs
 	 */
-	private String commandName(String fileName)
+	private static String commandName(String fileName, Platform platform)
 	{
 		String name = fileName;
 		if (platform.isWindows())

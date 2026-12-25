@@ -350,7 +350,8 @@ public final class ClaudeRunner
 	 *   isolated one
 	 * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
 	 *   programs the session's commands find before the same-named programs of the rest of the command search path, or
-	 *   {@code null} to leave the command search path as it is
+	 *   {@code null} to leave the command search path as it is. With a stub directory, the settings that the runner gives
+	 *   Claude Code also hold the {@link StubFunctionRemovalHook} of its stubs
 	 * @return the live nested session
 	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
 	 * @throws IllegalArgumentException if {@code stubDirectory} is not a valid relative path
@@ -486,6 +487,7 @@ public final class ClaudeRunner
 			Path stubPath = null;
 			String program = executable;
 			List<Path> unreadable = deniedReads;
+			List<String> stubbedCommands = List.of();
 			if (stubDirectory != null)
 			{
 				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
@@ -493,8 +495,10 @@ public final class ClaudeRunner
 				program = Platform.current().findProgram(executable, environment);
 				unreadable = new ArrayList<>(deniedReads);
 				// The names come from the workspace, because a resumed session may have changed its copy
-				unreadable.addAll(StubbedPrograms.find(stubDirectory(workspace, stubDirectory), HARNESS_ID, program,
-					false, Platform.current(), environment));
+				Path workspaceStubs = stubDirectory(workspace, stubDirectory);
+				unreadable.addAll(StubbedPrograms.find(workspaceStubs, HARNESS_ID, program, false, Platform.current(),
+					environment));
+				stubbedCommands = StubbedPrograms.commandNames(workspaceStubs, Platform.current());
 			}
 			Path hostConfiguration;
 			if (harnessHome != null)
@@ -536,6 +540,7 @@ public final class ClaudeRunner
 				readOnlyEvidence, instructionFilesMode, requestAccess, worktree, nestedSession.directory(), bound,
 				extraPermissions, authentication.modelHost(), promptCacheTtl(role), sandboxed(role), tools(role),
 				authentication, readOnlyLinks, harnessHome != null);
+			StubFunctionRemovalHook.addTo(scope.json(), settingsFile, stubbedCommands);
 			requireNoWidening(scope, Platform.current(), worktree, policy, isolatedProcessHome, harnessHome);
 			policyListener.accept(policy);
 			// The copied project already has its owned baseline. A second initial commit
