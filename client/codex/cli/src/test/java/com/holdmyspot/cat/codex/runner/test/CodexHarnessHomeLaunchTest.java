@@ -7,6 +7,7 @@ import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
 import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
@@ -46,6 +47,11 @@ import org.testng.annotations.Test;
  */
 public final class CodexHarnessHomeLaunchTest
 {
+	/**
+	 * The ID of the thread that the stand-in for the app-server reports, which a later start continues.
+	 */
+	private static final String THREAD = "thread-1";
+
 	/**
 	 * Creates the test.
 	 */
@@ -245,7 +251,7 @@ public final class CodexHarnessHomeLaunchTest
 		try (Launch launch = new Launch())
 		{
 			Path workspace = launch.root.resolve("workspace");
-			Files.writeString(Files.createDirectories(workspace.resolve("tools")).resolve("make"), "#!/bin/sh\n");
+			Files.writeString(Files.createDirectories(workspace.resolve("tools")).resolve("cat-fixture-tool"), "#!/bin/sh\n");
 			Files.writeString(workspace.resolve("notes.md"), "notes\n");
 			launch.stubDirectory = "tools";
 			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
@@ -254,24 +260,21 @@ public final class CodexHarnessHomeLaunchTest
 			Path project;
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
 			{
-				launch.manager.recordHarnessSession(session.nestedSession(), "thread-1");
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
 				project = session.nestedSession().directory().resolve("project");
 				requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
 					isEqualTo(List.of("README.md", "notes.md"));
 				requireThat(GitWorkTrees.status(project), "status").isEmpty();
 				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
 				requireThat(Files.exists(child.resolve("tools")), "stubsInChild").isFalse();
-				requireThat(Files.exists(project.resolveSibling("initial-project").resolve("tools/make")),
+				requireThat(Files.exists(project.resolveSibling("initial-project").resolve("tools/cat-fixture-tool")),
 					"stubsInInitialProject").isTrue();
 			}
 			requireThat(Files.readString(launch.pathLog), "path").startsWith(project.resolve("tools") + ":");
 
 			Files.delete(launch.pathLog);
-			// The test's process ran the first runner and still runs, so the manifest is made to record an owner that ended
-			Path manifest = NestedSessionManager.manifestFile(project.getParent());
-			Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"owner_started_at\": \"[^\"]+\"",
-				"\"owner_started_at\": \"0\""));
-			launch.resumedSession = "thread-1";
+			Launch.endOwner(project.getParent());
+			launch.resumedSession = THREAD;
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
 			{
 				requireThat(session.nestedSession().directory().resolve("project"), "resumedProject").isEqualTo(project);
@@ -328,6 +331,74 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resumed session takes its stubs from its workspace and not from its project's copy of them: it
+	 * denies the real program of a stub although the session added, to its copy, the line that keeps a real program
+	 * runnable.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeKeepsStubDenial() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Path tool = launch.addStubbedTool(workspace);
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Files.writeString(sessionDirectory.resolve("project/tools/cat-fixture-tool"),
+				"# " + StubbedPrograms.ALLOW_REAL_PROGRAM_MARKER + "\n");
+			// A configuration that the first start left would show the denial whatever the resumed start decides. The
+			// resumed start reads the file, so it stays, empty
+			Files.writeString(configurationFile(sessionDirectory), "");
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = THREAD;
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+			{
+				requireThat(configuration(session), "resumedConfiguration").contains("\"" + tool + "\" = \"deny\"");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose stub stands in for a program that another command name also runs is refused before
+	 * the runner runs Codex.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesSharedStubBeforeStart() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Path tool = launch.addStubbedTool(workspace);
+			Files.createSymbolicLink(tool.resolveSibling("cat-fixture-other"), tool);
+			launch.sandboxed = true;
+
+			try
+			{
+				launch.start(launch.fakeCodex(true), workspace);
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").contains("cat-fixture-other");
+			}
+
+			requireThat(Files.exists(launch.runLog), "codexRan").isFalse();
+		}
+	}
+
+	/**
 	 * Returns the configuration that the runner gave the Codex of a session in a Codex home of its own.
 	 *
 	 * @param session the session
@@ -336,7 +407,18 @@ public final class CodexHarnessHomeLaunchTest
 	 */
 	private static String configuration(LiveNestedSession session) throws IOException
 	{
-		return Files.readString(session.nestedSession().directory().resolve("home/.codex/config.toml"));
+		return Files.readString(configurationFile(session.nestedSession().directory()));
+	}
+
+	/**
+	 * Returns the configuration file of the Codex of a session in a Codex home of its own.
+	 *
+	 * @param sessionDirectory the nested session's directory
+	 * @return the file's path
+	 */
+	private static Path configurationFile(Path sessionDirectory)
+	{
+		return sessionDirectory.resolve("home/.codex/config.toml");
 	}
 
 	/**
@@ -386,6 +468,10 @@ public final class CodexHarnessHomeLaunchTest
 		private final Path results;
 		private final Path pathLog;
 		/**
+		 * The file to which the stand-in for the {@code codex} program adds a line each time it runs.
+		 */
+		private final Path runLog;
+		/**
 		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
 		 */
 		private String stubDirectory;
@@ -430,6 +516,7 @@ public final class CodexHarnessHomeLaunchTest
 			Files.writeString(project.resolve("README.md"), "project");
 			results = root.resolve("results");
 			pathLog = root.resolve("search-path");
+			runLog = root.resolve("codex-runs");
 			homeLog = root.resolve("codex-home");
 			arguments = root.resolve("codex-arguments");
 			Files.writeString(home.resolve("config.toml"), "model = \"mine\"\n");
@@ -442,9 +529,9 @@ public final class CodexHarnessHomeLaunchTest
 		}
 
 		/**
-		 * Writes a stand-in for the {@code codex} program that lists the feature that limits a session's network, and
-		 * otherwise records its arguments and its Codex home, answers the app-server handshake and writes a rollout there
-		 * as Codex does, and runs until its input closes.
+		 * Writes a stand-in for the {@code codex} program that records each of its runs, lists the feature that limits a
+		 * session's network, and otherwise records its arguments and its Codex home, answers the app-server handshake and
+		 * writes a rollout there as Codex does, and runs until its input closes.
 		 *
 		 * @param answers {@code true} if the stand-in answers the handshake, {@code false} if it ends at once
 		 * @return the program's path
@@ -453,6 +540,7 @@ public final class CodexHarnessHomeLaunchTest
 		String fakeCodex(boolean answers) throws IOException
 		{
 			StringBuilder script = new StringBuilder(512).append("#!/bin/sh\n").
+				append("echo \"$*\" >> '").append(runLog).append("'\n").
 				append("case \"$*\" in *'features list'*) echo 'network_proxy stable true'; exit;; esac\n").
 				append("echo \"$CODEX_HOME\" > '").append(homeLog).append("'\n").
 				append("echo \"$PATH\" > '").append(pathLog).append("'\n").
@@ -463,7 +551,7 @@ public final class CodexHarnessHomeLaunchTest
 					append("echo '{\"id\":1,\"result\":{}}'\n").
 					append("read line\n").
 					append("read line\n").
-					append("echo '{\"id\":2,\"result\":{\"thread\":{\"id\":\"thread-1\"}}}'\n").
+					append("echo '{\"id\":2,\"result\":{\"thread\":{\"id\":\"").append(THREAD).append("\"}}}'\n").
 					append("mkdir -p \"$CODEX_HOME/sessions\"\n").
 					append("echo '{}' > \"$CODEX_HOME/sessions/rollout.jsonl\"\n").
 					append("cat > /dev/null\n");
@@ -513,6 +601,37 @@ public final class CodexHarnessHomeLaunchTest
 				List.of(), 0, false, 0, bound, _ ->
 				{
 				}, ExtraPermissions.NONE, resumedSession, login, false, harnessHome, stubDirectory);
+		}
+
+		/**
+		 * Gives the sessions that start the workspace directory {@code tools} as their stub directory, which holds a stub
+		 * of {@code cat-fixture-tool}, and puts a program of that name first on the caller's command search path.
+		 *
+		 * @param workspace the workspace that receives the stub
+		 * @return the program that the stub stands in for
+		 * @throws IOException if a file cannot be written
+		 */
+		Path addStubbedTool(Path workspace) throws IOException
+		{
+			stubDirectory = "tools";
+			Files.writeString(Files.createDirectories(workspace.resolve(stubDirectory)).resolve("cat-fixture-tool"),
+				"#!/bin/sh\nexit 9\n");
+			programs = Files.createDirectories(root.resolve("programs"));
+			return Files.writeString(programs.resolve("cat-fixture-tool"), "real");
+		}
+
+		/**
+		 * Makes a nested session's manifest record an owner that ended, so that a later start can continue the session.
+		 * The test's process ran the runner that owns the session and still runs.
+		 *
+		 * @param sessionDirectory the nested session's directory
+		 * @throws IOException if the manifest cannot be rewritten
+		 */
+		static void endOwner(Path sessionDirectory) throws IOException
+		{
+			Path manifest = NestedSessionManager.manifestFile(sessionDirectory);
+			Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"owner_started_at\": \"[^\"]+\"",
+				"\"owner_started_at\": \"0\""));
 		}
 
 		/**

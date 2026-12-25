@@ -33,11 +33,13 @@ even when the stub is what runs it. When a stub has to run the real program of i
 path in its arguments with a file of the scenario and passes them on, give the stub a comment line that contains
 `cat:real-program-allowed`. CAT then leaves that real program runnable. When one command has several stub files, such as
 `find.cmd` and `find.bat`, each of them needs the line. CAT also leaves runnable a program whose file is also `sh`,
-`bash`, `zsh` or `env`, and under Codex the program of Codex itself. It refuses to run the trial when the program of a
-stub without that line is a link to a program that other commands also run, such as a `cargo` that links to `rustup`,
-as `rustc` does; then stub those commands too or drop the stub. A shell builtin, a program of another name and a program
-that CAT leaves runnable still bypass the stub, so assert on the agent's command as well. On Windows name a stub with an
-extension that Windows runs: `.cmd`, `.bat`, `.exe` or `.com`.
+`bash`, `zsh` or `env`, and under Codex the program of Codex itself. It refuses to run the trial when other commands
+also run the program of a stub without that line, because denying it would break them: with `cargo` and `rustc` linked
+to `rustup`, a `cargo` stub and a `rustup` stub are each refused, and where `gmake` is a link to `make`, so is a `make`
+stub. Then stub those commands too or drop the stub. A name that holds the stub's name without its version as a whole
+part, such as `python3.13` for `python3` or `git-upload-pack` for `git`, is not another command. A shell builtin, a
+program of another name and a program that CAT leaves runnable still bypass the stub, so assert on the agent's command
+as well. On Windows name a stub with an extension that Windows runs: `.cmd`, `.bat`, `.exe` or `.com`.
 
 Assert on the agent's own command, with `tool-used`, `tool-unused` or `tool-count` on the Bash tool and a pattern for
 the command, or on the marker in the command's result, which an evaluated assertion reads. Do not assert on what the

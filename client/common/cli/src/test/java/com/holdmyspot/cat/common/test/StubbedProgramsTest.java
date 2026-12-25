@@ -115,9 +115,10 @@ public final class StubbedProgramsTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
-			write(root.resolve("stubs/awk"), "stub");
+			// A program that no other command name runs, unlike awk, which also runs as gawk or mawk on many systems
+			write(root.resolve("stubs/sort"), "stub");
 
-			requireThat(find(root), "programs").contains(Path.of("/usr/bin/awk").toRealPath());
+			requireThat(find(root), "programs").contains(Path.of("/usr/bin/sort").toRealPath());
 		}
 	}
 
@@ -186,6 +187,62 @@ public final class StubbedProgramsTest
 				contains(shared.toString()).contains("cat-fixture-other");
 			requireThat(refusal(root, root.resolve("commands")), "commands").contains("stub " + TOOL).
 				contains(command.toString()).contains("cat-fixture-dispatcher");
+		}
+	}
+
+	/**
+	 * Verifies that a stub is refused when its program is not a link but other command names link to it, as with a stub
+	 * of a dispatcher under the dispatcher's own name.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void refusesDispatcherStubbedByItsName() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs").resolve(TOOL), "stub");
+			Path dispatcher = write(root.resolve("tools").resolve(TOOL), "native\0");
+			Files.createSymbolicLink(root.resolve("tools/cat-fixture-other"), dispatcher);
+
+			requireThat(refusal(root, root.resolve("tools")), "message").contains("stub " + TOOL).
+				contains(dispatcher.toString()).contains("cat-fixture-other");
+		}
+	}
+
+	/**
+	 * Verifies that a command name that holds a stub's name without its version as a whole part is the stubbed command,
+	 * while a name in which letters continue that part is another command, as {@code cargo} is beside a stub {@code go}.
+	 * A whole part is bounded by the ends of the name, {@code -}, {@code _}, {@code .} or a version number.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void countsOnlyWholePartAsStubbedCommand() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs/cat-fixture-go3"), "stub");
+			Path whole = Files.createDirectories(root.resolve("whole"));
+			Path program = write(whole.resolve("cat-fixture-go3.13"), "native\0");
+			Path major = Files.createSymbolicLink(whole.resolve("cat-fixture-go3"), program);
+			for (String name : List.of("cat-fixture-go", "cat-fixture-go-upload-pack", "cat-fixture-go_64",
+				"cat-fixture-go.real", "x86_64-linux-gnu-cat-fixture-go-13", "2cat-fixture-go"))
+			{
+				Files.createSymbolicLink(whole.resolve(name), program);
+			}
+			requireThat(find(root, whole), "wholeParts").containsExactly(List.of(major, program));
+
+			// The names that continue the stubbed name with letters, before it and after it
+			for (String name : List.of("carcat-fixture-go", "cat-fixture-gopher"))
+			{
+				Path folder = Files.createDirectories(root.resolve("continued-" + name));
+				Path dispatcher = write(folder.resolve("cat-fixture-go3"), "native\0");
+				Files.createSymbolicLink(folder.resolve(name), dispatcher);
+				requireThat(refusal(root, folder), "continued").contains(", which also runs as " + name + ".");
+			}
 		}
 	}
 

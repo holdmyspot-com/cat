@@ -7,6 +7,7 @@ import com.holdmyspot.cat.claude.runner.ClaudeRunner;
 import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.claude.runner.ClaudeSessionRole;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
@@ -49,6 +50,11 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class ClaudeHarnessHomeLaunchTest
 {
+	/**
+	 * The ID that a test records for the Claude Code session of a nested session, which a later start continues.
+	 */
+	private static final String HARNESS_SESSION = "5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f";
+
 	/**
 	 * Creates the test.
 	 */
@@ -281,7 +287,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		try (Launch launch = new Launch())
 		{
 			Path workspace = launch.root.resolve("workspace");
-			Files.writeString(Files.createDirectories(workspace.resolve("tools")).resolve("make"), "#!/bin/sh\n");
+			Files.writeString(Files.createDirectories(workspace.resolve("tools")).resolve("cat-fixture-tool"), "#!/bin/sh\n");
 			Files.writeString(workspace.resolve("notes.md"), "notes\n");
 			launch.stubDirectory = "tools";
 			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
@@ -290,24 +296,21 @@ public final class ClaudeHarnessHomeLaunchTest
 			Path project;
 			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
 			{
-				launch.manager.recordHarnessSession(session.nestedSession(), "5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f");
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
 				project = session.nestedSession().directory().resolve("project");
 				requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
 					isEqualTo(List.of("README.md", "notes.md"));
 				requireThat(GitWorkTrees.status(project), "status").isEmpty();
 				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
 				requireThat(Files.exists(child.resolve("tools")), "stubsInChild").isFalse();
-				requireThat(Files.exists(project.resolveSibling("initial-project").resolve("tools/make")),
+				requireThat(Files.exists(project.resolveSibling("initial-project").resolve("tools/cat-fixture-tool")),
 					"stubsInInitialProject").isTrue();
 			}
 			requireThat(Files.readString(launch.pathLog), "path").startsWith(project.resolve("tools") + ":");
 
 			Files.delete(launch.pathLog);
-			// The test's process ran the first runner and still runs, so the manifest is made to record an owner that ended
-			Path manifest = NestedSessionManager.manifestFile(project.getParent());
-			Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"owner_started_at\": \"[^\"]+\"",
-				"\"owner_started_at\": \"0\""));
-			launch.resumedSession = "5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f";
+			Launch.endOwner(project.getParent());
+			launch.resumedSession = HARNESS_SESSION;
 			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
 			{
 				requireThat(session.nestedSession().directory().resolve("project"), "resumedProject").isEqualTo(project);
@@ -359,6 +362,74 @@ public final class ClaudeHarnessHomeLaunchTest
 			}
 			requireThat(Files.exists(launch.pathLog), "realClaudeStarted").isTrue();
 			requireThat(withStubs, "withStubs").contains("Read(/" + claude + ")").contains("Read(/" + tool + ")");
+		}
+	}
+
+	/**
+	 * Verifies that a resumed session takes its stubs from its workspace and not from its project's copy of them: it
+	 * denies the real program of a stub although the session added, to its copy, the line that keeps a real program
+	 * runnable.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void resumeKeepsStubDenial() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Path tool = launch.addStubbedTool(workspace);
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Files.writeString(sessionDirectory.resolve("project/tools/cat-fixture-tool"),
+				"# " + StubbedPrograms.ALLOW_REAL_PROGRAM_MARKER + "\n");
+			// Settings that the first start left would show the denial whatever the resumed start decides
+			Files.delete(Launch.settingsFile(sessionDirectory));
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = HARNESS_SESSION;
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				requireThat(launch.settings(session), "resumedSettings").contains("Read(/" + tool + ")");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose stub stands in for a program that another command name also runs is refused before
+	 * Claude Code starts.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesSharedStubBeforeStart() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Path tool = launch.addStubbedTool(workspace);
+			Files.createSymbolicLink(tool.resolveSibling("cat-fixture-other"), tool);
+
+			try
+			{
+				launch.start(launch.fakeClaude(), workspace);
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").contains("cat-fixture-other");
+			}
+
+			// A runner that starts Claude Code and then refuses could stop the stand-in before it writes its log. The
+			// runner reports a session's policy before it starts Claude Code, whatever the timing
+			requireThat(launch.policyReported, "policyReported").isFalse();
+			requireThat(Files.exists(launch.pathLog), "claudeStarted").isFalse();
 		}
 	}
 
@@ -428,6 +499,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * The manager of the nested session that started last.
 		 */
 		private NestedSessionManager manager;
+		/**
+		 * {@code true} if a start reported the sandbox policy of its session.
+		 */
+		private boolean policyReported;
 		private final Path configurationLog;
 
 		/**
@@ -516,10 +591,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			}
 			return new ClaudeRunner(Yielding.waiting(), artifact -> artifact).start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(),
-				List.of(), "", false, 0, bound, _ ->
-				{
-				}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, home,
-				stubDirectory);
+				List.of(), "", false, 0, bound, _ -> policyReported = true, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL,
+				resumedSession, authentication, false, home, stubDirectory);
 		}
 
 		/**
@@ -531,7 +604,49 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		String settings(LiveNestedSession session) throws IOException
 		{
-			return Files.readString(session.nestedSession().directory().resolve("home/cat-session-settings.json"));
+			return Files.readString(settingsFile(session.nestedSession().directory()));
+		}
+
+		/**
+		 * Returns the file of the settings that the runner gives the Claude Code of a session in a harness home.
+		 *
+		 * @param sessionDirectory the nested session's directory
+		 * @return the settings file's path
+		 */
+		static Path settingsFile(Path sessionDirectory)
+		{
+			return sessionDirectory.resolve("home/cat-session-settings.json");
+		}
+
+		/**
+		 * Gives the sessions that start the workspace directory {@code tools} as their stub directory, which holds a stub
+		 * of {@code cat-fixture-tool}, and puts a program of that name first on the caller's command search path.
+		 *
+		 * @param workspace the workspace that receives the stub
+		 * @return the program that the stub stands in for
+		 * @throws IOException if a file cannot be written
+		 */
+		Path addStubbedTool(Path workspace) throws IOException
+		{
+			stubDirectory = "tools";
+			Files.writeString(Files.createDirectories(workspace.resolve(stubDirectory)).resolve("cat-fixture-tool"),
+				"#!/bin/sh\nexit 9\n");
+			programs = Files.createDirectories(root.resolve("programs"));
+			return Files.writeString(programs.resolve("cat-fixture-tool"), "real");
+		}
+
+		/**
+		 * Makes a nested session's manifest record an owner that ended, so that a later start can continue the session.
+		 * The test's process ran the runner that owns the session and still runs.
+		 *
+		 * @param sessionDirectory the nested session's directory
+		 * @throws IOException if the manifest cannot be rewritten
+		 */
+		static void endOwner(Path sessionDirectory) throws IOException
+		{
+			Path manifest = NestedSessionManager.manifestFile(sessionDirectory);
+			Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"owner_started_at\": \"[^\"]+\"",
+				"\"owner_started_at\": \"0\""));
 		}
 
 		@Override

@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.StubDirectory;
+import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
@@ -1256,7 +1257,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"\n--stub-directory <path>: a directory of the --workspace copy, written relative to the workspace with /, " +
 			"whose programs the session puts first on its agent's command search path, so that a command of the agent " +
 			"runs a stub of that name, and whose real programs a sandboxed session's commands cannot " +
-			"run. The baseline commit of the session's project leaves the directory out. It requires --workspace." +
+			"run. A stub with a line that contains " + StubbedPrograms.ALLOW_REAL_PROGRAM_MARKER +
+			" leaves its real program runnable. The baseline commit of the session's project leaves the directory out. " +
+			"It requires --workspace." +
 			"\n--answer-schema <file>: a file that holds a JSON schema, which the harness holds each of the session's " +
 			"final answers to." +
 			"\n--skip-gitignored: leaves out of the session's copy of the project every file and folder that the " +

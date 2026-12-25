@@ -74,17 +74,19 @@ continues on lines indented by two spaces.
 	the trial can run, not even through the program there, except a program whose file is also `sh`, `bash`, `zsh` or
 	`env`, and Codex's own program under Codex. When a program there has to run the real program of its own name, give
 	it a comment line that contains `cat:real-program-allowed`, which leaves that real program runnable; when one
-	command has several files there, such as `find.cmd` and `find.bat`, give each of them the line. CAT refuses to run
-	a trial when the real program of a program there without that line is a link to a program that other commands also
-	run, such as `cargo`, a link to `rustup`. CAT makes each file of the directory runnable, refuses a directory that
-	holds no workspace file and a path that names a file, and applies the pair to both harnesses. Leave the section out
-	when the trials keep the agent's command search path. On Windows a program needs an extension that Windows runs,
-	such as `.cmd`. Use it when a trial's agent might run a costly command, such as a search of the whole filesystem, a
-	large download or a long build, and the test checks which command the agent chooses and not what the command
-	produces: put a stub of each command that the agent could choose for that purpose there, a plain script named by the
-	executable alone that prints a unique marker and its arguments and exits successfully, and assert on the agent's
-	command or on the marker in its result, never on the stub's effects. A test whose requirement depends on what a real
-	command does keeps the real command.
+	command has several files there, such as `find.cmd` and `find.bat`, give each of them the line. CAT refuses to run a
+	trial when other commands also run the real program of a program there without that line, as when `cargo` is a link
+	to `rustup` and the program there is `cargo` or `rustup`, or when `gmake` is a link to `make` and the program there
+	is `make`; give each of those commands a program there too. A name that holds the program's name without its version
+	as a whole part, such as `python3.13` for `python3`, is not another command. CAT makes each file of the directory
+	runnable, refuses a directory that holds no workspace file and a path that names a file, and applies the pair to both
+	harnesses. Leave the section out when the trials keep the agent's command search path. On Windows a program needs an
+	extension that Windows runs, such as `.cmd`. Use it when a trial's agent might run a costly command, such as a search
+	of the whole filesystem, a large download or a long build, and the test checks which command the agent chooses and
+	not what the command produces: put a stub of each command that the agent could choose for that purpose there, a plain
+	script named by the executable alone that prints a unique marker and its arguments and exits successfully, and assert
+	on the agent's command or on the marker in its result, never on the stub's effects. A test whose requirement depends
+	on what a real command does keeps the real command.
 - `## Expected Behavior`: the pairs `description`, what a compliant response does, observable in text, file effects or
 	tool effects, and optionally `time_limit_seconds`, a positive whole number of seconds that bounds the trial. CAT
 	stops a trial that runs past its limit, together with every process that the trial started, and records the trial

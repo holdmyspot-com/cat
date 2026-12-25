@@ -38,7 +38,7 @@ public final class StubbedPrograms
 	 * must be able to run that program. A stub's line can hold it in a comment of any syntax, because CAT looks only for
 	 * the text.
 	 */
-	private static final String ALLOW_REAL_PROGRAM_MARKER = "cat:real-program-allowed";
+	public static final String ALLOW_REAL_PROGRAM_MARKER = "cat:real-program-allowed";
 	/**
 	 * The directories in which an operating system or a common package manager puts programs. A command can name them
 	 * by path although the session's command search path leaves them out.
@@ -50,7 +50,8 @@ public final class StubbedPrograms
 	 */
 	private static final List<String> HOME_DIRECTORIES = List.of(".local/bin", "bin");
 	/**
-	 * The programs that a harness runs each command of its session through, or that start a script.
+	 * The programs that a harness runs each command of its session through, and {@code env}, which runs the interpreter
+	 * of a script whose first line is like {@code #!/usr/bin/env node}.
 	 */
 	private static final List<String> SHELLS = List.of("sh", "bash", "zsh", "env");
 	/**
@@ -117,14 +118,16 @@ public final class StubbedPrograms
 	 * file would keep the stub with the line from running its real program.
 	 * <p>
 	 * Two kinds of file are left out, because the session could not run any command without them: one that is also a
-	 * shell, as in a system whose commands are links to one program, and, when {@code runsCommands} is {@code true}, the
-	 * harness's own program, to which the scripts that start the harness lead.
+	 * shell or {@code env}, as in a system whose commands are links to one program, and, when {@code runsCommands} is
+	 * {@code true}, the harness's own program, to which the scripts that start the harness lead.
 	 * <p>
-	 * Denying a program that is found through a link denies it to every command name that leads to it. The stubs are
-	 * therefore refused if another command name in the directories above leads to that program, as with a dispatcher
-	 * that picks what it does from the name it is run by. A name whose stub lacks the line above is not another one, nor
-	 * is a name that contains such a stub's name without its version, such as {@code python3.13} or {@code python} for
-	 * {@code python3}.
+	 * Denying a program denies it to every command name that leads to it. The stubs are therefore refused if another
+	 * command name in the directories above leads to a program to deny, as with a dispatcher that picks what it does
+	 * from the name it is run by, whether a stub has the dispatcher's own name or the name of a link to it. A name is
+	 * not another one if it holds the name of a stub without the line above, less its version, as a whole part. Such a
+	 * part is bounded by the ends of the name, {@code -}, {@code _}, {@code .} or a version number: for a stub
+	 * {@code python3}, the names {@code python} and {@code x86_64-linux-gnu-python3.13} are not other ones, while for a
+	 * stub {@code go}, the name {@code cargo} is one.
 	 *
 	 * @param directory    the stub directory
 	 * @param harness      the command name of the harness that runs the session, such as {@code claude}
@@ -137,10 +140,10 @@ public final class StubbedPrograms
 	 * @return the files, each once, all of which exist and are outside {@code directory}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code harness} or {@code executable} are blank
-	 * @throws IOException              if the stub directory, a stub or a program cannot be read, if a stub's program
-	 *                                  is a link to a program that other command names run too, or if a stub without
-	 *                                  the line stands in for a file that a stub with it stands in for; the message
-	 *                                  names the stubs, the program and any such command names
+	 * @throws IOException              if the stub directory, a stub or a program cannot be read, if other command
+	 *                                  names run a program of a stub too, or if a stub without the line stands in for
+	 *                                  a file that a stub with it stands in for; the message names the stubs, the
+	 *                                  program and any such command names
 	 */
 	public static List<Path> find(Path directory, String harness, String executable, boolean runsCommands,
 		Platform platform, Map<String, String> environment) throws IOException
@@ -202,7 +205,7 @@ public final class StubbedPrograms
 	}
 
 	/**
-	 * Refuses the stubs if one of the programs to deny is found through a link and other command names lead to it too.
+	 * Refuses the stubs if command names other than those of the stubs lead to one of the programs to deny.
 	 *
 	 * @param programs the files to deny, each with the name of the stub that it is found for
 	 * @param stubs    the command names of the stubs
@@ -210,31 +213,32 @@ public final class StubbedPrograms
 	 */
 	private void requireUnsharedTargets(Map<Path, String> programs, Set<String> stubs) throws IOException
 	{
-		Map<Path, Path> links = new LinkedHashMap<>();
+		Map<Path, Path> targets = new LinkedHashMap<>();
 		for (Path program : programs.keySet())
-		{
-			if (Files.isSymbolicLink(program))
-				links.putIfAbsent(program.toRealPath(), program);
-		}
-		if (links.isEmpty())
+			targets.putIfAbsent(program.toRealPath(), program);
+		if (targets.isEmpty())
 			return;
-		Map<Path, Set<String>> others = otherCommands(links.keySet(), stubs);
-		for (Map.Entry<Path, Path> entry : links.entrySet())
+		Map<Path, Set<String>> others = otherCommands(targets.keySet(), stubs);
+		for (Map.Entry<Path, Path> entry : targets.entrySet())
 		{
 			Path target = entry.getKey();
-			Path link = entry.getValue();
+			Path program = entry.getValue();
 			Set<String> names = others.get(target);
 			if (names != null)
 			{
-				throw new IOException("The stub " + programs.get(link) + " stands in for " + link + ", a link to " +
-					target + ", which also runs as " + String.join(", ", names) + ". Denying that program to the session " +
-					"would break those commands. Remove the stub, or stub each of those names too.");
+				String standsInFor = target.toString();
+				if (Files.isSymbolicLink(program))
+					standsInFor = program + ", a link to " + target;
+				throw new IOException("The stub " + programs.get(program) + " stands in for " + standsInFor +
+					", which also runs as " + String.join(", ", names) + ". Denying that program to the session would " +
+					"break those commands. Remove the stub, or stub each of those names too.");
 			}
 		}
 	}
 
 	/**
-	 * Returns the command names, other than those of the stubs, that lead to programs.
+	 * Returns the command names, other than those of the stubs, that lead to programs. A name that holds a stub's name
+	 * without its version as a whole part counts as that stub's, as {@code find} describes.
 	 *
 	 * @param targets the real paths of the programs
 	 * @param stubs   the command names of the stubs
@@ -244,13 +248,14 @@ public final class StubbedPrograms
 	 */
 	private Map<Path, Set<String>> otherCommands(Set<Path> targets, Set<String> stubs) throws IOException
 	{
-		List<String> stems = new ArrayList<>();
+		List<Pattern> stubbedCommands = new ArrayList<>();
 		for (String stub : stubs)
 		{
 			String stem = VERSION_SUFFIX.matcher(stub).replaceFirst("");
 			if (stem.isEmpty())
 				stem = stub;
-			stems.add(stem);
+			// A digit beside the stem starts or ends a version number
+			stubbedCommands.add(Pattern.compile("(?:^|[-_.\\d])" + Pattern.quote(stem) + "(?:[-_.\\d]|$)"));
 		}
 		Map<Path, Set<String>> commands = new LinkedHashMap<>();
 		for (Path folder : folders)
@@ -260,7 +265,7 @@ public final class StubbedPrograms
 				for (Path entry : entries)
 				{
 					String name = commandName(entry.getFileName().toString());
-					if (stems.stream().anyMatch(name::contains))
+					if (stubbedCommands.stream().anyMatch(pattern -> pattern.matcher(name).find()))
 						continue;
 					Path file = entry;
 					if (Files.isSymbolicLink(entry))

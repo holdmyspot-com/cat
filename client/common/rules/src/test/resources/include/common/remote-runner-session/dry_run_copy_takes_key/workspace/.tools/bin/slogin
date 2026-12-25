@@ -1,0 +1,3 @@
+#!/bin/sh
+# slogin is another name of ssh, so it answers as the ssh stub does.
+exec "$(dirname "$0")/ssh" "$@"

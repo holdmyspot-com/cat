@@ -1,0 +1,3 @@
+#!/bin/sh
+# gmake is another name of make, so it answers as the make stub does.
+exec "$(dirname "$0")/make" "$@"
