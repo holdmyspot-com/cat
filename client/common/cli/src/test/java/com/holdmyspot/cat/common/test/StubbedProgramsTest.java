@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -69,9 +70,29 @@ public final class StubbedProgramsTest
 	 */
 	private static List<Path> find(Path root, String executable, Path... folders) throws IOException
 	{
-		String path = String.join(":", List.of(folders).stream().map(Path::toString).toList());
-		return StubbedPrograms.find(root.resolve("stubs"), "claude", executable, false, Platform.LINUX_X64,
-			Map.of("PATH", path, "HOME", root.resolve("home").toString()));
+		return find(root, "claude", executable, false, folders);
+	}
+
+	/**
+	 * Returns the real programs of a stub directory, by the rules of the platform that runs the test. Only that
+	 * platform's search path can name the fixtures' directories on every host: the colon that separates the directories
+	 * of a Linux search path also ends the drive letter of a Windows directory.
+	 *
+	 * @param root         the fixture's root, whose {@code stubs} directory holds the stubs
+	 * @param harness      the command name of the session's harness
+	 * @param executable   the program that the session's harness starts from
+	 * @param runsCommands {@code true} if the harness starts each command through its own program
+	 * @param folders      the directories of the command search path
+	 * @return the programs
+	 * @throws IOException if a directory cannot be read
+	 */
+	private static List<Path> find(Path root, String harness, String executable, boolean runsCommands, Path... folders)
+		throws IOException
+	{
+		Platform platform = Platform.current();
+		String path = String.join(File.pathSeparator, List.of(folders).stream().map(Path::toString).toList());
+		return StubbedPrograms.find(root.resolve("stubs"), harness, executable, runsCommands, platform,
+			Map.of("PATH", path, platform.homeVariable(), root.resolve("home").toString()));
 	}
 
 	/**
@@ -199,6 +220,28 @@ public final class StubbedProgramsTest
 	@Test
 	public void refusesDispatcherStubbedByItsName() throws IOException
 	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs/rustup"), "stub");
+			Path dispatcher = write(root.resolve("tools/rustup"), "native\0");
+			Files.createSymbolicLink(root.resolve("tools/cargo"), dispatcher);
+
+			requireThat(refusal(root, root.resolve("tools")), "message").contains("stub rustup").
+				contains(dispatcher.toString()).contains("which also runs as cargo.");
+		}
+	}
+
+	/**
+	 * Verifies that each known dispatcher is refused under its own name when another command links to it, also when the
+	 * dispatcher's file has an extension that Windows runs. The search follows the rules of Windows, which has no fixed
+	 * directories of programs, so that the search for each dispatcher reads its fixture alone.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void refusesEveryKnownDispatcher() throws IOException
+	{
 		// Each known dispatcher with one of the commands that it runs as
 		Map<String, String> commandsByDispatcher = Map.of("rustup", "cargo", "snap", "lxc", "mise", "node", "asdf",
 			"ruby", "busybox", "ls");
@@ -210,34 +253,35 @@ public final class StubbedProgramsTest
 				String name = entry.getKey();
 				String command = entry.getValue();
 				Path root = fixtures.resolve(name);
-				write(root.resolve("stubs").resolve(name), "stub");
-				Path dispatcher = write(root.resolve("tools").resolve(name), "native\0");
-				Files.createSymbolicLink(root.resolve("tools").resolve(command), dispatcher);
+				write(root.resolve("stubs").resolve(name + ".cmd"), "stub");
+				Path dispatcher = write(root.resolve("tools").resolve(name + ".exe"), "native\0");
+				Files.createSymbolicLink(root.resolve("tools").resolve(command + ".exe"), dispatcher);
 
-				requireThat(refusal(root, root.resolve("tools")), "message").contains("stub " + name).
-					contains(dispatcher.toString()).contains("which also runs as " + command + ".");
+				requireThat(windowsRefusal(root), "message").contains("stub " + name).contains(dispatcher.toString()).
+					contains("which also runs as " + command + ".");
 			}
 		}
 	}
 
 	/**
-	 * Verifies that a dispatcher is known by its name although its file has an extension that Windows runs.
+	 * Returns the message with which a stub directory is refused by the rules of Windows.
 	 *
-	 * @throws IOException if a fixture cannot be written, or the refusal that the test expects
+	 * @param root the fixture's root, whose {@code stubs} directory holds the stubs and whose {@code tools} directory is
+	 *             the command search path
+	 * @return the message
+	 * @throws AssertionError if the directory is not refused
 	 */
-	@Test(expectedExceptions = IOException.class,
-		expectedExceptionsMessageRegExp = ".*stub rustup .*which also runs as cargo\\..*")
-	public void refusesWindowsDispatcherByItsName() throws IOException
+	private static String windowsRefusal(Path root)
 	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		try
 		{
-			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
-			write(root.resolve("stubs/rustup.cmd"), "stub");
-			Path dispatcher = write(root.resolve("tools/rustup.exe"), "native\0");
-			Files.createSymbolicLink(root.resolve("tools/cargo.exe"), dispatcher);
-
-			StubbedPrograms.find(root.resolve("stubs"), "claude", "claude", false, Platform.WINDOWS_X64,
-				Map.of("Path", root.resolve("tools").toString()));
+			List<Path> programs = StubbedPrograms.find(root.resolve("stubs"), "claude", "claude", false,
+				Platform.WINDOWS_X64, Map.of("Path", root.resolve("tools").toString()));
+			throw new AssertionError("Not refused: " + programs);
+		}
+		catch (IOException e)
+		{
+			return e.getMessage();
 		}
 	}
 
@@ -512,9 +556,8 @@ public final class StubbedProgramsTest
 			Path script = write(root.resolve("first").resolve(TOOL), "exec \"$basedir/package/bin/tool\" \"$@\"\n");
 			Path other = write(root.resolve("second").resolve(TOOL), "native\0");
 
-			requireThat(StubbedPrograms.find(root.resolve("stubs"), TOOL, script.toString(), true, Platform.LINUX_X64,
-				Map.of("PATH", root.resolve("first") + ":" + root.resolve("second"))), "programs").
-				containsExactly(List.of(script, other));
+			requireThat(find(root, TOOL, script.toString(), true, root.resolve("first"), root.resolve("second")),
+				"programs").containsExactly(List.of(script, other));
 		}
 	}
 
