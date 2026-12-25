@@ -116,10 +116,33 @@ jobs:
             exit 0
           fi
           echo "public-key=$(.github/scripts/release-packages.sh public-key)" >> "${GITHUB_OUTPUT}"
+      # A hung Verify otherwise runs until someone cancels it, and a cancelled job can lose its log. The watchdog prints every
+      # Java process's thread dumps before the step's time limit ends it.
       - name: Verify
+        timeout-minutes: 45
         env:
           CAT_RELEASE_PUBLIC_KEY: ${{ steps.release-key.outputs.public-key }}
         run: |
+          dump_if_hung() {
+            sleep 2100 > /dev/null 2>&1
+            echo "::error::Verify still runs after 35 minutes. Thread dumps of every Java process follow."
+            if [ "${RUNNER_OS}" = Windows ]; then
+              pids="$(tasklist //FI 'IMAGENAME eq java.exe' //FO CSV //NH | awk -F'","' '{print $2}')"
+              directory="$(cygpath --mixed "${RUNNER_TEMP}")"
+            else
+              pids="$(pgrep -x java)"
+              directory="${RUNNER_TEMP}"
+            fi
+            for pid in ${pids}; do
+              timeout 60 jcmd "${pid}" Thread.print -l || true
+              if timeout 60 jcmd "${pid}" Thread.dump_to_file -overwrite "${directory}/threads-${pid}.txt"; then
+                cat "${directory}/threads-${pid}.txt" || true
+              fi
+            done
+          }
+          dump_if_hung &
+          watchdog=$!
+          trap 'kill "${watchdog}" 2> /dev/null || true' EXIT
           if [ -n "${CAT_RELEASE_PUBLIC_KEY}" ]; then
             client/mvnw -f client/pom.xml verify "-Dcat.release.public-key=${CAT_RELEASE_PUBLIC_KEY}" \
               "-Dcat.build=${GITHUB_SHA::12}"
