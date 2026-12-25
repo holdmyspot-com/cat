@@ -1346,7 +1346,9 @@ Do not close an untested behavior claim on a structural check or a decision to d
 
 ### WI-349 — Measure complete tasks
 
-- **Status (2026-12-23):** in progress. Reading Claude Code subagents' token counts from transcript files (R-I243, D340) is integrated; whether those counts add up to a real trial's totals is unmeasured.
+- **Status (2026-12-23):** in progress. Reading Claude Code subagents' token counts from transcript files (R-I243, D340) is integrated. Measured 2026-12-24 on one live Claude Code trial (Sonnet 5.6,
+  low effort, one foreground subagent): the main session's and the subagent's counts add up to the task totals, and the
+  usage report used them. Unmeasured: background or several subagents, a retried or resumed trial, and a whole campaign.
 - **Scope**: R-I161 and R-I243, [design §15.1](design.md#151-measure-the-whole-conversation).
 - **Work**: Extend the existing common CLI session usage recorder and reports. Use the Claude and Codex adapters for
    supported events. Trace one completed task through recording, persistence and reporting first. Cover
