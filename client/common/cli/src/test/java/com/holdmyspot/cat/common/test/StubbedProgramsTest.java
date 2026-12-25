@@ -115,10 +115,9 @@ public final class StubbedProgramsTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
-			// A program that no other command name runs, unlike awk, which also runs as gawk or mawk on many systems
-			write(root.resolve("stubs/sort"), "stub");
+			write(root.resolve("stubs/awk"), "stub");
 
-			requireThat(find(root), "programs").contains(Path.of("/usr/bin/sort").toRealPath());
+			requireThat(find(root), "programs").contains(Path.of("/usr/bin/awk").toRealPath());
 		}
 	}
 
@@ -191,58 +190,100 @@ public final class StubbedProgramsTest
 	}
 
 	/**
-	 * Verifies that a stub is refused when its program is not a link but other command names link to it, as with a stub
-	 * of a dispatcher under the dispatcher's own name.
+	 * Verifies that a stub under a known dispatcher's own name is refused when other command names link to the
+	 * dispatcher, although the stub's program is no link, because a dispatcher picks what it does from the name that it
+	 * is run by.
 	 *
 	 * @throws IOException if a fixture cannot be written
 	 */
 	@Test
 	public void refusesDispatcherStubbedByItsName() throws IOException
 	{
+		// Each known dispatcher with one of the commands that it runs as
+		Map<String, String> commandsByDispatcher = Map.of("rustup", "cargo", "snap", "lxc", "mise", "node", "asdf",
+			"ruby", "busybox", "ls");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
-			write(root.resolve("stubs").resolve(TOOL), "stub");
-			Path dispatcher = write(root.resolve("tools").resolve(TOOL), "native\0");
-			Files.createSymbolicLink(root.resolve("tools/cat-fixture-other"), dispatcher);
+			Path fixtures = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			for (Map.Entry<String, String> entry : commandsByDispatcher.entrySet())
+			{
+				String name = entry.getKey();
+				String command = entry.getValue();
+				Path root = fixtures.resolve(name);
+				write(root.resolve("stubs").resolve(name), "stub");
+				Path dispatcher = write(root.resolve("tools").resolve(name), "native\0");
+				Files.createSymbolicLink(root.resolve("tools").resolve(command), dispatcher);
 
-			requireThat(refusal(root, root.resolve("tools")), "message").contains("stub " + TOOL).
-				contains(dispatcher.toString()).contains("cat-fixture-other");
+				requireThat(refusal(root, root.resolve("tools")), "message").contains("stub " + name).
+					contains(dispatcher.toString()).contains("which also runs as " + command + ".");
+			}
 		}
 	}
 
 	/**
-	 * Verifies that a command name that holds a stub's name without its version as a whole part is the stubbed command,
-	 * while a name in which letters continue that part is another command, as {@code cargo} is beside a stub {@code go}.
-	 * A whole part is bounded by the ends of the name, {@code -}, {@code _}, {@code .} or a version number.
+	 * Verifies that a dispatcher is known by its name although its file has an extension that Windows runs.
 	 *
-	 * @throws IOException if a fixture cannot be written
+	 * @throws IOException if a fixture cannot be written, or the refusal that the test expects
 	 */
-	@Test
-	public void countsOnlyWholePartAsStubbedCommand() throws IOException
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*stub rustup .*which also runs as cargo\\..*")
+	public void refusesWindowsDispatcherByItsName() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
-			write(root.resolve("stubs/cat-fixture-go3"), "stub");
-			Path whole = Files.createDirectories(root.resolve("whole"));
-			Path program = write(whole.resolve("cat-fixture-go3.13"), "native\0");
-			Path major = Files.createSymbolicLink(whole.resolve("cat-fixture-go3"), program);
-			for (String name : List.of("cat-fixture-go", "cat-fixture-go-upload-pack", "cat-fixture-go_64",
-				"cat-fixture-go.real", "x86_64-linux-gnu-cat-fixture-go-13", "2cat-fixture-go"))
-			{
-				Files.createSymbolicLink(whole.resolve(name), program);
-			}
-			requireThat(find(root, whole), "wholeParts").containsExactly(List.of(major, program));
+			write(root.resolve("stubs/rustup.cmd"), "stub");
+			Path dispatcher = write(root.resolve("tools/rustup.exe"), "native\0");
+			Files.createSymbolicLink(root.resolve("tools/cargo.exe"), dispatcher);
 
-			// The names that continue the stubbed name with letters, before it and after it
-			for (String name : List.of("carcat-fixture-go", "cat-fixture-gopher"))
-			{
-				Path folder = Files.createDirectories(root.resolve("continued-" + name));
-				Path dispatcher = write(folder.resolve("cat-fixture-go3"), "native\0");
-				Files.createSymbolicLink(folder.resolve(name), dispatcher);
-				requireThat(refusal(root, folder), "continued").contains(", which also runs as " + name + ".");
-			}
+			StubbedPrograms.find(root.resolve("stubs"), "claude", "claude", false, Platform.WINDOWS_X64,
+				Map.of("Path", root.resolve("tools").toString()));
+		}
+	}
+
+	/**
+	 * Verifies that a stub is accepted when its program, which is no link and no known dispatcher, also runs under a
+	 * second name, as {@code make} does as {@code gmake} and {@code ssh} as {@code slogin}. The program is denied, so
+	 * the session cannot run it by the second name either.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void acceptsSecondNameOfPlainProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs/make"), "stub");
+			write(root.resolve("stubs/ssh"), "stub");
+			Path make = write(root.resolve("tools/make"), "native\0");
+			Files.createSymbolicLink(root.resolve("tools/gmake"), make);
+			Path ssh = write(root.resolve("tools/ssh"), "native\0");
+			Files.createSymbolicLink(root.resolve("tools/slogin"), ssh);
+
+			requireThat(find(root, root.resolve("tools")), "programs").contains(make).contains(ssh);
+		}
+	}
+
+	/**
+	 * Verifies that a command name that holds a stub's name counts as the stubbed command, so a stub is accepted when
+	 * its program is a link to a program that only such names also run, as {@code awk} is beside {@code gawk} and
+	 * {@code nawk}.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void countsNameHoldingStubAsStubbed() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs/awk"), "stub");
+			Path target = write(root.resolve("tools/gawk"), "native\0");
+			Path link = Files.createSymbolicLink(root.resolve("tools/awk"), target);
+			Files.createSymbolicLink(root.resolve("tools/nawk"), target);
+
+			requireThat(find(root, root.resolve("tools")), "programs").contains(link).contains(target);
 		}
 	}
 

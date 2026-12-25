@@ -55,6 +55,12 @@ public final class StubbedPrograms
 	 */
 	private static final List<String> SHELLS = List.of("sh", "bash", "zsh", "env");
 	/**
+	 * The command names of the programs that are known to pick what they do from the name that they are run by, as
+	 * {@code rustup} runs as {@code cargo}. Other commands are links to such a program, so it is checked for them even
+	 * when a stub has the program's own name.
+	 */
+	private static final List<String> DISPATCHERS = List.of("rustup", "snap", "mise", "asdf", "busybox");
+	/**
 	 * The extensions, in lower case, of the files that Windows or a shell on Windows runs by a name without one.
 	 */
 	private static final List<String> WINDOWS_EXTENSIONS = List.of("", ".com", ".exe", ".bat", ".cmd", ".ps1");
@@ -122,12 +128,12 @@ public final class StubbedPrograms
 	 * {@code true}, the harness's own program, to which the scripts that start the harness lead.
 	 * <p>
 	 * Denying a program denies it to every command name that leads to it. The stubs are therefore refused if another
-	 * command name in the directories above leads to a program to deny, as with a dispatcher that picks what it does
-	 * from the name it is run by, whether a stub has the dispatcher's own name or the name of a link to it. A name is
-	 * not another one if it holds the name of a stub without the line above, less its version, as a whole part. Such a
-	 * part is bounded by the ends of the name, {@code -}, {@code _}, {@code .} or a version number: for a stub
-	 * {@code python3}, the names {@code python} and {@code x86_64-linux-gnu-python3.13} are not other ones, while for a
-	 * stub {@code go}, the name {@code cargo} is one.
+	 * command name in the directories above leads to a program to deny that was found as a symbolic link, or whose file
+	 * is a known dispatcher ({@code rustup}, {@code snap}, {@code mise}, {@code asdf} or {@code busybox}), which picks
+	 * what it does from the name it is run by, even when a stub has the dispatcher's own name. A name that contains the
+	 * name of a stub without the line above, less its version, counts as that stub's: for a stub {@code python3}, the
+	 * names {@code python} and {@code python3.13} are not other ones. Any other program is denied without this check, so
+	 * a second name of it, such as {@code slogin} for {@code ssh}, is denied with it.
 	 *
 	 * @param directory    the stub directory
 	 * @param harness      the command name of the harness that runs the session, such as {@code claude}
@@ -140,9 +146,9 @@ public final class StubbedPrograms
 	 * @return the files, each once, all of which exist and are outside {@code directory}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code harness} or {@code executable} are blank
-	 * @throws IOException              if the stub directory, a stub or a program cannot be read, if other command
-	 *                                  names run a program of a stub too, or if a stub without the line stands in for
-	 *                                  a file that a stub with it stands in for; the message names the stubs, the
+	 * @throws IOException              if the stub directory, a stub or a program cannot be read, if denying a program
+	 *                                  of a stub would break other commands, or if a stub without the line stands in
+	 *                                  for a file that a stub with it stands in for; the message names the stubs, the
 	 *                                  program and any such command names
 	 */
 	public static List<Path> find(Path directory, String harness, String executable, boolean runsCommands,
@@ -205,7 +211,7 @@ public final class StubbedPrograms
 	}
 
 	/**
-	 * Refuses the stubs if command names other than those of the stubs lead to one of the programs to deny.
+	 * Refuses the stubs if denying one of the programs would break other commands, as {@code find} describes.
 	 *
 	 * @param programs the files to deny, each with the name of the stub that it is found for
 	 * @param stubs    the command names of the stubs
@@ -215,7 +221,13 @@ public final class StubbedPrograms
 	{
 		Map<Path, Path> targets = new LinkedHashMap<>();
 		for (Path program : programs.keySet())
-			targets.putIfAbsent(program.toRealPath(), program);
+		{
+			Path target = program.toRealPath();
+			boolean isLink = Files.isSymbolicLink(program);
+			boolean isDispatcher = DISPATCHERS.contains(commandName(target.getFileName().toString()));
+			if (isLink || isDispatcher)
+				targets.putIfAbsent(target, program);
+		}
 		if (targets.isEmpty())
 			return;
 		Map<Path, Set<String>> others = otherCommands(targets.keySet(), stubs);
@@ -237,8 +249,8 @@ public final class StubbedPrograms
 	}
 
 	/**
-	 * Returns the command names, other than those of the stubs, that lead to programs. A name that holds a stub's name
-	 * without its version as a whole part counts as that stub's, as {@code find} describes.
+	 * Returns the command names, other than those of the stubs, that lead to programs. A name that contains a stub's
+	 * name without its version counts as that stub's.
 	 *
 	 * @param targets the real paths of the programs
 	 * @param stubs   the command names of the stubs
@@ -248,14 +260,13 @@ public final class StubbedPrograms
 	 */
 	private Map<Path, Set<String>> otherCommands(Set<Path> targets, Set<String> stubs) throws IOException
 	{
-		List<Pattern> stubbedCommands = new ArrayList<>();
+		List<String> stems = new ArrayList<>();
 		for (String stub : stubs)
 		{
 			String stem = VERSION_SUFFIX.matcher(stub).replaceFirst("");
 			if (stem.isEmpty())
 				stem = stub;
-			// A digit beside the stem starts or ends a version number
-			stubbedCommands.add(Pattern.compile("(?:^|[-_.\\d])" + Pattern.quote(stem) + "(?:[-_.\\d]|$)"));
+			stems.add(stem);
 		}
 		Map<Path, Set<String>> commands = new LinkedHashMap<>();
 		for (Path folder : folders)
@@ -265,7 +276,7 @@ public final class StubbedPrograms
 				for (Path entry : entries)
 				{
 					String name = commandName(entry.getFileName().toString());
-					if (stubbedCommands.stream().anyMatch(pattern -> pattern.matcher(name).find()))
+					if (stems.stream().anyMatch(name::contains))
 						continue;
 					Path file = entry;
 					if (Files.isSymbolicLink(entry))

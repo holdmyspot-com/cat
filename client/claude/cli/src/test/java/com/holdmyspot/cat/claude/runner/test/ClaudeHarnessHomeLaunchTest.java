@@ -287,7 +287,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		try (Launch launch = new Launch())
 		{
 			Path workspace = launch.root.resolve("workspace");
-			Files.writeString(Files.createDirectories(workspace.resolve("tools")).resolve("cat-fixture-tool"), "#!/bin/sh\n");
+			Files.writeString(Files.createDirectories(workspace.resolve("tools")).resolve("make"), "#!/bin/sh\n");
 			Files.writeString(workspace.resolve("notes.md"), "notes\n");
 			launch.stubDirectory = "tools";
 			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
@@ -303,7 +303,7 @@ public final class ClaudeHarnessHomeLaunchTest
 				requireThat(GitWorkTrees.status(project), "status").isEmpty();
 				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
 				requireThat(Files.exists(child.resolve("tools")), "stubsInChild").isFalse();
-				requireThat(Files.exists(project.resolveSibling("initial-project").resolve("tools/cat-fixture-tool")),
+				requireThat(Files.exists(project.resolveSibling("initial-project").resolve("tools/make")),
 					"stubsInInitialProject").isTrue();
 			}
 			requireThat(Files.readString(launch.pathLog), "path").startsWith(project.resolve("tools") + ":");
@@ -402,8 +402,8 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that a launch whose stub stands in for a program that another command name also runs is refused before
-	 * Claude Code starts.
+	 * Verifies that a launch whose stub stands in for a link to a program that another command name also runs is refused
+	 * before Claude Code starts.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -414,7 +414,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		{
 			Path workspace = launch.root.resolve("workspace");
 			Path tool = launch.addStubbedTool(workspace);
-			Files.createSymbolicLink(tool.resolveSibling("cat-fixture-other"), tool);
+			// The stubbed name is a link to a program that a second command name links to
+			Path shared = Files.move(tool, tool.resolveSibling("cat-fixture-shared"));
+			Files.createSymbolicLink(tool, shared);
+			Files.createSymbolicLink(tool.resolveSibling("cat-fixture-other"), shared);
 
 			try
 			{
