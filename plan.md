@@ -10295,7 +10295,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the new tests did not compile before the change (the loader, workspace, launch option and runner environment did not exist) and pass after it; no test reads rule text. They cover PATH first for each harness, a scenario without the field, a missing or non-directory value, a path that escapes the workspace, the unavailable-entry filter keeping the stub directory, and executability checked through the portable file mode so that they hold on Windows.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 4 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,common/rules,common/distribution -am verify` exits 0, and the same with `-pl claude/cli,codex/cli -am`.
-- **Status:** written and awaiting integration. A stub run by a live agent, the Codex PATH inheritance and execution on Windows and macOS are unverified.
+- **Status:** written and awaiting integration. A stub run by a live agent, the Codex PATH inheritance and execution on Windows and macOS are unverified. Extended 2026-12-25 (D284): the runners deny the trial the real programs of stubbed names, a marked stub keeps its program, and a trial whose denial would break other commands is refused; the full local gate passed at 570c8dfa5f. Unverified: the denial and a marked stub inside a live Claude or Codex sandbox.
 
 ### WI-374 — A scoped build includes the modules that it depends on (D283)
 
