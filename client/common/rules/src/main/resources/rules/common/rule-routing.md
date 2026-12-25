@@ -199,12 +199,12 @@ When applying a skill would cause you to ask for permission or confirmation, pau
 diverge from the user's intent, lazy load `../include/common/skill-interruption-reporting.md` before taking that action.
 <!-- eager: conversation-state -->
 
-When you are asked to run, or decide to run, trials, jobs or sessions on a file that another session wrote, such as test
-cases, data or a plan, lazy load `../include/common/agent-handoffs.md` before you inspect the project or start the first
-run. Before sending information to another agent, when you receive the path of an artifact that another agent wrote and
-that is too large to read in one tool output, before designing, updating, or executing a workflow that delivers data to
-another step, program, or model, or before defining the format of a structured input that a model reads or of a
-structured output that a model writes, lazy load `../include/common/agent-handoffs.md`.
+When you are asked to start, or decide to start, runs that take their input from a file that another session wrote for
+them, such as trials on a file of trial records, lazy load `../include/common/agent-handoffs.md` before you inspect the
+project or start the first run. Before sending information to another agent, when you receive the path of an artifact
+that another agent wrote and that is too large to read in one tool output, before designing, updating, or executing a
+workflow that delivers data to another step, program, or model, or before defining the format of a structured input that
+a model reads or of a structured output that a model writes, lazy load `../include/common/agent-handoffs.md`.
 <!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
