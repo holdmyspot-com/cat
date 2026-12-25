@@ -3843,9 +3843,10 @@ Each **cache entry** holds:
 - its altered texts and wording sensitivity check result (below);
 - its first-round disagreement count (step 3);
 - the assertion tuning trials that it was tuned on;
+- its `agreed` flag, which records whether its pair agreed with every assertion tuning trial that its tuning ended on;
 - the time a campaign last used it.
 
-An entry is keyed by the assertion's **tuning identity** and by its pair. The tuning identity is the assertion's requirement, evidence scope, boundary classes, the digests of its test cases' fixtures and a digest of the assertion text that the user wrote in `scenario.md`. It leaves out the tool and `judge_reason` that the evaluator setting's assertion identity covers. A user edit of the wording therefore changes the tuning identity and starts fresh: the entries and assertion tuning trials of the old identity are deleted (C3a below) and new assertion tuning trials are written (step 2).
+An entry is keyed by the assertion's **tuning identity** and by its pair. The tuning identity is the assertion's requirement, evidence scope, boundary classes, the digests of its test cases' fixtures and a digest of the assertion text that the user wrote in `scenario.md`. It leaves out the tool and `judge_reason` that the evaluator setting's assertion identity covers. An assertion with an unset evidence scope is treated like scope `actions` for the tuning identity. A user edit of the wording therefore changes the tuning identity and starts fresh: the entries and assertion tuning trials of the old identity are deleted (C3a below) and new assertion tuning trials are written (step 2).
 
 The text that the user wrote stays in `scenario.md`, and a tuned text never overwrites it. A harness reads its tuned text from its own evaluator setting, which holds it as the frozen assertion text (evaluator setting, below): a reused or newly tuned entry's text is written there, for the harness whose tier uses the entry. Each harness thus evaluates its own tuned wording of the assertion, the settled consequence that the evaluator selection paragraph above states. Two readers never read a tuned text: the xhigh-tier evaluator that certifies an assertion which no earlier tier passed evaluator selection on, and the example checks of the lint harness ([§6.3](#63-prompt-tests-and-test-cases), assertion examples). Both read the text that the user wrote in `scenario.md` (user ruling, 2026-12-08).
 
@@ -3874,6 +3875,7 @@ Delivery writes the cache with the scenario.
 - **When it runs.**
 	- On the assertion tuning trials, once for each entry, when the entry is tuned. The entry stores the result, and an entry whose check did not pass is never reused.
 	- On each set of trials of assertion certification, with the entry's altered texts, before step 6.
+	- Again after faulty evaluator-trials and their replacements (user ruling, 2026-12-08, option A). When step 6 has evaluated the whole set, at least one of its trials was replaced, and the cap on faulty evaluator-trials did not fail the attempt, the check runs on the set that the tier evaluated, with the same altered texts. Only the trials that the earlier check did not read are evaluated, and the earlier verdicts stand for the others.
 - **Cost.** At least 40 cheapest-tier sessions per altered text for the assertion tuning trials, and 59 per altered text for each set of trials of assertion certification.
 - **What is not added.** Evaluator selection adds no evaluator trials paired to differ in one property (the near misses that D256 removed) and no adversarial session.
 
