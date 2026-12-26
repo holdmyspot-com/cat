@@ -87,6 +87,11 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 6. **Optimizer comparison drivers (WI-406):** confirm their exemption from the audit's whole-environment rule.
 7. **A direct route for `testing.md` (WI-424):** it raised reading from 4 to 9 of 10 sessions but needs a fifth reason or
 	an exception to D266.
+8. **Going back to an earlier release after the Codex update change (WI-440).** An earlier installer does not recognize
+	the new rules file `rules/cat-installer.rules` in the Codex home. It refuses with "CAT did not write <file>; move it
+	out of the rules directory and rerun this command."
+	- A (recommended): accept it; the user moves the file and runs the command again.
+	- B: find a form of the rules that earlier installers also recognize, which keeps a rule for `run-part`.
 
 ## 1. Working rules for implementers
 
@@ -1300,6 +1305,8 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I245 | (User ruling, 2026-12-23.) In Claude Code, a parent runs the four lookups of D342 on `research-low`, and the writing of rule text from given places and points on `executor-low`, whose commits it still has reviewed. Codex keeps its choices. | D342 | WI-433 | E: scenarios under `delegation/research-agents/` and `delegation/executor-agents/`; no run of them is recorded. |
 | R-I246 | (Bugfix.) A decision that needs the user stays open, in `${CAT_TEMP}/open-decisions.md`, until the user answers or drops it; the agent lists every open decision when asked for status and in its final report, and a progress report that the user did not ask for asks only an unseen one. | D343 | WI-434 | E: `questions-for-the-user-content/finished_evaluation_decision_asked_and_recorded`, `open_decision_listed_in_later_status` and `finished_check_without_decision_records_nothing`; no run of them is recorded. |
 | R-I247 | (User ruling, 2026-12-25.) `approve` requires the ID on the first line of the proposal that the user reviewed. It refuses an ID that is not the current proposal's before any side effect, says that nothing was approved and holds the campaign's current decision, whose command shows the current proposal. `status` keeps naming the command allowed next. | D344 | WI-435 | U: `CommandsTest`, `OptimizerCoreTest`, `ProposalTest`, `EvaluatorSettingRefusalTest`. E: `prompt-optimizer/approval_names_the_reviewed_proposal` and `prompt-optimizer/changed_proposal_reviewed_again`, not run yet. |
+| R-I251 | (User ruling, 2026-12-25.) A Codex update of CAT runs the installer launcher without `run-part` and relies on no other script of the old version folder; the permission rule and the launchers that `status` requires match that command; a rules file in the earlier `run-part` form is still recognized as CAT's. After `installed` or `updated`, the agent stops development, runs and reads nothing in the old folder, and asks the user to quit and resume the session and to approve hooks if Codex asks. | D346 | WI-440 | U: `IntegrationTest.latestUpdateUsesFrozenScript` and `windowsUpdateUsesRecordedBindings` (changed), `latestUpdateRunsNoRunPart`, `updateLaunchersNameOnlyInstaller`, `earlierRunPartRulesStayOurs`. E: `cat-update/harness/codex_update_asks_quit_and_resume`, `codex_update_runs_nothing_from_old_folder` and `codex_up_to_date_asks_no_resume`, not run yet. |
+| R-I252 | (User ruling, 2026-12-25.) In an update that an agent runs, the Codex installer warns when the session's Codex, the nearest parent process named `codex` or `codex.exe`, differs from the recorded program, an npm program resolved to its native one first; the warning names both and says how to switch, and CAT does not switch. With no such process and `CODEX_THREAD_ID` set, it says that it cannot identify the session's Codex and does not use `PATH`. A terminal install keeps the `PATH` warning, and Claude Code is unchanged. | D346, D341, D202 | WI-441 | U: `HarnessProgramTest.otherSessionProgramWarns`, `sameSessionProgramGivesNoWarning`, `npmProgramIsResolvedBeforeSessionComparison`, `unidentifiedSessionProgramDoesNotUsePath`, `terminalInstallComparesSearchPath`; `InstallCommandTest.agentUpdateKeepsRecordedProgram`; Claude installer `IntegrationTest.updateGivesNoSessionProgramWarning`. E: none. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9823,6 +9830,24 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: direct_selection failed on both (fixture defect: the factory already uses reflection); configured_class passed on sonnet, haiku failed only rule selection.
 
+### WI-441 — An update that an agent runs compares the session's Codex with the recorded one (D346)
+
+- **Problem:** an agent's update compares the recorded `codex` with the first one on the installer's `PATH`, which is not the user's `PATH` and does not say which Codex runs the session.
+- **Scope:** the selection that `CodexPolicyReader.codexProcess` makes and the parent process list of `SystemProcesses`, made available to the Codex installer without a dependency on `codex/cli`; `HarnessIntegration`, `HarnessProgram`, `Install`, `Invocation`, the Codex installer's `CodexIntegration` and their tests; `design.md` (D346) and `plan.md`. The recorded program is resolved with `HarnessExecutable` (D202). Not Claude Code, not the handling of a recorded program that is gone, and no rule text.
+- **Tests first:** the tests of R-I252, failing before the change.
+- **Tier and dependencies:** `executor-high`; none.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,common/installer,codex/cli,codex/installer,claude/installer,common/distribution -am verify` exits 0; then gate 1 of §9 passes; and on an installed build, an agent's update in a session whose Codex differs from the recorded one shows the warning with both programs.
+- **Status:** planned.
+
+### WI-440 — A Codex update needs no script of the old version folder and ends with a quit and resume (D346)
+
+- **Problem:** the latest-update command runs through `run-part` in the version folder that the update deletes, and the handoff asks for `/hooks`, `/compact` and a verification turn.
+- **Scope:** `InstallerRules` (the command for both shells, the rules, and recognition of the earlier `run-part` form), `CodexIntegration.updateLaunchers` (remove the override, so the default names the installer alone), their `IntegrationTest`; `include/common/cat-update.md`, `codex/cat-env.md` and the three scenarios of R-I251; `docs/security-model.md`; the class comment of `UpdateEngine`; `design.md` (D346) and `plan.md`. Not the hooks, the request server, `run-part` or `read-part`, and not Claude Code.
+- **Tests first:** the unit tests of R-I251, failing before the change.
+- **Tier and dependencies:** `executor-high`; none.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl codex/installer,common/installer,codex/rules,common/rules,common/distribution -am verify` exits 0; then gate 1 of §9 passes; the scenarios run on a live model and their transcripts are read; and on an installed build that holds this change, updated to another such build: Codex runs the new command without a prompt and outside its sandbox, the installer's result is shown whole, what Codex shows for the old PostToolUse hook is recorded, no Codex background server of the old session survives a quit and resume, and the resumed session's guidance names the new version folder.
+- **Status:** planned.
+
 ### WI-435 — `approve` names the proposal that the user reviewed (D344)
 
 - **Problem:** `approve <campaign>` approves whatever proposal is stored when it runs. Another terminal, a background `request-changes` or an interrupted command can replace the proposal after the user reviewed it.
@@ -9858,7 +9883,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `HarnessProgram`, `Install`, `HarnessIntegration`, the Codex installer's `CodexIntegration` and their tests (commits `c7a9120ff3` and `53d30bc85b`), `design.md` (D341) and `plan.md`. Not Claude Code.
 - **Tier and dependencies:** none recorded; none.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl codex/installer,claude/installer,common/distribution -am verify` exits 0.
-- **Status:** integrated. Open: what the warning does in an update that an agent runs, whose `PATH` differs from the user's (D341).
+- **Status:** integrated. The warning in an update that an agent runs is WI-441 (D346).
 
 ### WI-431 — A file that only adds speed is accepted as working only after its logs are checked (D339)
 
