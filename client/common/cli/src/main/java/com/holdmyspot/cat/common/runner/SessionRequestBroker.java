@@ -2350,28 +2350,65 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	public void endUnanswered() throws IOException
 	{
+		for (Path directory : responseDirectories())
+			failIfUnanswered(directory, ENDED);
+	}
+
+	/**
+	 * Answers as failed each request that an ended request server of the session took and did not answer, saying that
+	 * the server ended and to launch again, and removes each archive that it took and did not remove, which a scan would
+	 * take again once the requester removes the response directory. Call it before the first {@link #scan()}, while no
+	 * other broker serves the session's requests.
+	 *
+	 * @throws IOException if the responses cannot be listed, an archive cannot be removed or a response cannot be
+	 *                     published
+	 */
+	void endRequestsOfEndedServer() throws IOException
+	{
+		for (Path directory : responseDirectories())
+		{
+			// Removed before the response is published, which lets the requester remove the response directory
+			site.taken(site.requests().resolve(directory.getFileName() + RequestArchive.EXTENSION));
+			failIfUnanswered(directory, SessionRequestForwarder.SERVER_ENDED + " Launch again.");
+		}
+	}
+
+	/**
+	 * Returns the response directories of the requests that were taken.
+	 *
+	 * @return the directories, in the order of their names
+	 * @throws IOException if the responses cannot be listed
+	 */
+	private List<Path> responseDirectories() throws IOException
+	{
 		Path responses = site.responses();
 		if (!Files.isDirectory(responses, LinkOption.NOFOLLOW_LINKS))
-			return;
-		List<Path> directories;
+			return List.of();
 		try (Stream<Path> entries = Files.list(responses))
 		{
-			directories = entries.filter(entry -> Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)).sorted().
-				toList();
+			return entries.filter(entry -> Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)).sorted().toList();
 		}
-		for (Path directory : directories)
-		{
-			if (Files.exists(directory.resolve("response.json"), LinkOption.NOFOLLOW_LINKS))
-				continue;
-			String id = directory.getFileName().toString();
-			if (id.startsWith(WorktreeRequest.PREFIX) || id.startsWith(DiscardRequest.PREFIX) ||
-				id.startsWith(RetainedTrialRequest.PREFIX) ||
-				id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX) ||
-				id.startsWith(SandboxStatusRequest.PREFIX))
-				WorktreeResponse.failed(ENDED).write(json, id, directory);
-			else
-				respond(id, "", "failed", ENDED, "", directory);
-		}
+	}
+
+	/**
+	 * Answers a taken request as failed, unless its response directory holds a response.
+	 *
+	 * @param directory the request's response directory
+	 * @param reason    why the request failed
+	 * @throws IOException if the response cannot be published
+	 */
+	private void failIfUnanswered(Path directory, String reason) throws IOException
+	{
+		if (Files.exists(directory.resolve("response.json"), LinkOption.NOFOLLOW_LINKS))
+			return;
+		String id = directory.getFileName().toString();
+		if (id.startsWith(WorktreeRequest.PREFIX) || id.startsWith(DiscardRequest.PREFIX) ||
+			id.startsWith(RetainedTrialRequest.PREFIX) ||
+			id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX) ||
+			id.startsWith(SandboxStatusRequest.PREFIX))
+			WorktreeResponse.failed(reason).write(json, id, directory);
+		else
+			respond(id, "", "failed", reason, "", directory);
 	}
 
 	/**

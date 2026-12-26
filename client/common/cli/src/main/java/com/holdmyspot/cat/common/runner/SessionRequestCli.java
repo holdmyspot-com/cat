@@ -26,7 +26,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import tools.jackson.core.JacksonException;
@@ -55,8 +54,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * <p>
  * Inside a nested session, the command writes its requests for the nested session's runner, which chooses the source
  * home of the requested session, so a request that names {@code --home} is refused with status 2 before it is written.
- * Outside a nested session, a harness session's command writes them for the session's {@link RequestServer}, and is
- * refused when no request server serves the session.
+ * Outside a nested session, a harness session's command writes them for the session's {@link RequestServer}, and a new
+ * request is refused when no request server serves the session. Waiting again for a request with {@code --await} needs
+ * no server for a response that one published before it ended.
  */
 public final class SessionRequestCli
 {
@@ -73,6 +73,14 @@ public final class SessionRequestCli
 	 * The option of a runner launcher that lets the sessions that the started session requests request sessions in turn.
 	 */
 	private static final String REQUEST_DEPTH_OPTION = "--request-depth";
+	/**
+	 * The option that waits again for an existing request.
+	 */
+	private static final String AWAIT_OPTION = "--await";
+	/**
+	 * The options that take no value.
+	 */
+	private static final Set<String> FLAG_OPTIONS = Set.of("--session-transcripts", "--install-cat");
 
 	/**
 	 * Runs the request launcher using the directories supplied by the owning runner, or outside a nested session, those
@@ -273,8 +281,9 @@ public final class SessionRequestCli
 	/**
 	 * Writes a request of a harness session's command outside a nested session for the session's request server, as
 	 * {@link #execute(String[], Path, Path, RequestLimits, SessionRequestAccess.Shell, Clock, Pause, PrintWriter)}
-	 * does for a nested session's runner. A request that no request server serves is refused before it changes anything,
-	 * naming the command that starts the server.
+	 * does for a nested session's runner. A new request that no request server serves is refused before it changes
+	 * anything, naming the command that starts the server. {@code --await} needs no request server for a response that
+	 * one published before it ended, and fails when there is none.
 	 *
 	 * @param args   submission options or await options
 	 * @param plugin the folder of the plugin that holds the command
@@ -285,7 +294,7 @@ public final class SessionRequestCli
 	 * @param output receives response paths or timeout instructions
 	 * @param errors receives the reason when no request server serves the session
 	 * @return the status that {@code execute} returns, or {@value HarnessRunnerOptions#REFUSED_LAUNCH_STATUS} if no
-	 *   request server serves the session
+	 *   request server serves the session of a new request
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if options are incomplete, unknown, repeated, or invalid
 	 * @throws IOException              if no harness session runs the command, request I/O fails, or the request server
@@ -306,17 +315,35 @@ public final class SessionRequestCli
 				throw new IOException("Session requests are unavailable; start the runner with --session-requests " +
 					"<count>, or run this command in a harness session");
 			}
-			Optional<Path> requests = RequestServer.servedRequests(tools);
-			if (requests.isEmpty())
+			SessionDirectory session = tools.sessionDirectory().get();
+			// The response that --await names may be published already, by a request server that has ended since
+			if (!awaits(args) && !RequestServer.serves(session, tools))
 			{
 				errors.println(RequestServer.missingServer(plugin, installed));
 				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 			}
-			SessionDirectory session = tools.sessionDirectory().get();
-			return execute(args, requests.get(), RequestArchive.NULL_DEVICE, RequestLimits.UNBOUNDED,
+			return execute(args, RequestServer.requests(session), RequestArchive.NULL_DEVICE, RequestLimits.UNBOUNDED,
 				() -> RequestServer.serves(session, tools), clock, pause, output,
 				"\"" + plugin.resolve(PluginDirectory.BIN).resolve("request-session") + "\"");
 		}
+	}
+
+	/**
+	 * Indicates whether a command waits again for an existing request.
+	 *
+	 * @param args the command's options
+	 * @return {@code true} if {@code --await} is one of the options, rather than the value of one
+	 */
+	private static boolean awaits(String[] args)
+	{
+		for (int index = 0; index < args.length; ++index)
+		{
+			if (args[index].equals(AWAIT_OPTION))
+				return true;
+			if (!FLAG_OPTIONS.contains(args[index]))
+				index += 1;
+		}
+		return false;
 	}
 
 	/**
@@ -470,7 +497,7 @@ public final class SessionRequestCli
 		throws IOException
 	{
 		requireThat(args, "args").isNotNull();
-		requireThat(requests, "requests").isDirectory();
+		requireThat(requests, "requests").isNotNull();
 		requireThat(nullDevice, "nullDevice").isNotNull();
 		requireThat(limits, "limits").isNotNull();
 		requireThat(clock, "clock").isNotNull();
@@ -487,7 +514,7 @@ public final class SessionRequestCli
 		for (int index = 0; index < args.length; ++index)
 		{
 			String option = args[index];
-			if (option.equals("--session-transcripts") || option.equals("--install-cat"))
+			if (FLAG_OPTIONS.contains(option))
 			{
 				request.put(option.substring(2).replace('-', '_'), true);
 				continue;
@@ -508,7 +535,7 @@ public final class SessionRequestCli
 				throw new InvalidArgumentsException("Repeated option: " + option);
 			switch (option)
 			{
-				case "--await" -> id = value;
+				case AWAIT_OPTION -> id = value;
 				case "--wait" ->
 				{
 					long seconds = HarnessRunnerOptions.parseLong(option, value);
@@ -556,6 +583,9 @@ public final class SessionRequestCli
 				default -> throw new InvalidArgumentsException("Unsupported option: " + option);
 			}
 		}
+		// Only a wait for an existing request may find that no request server ever created the directory
+		if (id.isEmpty())
+			requireThat(requests, "requests").isDirectory();
 		if (conversation != null)
 		{
 			if (!id.isEmpty() || scalars.contains("--wait") || !request.path("prompts").isEmpty())
@@ -593,7 +623,7 @@ public final class SessionRequestCli
 		}
 		else
 		{
-			if (!Set.of("--await", "--wait").containsAll(scalars) || !request.path("prompts").isEmpty() ||
+			if (!Set.of(AWAIT_OPTION, "--wait").containsAll(scalars) || !request.path("prompts").isEmpty() ||
 				!request.path("plugins").isEmpty() || request.has("session_transcripts") || request.has("install_cat") ||
 				request.has(RequestArchive.EXTRA_PERMISSIONS))
 				throw new InvalidArgumentsException("--await accepts only --wait");
@@ -634,7 +664,7 @@ public final class SessionRequestCli
 			if (!clock.instant().isBefore(deadline))
 			{
 				output.println("id=" + id);
-				output.println(launcher + " --await " + id);
+				output.println(launcher + " " + AWAIT_OPTION + " " + id);
 				if (!readFailure.isEmpty())
 					output.println("unreadable=" + response + ": " + readFailure);
 				return 3;

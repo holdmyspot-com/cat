@@ -782,7 +782,8 @@ public final class RequestServer
 	}
 
 	/**
-	 * Serves the session that runs the server until the session's harness process ends.
+	 * Serves the session that runs the server until the session's harness process ends. Before it serves a request, it
+	 * answers as failed each request that an ended request server of the session took and did not answer.
 	 *
 	 * @param args   the program's arguments, of which it takes none
 	 * @param host   what the plugin that holds the server gives it
@@ -1035,6 +1036,8 @@ public final class RequestServer
 	{
 		try (SessionRequestBroker broker = new SessionRequestBroker(site))
 		{
+			// This server holds the session's lock, so the server that took an unanswered request has ended
+			broker.endRequestsOfEndedServer();
 			errors.println("The request server serves this " + productName(host.harness()) +
 				" session's launches until the session ends.");
 			while (host.processes().isAlive(session.harness()))

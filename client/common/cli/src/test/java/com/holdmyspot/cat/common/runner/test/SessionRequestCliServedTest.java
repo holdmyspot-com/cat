@@ -4,14 +4,14 @@ import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.common.AbstractToolScope;
+import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.InstalledCopies;
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.test.SessionRecords;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
-import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.SessionRequestCli;
@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.AccessDeniedException;
@@ -30,6 +31,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.testng.annotations.Test;
 
@@ -182,7 +185,9 @@ public final class SessionRequestCliServedTest
 	}
 
 	/**
-	 * Verifies that a response that the request server published before it ended is accepted.
+	 * Verifies that a response that the request server publishes just before it ends is accepted. The server publishes it
+	 * and ends when the command, having waited once, next checks that a server serves the session, so a command that
+	 * looked for the response before that check would report the server as ended without having seen the response.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -198,26 +203,96 @@ public final class SessionRequestCliServedTest
 			Path session = Files.createDirectories(sessionDirectory(project));
 			Path requests = Files.createDirectory(session.resolve(RequestServer.REQUESTS));
 			Path responses = Files.createDirectory(session.resolve("responses"));
+			AtomicBoolean waited = new AtomicBoolean();
 			int status;
 			try (FileChannel channel = FileChannel.open(session.resolve(RequestServer.LOCK_FILE),
 				StandardOpenOption.CREATE, StandardOpenOption.WRITE);
 				FileLock server = channel.lock())
 			{
-				status = SessionRequestCli.executeServed(submission(project, prompt), plugin, () -> List.of(plugin),
-					scopes(project), new ManualClock(Instant.EPOCH), () ->
+				RequestServer.SessionScope scopes = scopes(project, () ->
+				{
+					if (!waited.compareAndSet(true, false))
+						return;
+					try (Stream<Path> files = Files.list(requests))
 					{
-						String id;
-						try (Stream<Path> files = Files.list(requests))
-						{
-							id = files.findFirst().orElseThrow().getFileName().toString().replace(".tar", "");
-						}
+						String id = files.findFirst().orElseThrow().getFileName().toString().replace(".tar", "");
 						Path response = Files.createDirectory(responses.resolve(id));
 						Files.writeString(response.resolve("response.json"), "{\"status\":\"completed\"}");
 						server.release();
-					}, new PrintWriter(new StringWriter(), true), new PrintWriter(new StringWriter(), true));
+					}
+					catch (IOException e)
+					{
+						throw new UncheckedIOException(e);
+					}
+				});
+				status = SessionRequestCli.executeServed(submission(project, prompt), plugin, () -> List.of(plugin),
+					scopes, new ManualClock(Instant.EPOCH), () -> waited.set(true),
+					new PrintWriter(new StringWriter(), true), new PrintWriter(new StringWriter(), true));
 			}
 
 			requireThat(status, "status").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Verifies that {@code --await} returns a response that the request server published before it ended, although no
+	 * request server serves the session.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void awaitReadsResponseWithoutServer() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup);
+			Path plugin = Files.createDirectory(project.resolveSibling("plugin"));
+			String id = UUID.randomUUID().toString();
+			Path response = Files.createDirectories(sessionDirectory(project).resolve("responses").resolve(id)).
+				resolve("response.json");
+			Files.writeString(response, "{\"status\":\"completed\"}");
+			StringWriter output = new StringWriter();
+
+			int status = SessionRequestCli.executeServed(new String[]{"--await", id}, plugin, () -> List.of(plugin),
+				scopes(project), new ManualClock(Instant.EPOCH), () ->
+				{
+					throw new AssertionError("Nothing waits");
+				}, new PrintWriter(output, true), new PrintWriter(new StringWriter(), true));
+
+			requireThat(status, "status").isEqualTo(0);
+			requireThat(output.toString().strip(), "output").isEqualTo(response.toString());
+		}
+	}
+
+	/**
+	 * Verifies that {@code --await} of a request that has no response, when no request server serves the session, fails
+	 * with status 1, saying that the server ended and to launch again.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void awaitFailsWithoutServerOrResponse() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup);
+			Path plugin = Files.createDirectory(project.resolveSibling("plugin"));
+			String id = UUID.randomUUID().toString();
+			StringWriter errors = new StringWriter();
+			PrintWriter errorWriter = new PrintWriter(errors, true);
+
+			int status = HarnessRunnerOptions.reportingFailures(() -> SessionRequestCli.executeServed(
+				new String[]{"--wait", "60", "--await", id}, plugin, () -> List.of(plugin), scopes(project),
+				new ManualClock(Instant.EPOCH), () ->
+				{
+					throw new AssertionError("Nothing waits");
+				}, new PrintWriter(new StringWriter(), true), errorWriter), errorWriter);
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.FAILED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").
+				contains("The request server ended while this request was waiting").contains("launch again");
 		}
 	}
 
@@ -418,13 +493,55 @@ public final class SessionRequestCliServedTest
 	 */
 	private static RequestServer.SessionScope scopes(Path project)
 	{
+		return scopes(project, () ->
+		{
+		});
+	}
+
+	/**
+	 * Returns how the command opens the tool scope of the session that runs it.
+	 *
+	 * @param project       the session's project
+	 * @param atServerCheck runs each time the command checks that a request server serves the session, before the check
+	 * @return the scopes
+	 */
+	private static RequestServer.SessionScope scopes(Path project, Runnable atServerCheck)
+	{
 		Path home = project.resolveSibling("home");
 		Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID, "HOME", home.toString(),
 			"USERPROFILE", home.toString());
 		return () ->
 		{
 			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
-			return ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING);
+			return new ObservedToolScope(environment, atServerCheck);
 		};
+	}
+
+	/**
+	 * The tool scope of the session, which runs an action each time the command asks for the coordinator of the session's
+	 * file locks, which it does to check that a request server holds the server's lock.
+	 */
+	private static final class ObservedToolScope extends AbstractToolScope
+	{
+		private final Runnable atServerCheck;
+
+		/**
+		 * Creates an open tool scope.
+		 *
+		 * @param environment   the command's environment
+		 * @param atServerCheck the action
+		 */
+		private ObservedToolScope(Map<String, String> environment, Runnable atServerCheck)
+		{
+			super(new TestJvmScope(), environment, List.of(HARNESS_A), GitProjects.IGNORING);
+			this.atServerCheck = atServerCheck;
+		}
+
+		@Override
+		public FileLocks fileLocks()
+		{
+			atServerCheck.run();
+			return super.fileLocks();
+		}
 	}
 }

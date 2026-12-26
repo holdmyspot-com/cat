@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.test.SessionRecords;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
+import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
@@ -36,6 +37,7 @@ import com.holdmyspot.cat.common.runner.SandboxCheckClient;
 import com.holdmyspot.cat.common.runner.SandboxStatusCli;
 import com.holdmyspot.cat.common.runner.SandboxStatusClient;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
+import com.holdmyspot.cat.common.runner.SessionRequestCli;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.WorktreeRequest;
 import com.holdmyspot.cat.common.runner.WorktreeRequestClient;
@@ -2201,6 +2203,52 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that a server answers as failed a request that an ended server of the session took and did not answer, so
+	 * that a command that waits for it again ends, and removes the archives that the ended server left, which a later
+	 * scan would take again. A response that the ended server published stays as it was.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void answersRequestsOfEndedServer() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path session = fixture.sessionDirectory();
+			Path requests = Files.createDirectories(session.resolve(RequestServer.REQUESTS));
+			Path responses = Files.createDirectories(session.resolve("responses"));
+			String unanswered = UUID.randomUUID().toString();
+			Path unansweredDirectory = Files.createDirectory(responses.resolve(unanswered));
+			Path unansweredArchive = Files.writeString(requests.resolve(unanswered + ".tar"), "archive bytes");
+			String answered = UUID.randomUUID().toString();
+			Path published = Files.writeString(Files.createDirectory(responses.resolve(answered)).
+				resolve("response.json"), "{\"status\":\"completed\"}");
+			Path answeredArchive = Files.writeString(requests.resolve(answered + ".tar"), "archive bytes");
+			try (Fixture.Running server = fixture.start())
+			{
+				server.awaitServing();
+				ManualClock time = new ManualClock(Instant.EPOCH);
+
+				int status = SessionRequestCli.executeServed(new String[]{"--await", unanswered}, fixture.plugin,
+					() -> fixture.installed, fixture.scopes(), time, () -> time.advance(Duration.ofSeconds(300)),
+					new PrintWriter(new StringWriter(), true), new PrintWriter(new StringWriter(), true));
+
+				requireThat(status, "status").isEqualTo(1);
+				JsonNode response = fixture.json.readTree(unansweredDirectory.resolve("response.json").toFile());
+				requireThat(response.path("status").asString(), "status").isEqualTo("failed");
+				requireThat(response.path("reason").asString(), "reason").contains("The request server ended").
+					contains("Launch again");
+				requireThat(Files.exists(unansweredArchive), "unansweredArchiveExists").isFalse();
+				requireThat(Files.exists(answeredArchive), "answeredArchiveExists").isFalse();
+				requireThat(Files.readString(published), "published").isEqualTo("{\"status\":\"completed\"}");
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server tells a prompt optimizer whether its session has a sandbox in effect: no refusal for a
 	 * sandboxed session, the harness's message for a session without one, and the harness's report for a session whose
 	 * sandbox failed to start; it leaves nothing in the session's responses.
@@ -3892,6 +3940,24 @@ public final class RequestServerTest
 					Thread.yield();
 				}
 				return json.readTree(Files.readString(response));
+			}
+
+			/**
+			 * Waits until the server says that it serves the session, which it says once it holds the server's lock.
+			 *
+			 * @throws AssertionError if the server ends or does not say so in time
+			 */
+			private void awaitServing()
+			{
+				long deadline = System.nanoTime() + WAIT.toNanos();
+				while (!errors.toString().contains("until the session ends"))
+				{
+					if (exit.isDone())
+						throw new AssertionError("The server ended: " + result(exit) + ". " + errors);
+					if (System.nanoTime() > deadline)
+						throw new AssertionError("The server did not serve within " + WAIT + ". " + errors);
+					Thread.yield();
+				}
 			}
 
 			/**

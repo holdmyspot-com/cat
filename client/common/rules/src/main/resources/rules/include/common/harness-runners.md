@@ -150,7 +150,9 @@ receipt, and with `--session-transcripts` its `session_transcripts` field names 
 transcripts; you may read those files although they lie under the results folder. If the wait ends first, the launcher
 prints `id=<id>`; run the launcher again by its absolute path with only `--await <id>` to keep waiting. It exits with
 `0` when the session completed, `2` when this nested session's runner refused the request, `3` when the wait ended
-first, and `1` otherwise.
+first, and `1` otherwise. Outside a nested session, `--await` also works after the request server has ended: it prints
+the path of a response that the server published. When the launcher's error or that response's `reason` says that the
+request server ended, start the request server as below and launch again.
 
 With either launcher, `--install-cat` also installs CAT in the requested session, and each `--plugin` installs that
 plugin directory. A prompt file must not be a symbolic link, and a plugin must contain none. A runner keeps a symbolic

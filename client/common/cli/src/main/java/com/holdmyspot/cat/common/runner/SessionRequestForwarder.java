@@ -58,7 +58,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * further denied reads, the workspace files, the read-only evidence, the tool-output token limit and the instruction
  * files. The files and directories that it names travel inside the request, so each must be one that the session's
  * sandbox lets it read. A wait for the session's request server ends with a failure once that server ends without
- * having published the response, because no server answers the request after that.
+ * having published the response, because no server runs the request after that.
  */
 public final class SessionRequestForwarder
 {
@@ -84,6 +84,10 @@ public final class SessionRequestForwarder
 	 * waiting process holds that lock itself, so closing the channel that asked releases no lock of the process.
 	 */
 	private static final FileLocks SERVER_CHECKS = new FileLocks();
+	/**
+	 * How the failure of a request whose request server ended before answering it begins.
+	 */
+	static final String SERVER_ENDED = "The request server ended while this request was waiting for its response.";
 
 	/**
 	 * The runner that serves a launch's request.
@@ -1428,8 +1432,8 @@ public final class SessionRequestForwarder
 	static IOException serverEnded(Path requests, String id) throws IOException
 	{
 		Files.deleteIfExists(requests.toAbsolutePath().resolve(id + RequestArchive.EXTENSION));
-		return new IOException("The request server ended while this request was waiting for its response. Start it " +
-			"again in the background, as a command of its own, then launch again.");
+		return new IOException(SERVER_ENDED + " Start it again in the background, as a command of its own, then " +
+			"launch again.");
 	}
 
 	/**
