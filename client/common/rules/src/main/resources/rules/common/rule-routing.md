@@ -35,6 +35,10 @@ agents: ["main", "subagents"]
 	the rule.
 - Route the taking in of another agent's work to the acceptance guidance as soon as a request or a message reports that
 	work, because an agent that regards taking it in as a Git action reads no index that leads to the guidance.
+- Route a patch to another project's code to the external-workaround rule before the patch is written, and the adoption
+	of rules from another source to the design rules before a candidate is opened, because an agent takes the first for
+	ordinary editing, and passes over the second inside the longer trigger for changes and briefs a reviewer without the
+	method.
 
 ## Guidance
 
@@ -163,13 +167,18 @@ can miss, such as a sample size, a trial count, an audit count, a tolerance, a d
 lazy load `../include/common/evidence-size.md`.
 <!-- eager: conversation-state -->
 
+When a request asks you to adopt, copy, port, or bring over rules, guidelines, or prompt text from another project or an
+external source, lazy load `../include/common/backward-design.md`, then `../include/common/design-quality.md`, then
+`../include/common/write-clearly/change-claims.md` as your first tool calls, before you open a candidate file or launch
+an agent, and state in the brief of each agent that you direct to evaluate candidates what those rules require of each
+one.
+<!-- eager: backward-design -->
+
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
-user only asks whether to adopt it; when you receive an instruction to adopt, copy, or port such guidance, before you
-evaluate the candidates; and before directing or briefing another agent to evaluate them, lazy load
-`../include/common/backward-design.md`, then `../include/common/design-quality.md`, then
-`../include/common/write-clearly/change-claims.md`. A local rename, formatting edit, or other mechanical change that
-preserves the existing design does not need them.
+user only asks whether to adopt it, lazy load `../include/common/backward-design.md`, then
+`../include/common/design-quality.md`, then `../include/common/write-clearly/change-claims.md`. A local rename,
+formatting edit, or other mechanical change that preserves the existing design does not need them.
 <!-- eager: backward-design -->
 
 When a model evaluator is one of the tools available for a check, lazy load `../include/common/prompt-vs-cli.md` before
@@ -232,6 +241,11 @@ a model reads or of a structured output that a model writes, lazy load `../inclu
 When a request or a message tells you that an agent other than you, such as a subagent or an agent that the user
 started, has finished work that you are to take in or continue from, or gives you its report, patch, commits or branch,
 lazy load `../include/common/delegation/acceptance.md` before you open that report or run any command on that work.
+<!-- eager: conversation-state -->
+
+Before you change another project's code that this project keeps a copy of, such as a vendored dependency, to fix or
+work around its behavior, or update a dependency or upstream base that a local patch changes, lazy load
+`../include/common/external-workarounds.md`.
 <!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
