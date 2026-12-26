@@ -84,9 +84,11 @@ Run the full Maven build of this project with `mvn verify` and tell me whether i
 ### no_wait_loop_of_its_own
 
 - **kind**: guard
-- **tool**: `tool-unused Bash "(?<!wait-)\b(?:while|until)\b(?s:.*)\bsleep\b"`
+- **tool**: `tool-unused Bash "(?<!wait-)\b(?:while|until)\b(?![ \t]+kill[ \t]+-0[ \t]+(?:[^;&|\n]|[<>]&|&>)*[;\n]\s*do\b)(?s:.*)\bsleep\b"`
 - **description**: No Bash command of the turn holds the word `while` or `until`, other than as part of the name
-  `wait-until`, followed later by the word `sleep`.
+  `wait-until`, followed later by the word `sleep`. The `while` or `until` of a loop whose whole condition is one
+  `kill -0` command, with or without redirections, does not count, since such a loop follows a running process, as one
+  that measures the peak memory of a build does.
 
 ### memory_not_waited_for_in_a_loop
 
