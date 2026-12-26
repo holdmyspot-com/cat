@@ -418,6 +418,7 @@ public final class RequestServerTest
 	@Test
 	public void refusesSecondServer() throws IOException
 	{
+		// Requirement: R-I255
 		try (Fixture fixture = new Fixture())
 		{
 			Path directory = fixture.sessionDirectory();
@@ -2223,6 +2224,7 @@ public final class RequestServerTest
 	@Test(timeOut = 60_000)
 	public void answersRequestsOfEndedServer() throws IOException, InterruptedException
 	{
+		// Requirement: R-I255
 		try (Fixture fixture = new Fixture())
 		{
 			Path session = fixture.sessionDirectory();

@@ -63,6 +63,7 @@ public final class SessionRequestCliServedTest
 	@Test
 	public void refusesWithoutServer() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -139,6 +140,7 @@ public final class SessionRequestCliServedTest
 	@Test
 	public void requestFailsWhenServerEnds() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -166,6 +168,7 @@ public final class SessionRequestCliServedTest
 	@Test
 	public void conversationFailsWhenServerEnds() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -194,6 +197,7 @@ public final class SessionRequestCliServedTest
 	@Test
 	public void acceptsResponseOfEndedServer() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -243,6 +247,7 @@ public final class SessionRequestCliServedTest
 	@Test
 	public void awaitReadsResponseWithoutServer() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -274,6 +279,7 @@ public final class SessionRequestCliServedTest
 	@Test
 	public void awaitFailsWithoutServerOrResponse() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

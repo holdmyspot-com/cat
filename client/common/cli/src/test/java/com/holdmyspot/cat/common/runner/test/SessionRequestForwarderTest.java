@@ -1818,6 +1818,7 @@ public final class SessionRequestForwarderTest
 	@Test
 	public void launchFailsWhenServerEnds() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1859,6 +1860,7 @@ public final class SessionRequestForwarderTest
 	@Test
 	public void acceptsResponseOfEndedServer() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1917,6 +1919,7 @@ public final class SessionRequestForwarderTest
 	@Test
 	public void keepsPartialResultsOfEndedServer() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1952,6 +1955,7 @@ public final class SessionRequestForwarderTest
 	@Test
 	public void keepsTurnsOfEndedServer() throws IOException
 	{
+		// Requirement: R-I255
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

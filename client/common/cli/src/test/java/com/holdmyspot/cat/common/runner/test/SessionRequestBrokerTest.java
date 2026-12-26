@@ -3106,6 +3106,7 @@ public final class SessionRequestBrokerTest
 	@Test(timeOut = 30_000)
 	public void resumedSessionEndsUnansweredRequests() throws IOException
 	{
+		// Requirement: R-I255
 		try (Fixture fixture = new Fixture())
 		{
 			Path unanswered = Files.createDirectories(fixture.responses.resolve("a1"));
