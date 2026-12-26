@@ -236,6 +236,26 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that the hidden-member routes state their condition by visibility: the Java rule matches a member that
+	 * access or module rules keep from the code, and the area indexes match an override of access control only when it
+	 * reaches a non-public member.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void hiddenMemberRoutedByVisibility() throws IOException
+	{
+		requireThat(bundled(JAVA_ROUTING), JAVA_ROUTING).
+			contains("that needs a member that Java's access or module rules keep from it, such as a private method " +
+				"that a test checks, or that obtains a class or member by name");
+		for (String index : List.of(CODE_ROUTING, "rules/include/common/rule-routing/tests.md"))
+		{
+			requireThat(bundled(index), index).
+				contains("or overrides access control to reach a non-public member, lazy load `../reflection.md`");
+		}
+	}
+
+	/**
 	 * Verifies that a test that checks the content of a resource owned by another named Java module reads it by path
 	 * instead of through a resource lookup that the module's encapsulation hides, and that the Java routing index loads
 	 * the rule for such a lookup.

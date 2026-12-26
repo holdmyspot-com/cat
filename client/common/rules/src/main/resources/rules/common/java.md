@@ -20,9 +20,9 @@ paths:
 
 ## Guidance
 
-When writing or reviewing Java code, including a test, that needs a private or package-private member of another class
-or package, such as a private method that a test checks, or that obtains a class or member by name, invokes or reads a
-member through `java.lang.reflect` or a `MethodHandles` lookup, calls `setAccessible` or `trySetAccessible`, or opens a
+When writing or reviewing Java code, including a test, that needs a member that Java's access or module rules keep from
+it, such as a private method that a test checks, or that obtains a class or member by name, invokes or reads a member
+through `java.lang.reflect` or a `MethodHandles` lookup, calls `setAccessible` or `trySetAccessible`, or opens a
 package for reflection within the project, lazy load `../include/common/reflection.md`, then
 `../include/java/reflection.md` in that order, before you choose how to reach the member. Reading only the first does
 not complete this route.
