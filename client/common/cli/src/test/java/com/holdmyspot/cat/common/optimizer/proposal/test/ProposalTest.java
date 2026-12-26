@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.PluginInfo;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
@@ -3339,6 +3340,73 @@ public final class ProposalTest
 		requireThat(derived.contract().findTest("safety").orElseThrow().workspaceFiles(), "safety").isEmpty();
 		requireThat(render(derived), "rendered").contains("  - `notes/{{tone}}.md`, copied from `" +
 			notes.source() + "`\n").doesNotContain(content);
+	}
+
+	/**
+	 * Verifies that the stored contract states that a recorded workspace file is not executable only when the draft
+	 * removed its execute bit, so that a file without the statement keeps the identity that it had before contracts
+	 * could make it. A file system without POSIX permissions records no execute bits.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if the proposal is rejected
+	 */
+	@Test
+	public void statesRemovedExecuteBits() throws IOException, InvalidProposalException
+	{
+		Path project = recordedProject("""
+			# Formatting
+
+			## Variables
+
+			- **tone**: The tone of the summary.
+
+			## Scenario
+
+			Summarize the notes in {{tone}} style.
+
+			## Assertions
+
+			### keeps_tone
+
+			- **kind**: effect
+			- **description**: The summary keeps the {{tone}} tone.
+			""");
+		Path workspace = Path.of(".cat/tests/CLAUDE/formatting/workspace");
+		Files.createDirectories(project.resolve(workspace));
+		for (String name : List.of("cleared.sh", "kept.sh", "notes.sh"))
+			Files.writeString(project.resolve(workspace).resolve(name), "#!/bin/sh\n", UTF_8);
+		for (String name : List.of("cleared.sh", "kept.sh"))
+			PortableFiles.makeExecutable(project.resolve(workspace).resolve(name));
+		RegressionScenarios scenarios = RegressionScenarios.read(json, project, project);
+		String output = changedDerivation(proposal -> ((ObjectNode) proposal.get("tests").get(0)).
+			putArray("regression_scenarios").add(".cat/tests/CLAUDE/formatting/scenario.md"));
+		ContractAuthorProtocol author = contractAuthor(scenarios);
+		SessionResult.Completed completed = recordedSession(author, project, output);
+		Path cleared = completed.effects().resolve(DraftDirectory.name(completed.initialProject())).
+			resolve(workspace).resolve("cleared.sh");
+		if (PortableFiles.hasModes(cleared))
+			PortableFiles.setMode(cleared, PortableFiles.nonExecutableMode(PortableFiles.mode(cleared)));
+
+		DerivedProposal derived = author.proposal(completed, project, PROFILES, Set.of(), SALT);
+
+		JsonNode stored = json.readTree(schema.toJson(derived.contract()));
+		Map<String, String> stated = new LinkedHashMap<>();
+		for (JsonNode test : stored.get("tests"))
+		{
+			for (JsonNode file : test.path("recorded_workspace_files"))
+				stated.put(file.get("path").asString(), file.path("executable").toString());
+		}
+		String removed = "";
+		String kept = "";
+		if (PortableFiles.hasModes(project))
+		{
+			removed = "false";
+			kept = "true";
+		}
+		requireThat(stated, "stated").isEqualTo(Map.of("cleared.sh", removed, "kept.sh", kept, "notes.sh", ""));
+		Contract reread = schema.parse(schema.toJson(derived.contract()));
+		requireThat(reread.findTest("formatting").orElseThrow().workspaceFiles(), "reread").
+			isEqualTo(derived.contract().findTest("formatting").orElseThrow().workspaceFiles());
 	}
 
 	/**

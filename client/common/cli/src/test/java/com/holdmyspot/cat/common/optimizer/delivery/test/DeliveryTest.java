@@ -1258,7 +1258,8 @@ public final class DeliveryTest
 			Overlay candidate = fixture.candidate();
 			DeliveredTest test = promptTest("release_notes", false);
 			test = new DeliveredTest(test.id(), test.location(), test.scenario(), test.designGoals(), test.testCases(),
-				List.of(new WorkspaceFile("run.sh", script, PortablePaths.text(fixtureFile))), Optional.of(
+				List.of(new WorkspaceFile("run.sh", script, PortablePaths.text(fixtureFile), false, false, false, true)),
+				Optional.of(
 				new PromptTest.Draft(EDITED_SCENARIO.getParent(), RECORDED_SCENARIO, Map.of(), Map.of(), Set.of())));
 
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
@@ -1846,10 +1847,10 @@ public final class DeliveryTest
 			for (Path file : sharedFiles)
 				modes.add(PortableFiles.mode(fixture.resolve(file)));
 			List<WorkspaceFile> workspaceFiles = List.of(
-				new WorkspaceFile("stopped.sh", script, PortablePaths.text(stopped), false, false, false),
+				new WorkspaceFile("stopped.sh", script, PortablePaths.text(stopped), false, false, false, true),
 				new WorkspaceFile("started.sh", script, PortablePaths.text(started), false, false, true),
 				new WorkspaceFile("kept.sh", script, PortablePaths.text(kept), false, false, true),
-				new WorkspaceFile("tools/tool.sh", script, PortablePaths.text(tool), false, false, false));
+				new WorkspaceFile("tools/tool.sh", script, PortablePaths.text(tool), false, false, false, true));
 			DeliveredTest test = promptTest("release_notes", false);
 			test = new DeliveredTest(test.id(), test.location(), test.scenario(), test.designGoals(), test.testCases(),
 				workspaceFiles, Optional.of(new PromptTest.Draft(EDITED_SCENARIO.getParent(), RECORDED_SCENARIO,
@@ -1884,6 +1885,86 @@ public final class DeliveryTest
 				requireThat(PortableFiles.isExecutable(fixture.resolve(workspace.resolve("tools/tool.sh"))), "tool").
 					isFalse();
 			}
+		}
+	}
+
+	/**
+	 * Trials run a stub program executable whatever its file records, so a draft that changes nothing in a shared stub
+	 * that is not executable leaves the link to it in the stub directory, and the shared file's mode.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test
+	public void keepsUnchangedSharedStubsLinked() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path shared = TESTS.resolve("shared/run");
+			Path link = EDITED_SCENARIO.resolveSibling(PromptTestFiles.WORKSPACE).resolve("bin/run");
+			String script = "#!/bin/sh\n";
+			Fixture fixture = Fixture.create(template, cleanup).
+				recordFile(shared, script.getBytes(UTF_8)).
+				recordLink(link, "../../../shared/run").
+				recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8));
+			boolean executable = PortableFiles.isExecutable(fixture.resolve(shared));
+			DeliveredTest test = promptTest("release_notes", false);
+			Scenario scenario = test.scenario();
+			test = new DeliveredTest(test.id(), test.location(), new Scenario(scenario.variables(), scenario.turns(),
+				scenario.expectedBehavior(), scenario.assertions(), Optional.of("bin")), test.designGoals(),
+				test.testCases(), List.of(new WorkspaceFile("bin/run", script, PortablePaths.text(shared))), Optional.of(
+				new PromptTest.Draft(EDITED_SCENARIO.getParent(), RECORDED_SCENARIO,
+					Map.of("bin/run", "../../../shared/run"), Map.of(), Set.of())));
+			Overlay candidate = fixture.candidate();
+
+			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of(test));
+
+			requireDelivered(result);
+			requireThat(Files.isSymbolicLink(fixture.resolve(link)), "isLink").isTrue();
+			requireThat(PortableFiles.isExecutable(fixture.resolve(shared)), "executable").isEqualTo(executable);
+		}
+	}
+
+	/**
+	 * A contract stored before contracts stated executability does not say that its draft removed an execute bit, so
+	 * delivery leaves a recorded executable file's mode, and a link to a shared one.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test
+	public void keepsBitsThatNoContractStates() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path workspace = EDITED_SCENARIO.resolveSibling(PromptTestFiles.WORKSPACE);
+			Path own = workspace.resolve("run.sh");
+			Path shared = TESTS.resolve("shared/tool.sh");
+			String script = "#!/bin/sh\n";
+			Fixture fixture = Fixture.create(template, cleanup).
+				recordFile(own, script.getBytes(UTF_8)).
+				recordFile(shared, script.getBytes(UTF_8));
+			for (Path file : List.of(own, shared))
+				PortableFiles.makeExecutable(fixture.resolve(file));
+			fixture = fixture.
+				recordLink(workspace.resolve("tool.sh"), "../../shared/tool.sh").
+				recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8));
+			Set<PosixFilePermission> ownMode = PortableFiles.mode(fixture.resolve(own));
+			DeliveredTest test = promptTest("release_notes", false);
+			test = new DeliveredTest(test.id(), test.location(), test.scenario(), test.designGoals(), test.testCases(),
+				List.of(new WorkspaceFile("run.sh", script, PortablePaths.text(own)),
+					new WorkspaceFile("tool.sh", script, PortablePaths.text(shared))), Optional.of(
+				new PromptTest.Draft(EDITED_SCENARIO.getParent(), RECORDED_SCENARIO,
+					Map.of("tool.sh", "../../shared/tool.sh"), Map.of(), Set.of())));
+			Overlay candidate = fixture.candidate();
+
+			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of(test));
+
+			requireDelivered(result);
+			requireThat(PortableFiles.mode(fixture.resolve(own)), "ownMode").isEqualTo(ownMode);
+			requireThat(Files.isSymbolicLink(fixture.resolve(workspace.resolve("tool.sh"))), "isLink").isTrue();
 		}
 	}
 

@@ -454,7 +454,7 @@ final class PeerTrialProtocol
 			WorkspaceFile file = json.treeToValue(entries.path(key), WorkspaceFile.class);
 			// Validate the resolved path, which may differ from the file's template.
 			files.put(key, new WorkspaceFile(key, file.content(), file.source(), file.link(), file.binary(),
-				file.executable()));
+				file.executable(), file.executableRemoved()));
 		}
 		Optional<String> stubDirectory = Optional.empty();
 		if (node.has("stub_directory"))

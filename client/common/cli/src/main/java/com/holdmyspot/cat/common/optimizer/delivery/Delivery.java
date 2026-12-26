@@ -391,8 +391,8 @@ public final class Delivery
 	 * same bytes keeps that content, and recorded files that the test no longer names are kept.
 	 * <p>
 	 * A delivered workspace file has the execute bits when trials run it executable, so a recorded file that the
-	 * candidate does not write gains them, even if its bytes are unchanged. It loses them only if a draft's file is
-	 * not executable: a test without a draft states no file's executability, so a recorded file keeps its mode there.
+	 * candidate does not write gains them, even if its bytes are unchanged. It loses them only if a draft removed them
+	 * and trials run it without: otherwise a recorded file keeps its mode, as in a contract that does not say so.
 	 *
 	 * @param selected the delivered overlay, whose recorded files the edited scenarios start from
 	 * @param tests the prompt tests
@@ -479,10 +479,12 @@ public final class Delivery
 						files.put(file, new FileContent(workspaceFile.bytes()));
 						// A recorded file that stays reached through a link already runs as recorded, so its mode stays. Tests
 						// may share a file, which stays executable if any of them runs it
-						if (file.startsWith(own) || !(selected.fork().entry(file).orElse(null) instanceof RegularFile))
+						boolean runs = TestWorkspace.runsExecutable(workspaceFile, test.scenario().stubDirectory(),
+							test.testCases());
+						if ((runs || workspaceFile.executableRemoved()) &&
+							(file.startsWith(own) || !(selected.fork().entry(file).orElse(null) instanceof RegularFile)))
 						{
-							trialExecutable.merge(file, TestWorkspace.runsExecutable(workspaceFile,
-								test.scenario().stubDirectory(), test.testCases()), Boolean::logicalOr);
+							trialExecutable.merge(file, runs, Boolean::logicalOr);
 						}
 					}
 				}
@@ -583,7 +585,8 @@ public final class Delivery
 	/**
 	 * Returns the links of a draft that delivery writes as copies: each link that leads outside
 	 * {@value PromptTestFiles#WORKSPACE} to a file, or to a directory holding a file, that the fork records with other
-	 * content than the draft's workspace file, or with execute bits that differ from how trials run that file.
+	 * content than the draft's workspace file, or whose execute bit the draft changed, unless trials run the file as
+	 * recorded.
 	 *
 	 * @param test the prompt test
 	 * @param draft the test's draft
@@ -598,13 +601,22 @@ public final class Delivery
 		{
 			if (workspaceFile.link() || workspaceFile.source().isEmpty())
 				continue;
-			if (!(fork.entry(Path.of(workspaceFile.source())).orElse(null) instanceof RegularFile recorded) ||
-				recorded.contentHash().equals(Sha256.of(workspaceFile.bytes())) && (!hasModes ||
-				recorded.permissions().contains(PosixFilePermission.OWNER_EXECUTE) ==
-					TestWorkspace.runsExecutable(workspaceFile, test.scenario().stubDirectory(), test.testCases())))
-			{
+			if (!(fork.entry(Path.of(workspaceFile.source())).orElse(null) instanceof RegularFile recorded))
 				continue;
+			boolean modeChanged = false;
+			if (hasModes)
+			{
+				// A stub runs executable whatever its file says, so only the draft's own file shows a change
+				if (recorded.permissions().contains(PosixFilePermission.OWNER_EXECUTE))
+				{
+					modeChanged = workspaceFile.executableRemoved() &&
+						!TestWorkspace.runsExecutable(workspaceFile, test.scenario().stubDirectory(), test.testCases());
+				}
+				else
+					modeChanged = workspaceFile.executable();
 			}
+			if (!modeChanged && recorded.contentHash().equals(Sha256.of(workspaceFile.bytes())))
+				continue;
 			Path path = Path.of(workspaceFile.path());
 			for (String link : draft.copiedLinks().keySet())
 			{

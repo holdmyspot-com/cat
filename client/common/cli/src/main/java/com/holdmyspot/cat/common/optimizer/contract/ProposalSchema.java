@@ -1242,6 +1242,8 @@ public final class ProposalSchema
 			node.put(BINARY, true);
 		if (workspaceFile.executable())
 			node.put(EXECUTABLE, true);
+		else if (workspaceFile.executableRemoved())
+			node.put(EXECUTABLE, false);
 	}
 
 	/**
@@ -1257,7 +1259,7 @@ public final class ProposalSchema
 		requireThat(node, "node").isNotNull();
 		return new WorkspaceFile(node.get("path").asString(), node.get("content").asString(),
 			node.get("source").asString(), node.path("link").asBoolean(false), node.path(BINARY).asBoolean(false),
-			node.path(EXECUTABLE).asBoolean(false));
+			node.path(EXECUTABLE).asBoolean(false), node.has(EXECUTABLE) && !node.get(EXECUTABLE).asBoolean());
 	}
 
 	/**

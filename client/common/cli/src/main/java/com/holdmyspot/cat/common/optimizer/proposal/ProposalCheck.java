@@ -684,7 +684,7 @@ public final class ProposalCheck
 		problems.addAll(violations);
 		// The files of a prompt test whose item satisfies the schema are read even when another part of the proposal
 		// file breaks it, so that every problem is reported at once
-		DraftAssembly assembled = new DraftAssembly(project, draft, authoring, fixed, earlier, problems);
+		DraftAssembly assembled = new DraftAssembly(project, authored, draft, authoring, fixed, earlier, problems);
 		boolean complete = assembled.assemble(proposalFile, invalidTests(violations));
 		problems.addAll(assembled.exampleLayoutProblems());
 		// Read from the raw file so that a missing recorded prompt test is reported even when the schema rejects it
@@ -1309,6 +1309,10 @@ public final class ProposalCheck
 	private final class DraftAssembly
 	{
 		private final Path project;
+		/**
+		 * The directory that holds the recorded files that delivery writes.
+		 */
+		private final Path authored;
 		private final Path draft;
 		/**
 		 * Whether to check the draft against the requirements for authoring a proposal.
@@ -1337,6 +1341,8 @@ public final class ProposalCheck
 		 * Creates a reader.
 		 *
 		 * @param project   the directory that problems name files relative to
+		 * @param authored  the directory that holds the recorded files that delivery writes, which a session's copy of
+		 *                  the project need not match
 		 * @param draft     the draft directory
 		 * @param authoring whether to apply the checks for authoring a proposal
 		 * @param fixed     the completed form of each prompt test whose files the draft directory need not hold, by
@@ -1345,10 +1351,11 @@ public final class ProposalCheck
 		 *                  committed
 		 * @param problems  receives each problem
 		 */
-		DraftAssembly(Path project, Path draft, boolean authoring, Map<Path, ObjectNode> fixed,
+		DraftAssembly(Path project, Path authored, Path draft, boolean authoring, Map<Path, ObjectNode> fixed,
 			Map<String, List<TestCase>> earlier, List<String> problems)
 		{
 			this.project = project;
+			this.authored = authored;
 			this.draft = draft;
 			this.authoring = authoring;
 			this.fixed = fixed;
@@ -2116,7 +2123,9 @@ public final class ProposalCheck
 					relative = project.relativize(source);
 				try
 				{
-					contractWorkspaceFiles.add(files.contractFile(workspaceFile, PortablePaths.text(relative)));
+					// The recorded file at the source's path is the one that delivery writes
+					contractWorkspaceFiles.add(files.contractFile(workspaceFile, PortablePaths.text(relative)).
+						comparedWithRecorded(authored.resolve(relative)));
 				}
 				catch (IllegalArgumentException e)
 				{
