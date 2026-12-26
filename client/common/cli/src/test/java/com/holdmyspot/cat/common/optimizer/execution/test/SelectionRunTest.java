@@ -68,8 +68,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -83,6 +83,10 @@ public final class SelectionRunTest
 	private static final String CAMPAIGN = "campaign";
 	private static final Pattern CERTIFICATION_ID = Pattern.compile("c\\d+-t\\d+");
 	private static final Pattern THIRD_SET_TRIAL = Pattern.compile("\\[t3\\d\\d] Reply");
+	/**
+	 * A turn of a trial of the second set of assertion certification, whose trials the script numbers from 200.
+	 */
+	private static final Pattern SECOND_SET_TRIAL = Pattern.compile("\\[t2\\d\\d] Reply");
 	/**
 	 * A turn of a trial of the fourth set of assertion certification, whose trials the script numbers from 400.
 	 */
@@ -860,10 +864,8 @@ public final class SelectionRunTest
 	}
 
 	/**
-	 * A campaign that stopped after its entry got two replacement sets of trials of assertion certification, and that
-	 * resumes from the tuned assertion cache as it was before the first validation attempt, decides that attempt's
-	 * failed check again as it did when the entry could still get a replacement set: the resumed run selects what a run
-	 * that did not stop selects, and the sessions of the stopped run and of the resumed run add up to its sessions.
+	 * A campaign that stopped after its entry got two replacement sets of trials of assertion certification resumes by
+	 * deciding the first validation attempt's failed check as it did when the entry could still get a replacement set.
 	 *
 	 * @throws IOException          if a directory cannot be used
 	 * @throws InterruptedException if the test is interrupted
@@ -875,44 +877,183 @@ public final class SelectionRunTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
-			SelectionScript whole = firstAttemptFailsRecheck();
-			SelectionRun.Result uninterrupted = new Rig(Files.createDirectory(root.resolve("whole")), whole, CAMPAIGN).
-				run(whole);
-			SelectionScript script = firstAttemptFailsRecheck();
-			Rig rig = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
-			AtomicBoolean stopped = new AtomicBoolean(true);
-			AtomicReference<TunedAssertionCache> beforeValidation = new AtomicReference<>();
-			SelectionSessions flaky = request ->
-			{
-				if (beforeValidation.get() == null && request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR &&
-					request.turns().getFirst().contains("Write exactly 59"))
-				{
-					beforeValidation.set(TunedAssertionCacheFiles.readFolder(fixture.json, SelectionFixture.ASSERTION_ID,
-						rig.tuningFolder()));
-				}
-				// Stop once both replacement sets are recorded, at the first session that reads a trial of the second one
-				if (stopped.get() && request.role() == SessionRole.EVALUATOR &&
-					FOURTH_SET_TRIAL.matcher(request.turns().getFirst()).find())
-				{
-					return new SessionResult.Failed("The provider is unavailable.", List.of());
-				}
-				return script.run(request);
-			};
-			requireThat(rig.run(flaky).unfinished().size(), "unfinished").isEqualTo(1);
-			stopped.set(false);
-			rig.store.writeTunedAssertionCache(CAMPAIGN, fixture.test.id(), beforeValidation.get());
 
-			SelectionRun.Result resumed = rig.run(flaky);
+			// Stop once both replacement sets are recorded, at the first session that reads a trial of the second one
+			Resumption resumption = resume(root, this::firstAttemptFailsRecheck, request ->
+				request.role() == SessionRole.EVALUATOR && FOURTH_SET_TRIAL.matcher(request.turns().getFirst()).find());
 
-			RecordedSelection expected = uninterrupted.selections().getFirst();
-			requireThat(expected.reason(), "uninterruptedReason").isNull();
-			RecordedSelection selected = resumed.selections().getFirst();
-			requireThat(selected.reason(), "reason").isNull();
-			requireThat(selected.resolution(), "resolution").isEqualTo(expected.resolution());
-			requireThat(selected.tunedText(), "tunedText").isEqualTo(expected.tunedText());
-			requireThat(selected.validation(), "validation").isEqualTo(expected.validation());
-			requireThat(script.everything.size(), "sessions").isEqualTo(whole.everything.size());
+			requireThat(resumption.uninterrupted().selections().getFirst().reason(), "reason").isNull();
+			resumption.requireSame();
 		}
+	}
+
+	/**
+	 * A campaign that stopped after a mismatched trial of assertion certification joined the assertion tuning trials
+	 * resumes without adding that trial again.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeJoinsMismatchOnce() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+
+			// The cheapest tier reads trial 106 wrongly under the original text, and the stop is at the rewrite that follows
+			Resumption resumption = resume(root, () -> new SelectionScript(fixture, evaluation ->
+			{
+				String expected = SelectionFixture.expectedOf(evaluation.trial());
+				if (evaluation.model().equals("model-low") && evaluation.trial() == 106 && evaluation.version() == 0)
+					return SelectionFixture.opposite(expected);
+				return expected;
+			}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)),
+				request -> request.role() == SessionRole.ASSERTION_REWRITER);
+
+			requireThat(resumption.uninterrupted().selections().getFirst().reason(), "reason").isNull();
+			resumption.requireSame();
+		}
+	}
+
+	/**
+	 * A campaign that stopped during a tier's second validation attempt resumes with that one attempt left, so the tier
+	 * that failed both attempts gets no third one and the next tier is tried.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeKeepsAttemptCount() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+
+			// The cheapest tier reads a trial of each of its two sets of assertion certification wrongly
+			Resumption resumption = resume(root, () -> new SelectionScript(fixture, evaluation ->
+			{
+				String expected = SelectionFixture.expectedOf(evaluation.trial());
+				if (evaluation.model().equals("model-low") && (evaluation.trial() == 106 && evaluation.version() == 0 ||
+					evaluation.trial() == 206 && evaluation.version() == 1))
+				{
+					return SelectionFixture.opposite(expected);
+				}
+				return expected;
+			}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)), request ->
+				request.role() == SessionRole.EVALUATOR && SECOND_SET_TRIAL.matcher(request.turns().getFirst()).find());
+
+			requireThat(resumption.uninterrupted().selections().getFirst().resolution().agent(), "agent").
+				isEqualTo("assertion-evaluator-medium");
+			resumption.requireSame();
+		}
+	}
+
+	/**
+	 * A campaign that stopped after the text of an entry was repaired resumes with that repair counted, so the entry
+	 * gets no more repairs than in a run that did not stop, and the selection stops at the same refused answer.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeKeepsRepairCount() throws IOException, InterruptedException
+	{
+		// Requirement: R-I214
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+
+			// One refused answer on an assertion tuning trial, then one on a trial of assertion certification that two
+			// repairs of the text do not end. The stop is at the first set of assertion certification
+			Resumption resumption = resume(root, () ->
+			{
+				SelectionScript script = new SelectionScript(fixture, evaluation ->
+				{
+					if (evaluation.trial() == 0 && evaluation.version() == 0 ||
+						evaluation.trial() == 105 && evaluation.version() < 3)
+					{
+						return SelectionScript.REFUSED;
+					}
+					return SelectionFixture.expectedOf(evaluation.trial());
+				}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+				return script.analyzing((_, _) -> script.analysis("tuned_text"));
+			}, request -> request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR &&
+				request.turns().getFirst().contains("Write exactly 59"));
+
+			String limit = "already repaired 2 times";
+			requireThat(resumption.uninterrupted().unfinished().getFirst().cause(), "cause").contains(limit);
+			requireThat(resumption.resumed().unfinished().size(), "unfinished").isEqualTo(1);
+			requireThat(resumption.resumed().unfinished().getFirst().cause(), "resumedCause").contains(limit);
+			resumption.requireSame();
+		}
+	}
+
+	/**
+	 * A campaign that stopped before any session of an assertion completed resumes from what the project's tuning store
+	 * holds by then, so it uses the tuning that another campaign of the project did in the meantime.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeBeforeAnySessionReusesTuning() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = agreeing();
+			Rig stopped = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
+			stopped.run(_ -> new SessionResult.Failed("The provider is unavailable.", List.of()));
+			SelectionScript other = agreeing();
+			sharing(Files.createDirectory(root.resolve("other")), other, "other-campaign", stopped).run(other);
+
+			SelectionRun.Result resumed = stopped.run(script);
+
+			requireThat(resumed.unfinished(), "unfinished").isEmpty();
+			requireThat(tuningSessions(script), "tuningSessions").isZero();
+		}
+	}
+
+	/**
+	 * Runs selection without a stop, and runs it again with a stop at the first session that a condition names followed
+	 * by a run that resumes it, each in a campaign of its own.
+	 *
+	 * @param root    an existing, empty directory
+	 * @param scripts returns a new script of the selection's sessions
+	 * @param stopAt  names the session at which the stopped run ends
+	 * @return what the two selections gave
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private Resumption resume(Path root, Supplier<SelectionScript> scripts, Predicate<SessionRequest> stopAt)
+		throws IOException, InterruptedException
+	{
+		SelectionScript whole = scripts.get();
+		Rig wholeRig = new Rig(Files.createDirectory(root.resolve("whole")), whole, CAMPAIGN);
+		SelectionRun.Result uninterrupted = wholeRig.run(whole);
+		SelectionScript script = scripts.get();
+		Rig rig = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
+		AtomicBoolean stopping = new AtomicBoolean(true);
+		AtomicBoolean stopped = new AtomicBoolean();
+		SelectionSessions flaky = request ->
+		{
+			if (stopping.get() && stopAt.test(request))
+			{
+				stopped.set(true);
+				return new SessionResult.Failed("The provider is unavailable.", List.of());
+			}
+			return script.run(request);
+		};
+		rig.run(flaky);
+		requireThat(stopped.get(), "stopped").isTrue();
+		stopping.set(false);
+		SelectionRun.Result resumed = rig.run(flaky);
+		return new Resumption(uninterrupted, resumed, whole.everything.size(), script.everything.size(),
+			wholeRig.tuningTrials(), rig.tuningTrials());
 	}
 
 	/**
@@ -1954,6 +2095,30 @@ public final class SelectionRunTest
 	}
 
 	/**
+	 * What a selection that did not stop and a selection that stopped and was resumed gave.
+	 *
+	 * @param uninterrupted         the result of the run that did not stop
+	 * @param resumed               the result of the run that resumed the stopped one
+	 * @param uninterruptedSessions the sessions of the run that did not stop
+	 * @param sessions              the sessions of the stopped run and of the resumed run together
+	 * @param uninterruptedTrials   the assertion tuning trials that the run that did not stop left
+	 * @param trials                the assertion tuning trials that the resumed run left
+	 */
+	private record Resumption(SelectionRun.Result uninterrupted, SelectionRun.Result resumed, int uninterruptedSessions,
+		int sessions, List<EvaluatorTrial> uninterruptedTrials, List<EvaluatorTrial> trials)
+	{
+		/**
+		 * Requires the resumed selection to have selected, tuned and run what the uninterrupted one did.
+		 */
+		void requireSame()
+		{
+			requireThat(resumed.selections(), "selections").isEqualTo(uninterrupted.selections());
+			requireThat(trials, "trials").isEqualTo(uninterruptedTrials);
+			requireThat(sessions, "sessions").isEqualTo(uninterruptedSessions);
+		}
+	}
+
+	/**
 	 * A session that the runner launched.
 	 *
 	 * @param role    the session's role
@@ -2064,6 +2229,17 @@ public final class SelectionRunTest
 				ContractFixtures.profiles(List.of(fixture.requirement), tests), fixture.evaluator,
 				List.of(), Contract.DEFAULT_MINIMUM_PASS_RATE, 7);
 			this.harness = fixture.harness("claude", tiers, script, root);
+		}
+
+		/**
+		 * Returns the assertion tuning trials that the project's tuning store holds.
+		 *
+		 * @return the trials
+		 * @throws IOException if the store cannot be read
+		 */
+		List<EvaluatorTrial> tuningTrials() throws IOException
+		{
+			return TunedAssertionCacheFiles.readFolder(fixture.json, SelectionFixture.ASSERTION_ID, tuningFolder()).trials();
 		}
 
 		/**

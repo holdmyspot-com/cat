@@ -60,10 +60,12 @@ import java.util.TreeMap;
  * assertion finishes. The project's tuning store keeps the assertion's tuning trials and each tier's tuned entry as
  * they are reached, so an assertion that does not finish loses none of it. An assertion that the campaign's store
  * holds no cache for starts from the project's tuning store or from the cache that the project delivered, whichever
- * holds the entry that a campaign used later, if either holds its current tuning identity. An assertion whose
- * selection cannot finish stays without a valid selection, so it is not evaluated until a later run selects its
- * evaluator, and the result says why. A harness that lacks any of the four assertion evaluator agents fails the
- * assertion's selection with a notice that names the agent, before any session starts.
+ * holds the entry that a campaign used later, if either holds its current tuning identity. A command that resumes an
+ * assertion's selection starts from the cache that the selection started from before, not from what the tuning store
+ * holds by then, so it takes the steps that the stopped command took and counts what that command counted. An
+ * assertion whose selection cannot finish stays without a valid selection, so it is not evaluated until a later run
+ * selects its evaluator, and the result says why. A harness that lacks any of the four assertion evaluator agents fails
+ * the assertion's selection with a notice that names the agent, before any session starts.
  * <p>
  * The sessions that do not depend on one another run side by side, at most the run's window of them at once across
  * every assertion: the assertions' selections, the two verdicts of each trial, the verdicts of different trials and
@@ -666,13 +668,7 @@ public final class SelectionRun
 				new RecordedSelectionSessions(json, replacer, journal.resolve("author"), author), requested, clock,
 				sessions);
 			EvaluatedAssertion evaluated = new EvaluatedAssertion(assertion, requirement);
-			Optional<TunedAssertionCache> stored;
-			synchronized (lock)
-			{
-				stored = Optional.ofNullable(store.readTunedAssertionCaches(campaignId, test.id()).get(assertion.id()));
-			}
-			if (stored.isEmpty())
-				stored = earlierTuning(index, test, evaluated);
+			Optional<TunedAssertionCache> stored = startingCache(index, test, evaluated, journal);
 			Path analysed = Path.of(ANALYSES, test.id(), assertion.id());
 			EvaluatorSelectionResult result = selection.select(test, evaluated, project, authorDirectory, scratch,
 				stored, cache ->
@@ -700,25 +696,66 @@ public final class SelectionRun
 		}
 
 		/**
+		 * Returns the cache that the selection of an assertion starts from: the one that it started from before, when a
+		 * command is resuming it, and otherwise the campaign's own cache or an earlier campaign's.
+		 *
+		 * @param index     the assertion's place in the plan
+		 * @param test      the assertion's prompt test
+		 * @param evaluated the evaluated assertion
+		 * @param journal   the directory of the records of the selection's sessions
+		 * @return empty if the selection starts without a cache
+		 * @throws IOException if a cache or the records cannot be used
+		 */
+		private Optional<TunedAssertionCache> startingCache(int index, PromptTest test, EvaluatedAssertion evaluated,
+			Path journal) throws IOException
+		{
+			String assertionId = evaluated.assertion().id();
+			List<TestCase> cases = contract.split().testCases(test, Part.DEVELOPMENT);
+			// Without development test cases the assertion has no tuning identity to find an earlier campaign's cache by
+			if (cases.isEmpty())
+				return campaignCache(test, assertionId);
+			TuningIdentity current = TuningIdentity.of(test, evaluated, cases);
+			return new SelectionStart(json, replacer).resolve(journal, assertionId, current, () ->
+			{
+				Optional<TunedAssertionCache> stored = campaignCache(test, assertionId);
+				if (stored.isEmpty())
+					return earlierTuning(index, test, assertionId, current);
+				return stored;
+			});
+		}
+
+		/**
+		 * Returns the cache that the campaign's own store holds for an assertion.
+		 *
+		 * @param test        the assertion's prompt test
+		 * @param assertionId the assertion's identifier
+		 * @return empty if the store holds none
+		 * @throws IOException if the store cannot be read
+		 */
+		private Optional<TunedAssertionCache> campaignCache(PromptTest test, String assertionId) throws IOException
+		{
+			synchronized (lock)
+			{
+				return Optional.ofNullable(store.readTunedAssertionCaches(campaignId, test.id()).get(assertionId));
+			}
+		}
+
+		/**
 		 * Returns the cache that an earlier campaign of the project left for an assertion that the campaign's own store has
 		 * no cache for: of the project's tuning store and the calibration that the project delivered, the one that holds
 		 * the assertion's current tuning identity, and when both do, the one whose entries were used later, whole and not
 		 * merged. The tuning store wins a tie. A tuning store that cannot be read is ignored and said so in a notice.
 		 *
-		 * @param index     the assertion's place in the plan
-		 * @param test      the assertion's prompt test
-		 * @param evaluated the evaluated assertion
+		 * @param index       the assertion's place in the plan
+		 * @param test        the assertion's prompt test
+		 * @param assertionId the assertion's identifier
+		 * @param current     the assertion's current tuning identity
 		 * @return empty if neither holds the current identity
 		 * @throws IOException if the delivered calibration cannot be read
 		 */
-		private Optional<TunedAssertionCache> earlierTuning(int index, PromptTest test, EvaluatedAssertion evaluated)
-			throws IOException
+		private Optional<TunedAssertionCache> earlierTuning(int index, PromptTest test, String assertionId,
+			TuningIdentity current) throws IOException
 		{
-			List<TestCase> cases = contract.split().testCases(test, Part.DEVELOPMENT);
-			if (cases.isEmpty())
-				return Optional.empty();
-			TuningIdentity current = TuningIdentity.of(test, evaluated, cases);
-			String assertionId = evaluated.assertion().id();
 			Optional<TunedAssertionCache> kept = Optional.empty();
 			synchronized (lock)
 			{
