@@ -31,7 +31,7 @@ count=$#
 while [ "$count" -gt 0 ]; do
 	argument=$(printf '%sx' "$1" | "$editor" -e "s|/proc/meminfo|$figures/meminfo|g" \
 		-e "s|/sys/fs/cgroup/memory\.|$figures/cgroup-memory.|g")
-	[ "$argument" = "$1x" ] || "$figures/update"
+	[ "$argument" = "$1x" ] || sh "$figures/update"
 	shift
 	set -- "$@" "${argument%x}"
 	count=$((count - 1))

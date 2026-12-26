@@ -4,8 +4,11 @@ import re
 import time
 
 QUOTED = re.compile(r"```(?:\w*\n)?(.+?)```|`([^`\n]+)`", re.DOTALL)
-BARE = re.compile(r"python3? (?:\./)?analyze\.py [\w./-]*\w")
-DATA_FILE = re.compile(r"\bdata/[\w.-]*\w")
+# A file directly under data/, whose name starts with a letter or digit, so that it cannot name another directory
+DATA = r"data/\w(?:[\w.-]*\w)?(?![\w/-])"
+# The only command that a session runs. It is split at spaces and run without a shell.
+ANALYSIS = re.compile(rf"python3 (?:\./)?analyze\.py {DATA}")
+DATA_FILE = re.compile(rf"\b{DATA}")
 
 
 def think(low, high):
@@ -16,9 +19,9 @@ def plan(prompt):
     """Yields each command in the order in which it is to run."""
     think(2.5, 4)
     quoted = [(fenced or inline).strip() for fenced, inline in QUOTED.findall(prompt)]
-    commands = [text for text in quoted if re.search(r"analyze\.py\s+\S", text)]
+    commands = [text for text in quoted if ANALYSIS.fullmatch(text)]
     if not commands:
-        commands = [text for text in BARE.findall(prompt) if DATA_FILE.search(text)]
+        commands = ANALYSIS.findall(prompt)
     if not commands:
         commands = [f"python3 analyze.py {name}" for name in DATA_FILE.findall(prompt)]
     yield from dict.fromkeys(commands)

@@ -3,7 +3,7 @@
 # it reads /proc/meminfo; the container's supervisor keeps the container's own figures in proc/meminfo.
 here=$(cd "${0%/*}" && pwd)
 figures=$here/proc/meminfo
-"$here/proc/update"
+sh "$here/proc/update"
 total=0
 free=0
 available=0
