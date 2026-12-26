@@ -298,7 +298,7 @@ repository shares its references, configuration, hooks, and stash, so it is not 
 copy. Set a clone's `user.name` and `user.email` to the source repository's before the delegate commits, so that its
 commits carry the repository's identity. When the source repository resolves no identity, follow the missing-identity
 handling in `git-identity.md`. The isolated worktree changes only where the delegate works: its result
-still reaches the parent through the integration described below.
+still reaches the parent through the integration that `delegation/acceptance.md` describes.
 
 A build or test run writes to its working tree too, for example when a clean step deletes compiled output and
 archives, so a delegate that only builds or tests counts as write-capable here. When you delegate two or more pieces of
@@ -346,12 +346,7 @@ finding alone is not an escalation to ${CAT_RULE_STRONGEST_IMPLEMENTER} or a rea
 unrelated module-wide quality failures as an environmental baseline and use the exact owned-path gates while developing;
 run broad quality gates only at the plan's declared integration boundaries.
 
-A delegate never integrates its own result. The parent or an authoritative integration operation first rejects changed
-paths outside the allowlist, then integrates accepted results one at a time, runs the combined affected checks, and then
-runs the full build once. A clean integration worktree may use the repository's approved merge operation. A dirty
-parent worktree must not receive a direct merge or cherry-pick; use an authoritative validated patch replay that
-preserves its existing changes, or keep the result isolated until a clean integration boundary exists. Start a
-dependent delegation only from the resulting integrated snapshot.
+Start a dependent delegation only from the resulting integrated snapshot.
 
 Keep high-judgment work with the higher-level model: semantic design, intent, topic boundaries, earliest complete
 placement, conflict resolution, security-sensitive decisions, and any result whose verification would require redoing

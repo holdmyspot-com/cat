@@ -20,6 +20,8 @@
 	new agent of the selected tier otherwise, and a dispute with the design itself reaches the user.
 - Keep the parent's branch as it was until the delegate's work has passed its checks and its review, so that work that
 	a check or a reviewer then rejects is never on it.
+- Integrate accepted results through one parent-owned boundary, one at a time, so that no result reaches paths outside
+	its allowlist or overwrites changes that the parent's worktree already holds.
 
 ## Guidance
 
@@ -60,6 +62,12 @@ not support, and state why when you report the result.
 
 A requirements review that already returned its verdict on the same commits is that review: do not request another.
 Before you launch a reviewer, lazy load `./agent-types.md`.
+
+A delegate never integrates its own result. The parent or an authoritative integration operation first rejects changed
+paths outside the allowlist, then integrates accepted results one at a time, runs the combined affected checks, and then
+runs the full build once. A clean integration worktree may use the repository's approved merge operation. A dirty
+parent worktree must not receive a direct merge or cherry-pick; use an authoritative validated patch replay that
+preserves its existing changes, or keep the result isolated until a clean integration boundary exists.
 
 After you integrate a delegate's commits, stop that delegate through the harness's stop operation. A delegate that
 reported its result and stays open looks active to the user and can refuse a later report.

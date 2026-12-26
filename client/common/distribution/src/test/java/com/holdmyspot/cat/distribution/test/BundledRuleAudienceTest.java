@@ -1902,6 +1902,8 @@ public final class BundledRuleAudienceTest
 				contains("for an `executor-*` agent's commits, that decision includes the requirements review below.").
 				contains("Run each decisive check where it leaves your own branch unchanged").
 				contains("A requirements review that already returned its verdict on the same commits is that review").
+				contains("A delegate never integrates its own result.").
+				contains("A dirty parent worktree must not receive a direct merge or cherry-pick").
 				contains("After the decisive checks of an `executor-*` agent's commits pass, and before you integrate " +
 					"them, have a `requirements-*` agent review them, unless the work item is purely mechanical: its " +
 					"contract gives every edit as exact text at an exact place, or every command to run as written.").
