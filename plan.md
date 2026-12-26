@@ -90,13 +90,6 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 	first and change the prompt test (recommended), or count the request as permission and add that exception to the
 	cost rule?
 
-7. **An always-loaded line that sends code changes to the code area indexes.** Haiku edits without opening them. With
-	the line: widened hidden member 9 of 10 (before 1 of 4), vendored patch 9 of 11 (0 of 4), browser 11 of 13 (0 of 5),
-	macOS 12 of 12 (2 of 5). It contradicts R-I136 (no direct route loads an area index) and makes a code-change request
-	read the code, interface and value indexes before anything else. Allow it as a recorded exception, limited so that
-	text-only edits do not match (recommended), or leave these routes at the lower rate and try other wording? The held
-	patch is `triggers4-held-code-index.patch` in session d907e43e's temporary directory.
-
 Answered by the user on 2026-12-25:
 
 - A real mismatch ends the attempt as failed, also when the repeated wording sensitivity check of the same set fails
@@ -106,6 +99,11 @@ Answered by the user on 2026-12-25:
 	WI-445).
 - The optimizer comparison drivers keep their exemption from the audit's whole-environment rule (WI-406).
 - `testing.md` gets no direct route (WI-424); try other wording.
+
+Answered by the user on 2026-12-26:
+
+- Where Haiku edits without opening the area indexes, optimize the triggers until Haiku follows them; do not ask to
+	accept the lower rate. Keep R-I136: no direct route loads an area index.
 
 Rule triggers still missed on Claude Haiku (measured 2026-12-26, to fix after this round):
 
