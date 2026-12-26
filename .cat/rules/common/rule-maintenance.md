@@ -34,6 +34,9 @@ complete, do not run baseline-versus-candidate screening batches: they cost abou
 are not significant at 10 to 20 runs, and are ruined by infrastructure faults. Write a scenario for later optimizer use
 when the change calls for one. A prompt certification campaign that the plan requires still runs.
 
+When a live measurement shows that agents miss a routing trigger, reword the trigger and measure it again until they
+follow it, with as many runs as that takes despite the limit above, instead of asking the user to accept the lower rate.
+
 Do not start a campaign that shortens the behavior rules, such as User Request Scheduling, Intermediate versus Terminal
 Goals and Request Execution, by merging repeated decisions, until the prompt optimizer is complete: without it, no one can
 check that compliance rates stay the same. A conflict fix that moves or consolidates text is not that campaign and
