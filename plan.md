@@ -83,6 +83,9 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 4. **An existing wait without a time limit.** When asked for a narrow edit of a script step, Haiku keeps the step's
 	unbounded loop. Keep the edit narrow and say so in the reply (recommended), or add a time limit unasked?
 
+5. **A rerun after a selection stopped at its repair limit** (WI-444). Keep the same ending until an input changes
+	(recommended), or count the rerun as a new selection with two fresh repairs?
+
 Answered by the user on 2026-12-25:
 
 - A real mismatch ends the attempt as failed, also when the repeated wording sensitivity check of the same set fails
