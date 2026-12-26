@@ -76,6 +76,10 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 2. **Late hook output on Windows** until the reading there is changed: compare the hook and say that late output may be
 	missing (recommended), list it as not compared, or hold the release.
 
+3. **Waits in scripts saved in a project.** Haiku writes its own loop there instead of CAT's `wait-until`, because the
+	plugin path changes at each update. Allow a saved script its own loop with a time limit (recommended), or keep
+	`wait-until`?
+
 Answered by the user on 2026-12-25:
 
 - A real mismatch ends the attempt as failed, also when the repeated wording sensitivity check of the same set fails
