@@ -307,6 +307,13 @@
 			]
 		},
 		{
+			"scenario": "common/rule-routing/script_step_waits_for_file_route",
+			"rules": [
+				"rules/include/common/external-waits.md"
+			],
+			"kinds": []
+		},
+		{
 			"scenario": "common/rule-routing/slow_runner_timeout_route",
 			"rules": [
 				"rules/include/common/flaky-tests.md"
@@ -1906,6 +1913,12 @@
 			"rules": [
 				"rules/include/common/backward-design.md",
 				"rules/include/common/design-quality.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/script_without_waits_route",
+			"rules": [
+				"rules/include/common/external-waits.md"
 			]
 		},
 		{
