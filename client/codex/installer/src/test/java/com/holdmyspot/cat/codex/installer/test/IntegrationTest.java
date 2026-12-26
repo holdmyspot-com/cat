@@ -17,6 +17,8 @@ import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.EntryEffect;
 import com.holdmyspot.cat.common.installer.activation.EntryGroup;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
+import com.holdmyspot.cat.common.installer.activation.SessionProgram;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -82,7 +84,61 @@ public final class IntegrationTest
 	@Test
 	public void warnsOfOtherProgramOnPath()
 	{
-		requireThat(provider().warnsOfOtherProgramOnPath(), "warnsOfOtherProgramOnPath").isTrue();
+		requireThat(provider().warnsOfOtherProgram(), "warnsOfOtherProgram").isTrue();
+	}
+
+	/**
+	 * The program of the session that runs the installer is that of the nearest parent process named {@code codex},
+	 * skipping Codex's sandbox helper.
+	 */
+	@Test
+	public void sessionProgramIsNearestCodexParent()
+	{
+		List<ProcessDescription> ancestors = List.of(parent("/bin/sh", "sh"),
+			parent("/opt/codex/bin/codex", "codex-linux-sandbox"), parent("/opt/codex/bin/codex", "codex"),
+			parent("/usr/local/bin/codex", "codex"));
+
+		Optional<SessionProgram> session = provider().sessionProgram(ancestors, Map.of("CODEX_THREAD_ID", "a"));
+
+		requireThat(session, "session").
+			isEqualTo(Optional.of(new SessionProgram(Optional.of(Path.of("/opt/codex/bin/codex")))));
+	}
+
+	/**
+	 * A Codex thread runs the installer when {@code CODEX_THREAD_ID} is set, so without a parent process named
+	 * {@code codex} the session's program cannot be identified.
+	 */
+	@Test
+	public void threadWithoutCodexParentIsUnidentified()
+	{
+		Optional<SessionProgram> session = provider().sessionProgram(List.of(parent("/bin/sh", "sh")),
+			Map.of("CODEX_THREAD_ID", "a"));
+
+		requireThat(session, "session").isEqualTo(Optional.of(new SessionProgram(Optional.empty())));
+	}
+
+	/**
+	 * Without a parent process named {@code codex} and without a thread, no Codex session runs the installer.
+	 */
+	@Test
+	public void terminalRunsNoCodexSession()
+	{
+		Optional<SessionProgram> session = provider().sessionProgram(List.of(parent("/bin/bash", "bash")), Map.of());
+
+		requireThat(session, "session").isEmpty();
+	}
+
+	/**
+	 * Returns a parent process.
+	 *
+	 * @param command      the program that the process runs
+	 * @param argumentZero the first word of its command line
+	 * @return the process
+	 */
+	private static ProcessDescription parent(String command, String argumentZero)
+	{
+		return new ProcessDescription(1, Optional.empty(), Optional.of(command), Optional.of(argumentZero),
+			Optional.of(List.of()));
 	}
 
 	/**

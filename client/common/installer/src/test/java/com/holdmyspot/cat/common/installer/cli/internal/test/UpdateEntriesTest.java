@@ -30,6 +30,7 @@ import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
 import com.holdmyspot.cat.common.installer.trust.TrustedKey;
 import com.holdmyspot.cat.common.runner.StartupCache;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -220,6 +221,36 @@ public final class UpdateEntriesTest
 			List<String> warnings = ReportedSentences.of(result, "warnings");
 			requireThat(warnings, "warnings").withContext(result, "result").size().isEqualTo(1);
 			requireThat(warnings.getFirst(), "warning").contains(other.toString()).
+				contains(fixture.program.toString());
+		}
+	}
+
+	/**
+	 * An update that a session of the harness runs with another program than the recorded one, and that hands itself to
+	 * the incoming version's installer, warns once of the session's program.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void handedUpdateWarnsOnceOfSessionProgram() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-session-program-handed-")), OLDER);
+			Path session = RecordingIntegration.program(fixture.root.resolve("session-tools"));
+			fixture.ancestors = List.of(new ProcessDescription(1, Optional.empty(), Optional.of(session.toString()),
+				Optional.empty(), Optional.empty()));
+			fixture.old.warningOfOtherProgram();
+			fixture.installed.warningOfOtherProgram();
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			JsonNode result = fixture.started.getFirst().run().result();
+			List<String> warnings = ReportedSentences.of(result, "warnings");
+			requireThat(warnings, "warnings").withContext(result, "result").size().isEqualTo(1);
+			requireThat(warnings.getFirst(), "warning").contains("This session runs " + session + ",").
 				contains(fixture.program.toString());
 		}
 	}
@@ -1241,6 +1272,10 @@ public final class UpdateEntriesTest
 		 * The harness program that the policy records.
 		 */
 		private final Path program;
+		/**
+		 * The processes that run the fixture's installers, from their parent up.
+		 */
+		private List<ProcessDescription> ancestors = List.of();
 		private final Map<String, String> environment;
 		/**
 		 * The extracted plugin archive that release 1.2 publishes.
@@ -1775,7 +1810,7 @@ public final class UpdateEntriesTest
 			try (PrintStream stdout = new PrintStream(output, false, UTF_8);
 				PrintStream stderr = new PrintStream(diagnostics, false, UTF_8))
 			{
-				Invocation invocation = new Invocation(image, Platform.current(), environment, null, null,
+				Invocation invocation = new Invocation(image, Platform.current(), environment, ancestors, null, null,
 					List.of(new RegisteredProvider()), List.of(integration), (recorded, recordedHome) ->
 					RecordingIntegration.cli(), Clock.systemUTC(), interval -> () -> {}, replacer(),
 					terminal, command ->

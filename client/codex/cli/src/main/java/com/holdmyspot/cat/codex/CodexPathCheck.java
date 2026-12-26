@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexParentProcess;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSession;
 import com.holdmyspot.cat.codex.runner.CodexWriteTest;
@@ -141,7 +142,7 @@ public final class CodexPathCheck
 			untested = "CAT could not read the session's launch, so it cannot start codex sandbox the way the " +
 				"session was started: " + e.reason();
 		}
-		Optional<Path> codex = CodexPolicyReader.codexProcess(session.ancestors()).
+		Optional<Path> codex = CodexParentProcess.nearest(session.ancestors()).
 			flatMap(ProcessDescription::command).flatMap(CodexPathCheck::path);
 		if (untested.isEmpty() && codex.isEmpty())
 		{

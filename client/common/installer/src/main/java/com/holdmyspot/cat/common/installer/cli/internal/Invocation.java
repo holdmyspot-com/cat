@@ -49,6 +49,7 @@ import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
 import com.holdmyspot.cat.common.installer.trust.TrustedKey;
 import com.holdmyspot.cat.common.release.EntryCommand;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URI;
@@ -100,6 +101,7 @@ public final class Invocation
 	private final Path image;
 	private final Platform platform;
 	private final Map<String, String> environment;
+	private final List<ProcessDescription> ancestors;
 	private final EntryCommand entryCommand;
 	private final List<PluginActivation> activations;
 	private final List<HarnessIntegration> integrations;
@@ -161,6 +163,8 @@ public final class Invocation
 	 *                     install, otherwise the version folder of the installed plugin
 	 * @param platform     the running platform
 	 * @param environment  the boundary-captured environment; routine path authority never comes from this map
+	 * @param ancestors    the processes that run the installer, from its parent up, which show whether a session of a
+	 *                     harness runs it
 	 * @param accountHome  the home directory that the user database records for the account that runs the installer,
 	 *                     or null if it cannot be determined; a message that tells the user to run the CAT entry
 	 *                     command writes the environment's {@code HOME} into it unless {@code HOME} is this directory
@@ -182,14 +186,15 @@ public final class Invocation
 	 * @param stderr       receives human diagnostics
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public Invocation(Path image, Platform platform, Map<String, String> environment, Path accountHome,
+	public Invocation(Path image, Platform platform, Map<String, String> environment,
+		List<ProcessDescription> ancestors, Path accountHome,
 		Path workingDirectory, List<PluginActivation> activations, List<HarnessIntegration> integrations,
 		HarnessCliFactory cliFactory, Clock clock, Waiting waiting, FileReplacer replacer, Terminal terminal,
 		ProcessStarter starter,
 		PrintStream stdout, PrintStream stderr)
 	{
-		this(image, platform, environment, accountHome, workingDirectory, activations, integrations, cliFactory, clock,
-			waiting, replacer, terminal, starter, ProcessElevation::isElevated, stdout, stderr);
+		this(image, platform, environment, ancestors, accountHome, workingDirectory, activations, integrations,
+			cliFactory, clock, waiting, replacer, terminal, starter, ProcessElevation::isElevated, stdout, stderr);
 	}
 
 	/**
@@ -200,6 +205,8 @@ public final class Invocation
 	 *                     install, otherwise the version folder of the installed plugin
 	 * @param platform     the running platform
 	 * @param environment  the boundary-captured environment; routine path authority never comes from this map
+	 * @param ancestors    the processes that run the installer, from its parent up, which show whether a session of a
+	 *                     harness runs it
 	 * @param accountHome  the home directory that the user database records for the account that runs the installer,
 	 *                     or null if it cannot be determined; a message that tells the user to run the CAT entry
 	 *                     command writes the environment's {@code HOME} into it unless {@code HOME} is this directory
@@ -223,13 +230,15 @@ public final class Invocation
 	 * @param stderr       receives human diagnostics
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public Invocation(Path image, Platform platform, Map<String, String> environment, Path accountHome,
+	public Invocation(Path image, Platform platform, Map<String, String> environment,
+		List<ProcessDescription> ancestors, Path accountHome,
 		Path workingDirectory, List<PluginActivation> activations, List<HarnessIntegration> integrations,
 		HarnessCliFactory cliFactory, Clock clock, Waiting waiting, FileReplacer replacer, Terminal terminal,
 		ProcessStarter starter, BooleanSupplier elevation, PrintStream stdout, PrintStream stderr)
 	{
-		this(image, platform, environment, accountHome, workingDirectory, activations, integrations, cliFactory, clock,
-			waiting, replacer, terminal, starter, releaseBaseUrl -> new HttpsReleaseSource(releaseBaseUrl, environment,
+		this(image, platform, environment, ancestors, accountHome, workingDirectory, activations, integrations,
+			cliFactory, clock, waiting, replacer, terminal, starter,
+			releaseBaseUrl -> new HttpsReleaseSource(releaseBaseUrl, environment,
 				CONNECT_LIMIT, REQUEST_LIMIT), new InstallerProcess(platform, environment,
 				ExecutableFiles.retrying(waiting)), elevation, stdout, stderr);
 	}
@@ -242,6 +251,8 @@ public final class Invocation
 	 *                     install, otherwise the version folder of the installed plugin
 	 * @param platform     the running platform
 	 * @param environment  the boundary-captured environment; routine path authority never comes from this map
+	 * @param ancestors    the processes that run the installer, from its parent up, which show whether a session of a
+	 *                     harness runs it
 	 * @param accountHome  the home directory that the user database records for the account that runs the installer,
 	 *                     or null if it cannot be determined; a message that tells the user to run the CAT entry
 	 *                     command writes the environment's {@code HOME} into it unless {@code HOME} is this directory
@@ -264,14 +275,16 @@ public final class Invocation
 	 * @param stderr       receives human diagnostics
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public Invocation(Path image, Platform platform, Map<String, String> environment, Path accountHome,
+	public Invocation(Path image, Platform platform, Map<String, String> environment,
+		List<ProcessDescription> ancestors, Path accountHome,
 		Path workingDirectory, List<PluginActivation> activations, List<HarnessIntegration> integrations,
 		HarnessCliFactory cliFactory, Clock clock, Waiting waiting, FileReplacer replacer, Terminal terminal,
 		ProcessStarter starter,
 		ReleaseSources sources, InstallerProcess installers, PrintStream stdout, PrintStream stderr)
 	{
-		this(image, platform, environment, accountHome, workingDirectory, activations, integrations, cliFactory, clock,
-			waiting, replacer, terminal, starter, sources, installers, ProcessElevation::isElevated, stdout, stderr);
+		this(image, platform, environment, ancestors, accountHome, workingDirectory, activations, integrations,
+			cliFactory, clock, waiting, replacer, terminal, starter, sources, installers, ProcessElevation::isElevated,
+			stdout, stderr);
 	}
 
 	/**
@@ -282,6 +295,8 @@ public final class Invocation
 	 *                     install, otherwise the version folder of the installed plugin
 	 * @param platform     the running platform
 	 * @param environment  the boundary-captured environment; routine path authority never comes from this map
+	 * @param ancestors    the processes that run the installer, from its parent up, which show whether a session of a
+	 *                     harness runs it
 	 * @param accountHome  the home directory that the user database records for the account that runs the installer,
 	 *                     or null if it cannot be determined; a message that tells the user to run the CAT entry
 	 *                     command writes the environment's {@code HOME} into it unless {@code HOME} is this directory
@@ -306,7 +321,8 @@ public final class Invocation
 	 * @param stderr       receives human diagnostics
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public Invocation(Path image, Platform platform, Map<String, String> environment, Path accountHome,
+	public Invocation(Path image, Platform platform, Map<String, String> environment,
+		List<ProcessDescription> ancestors, Path accountHome,
 		Path workingDirectory, List<PluginActivation> activations, List<HarnessIntegration> integrations,
 		HarnessCliFactory cliFactory, Clock clock, Waiting waiting, FileReplacer replacer, Terminal terminal,
 		ProcessStarter starter, ReleaseSources sources, InstallerProcess installers, BooleanSupplier elevation,
@@ -328,6 +344,7 @@ public final class Invocation
 		this.image = image;
 		this.platform = platform;
 		this.environment = Map.copyOf(environment);
+		this.ancestors = List.copyOf(ancestors);
 		this.entryCommand = new EntryCommand(platform, this.environment, accountHome);
 		if (workingDirectory != null)
 			requireThat(workingDirectory, "workingDirectory").isAbsolute();
@@ -1512,7 +1529,7 @@ public final class Invocation
 				HarnessProgram.requireRecorded(command, managed.home(), policyFile, integration, cliFactory,
 					entryCommand);
 				String otherProgramWarning = HarnessProgram.otherProgramWarning(command, platform, policyFile,
-					integration, environment, entryCommand).orElse(null);
+					integration, ancestors, environment, entryCommand).orElse(null);
 				return new Program(managed, null, null, otherProgramWarning);
 			}
 			HarnessCommand replacement = HarnessProgram.replacement(command, platform, integration, managed.home(),
@@ -1805,8 +1822,8 @@ public final class Invocation
 		{
 			outcome = new Install(plugin, platform, replacer, cliFactory, elevation,
 				new ProcessMigrationRunner(), entryCommand, waiting, startupCacheWarnings).
-				install(harness, arguments.home(), environment, userHome, workingDirectory, activation, integration, others,
-					consent, installEnvironment);
+				install(harness, arguments.home(), environment, ancestors, userHome, workingDirectory, activation,
+					integration, others, consent, installEnvironment);
 		}
 		catch (TrustException e)
 		{

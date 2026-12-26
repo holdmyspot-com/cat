@@ -21,9 +21,11 @@ import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.EntryEffect;
 import com.holdmyspot.cat.common.installer.activation.EntryGroup;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
+import com.holdmyspot.cat.common.installer.activation.SessionProgram;
 import com.holdmyspot.cat.common.installer.engine.InstallerState;
 import com.holdmyspot.cat.common.installer.engine.PermissionRecord;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -36,6 +38,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -139,8 +142,24 @@ public final class IntegrationTest
 	@Test
 	public void doesNotWarnOfOtherProgramOnPath()
 	{
-		requireThat(new Integration(Platform.LINUX_X64).warnsOfOtherProgramOnPath(), "warnsOfOtherProgramOnPath").
+		requireThat(new Integration(Platform.LINUX_X64).warnsOfOtherProgram(), "warnsOfOtherProgram").
 			isFalse();
+	}
+
+	/**
+	 * An update that a Claude Code session runs compares no program of the session, so it gives no warning of one.
+	 */
+	@Test
+	public void updateGivesNoSessionProgramWarning()
+	{
+		ProcessDescription claude = new ProcessDescription(1, Optional.empty(), Optional.of("/opt/claude/claude"),
+			Optional.of("claude"), Optional.of(List.of()));
+		Integration integration = new Integration(Platform.LINUX_X64);
+
+		Optional<SessionProgram> session = integration.sessionProgram(List.of(claude), Map.of("CLAUDECODE", "1"));
+
+		requireThat(session, "session").isEmpty();
+		requireThat(integration.warnsOfOtherProgram(), "warnsOfOtherProgram").isFalse();
 	}
 
 	/**

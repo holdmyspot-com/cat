@@ -13,11 +13,13 @@ import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.activation.PermissionRecorder;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
+import com.holdmyspot.cat.common.installer.activation.SessionProgram;
 import com.holdmyspot.cat.common.installer.engine.HarnessSession;
 import com.holdmyspot.cat.common.installer.engine.LinkSafeDeletion;
 import com.holdmyspot.cat.common.installer.engine.TreeCopy;
 import com.holdmyspot.cat.common.installer.fakes.test.HarnessProgram;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -723,9 +725,20 @@ public final class RecordingIntegration implements HarnessIntegration
 	}
 
 	@Override
-	public boolean warnsOfOtherProgramOnPath()
+	public boolean warnsOfOtherProgram()
 	{
 		return warnsOfOtherProgram;
+	}
+
+	/**
+	 * A session of the harness runs the installer whenever it has a parent process: the nearest one stands for the
+	 * session, and its command, which it may not report, for the session's program.
+	 */
+	@Override
+	public Optional<SessionProgram> sessionProgram(List<ProcessDescription> ancestors,
+		Map<String, String> environment)
+	{
+		return ancestors.stream().findFirst().map(parent -> new SessionProgram(parent.command().map(Path::of)));
 	}
 
 	@Override

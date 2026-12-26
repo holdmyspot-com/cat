@@ -208,7 +208,7 @@ public final class InstallerActivationTest
 			try (PrintStream stdout = new PrintStream(output, false, UTF_8);
 				PrintStream stderr = new PrintStream(diagnostics, false, UTF_8))
 			{
-				status = new Invocation(image, platform, Map.of("HOME", userHome.toString()), userHome,
+				status = new Invocation(image, platform, Map.of("HOME", userHome.toString()), List.of(), userHome,
 					null, List.of(provider(PluginActivation.class, harness)), List.of(integration), ProcessHarnessCli::new,
 					Clock.systemUTC(), waiting,
 					FileReplacer.withoutForcing(platform, () ->
@@ -1318,7 +1318,7 @@ public final class InstallerActivationTest
 				};
 				InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().
 					create(platform, environment, this::startInstaller);
-				exitStatus = new Invocation(plugin, platform, environment, null, null,
+				exitStatus = new Invocation(plugin, platform, environment, List.of(), null, null,
 					List.copyOf(ServiceLoader.load(PluginActivation.class).stream().map(ServiceLoader.Provider::get).
 						toList()),
 					List.copyOf(ServiceLoader.load(HarnessIntegration.class).stream().map(ServiceLoader.Provider::get).

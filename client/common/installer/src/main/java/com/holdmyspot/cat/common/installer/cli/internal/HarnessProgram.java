@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.installer.cli.internal;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WritablePathEntries;
@@ -9,10 +10,12 @@ import com.holdmyspot.cat.common.WritablePathEntries.Writable;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
+import com.holdmyspot.cat.common.installer.activation.SessionProgram;
 import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustException.Reason;
 import com.holdmyspot.cat.common.release.EntryCommand;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,8 +38,9 @@ import java.util.StringJoiner;
  * install does, and record it; it then warns when the program lies in a folder that a harness's sandbox lets its
  * commands write, because a command of that sandbox may have planted it.
  * <p>
- * For a harness whose integration asks for it, a later install that reuses the recorded program warns when the first
- * program of the harness on the search path is another file, so that the user learns that CAT does not use it.
+ * For a harness whose integration asks for it, a later install that reuses the recorded program warns when the user's
+ * program is another file, so that the user learns that CAT does not use it. The user's program is the one of the
+ * session that runs the installer, and outside such a session the first program of the harness on the search path.
  */
 public final class HarnessProgram
 {
@@ -244,43 +248,93 @@ public final class HarnessProgram
 	}
 
 	/**
-	 * Returns the warning that install adds, for a harness whose integration asks for it, when the first program of the
-	 * harness on the installer's search path is not the recorded program that install runs. Two paths name the same
-	 * program when they resolve to the same file, as a link and its target do. Neither program is run.
+	 * Returns the warning that install adds, for a harness whose integration asks for it, when the recorded program
+	 * that install runs is not the user's program. When a session of the harness runs the installer, the user's program
+	 * is the session's, and a recorded program that npm installed is compared as the native program that it starts;
+	 * otherwise it is the first program of the harness on the installer's search path. Two paths name the same program
+	 * when they resolve to the same file, as a link and its target do. Neither program is run.
 	 *
 	 * @param recorded     the recorded program that install runs
 	 * @param platform     the platform that the program and the installer run on
 	 * @param policyFile   the policy that records the program, which the user deletes to have another one recorded
 	 * @param integration  the harness's integration
+	 * @param ancestors    the processes that run the installer, from its parent up
 	 * @param environment  the install process's environment variables, which hold the search path
 	 * @param entryCommand names the CAT entry command that the user runs to have another program recorded
-	 * @return the warning, which names both programs and says how to change the recorded one, and also says so and why
-	 *   when the two could not be compared; empty when the integration asks for no warning, when the search path holds
-	 *   no program of the harness, or when it names the recorded program
+	 * @return the warning, which names the recorded program, names the user's program if it is identified and says how
+	 *   to change the recorded one; it also says so, and why, when the two could not be compared. Empty when the
+	 *   integration asks for no warning, when the two are the same program, or when no session runs the installer and
+	 *   the search path holds no program of the harness
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static Optional<String> otherProgramWarning(HarnessCommand recorded, Platform platform, Path policyFile,
-		HarnessIntegration integration, Map<String, String> environment, EntryCommand entryCommand)
+		HarnessIntegration integration, List<ProcessDescription> ancestors, Map<String, String> environment,
+		EntryCommand entryCommand)
 	{
 		requireThat(recorded, "recorded").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(policyFile, "policyFile").isNotNull();
 		requireThat(integration, "integration").isNotNull();
+		requireThat(ancestors, "ancestors").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(entryCommand, "entryCommand").isNotNull();
-		if (!integration.warnsOfOtherProgramOnPath())
+		if (!integration.warnsOfOtherProgram())
 			return Optional.empty();
-		String name = integration.programName();
-		Optional<Path> found = new ExecutableDiscovery(platform).findOnSearchPath(name, environment);
-		if (found.isEmpty())
-			return Optional.empty();
-		Path other = found.get();
 		// On Windows a .cmd program follows the cmd.exe prefix that runs it
 		Path program = Path.of(recorded.command().getLast());
 		String recordedProgram = "CAT uses " + program + ", the " + integration.productName() + " program that " +
 			"install recorded";
 		String changeInstruction = "To change the program that CAT uses, " +
 			Locations.startOver(entryCommand, integration.harness(), policyFile) + ".";
+		Optional<SessionProgram> session = integration.sessionProgram(ancestors, environment);
+		if (session.isEmpty())
+		{
+			return searchPathWarning(program, platform, integration.programName(), environment, recordedProgram,
+				changeInstruction);
+		}
+		Optional<Path> running = session.get().program();
+		if (running.isEmpty())
+		{
+			return Optional.of(recordedProgram + ", but cannot identify the " + integration.productName() +
+				" that runs this session, so it could not check whether that is the same program. " +
+				changeInstruction);
+		}
+		try
+		{
+			// npm's launcher starts a native program, which is the one that a session runs
+			Path started = HarnessExecutable.resolve(program, platform, recorded.environment()).program();
+			if (Files.isSameFile(started, running.get()))
+				return Optional.empty();
+		}
+		catch (IOException e)
+		{
+			return Optional.of(recordedProgram + ", but could not check whether " + running.get() + ", which runs " +
+				"this session, is the same program: " + sentence(FailureText.describe(e)) + " " + changeInstruction);
+		}
+		return Optional.of("This session runs " + running.get() + ", but " + recordedProgram + ". " +
+			changeInstruction);
+	}
+
+	/**
+	 * Returns the warning of an install that no session of the harness runs, when the first program of the harness on
+	 * the installer's search path is not the recorded one.
+	 *
+	 * @param program           the recorded program
+	 * @param platform          the platform that the installer runs on
+	 * @param name              the name of the harness's program
+	 * @param environment       the install process's environment variables, which hold the search path
+	 * @param recordedProgram   the text that says which program CAT uses
+	 * @param changeInstruction the text that says how to change that program
+	 * @return the warning; empty when the search path holds no program of the harness, or when it names the recorded
+	 *   program
+	 */
+	private static Optional<String> searchPathWarning(Path program, Platform platform, String name,
+		Map<String, String> environment, String recordedProgram, String changeInstruction)
+	{
+		Optional<Path> found = new ExecutableDiscovery(platform).findOnSearchPath(name, environment);
+		if (found.isEmpty())
+			return Optional.empty();
+		Path other = found.get();
 		try
 		{
 			if (Files.isSameFile(program, other))

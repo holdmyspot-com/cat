@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.runner;
 
 import com.holdmyspot.cat.claude.layout.ClaudeInstallation;
 import com.holdmyspot.cat.codex.installer.CodexIntegration;
+import com.holdmyspot.cat.codex.installer.CodexParentProcess;
 import com.holdmyspot.cat.codex.installer.DenialRepair;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.codex.policy.CodexCommandSession;
@@ -106,7 +107,7 @@ public final class CodexServedSession
 		return () ->
 		{
 			CodexCommandSession found = CodexCommandSession.find(copy, accountHome, chain);
-			Optional<ProcessDescription> codex = CodexPolicyReader.codexProcess(chain);
+			Optional<ProcessDescription> codex = CodexParentProcess.nearest(chain);
 			if (codex.isEmpty())
 			{
 				throw new PolicyRefusal("CAT cannot find the Codex process that runs this session among the " +

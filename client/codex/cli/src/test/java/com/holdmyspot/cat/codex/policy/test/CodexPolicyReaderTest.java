@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.policy.test;
 import static com.holdmyspot.cat.codex.policy.test.CodexParentSession.toml;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexParentProcess;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSandbox;
 import com.holdmyspot.cat.common.Platform;
@@ -601,7 +602,7 @@ public final class CodexPolicyReaderTest
 		ProcessDescription codex = new ProcessDescription(103, Optional.empty(), Optional.of("/usr/bin/codex"),
 			Optional.of("codex"), Optional.of(List.of("exec", "--sandbox=workspace-write", "summarize")));
 
-		Optional<ProcessDescription> selected = CodexPolicyReader.codexProcess(List.of(helper, codex));
+		Optional<ProcessDescription> selected = CodexParentProcess.nearest(List.of(helper, codex));
 
 		requireThat(selected, "selected").isEqualTo(Optional.of(codex));
 	}
@@ -709,7 +710,7 @@ public final class CodexPolicyReaderTest
 		ProcessDescription codex = new ProcessDescription(103, Optional.empty(), Optional.of("/usr/bin/codex"),
 			Optional.of("codex-next-launcher"), Optional.of(List.of("--frobnicate")));
 
-		Optional<ProcessDescription> selected = CodexPolicyReader.codexProcess(List.of(codex));
+		Optional<ProcessDescription> selected = CodexParentProcess.nearest(List.of(codex));
 
 		requireThat(selected, "selected").isEqualTo(Optional.of(codex));
 	}
@@ -725,7 +726,7 @@ public final class CodexPolicyReaderTest
 		ProcessDescription helper = new ProcessDescription(102, Optional.empty(), Optional.of("/usr/bin/codex"),
 			Optional.of(argumentZero), Optional.of(List.of("--sandbox-helper-option")));
 
-		Optional<ProcessDescription> selected = CodexPolicyReader.codexProcess(List.of(helper));
+		Optional<ProcessDescription> selected = CodexParentProcess.nearest(List.of(helper));
 
 		requireThat(selected, "selected").isEmpty();
 	}

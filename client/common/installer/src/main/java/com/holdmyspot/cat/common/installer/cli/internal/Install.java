@@ -31,6 +31,7 @@ import com.holdmyspot.cat.common.installer.trust.TrustException.Reason;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
 import com.holdmyspot.cat.common.release.EntryCommand;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
@@ -128,6 +129,8 @@ public final class Install
 	 * @param home        the existing absolute harness home, or null for the home that the user's environment selects
 	 * @param environment the user's environment, which selects the harness homes, and whose {@code PATH} a first
 	 *                    install searches for the harness program
+	 * @param ancestors   the processes that run the installer, from its parent up, which show whether a session of
+	 *                    the harness runs it
 	 * @param userHome    the user's home directory, which holds the capacity locks
 	 * @param workingDirectory the absolute folder that the user ran the installer from, or null if it is not known
 	 * @param activation  the harness's activation provider
@@ -147,13 +150,15 @@ public final class Install
 	 * @throws IOException          if the harness configuration is invalid, the harness does not install the plugin, a
 	 *                              data migration fails, or a file cannot be read, written or replaced
 	 */
-	public Outcome install(String harness, Path home, Map<String, String> environment, Path userHome,
-		Path workingDirectory, PluginActivation activation, HarnessIntegration integration,
-		List<HarnessIntegration> others, Consent consent, InstallEnvironment installEnvironment)
+	public Outcome install(String harness, Path home, Map<String, String> environment,
+		List<ProcessDescription> ancestors, Path userHome, Path workingDirectory, PluginActivation activation,
+		HarnessIntegration integration, List<HarnessIntegration> others, Consent consent,
+		InstallEnvironment installEnvironment)
 		throws TrustException, IOException
 	{
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(environment, "environment").isNotNull();
+		requireThat(ancestors, "ancestors").isNotNull();
 		requireThat(userHome, "userHome").isNotNull();
 		requireThat(activation.harness(), "activation.harness()").isEqualTo(harness, "harness");
 		requireThat(integration.harness(), "integration.harness()").isEqualTo(harness, "harness");
@@ -249,7 +254,7 @@ public final class Install
 		else if (recorded != null)
 		{
 			Optional<String> otherProgram = HarnessProgram.otherProgramWarning(recorded, platform, policyFile,
-				integration, environment, entryCommand);
+				integration, ancestors, environment, entryCommand);
 			if (otherProgram.isPresent())
 				entries = entries.withWarning(otherProgram.get());
 		}

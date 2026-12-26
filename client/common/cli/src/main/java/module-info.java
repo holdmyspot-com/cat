@@ -50,7 +50,10 @@ module com.holdmyspot.cat.common.cli
 	exports com.holdmyspot.cat.common.runner.login to com.holdmyspot.cat.claude.cli, com.holdmyspot.cat.codex.cli,
 		com.holdmyspot.cat.common.cli.test, com.holdmyspot.cat.claude.cli.test, com.holdmyspot.cat.codex.cli.test;
 	exports com.holdmyspot.cat.common.runner.policy to com.holdmyspot.cat.claude.cli, com.holdmyspot.cat.codex.cli,
-		com.holdmyspot.cat.common.cli.test, com.holdmyspot.cat.claude.cli.test, com.holdmyspot.cat.codex.cli.test;
+		com.holdmyspot.cat.common.installer, com.holdmyspot.cat.codex.installer, com.holdmyspot.cat.common.cli.test,
+		com.holdmyspot.cat.claude.cli.test, com.holdmyspot.cat.codex.cli.test,
+		com.holdmyspot.cat.common.installer.test, com.holdmyspot.cat.claude.installer.test,
+		com.holdmyspot.cat.codex.installer.test;
 	exports com.holdmyspot.cat.common.secrets to com.holdmyspot.cat.common.cli.test, com.holdmyspot.cat.claude.cli.test,
 		com.holdmyspot.cat.codex.cli.test;
 

@@ -218,7 +218,7 @@ public final class FailedInstallWarningTest
 			try (PrintStream stdout = new PrintStream(output, false, UTF_8);
 				PrintStream stderr = new PrintStream(new ByteArrayOutputStream(), false, UTF_8))
 			{
-				Invocation invocation = new Invocation(archive, Platform.current(), environment, user, project,
+				Invocation invocation = new Invocation(archive, Platform.current(), environment, List.of(), user, project,
 					List.of(new RegisteredProvider()), List.of(integration), (_, _) -> RecordingIntegration.cli(),
 					Clock.systemUTC(), _ -> () ->
 					{

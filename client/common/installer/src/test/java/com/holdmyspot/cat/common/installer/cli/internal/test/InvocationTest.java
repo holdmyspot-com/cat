@@ -904,8 +904,8 @@ public final class InvocationTest
 			try (PrintStream stdout = new PrintStream(Files.newOutputStream(redirected), false, UTF_8);
 				PrintStream stderr = new PrintStream(new ByteArrayOutputStream(), false, UTF_8))
 			{
-				Invocation invocation = new Invocation(installation.image, Platform.current(), environment, ACCOUNT_HOME,
-					null, List.of(new RegisteredProvider()), List.of(new RecordingIntegration()), (command, home) ->
+				Invocation invocation = new Invocation(installation.image, Platform.current(), environment, List.of(),
+					ACCOUNT_HOME, null, List.of(new RegisteredProvider()), List.of(new RecordingIntegration()), (command, home) ->
 					RecordingIntegration.cli(), Clock.systemUTC(), interval -> () -> {}, replacer(),
 					_ -> Optional.empty(), command ->
 				{
@@ -2020,7 +2020,7 @@ public final class InvocationTest
 			Map<String, String> variables = new HashMap<>(environment);
 			if (defaultHome != null)
 				variables.putIfAbsent(platform.homeVariable(), defaultHome.toString());
-			Invocation invocation = new Invocation(image, platform, variables, ACCOUNT_HOME,
+			Invocation invocation = new Invocation(image, platform, variables, List.of(), ACCOUNT_HOME,
 				WORKING_DIRECTORY, activations, List.of(integration), cliFactory, Clock.systemUTC(),
 				interval -> () -> {}, replacer(), terminal, starter, releaseBaseUrl ->
 					new HttpsReleaseSource(releaseBaseUrl, variables, Duration.ofSeconds(30), Duration.ofMinutes(5)),

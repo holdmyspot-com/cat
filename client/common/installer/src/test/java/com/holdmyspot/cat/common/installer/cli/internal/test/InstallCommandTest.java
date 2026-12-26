@@ -31,6 +31,7 @@ import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
 import com.holdmyspot.cat.common.release.EntryCommand;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
@@ -511,6 +512,38 @@ public final class InstallCommandTest
 				"that install recorded. To change the program that CAT uses, delete the policy " +
 				fixture.policyFile() + " and run the CAT entry command in a terminal, which then records the " +
 				"harness-a program that PATH names: " + entryCommand.forHarness("harness-a") + "."));
+			requireThat(TrustPolicy.read(fixture.policyFile()).command("harness-a").orElseThrow(), "kept").
+				isEqualTo(fixture.command);
+			requireThat(Set.copyOf(fixture.started), "started").isEqualTo(Set.of(fixture.command));
+		}
+	}
+
+	/**
+	 * An update that a session of the harness runs, with another program than the recorded one, warns of the session's
+	 * program, and keeps and runs the recorded one.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test
+	public void agentUpdateKeepsRecordedProgram() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-session-program-")));
+			fixture.integration.warningOfOtherProgram();
+			fixture.recordProgram();
+			Path session = RecordingIntegration.program(fixture.root.resolve("session-tools"));
+			fixture.ancestors = List.of(new ProcessDescription(1, Optional.empty(), Optional.of(session.toString()),
+				Optional.empty(), Optional.empty()));
+			Files.writeString(RecordingIntegration.registeredVersion(fixture.home), "1.1+b0000000000ab\n");
+
+			Install.Outcome outcome = fixture.install();
+
+			List<String> warnings = outcome.entries().warnings();
+			requireThat(warnings, "warnings").size().isEqualTo(1);
+			requireThat(warnings.getFirst(), "warning").contains("This session runs " + session + ",").
+				contains("CAT uses " + fixture.command.command().getLast() + ",");
 			requireThat(TrustPolicy.read(fixture.policyFile()).command("harness-a").orElseThrow(), "kept").
 				isEqualTo(fixture.command);
 			requireThat(Set.copyOf(fixture.started), "started").isEqualTo(Set.of(fixture.command));
@@ -1200,6 +1233,10 @@ public final class InstallCommandTest
 		private final List<String> versionAsked = new ArrayList<>();
 		private Path requestedHome;
 		/**
+		 * The processes that run the fixture's installer, from its parent up.
+		 */
+		private List<ProcessDescription> ancestors = List.of();
+		/**
 		 * The folder that the fixture's installer runs from.
 		 */
 		private final Path workingDirectory;
@@ -1339,7 +1376,7 @@ public final class InstallCommandTest
 				interval -> () ->
 				{
 				}, new StartupCacheWarnings());
-			return install.install("harness-a", requestedHome, environment, user, workingDirectory, provider,
+			return install.install("harness-a", requestedHome, environment, ancestors, user, workingDirectory, provider,
 				integration, others, _ -> false, new InstallEnvironment(
 					List.of(new InstallEnvironment.Home("HOME", "The user's home folder", user)), "installer",
 					"installer --switch-environment"));

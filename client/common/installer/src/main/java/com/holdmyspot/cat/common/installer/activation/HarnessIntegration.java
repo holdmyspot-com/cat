@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -146,14 +147,33 @@ public interface HarnessIntegration
 	void requireIdentity(CommandResult version) throws IOException;
 
 	/**
-	 * Indicates whether install warns the user when the first program of this harness on the installer's search path
-	 * is a different file from the recorded program that install runs. The warning never stops the install.
+	 * Indicates whether install warns the user when the recorded program that install runs is another file than the
+	 * program of the session that runs the installer, or, when no session of the harness runs it, than the first
+	 * program of this harness on the installer's search path. The warning never stops the install.
 	 *
 	 * @return true if install warns
 	 */
-	default boolean warnsOfOtherProgramOnPath()
+	default boolean warnsOfOtherProgram()
 	{
 		return false;
+	}
+
+	/**
+	 * Returns the program of the harness's session whose command runs the installer, which install compares with the
+	 * recorded program instead of the program on the search path. Only a harness that
+	 * {@link #warnsOfOtherProgram() warns of another program} is asked.
+	 *
+	 * @param ancestors   the processes that run the installer, from its parent up
+	 * @param environment the install process's environment variables
+	 * @return the session's program; empty if no session of the harness runs the installer, as when the user runs it in
+	 *   a terminal
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	default Optional<SessionProgram> sessionProgram(List<ProcessDescription> ancestors, Map<String, String> environment)
+	{
+		requireThat(ancestors, "ancestors").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		return Optional.empty();
 	}
 
 	/**

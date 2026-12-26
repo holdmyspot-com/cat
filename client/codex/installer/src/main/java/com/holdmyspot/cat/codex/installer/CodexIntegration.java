@@ -18,6 +18,8 @@ import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.activation.InstalledState;
 import com.holdmyspot.cat.common.installer.activation.PermissionRecorder;
+import com.holdmyspot.cat.common.installer.activation.SessionProgram;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -263,9 +265,22 @@ public final class CodexIntegration implements HarnessIntegration
 	}
 
 	@Override
-	public boolean warnsOfOtherProgramOnPath()
+	public boolean warnsOfOtherProgram()
 	{
 		return true;
+	}
+
+	@Override
+	public Optional<SessionProgram> sessionProgram(List<ProcessDescription> ancestors, Map<String, String> environment)
+	{
+		requireThat(environment, "environment").isNotNull();
+		Optional<ProcessDescription> codex = CodexParentProcess.nearest(ancestors);
+		if (codex.isPresent())
+			return Optional.of(new SessionProgram(codex.get().command().map(Path::of)));
+		// Codex sets this variable for the commands of a session, so a session runs the installer
+		if (!environment.getOrDefault("CODEX_THREAD_ID", "").isBlank())
+			return Optional.of(new SessionProgram(Optional.empty()));
+		return Optional.empty();
 	}
 
 	/**

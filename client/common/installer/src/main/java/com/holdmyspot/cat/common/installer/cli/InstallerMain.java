@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.installer.cli.internal.ProcessTerminal;
 import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.release.EntryCommand;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
+import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
@@ -38,7 +39,8 @@ public final class InstallerMain
 		{
 			Platform platform = Platform.current();
 			Invocation invocation = new Invocation(PluginDirectory.of(InstallerMain.class), platform, System.getenv(),
-				EntryCommand.currentAccountHome(), Path.of("").toAbsolutePath(),
+				HarnessProcesses.ancestorsOf(ProcessHandle.current()), EntryCommand.currentAccountHome(),
+				Path.of("").toAbsolutePath(),
 				ServiceLoader.load(PluginActivation.class).stream().map(ServiceLoader.Provider::get).toList(),
 				ServiceLoader.load(HarnessIntegration.class).stream().map(ServiceLoader.Provider::get).toList(),
 				ProcessHarnessCli::new, Clock.systemUTC(), Pause::sleeping, FileReplacer.retrying(Pause::sleeping),
