@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.contract.ExamplesFile;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest.Draft;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.ConcurrentEdit;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Conflicted;
@@ -387,10 +388,10 @@ public final class Delivery
 	 * {@value PromptTestFiles#WORKSPACE}. A test that delivery creates gets a new scenario titled with its identifier. A
 	 * test that edits a recorded scenario keeps that scenario's title and design goals; a recorded scenario that does not
 	 * follow the scenario format is replaced as a created one would be. A workspace file whose recorded file holds the
-	 * same bytes is left as recorded, and recorded files that the test no longer names are kept.
+	 * same bytes keeps that content, and recorded files that the test no longer names are kept.
 	 * <p>
-	 * A workspace file that trials received as executable is executable once delivered, so a recorded file also gains
-	 * the execute bits, even if its bytes are unchanged.
+	 * A delivered workspace file has the execute bits exactly when trials run it executable, so a recorded file that
+	 * the candidate does not write gains or loses them, even if its bytes are unchanged.
 	 *
 	 * @param selected the delivered overlay, whose recorded files the edited scenarios start from
 	 * @param tests the prompt tests
@@ -404,7 +405,7 @@ public final class Delivery
 		Set<Path> createdDirectories = new LinkedHashSet<>();
 		Set<Path> expandedLinks = new HashSet<>();
 		Set<Path> deletedFiles = new HashSet<>();
-		Set<Path> executableFiles = new HashSet<>();
+		Map<Path, Boolean> trialExecutable = new HashMap<>();
 		for (DeliveredTest test : tests)
 		{
 			Path directory = test.location().directory();
@@ -473,9 +474,12 @@ public final class Delivery
 					if (workspaceFile.link())
 						links.put(file, Path.of(workspaceFile.content()));
 					else
+					{
 						files.put(file, new FileContent(workspaceFile.bytes()));
-					if (workspaceFile.executable())
-						executableFiles.add(file);
+						// Tests may share a file, which stays executable if any of them runs it
+						trialExecutable.merge(file, TestWorkspace.runsExecutable(workspaceFile,
+							test.scenario().stubDirectory(), test.testCases()), Boolean::logicalOr);
+					}
 				}
 				for (Entry<String, String> link : draft.copiedLinks().entrySet())
 				{
@@ -520,24 +524,27 @@ public final class Delivery
 					continue;
 				}
 				byte[] content = workspaceFile.bytes();
+				boolean executable = TestWorkspace.runsExecutable(workspaceFile, test.scenario().stubDirectory(),
+					test.testCases());
 				if (recorded != null)
 				{
 					Optional<FileContent> before = workspace.readFile(selected, file);
-					// The plan decides whether an executable file that the candidate does not write needs its execute bits
+					// The plan decides the execute bits of a recorded regular file that the candidate does not write. A file
+					// reached through a link is left alone unless it is marked executable
 					if (before.isPresent() && Arrays.equals(before.get().bytes(), content) &&
-						(!workspaceFile.executable() || selected.entries().containsKey(file)))
+						(selected.entries().containsKey(file) || !workspaceFile.executable() &&
+						!(selected.fork().entry(file).orElse(null) instanceof RegularFile)))
 					{
 						continue;
 					}
 				}
 				files.put(file, new FileContent(content));
-				if (workspaceFile.executable())
-					executableFiles.add(file);
+				trialExecutable.merge(file, executable, Boolean::logicalOr);
 			}
 			String scenario = test.scenarioFile(recorded);
 			files.put(scenarioPath, new FileContent(scenario.getBytes(UTF_8)));
 		}
-		return new TestFiles(files, links, createdDirectories, expandedLinks, deletedFiles, executableFiles);
+		return new TestFiles(files, links, createdDirectories, expandedLinks, deletedFiles, trialExecutable);
 	}
 
 	/**

@@ -30,6 +30,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -232,8 +233,9 @@ public final class DeliveryPlanTest
 			Path.of("t/w/program"), content("p"),
 			Path.of("t/w/recorded"), content("R"),
 			Path.of("t/w/unchanged"), content("u"));
-		TestFiles tests = new TestFiles(files, Map.of(), Set.of(), Set.of(), Set.of(), Set.of(Path.of("t/w/created"),
-			Path.of("t/w/linked"), Path.of("t/w/program"), Path.of("t/w/recorded"), Path.of("t/w/unchanged")));
+		TestFiles tests = new TestFiles(files, Map.of(), Set.of(), Set.of(), Set.of(), Map.of(Path.of("t/w/created"),
+			true, Path.of("t/w/linked"), true, Path.of("t/w/program"), true, Path.of("t/w/recorded"), true,
+			Path.of("t/w/unchanged"), true));
 
 		DeliveryPlan plan = DeliveryPlan.of(Overlay.of(fork), fork, tests, Map.of());
 
@@ -249,6 +251,38 @@ public final class DeliveryPlanTest
 			new Edit(3, Path.of("t/w/recorded"), file("r"), content("R"), program)));
 		if (hasModes)
 			expected.add(new Edit(4, Path.of("t/w/unchanged"), file("u"), content("u"), EXECUTABLE));
+		requireThat(plan.changes(), "changes").isEqualTo(expected);
+	}
+
+	/**
+	 * Verifies that a recorded file that trials run without the execute bits loses them, whether its content changed
+	 * or not, and keeps its other permissions, while a file that trials do not receive keeps its recorded mode. A file
+	 * system without POSIX permissions records no execute bits, so the recorded modes stay there.
+	 */
+	@Test
+	public void removesExecuteBits()
+	{
+		Set<PosixFilePermission> recorded = PosixFilePermissions.fromString("rwxr-x---");
+		FileInventory fork = inventory(Map.of(
+			"t/scenario.md", file("s", recorded),
+			"t/w/changed", file("c", recorded),
+			"t/w/unchanged", file("u", recorded)));
+		TestFiles tests = new TestFiles(Map.of(Path.of("t/scenario.md"), content("S"), Path.of("t/w/changed"),
+			content("C"), Path.of("t/w/unchanged"), content("u")), Map.of(), Set.of(), Set.of(), Set.of(),
+			Map.of(Path.of("t/w/changed"), false, Path.of("t/w/unchanged"), false));
+
+		DeliveryPlan plan = DeliveryPlan.of(Overlay.of(fork), fork, tests, Map.of());
+
+		requireThat(plan.conflicts(), "conflicts").isEmpty();
+		boolean hasModes = PortableFiles.hasModes(fork.root());
+		Set<PosixFilePermission> cleared = PosixFilePermissions.fromString("rw-r-----");
+		if (!hasModes)
+			cleared = recorded;
+		List<DeliveryChange> expected = new ArrayList<>(List.of(
+			new Edit(0, Path.of("t/scenario.md"), file("s", recorded), content("S"), recorded),
+			new Edit(1, Path.of("t/w/changed"), file("c", recorded), content("C"), cleared)));
+		if (hasModes)
+			expected.add(new Edit(2, Path.of("t/w/unchanged"), file("u", recorded), content("u"), cleared));
 		requireThat(plan.changes(), "changes").isEqualTo(expected);
 	}
 
@@ -271,7 +305,7 @@ public final class DeliveryPlanTest
 			Path plainProgram = zip.getPath("plain.bat");
 			FileInventory fork = new FileInventory(root, Map.of());
 			TestFiles tests = new TestFiles(Map.of(script, content("S"), program, content("C"), plainProgram, content("B")),
-				Map.of(), Set.of(), Set.of(), Set.of(), Set.of(script, program));
+				Map.of(), Set.of(), Set.of(), Set.of(), Map.of(script, true, program, true, plainProgram, false));
 
 			DeliveryPlan plan = DeliveryPlan.of(Overlay.of(fork), fork, tests, Map.of());
 
@@ -297,7 +331,7 @@ public final class DeliveryPlanTest
 		FileInventory fork = inventory(Map.of("t/w/written", file("w")));
 		Overlay candidate = Overlay.of(fork).write(Path.of("t/w/written"), content("W"), READ_WRITE);
 		TestFiles tests = new TestFiles(Map.of(Path.of("t/w/written"), content("w")), Map.of(), Set.of(), Set.of(),
-			Set.of(), Set.of(Path.of("t/w/written")));
+			Set.of(), Map.of(Path.of("t/w/written"), true));
 
 		DeliveryPlan plan = DeliveryPlan.of(candidate, fork, tests, Map.of());
 

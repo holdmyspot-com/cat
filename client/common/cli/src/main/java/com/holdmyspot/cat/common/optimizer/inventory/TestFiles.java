@@ -19,10 +19,12 @@ import java.util.Set;
  * @param expandedLinks      the symbolic links, relative to the base worktree, that the delivery replaces with a
  *                           directory that holds the files below them
  * @param deletedFiles       the paths relative to the base worktree of forked regular example files to delete
- * @param executableFiles    the files among {@code files} that are executable once delivered
+ * @param trialExecutable    for each file among {@code files} that trials receive in their workspace, whether they
+ *                           run it executable, which it then is or is not once delivered; a file that it omits keeps
+ *                           the execute bits that the fork records
  */
 public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set<Path> createdDirectories,
-	Set<Path> expandedLinks, Set<Path> deletedFiles, Set<Path> executableFiles)
+	Set<Path> expandedLinks, Set<Path> deletedFiles, Map<Path, Boolean> trialExecutable)
 {
 	/**
 	 * No test files.
@@ -40,13 +42,14 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 	 * @param expandedLinks      the symbolic links, relative to the base worktree, that the delivery replaces with a
 	 *                           directory that holds the files below them
 	 * @param deletedFiles       the paths relative to the base worktree of forked regular example files to delete
-	 * @param executableFiles    the files among {@code files} that are executable once delivered
+	 * @param trialExecutable    for each file among {@code files} that trials receive in their workspace, whether they
+	 *                           run it executable
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a path or link target is absolute, a link lies at the path of a file, a
 	 *                                  created directory holds none of the files and links, or an expanded link lies
 	 *                                  at the path of a file or link or holds none of the files, or a deletion path
-	 *                                  is empty, unnormalized or outside the worktree, or an executable file is not
-	 *                                  one of the files
+	 *                                  is empty, unnormalized or outside the worktree, or a file that trials receive is
+	 *                                  not one of the files
 	 */
 	public TestFiles
 	{
@@ -55,8 +58,8 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 		createdDirectories = Set.copyOf(createdDirectories);
 		expandedLinks = Set.copyOf(expandedLinks);
 		deletedFiles = Set.copyOf(deletedFiles);
-		executableFiles = Set.copyOf(executableFiles);
-		for (Path path : executableFiles)
+		trialExecutable = Map.copyOf(trialExecutable);
+		for (Path path : trialExecutable.keySet())
 			requireThat(files.containsKey(path), "files.containsKey(path)").withContext(path, "path").isTrue();
 		for (Path path : deletedFiles)
 		{
@@ -110,7 +113,7 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 	public TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set<Path> createdDirectories,
 		Set<Path> expandedLinks)
 	{
-		this(files, links, createdDirectories, expandedLinks, Set.of(), Set.of());
+		this(files, links, createdDirectories, expandedLinks, Set.of(), Map.of());
 	}
 
 	/**

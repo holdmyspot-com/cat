@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -133,10 +134,45 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 				Files.write(target, file.bytes(), StandardOpenOption.CREATE_NEW);
 			else
 				TestWorkspaces.writeText(file.content(), target, values, expectedOutcome);
-			boolean stub = stubDirectory.isPresent() && !file.link() &&
-				entry.getKey().startsWith(stubDirectory.get() + "/");
-			if (stub || file.executable())
+			if (runsExecutable(entry.getKey(), file, stubDirectory))
 				PortableFiles.makeExecutable(target);
 		}
+	}
+
+	/**
+	 * Indicates whether the trial of any test case runs a workspace file executable.
+	 *
+	 * @param file          the workspace file, whose path may contain {@code {{name}}} placeholders
+	 * @param stubDirectory the prompt test's stub directory, or empty if it has none
+	 * @param testCases     test cases of the prompt test
+	 * @return {@code true} if the file is executable, or is a stub program in the workspace of one of the test cases
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static boolean runsExecutable(WorkspaceFile file, Optional<String> stubDirectory, List<TestCase> testCases)
+	{
+		requireThat(file, "file").isNotNull();
+		requireThat(stubDirectory, "stubDirectory").isNotNull();
+		requireThat(testCases, "testCases").isNotNull();
+		return testCases.stream().anyMatch(testCase ->
+		{
+			String target = Placeholders.fillScenario(file.path(),
+				PromptTestFiles.textByName(testCase.values(), testCase.expectedOutcome()));
+			return runsExecutable(target, file, stubDirectory);
+		});
+	}
+
+	/**
+	 * Indicates whether a trial runs a workspace file executable: an executable file, and every file of the stub
+	 * directory that is not a link.
+	 *
+	 * @param target        the file's path in the trial's workspace, with {@code /} separators
+	 * @param file          the workspace file
+	 * @param stubDirectory the stub directory, or empty if there is none
+	 * @return {@code true} if the trial runs the file executable
+	 */
+	private static boolean runsExecutable(String target, WorkspaceFile file, Optional<String> stubDirectory)
+	{
+		boolean stub = stubDirectory.isPresent() && !file.link() && target.startsWith(stubDirectory.get() + "/");
+		return stub || file.executable();
 	}
 }

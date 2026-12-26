@@ -31,6 +31,8 @@ public final class PortableFiles
 	private static final Set<PosixFilePermission> PROGRAM_MODE = PosixFilePermissions.fromString("rwxr-xr-x");
 	private static final Set<PosixFilePermission> WRITE_PERMISSIONS = EnumSet.of(PosixFilePermission.OWNER_WRITE,
 		PosixFilePermission.GROUP_WRITE, PosixFilePermission.OTHERS_WRITE);
+	private static final Set<PosixFilePermission> EXECUTE_PERMISSIONS = EnumSet.of(PosixFilePermission.OWNER_EXECUTE,
+		PosixFilePermission.GROUP_EXECUTE, PosixFilePermission.OTHERS_EXECUTE);
 	/**
 	 * The extensions, in lower case, that Windows runs without naming a program, as its default {@code PATHEXT} lists
 	 * them. A fixed list makes a file read with the same mode on every Windows machine.
@@ -162,6 +164,21 @@ public final class PortableFiles
 		if (executable.contains(PosixFilePermission.OTHERS_READ))
 			executable.add(PosixFilePermission.OTHERS_EXECUTE);
 		return executable;
+	}
+
+	/**
+	 * Returns a mode that lets no one run a file.
+	 *
+	 * @param mode a file's mode
+	 * @return {@code mode} without its execute permissions
+	 * @throws NullPointerException if {@code mode} is null
+	 */
+	public static Set<PosixFilePermission> nonExecutableMode(Set<PosixFilePermission> mode)
+	{
+		Set<PosixFilePermission> result = EnumSet.noneOf(PosixFilePermission.class);
+		result.addAll(mode);
+		result.removeAll(EXECUTE_PERMISSIONS);
+		return result;
 	}
 
 	/**

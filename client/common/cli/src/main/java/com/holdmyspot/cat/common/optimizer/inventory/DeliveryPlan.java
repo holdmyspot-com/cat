@@ -48,10 +48,10 @@ import java.util.TreeSet;
  * <p>
  * A plan may delete test files and write test files and links. These changes are planned against the fork baseline
  * and applied after the candidate's changes. A test file with the same content as the fork, or a test link with the
- * same target, is left alone. An executable test file is the exception: where the fork records it without the execute
- * bits and the candidate does not write it, the plan adds them. A test link, or a test file where the fork records a
- * link, replaces the path itself rather than what it points to. A link that the tests expand is replaced with a
- * directory that holds the test files below it.
+ * same target, is left alone. A test file that trials receive is the exception: where the candidate does not write it
+ * and the fork records it with execute bits that do not match how trials run it, the plan adds or removes them. A test
+ * link, or a test file where the fork records a link, replaces the path itself rather than what it points to. A link
+ * that the tests expand is replaced with a directory that holds the test files below it.
  * <p>
  * A plan may also write other files that are not part of the candidate, such as a prompt certification record. Such a
  * file replaces whatever regular file the current state holds at its path, and conflicts only if the candidate also
@@ -117,13 +117,13 @@ public final class DeliveryPlan
 	/**
 	 * Plans the delivery of a candidate together with test files and other files that are not part of it. The test
 	 * files are planned against the fork baseline, as the candidate's files are: a file that the fork records with the
-	 * same content is left alone, unless it is executable and lacks only its execute bits, and any other conflicts as a
-	 * candidate's file would. A test link that the fork
-	 * records with the same target is left alone. Any other test link, and a test file where the fork records a link,
-	 * replaces the path: it conflicts if its directory does not resolve to itself, the current state changed what the
-	 * fork recorded there, or the current structure collides with it. A link that the tests expand conflicts in the
-	 * same way, and also if the fork records no link at its path; the test files below it are created in the new
-	 * directory. A directory that the plan creates conflicts with anything already at or inside it. A test file
+	 * same content is left alone, unless trials receive it and only its execute bits differ from how they run it, and
+	 * any other conflicts as a candidate's file would. A test link that the fork records with the same target is left
+	 * alone. Any other test link, and a test file where the fork records a link, replaces the path: it conflicts if its
+	 * directory does not resolve to itself, the current state changed what the fork recorded there, or the current
+	 * structure collides with it. A link that the tests expand conflicts in the same way, and also if the fork records
+	 * no link at its path; the test files below it are created in the new directory. A directory that the plan creates
+	 * conflicts with anything already at or inside it. A test file
 	 * deletion conflicts if the fork records no regular file, if the current state changed that file or its path,
 	 * or if another part of the delivery targets the same file.
 	 *
@@ -156,7 +156,7 @@ public final class DeliveryPlan
 			Path target = entry.getKey();
 			if (fork.entry(target).orElse(null) instanceof RegularFile file &&
 				file.contentHash().equals(Sha256.of(entry.getValue().bytes())) &&
-				(overlay.containsKey(target) || recordedFileMode(file, tests.executableFiles().contains(target),
+				(overlay.containsKey(target) || recordedFileMode(file, tests.trialExecutable().get(target),
 					fork.root()).equals(file.permissions())))
 			{
 				continue;
@@ -246,7 +246,7 @@ public final class DeliveryPlan
 			for (Entry<Path, FileContent> entry : testFiles.entrySet())
 			{
 				changes.add(testFileOf(changes.size(), entry.getKey(), entry.getValue(),
-					tests.executableFiles().contains(entry.getKey()), fork));
+					tests.trialExecutable().get(entry.getKey()), fork));
 			}
 			for (Entry<Path, Path> entry : testLinks.entrySet())
 				changes.add(new WriteLink(changes.size(), entry.getKey(), fork.entry(entry.getKey()), entry.getValue()));
@@ -324,25 +324,26 @@ public final class DeliveryPlan
 
 	/**
 	 * Returns the change that writes a test file: an edit of the regular file that the fork records at its path,
-	 * keeping that file's mode, with the execute bits added if the test file is executable, the replacement of the
+	 * keeping that file's mode, with the execute bits that trials run it with, the replacement of the
 	 * symbolic link that the fork records there, or else the creation of a new file.
 	 *
 	 * @param sequence the change's position in the plan
 	 * @param target the file's path
 	 * @param content the file's content
-	 * @param executable {@code true} if the file is executable
+	 * @param trialExecutable whether trials run the file executable, or {@code null} if they do not receive it
 	 * @param fork the files recorded at the fork
 	 * @return the change
 	 */
 	private static DeliveryChange testFileOf(int sequence, Path target, FileContent content,
-		boolean executable, FileInventory fork)
+		Boolean trialExecutable, FileInventory fork)
 	{
-		Set<PosixFilePermission> permissions = PortableFiles.newFileMode(fork.root().resolve(target), executable);
+		Set<PosixFilePermission> permissions = PortableFiles.newFileMode(fork.root().resolve(target),
+			Boolean.TRUE.equals(trialExecutable));
 		// A conflict-free plan holds nothing but the recorded regular file, or nothing, at the target
 		return switch (fork.entry(target).orElse(null))
 		{
 			case RegularFile before -> new Edit(sequence, target, before, content,
-				recordedFileMode(before, executable, fork.root()));
+				recordedFileMode(before, trialExecutable, fork.root()));
 			case SymbolicLink before -> new Edit(sequence, target, before, content, permissions);
 			case null, default -> new Create(sequence, target, content, permissions);
 		};
@@ -350,19 +351,22 @@ public final class DeliveryPlan
 
 	/**
 	 * Returns the mode that a test file leaves on the regular file that the fork records at its path: the recorded
-	 * mode, with the execute bits added if the test file is executable. A file system without POSIX permissions records
-	 * no execute bits, so the recorded mode stays there.
+	 * mode, with the execute bits added or removed to match how trials run the file. A file system without POSIX
+	 * permissions records no execute bits, so the recorded mode stays there.
 	 *
 	 * @param recorded the recorded file
-	 * @param executable {@code true} if the test file is executable
+	 * @param trialExecutable whether trials run the file executable, or {@code null} if they do not receive it, which
+	 *   keeps the recorded mode
 	 * @param root the directory that the recorded file's inventory describes
 	 * @return the mode
 	 */
-	private static Set<PosixFilePermission> recordedFileMode(RegularFile recorded, boolean executable, Path root)
+	private static Set<PosixFilePermission> recordedFileMode(RegularFile recorded, Boolean trialExecutable, Path root)
 	{
-		if (executable && PortableFiles.hasModes(root))
+		if (trialExecutable == null || !PortableFiles.hasModes(root))
+			return recorded.permissions();
+		if (trialExecutable)
 			return PortableFiles.executableMode(recorded.permissions());
-		return recorded.permissions();
+		return PortableFiles.nonExecutableMode(recorded.permissions());
 	}
 
 	/**

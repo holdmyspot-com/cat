@@ -1177,6 +1177,105 @@ public final class DeliveryTest
 	}
 
 	/**
+	 * A recorded workspace file that trials run without the execute bits loses them, whether its content changed or
+	 * not, and its other permissions stay. A stub program, which trials run executable, has them. A file system without
+	 * POSIX permissions records no execute bits, so delivery leaves the modes there.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test
+	public void recordedFixturesHaveTrialExecuteBits() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path workspace = EDITED_SCENARIO.resolveSibling(PromptTestFiles.WORKSPACE);
+			Path unchanged = workspace.resolve("unchanged.sh");
+			Path changed = workspace.resolve("changed.sh");
+			Path runStub = workspace.resolve("bin/run");
+			Path plainStub = workspace.resolve("bin/plain");
+			Path createdStub = workspace.resolve("bin/{{notes}}");
+			String script = "#!/bin/sh\n";
+			Fixture fixture = Fixture.create(template, cleanup).
+				recordFile(unchanged, script.getBytes(UTF_8)).
+				recordFile(changed, "old\n".getBytes(UTF_8)).
+				recordFile(runStub, script.getBytes(UTF_8)).
+				recordFile(plainStub, script.getBytes(UTF_8));
+			for (Path file : List.of(unchanged, changed, runStub))
+				PortableFiles.setMode(fixture.resolve(file), PosixFilePermissions.fromString("rwxr-x---"));
+			PortableFiles.setMode(fixture.resolve(plainStub), PosixFilePermissions.fromString("rw-r-----"));
+			fixture = fixture.recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8));
+			Overlay candidate = fixture.candidate();
+			DeliveredTest test = promptTest("release_notes", false);
+			Scenario scenario = test.scenario();
+			test = new DeliveredTest(test.id(), test.location(), new Scenario(scenario.variables(), scenario.turns(),
+				scenario.expectedBehavior(), scenario.assertions(), Optional.of("bin")), test.designGoals(),
+				test.testCases(), List.of(new WorkspaceFile("unchanged.sh", script),
+				new WorkspaceFile("changed.sh", script), new WorkspaceFile("bin/run", script),
+				new WorkspaceFile("bin/plain", script), new WorkspaceFile("bin/{{notes}}", script)));
+
+			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
+				Map.of(unchanged, content(script), changed, content("old\n"), runStub, content(script), plainStub,
+					content(script), EDITED_SCENARIO, content(RECORDED_SCENARIO))).
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of(test));
+
+			requireDelivered(result);
+			boolean hasModes = PortableFiles.hasModes(fixture.resolve(unchanged));
+			for (Path file : List.of(unchanged, changed))
+			{
+				Path delivered = fixture.resolve(file);
+				requireThat(read(delivered), "content").withContext(file, "file").isEqualTo(script);
+				if (hasModes)
+				{
+					requireThat(PortableFiles.mode(delivered), "mode").withContext(file, "file").
+						isEqualTo(PosixFilePermissions.fromString("rw-r-----"));
+				}
+			}
+			if (hasModes)
+			{
+				for (Path file : List.of(runStub, plainStub))
+				{
+					requireThat(PortableFiles.mode(fixture.resolve(file)), "mode").withContext(file, "file").
+						isEqualTo(PosixFilePermissions.fromString("rwxr-x---"));
+				}
+			}
+			requireThat(PortableFiles.isExecutable(fixture.resolve(createdStub)), "createdStubExecutable").
+				isEqualTo(hasModes);
+		}
+	}
+
+	/**
+	 * A draft that removes the execute bit from a recorded fixture removes it from the delivered file.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test
+	public void draftRemovesExecuteBits() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path fixtureFile = EDITED_SCENARIO.resolveSibling(PromptTestFiles.WORKSPACE).resolve("run.sh");
+			String script = "#!/bin/sh\n";
+			Fixture fixture = Fixture.create(template, cleanup).recordFile(fixtureFile, script.getBytes(UTF_8));
+			PortableFiles.makeExecutable(fixture.resolve(fixtureFile));
+			fixture = fixture.recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8));
+			Overlay candidate = fixture.candidate();
+			DeliveredTest test = promptTest("release_notes", false);
+			test = new DeliveredTest(test.id(), test.location(), test.scenario(), test.designGoals(), test.testCases(),
+				List.of(new WorkspaceFile("run.sh", script, PortablePaths.text(fixtureFile))), Optional.of(
+				new PromptTest.Draft(EDITED_SCENARIO.getParent(), RECORDED_SCENARIO, Map.of(), Map.of(), Set.of())));
+
+			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
+				Map.of(fixtureFile, content(script), EDITED_SCENARIO, content(RECORDED_SCENARIO))).
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of(test));
+
+			requireDelivered(result);
+			requireThat(PortableFiles.isExecutable(fixture.resolve(fixtureFile)), "executable").isFalse();
+		}
+	}
+
+	/**
 	 * Returns a prompt test with other workspace files.
 	 *
 	 * @param test           the prompt test
