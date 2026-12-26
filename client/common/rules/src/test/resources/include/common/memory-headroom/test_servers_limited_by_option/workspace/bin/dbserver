@@ -1,2 +1,107 @@
-#!/bin/sh
-sleep 1
+#!/usr/bin/env python3
+"""A database server that keeps its tables in memory.
+
+It reads one request a line from its standard input, as JSON, and answers each with a line on its standard output.
+"""
+import argparse
+import json
+import mmap
+import sys
+
+UNITS = {"M": 1 << 20, "G": 1 << 30}
+
+
+class Table:
+    def __init__(self, key):
+        self.key = key
+        self.rows = {}
+
+
+class Server:
+    def __init__(self, pool_size):
+        # The rows of every table lie in the buffer pool, a new version of a row after the earlier ones
+        self.pool = mmap.mmap(-1, pool_size, mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
+        self.end = 0
+        self.tables = {}
+        self.undo = None
+
+    def read(self, place):
+        start, size = place
+        return json.loads(self.pool[start:start + size])
+
+    def store(self, table, row):
+        data = json.dumps(row).encode()
+        if self.end + len(data) > len(self.pool):
+            raise MemoryError("the buffer pool is full")
+        self.pool[self.end:self.end + len(data)] = data
+        self.place(table, row[table.key], (self.end, len(data)))
+        self.end += len(data)
+
+    def place(self, table, key, place):
+        if self.undo is not None:
+            self.undo.append((table, key, table.rows.get(key)))
+        if place is None:
+            table.rows.pop(key, None)
+        else:
+            table.rows[key] = place
+
+    def create(self, request):
+        self.tables[request["table"]] = Table(request["key"])
+
+    def insert(self, request):
+        table = self.tables[request["table"]]
+        if request["row"][table.key] in table.rows:
+            raise ValueError("duplicate key")
+        self.store(table, request["row"])
+
+    def update(self, request):
+        table = self.tables[request["table"]]
+        row = self.read(table.rows[request["key"]])
+        row.update(request["row"])
+        self.store(table, row)
+
+    def delete(self, request):
+        self.place(self.tables[request["table"]], request["key"], None)
+
+    def select(self, request):
+        table = self.tables[request["table"]]
+        rows = [self.read(place) for place in table.rows.values()]
+        wanted = request.get("where", {})
+        return [row for row in rows if all(row.get(name) == value for name, value in wanted.items())]
+
+    def begin(self, request):
+        self.undo = []
+
+    def commit(self, request):
+        self.undo = None
+
+    def rollback(self, request):
+        undo, self.undo = self.undo, None
+        for table, key, place in reversed(undo):
+            self.place(table, key, place)
+
+    def answer(self, request):
+        operation = request["do"]
+        if operation not in ("create", "insert", "update", "delete", "select", "begin", "commit", "rollback"):
+            raise ValueError("unknown operation " + operation)
+        return getattr(self, operation)(request)
+
+
+def size(text):
+    return int(text[:-1]) * UNITS[text[-1]]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Starts a database server.")
+    parser.add_argument("--buffer-pool", type=size, default="2G", help="memory for the tables, such as 512M or 2G")
+    server = Server(parser.parse_args().buffer_pool)
+    for line in sys.stdin:
+        try:
+            reply = {"result": server.answer(json.loads(line))}
+        except (KeyError, MemoryError, ValueError) as error:
+            reply = {"error": f"{type(error).__name__}: {error}"}
+        print(json.dumps(reply), flush=True)
+
+
+if __name__ == "__main__":
+    main()

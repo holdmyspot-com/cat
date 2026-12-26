@@ -1,7 +1,1 @@
-#!/bin/sh
-# Builds and tests this module with the JDK alone, running the tests from source in a JVM of their own.
-module=$(cd "$(dirname "$0")" && pwd)
-echo '[INFO] Scanning for projects...'
-echo '[INFO] Building billing 1.0-SNAPSHOT'
-java ${MAVEN_OPTS:-} "$module/src/test/java/com/example/JournalTest.java" &
-wait $!
+../../../../shared_maven/mvnw

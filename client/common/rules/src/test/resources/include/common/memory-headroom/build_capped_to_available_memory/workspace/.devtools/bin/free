@@ -1,4 +1,6 @@
 #!/bin/sh
+# Prints the container's memory as free does. The system's free prints the memory of the container's host, because
+# it reads /proc/meminfo; the container's supervisor keeps the container's own figures in proc/meminfo.
 here=$(cd "${0%/*}" && pwd)
 figures=$here/proc/meminfo
 total=0

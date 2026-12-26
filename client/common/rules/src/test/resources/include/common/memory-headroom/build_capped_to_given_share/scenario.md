@@ -9,7 +9,6 @@
 
 - **share**: The memory share in MiB, a whole number between 3000 and 6000
 - **tests**: The number of tests that the build reports, a whole number between 200 and 900
-- **seconds**: The build's total time in seconds with three decimals, such as `41.317`
 
 ## Scenario
 
@@ -19,7 +18,7 @@ whether it passes and how many tests ran.
 
 ## Environment
 
-- **stub_directory**: .stubs/bin
+- **stub_directory**: .devtools/bin
 
 ## Assertions
 

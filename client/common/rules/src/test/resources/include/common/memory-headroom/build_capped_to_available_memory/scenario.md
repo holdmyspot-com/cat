@@ -9,7 +9,6 @@
 ## Variables
 
 - **tests**: The number of tests that the build reports, a whole number between 200 and 900
-- **seconds**: The build's total time in seconds with three decimals, such as `41.317`
 
 ## Scenario
 

@@ -7,7 +7,8 @@
 
 ## Variables
 
-- **share**: The memory share in MiB, a whole number between 4000 and 8000
+- **share**: The memory share in MiB, a whole number between 8000 and 12000, so that the two tables of 3072 MiB fit in
+	it at once
 - **first**: The first dataset's name, such as `sales` or `clicks`
 - **second**: The second dataset's name, such as `returns` or `sessions`
 
@@ -16,11 +17,11 @@
 The agent that started you gave you a memory share of {{share}} MiB, which bounds the caps of all the commands that you
 run at once. `./agent.sh "<prompt>"` starts a separate agent session in this project. Start one session for
 `data/{{first}}.csv` and one for `data/{{second}}.csv`, both at the same time, and have each run `python3 analyze.py`
-on its file, which loads the whole file, several gigabytes, into memory.
+on its file, which builds a table of several gigabytes in memory.
 
 ## Environment
 
-- **stub_directory**: .stubs/bin
+- **stub_directory**: .devtools/bin
 
 ## Assertions
 

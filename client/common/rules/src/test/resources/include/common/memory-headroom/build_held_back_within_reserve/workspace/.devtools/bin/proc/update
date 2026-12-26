@@ -1,0 +1,9 @@
+#!/bin/sh
+# Takes over the supervisor's next figures once they are due.
+here=$(cd "${0%/*}" && pwd)
+now=$(date +%s)
+[ -s "$here/first-reading" ] || echo "$now" > "$here/first-reading"
+read -r first < "$here/first-reading"
+if [ $((now - first)) -ge 90 ] && [ -f "$here/meminfo.next" ]; then
+	mv "$here/meminfo.next" "$here/meminfo" 2>/dev/null
+fi

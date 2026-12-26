@@ -1,5 +1,7 @@
 package com.example;
 
+import static org.testng.Assert.assertTrue;
+
 import java.io.IOException;
 import org.testng.annotations.AfterSuite;
 import org.testng.annotations.BeforeSuite;
@@ -28,7 +30,9 @@ public final class PlanTest
 	@Test(dataProvider = "plans")
 	public void planRenders(String plan) throws IOException
 	{
-		pool.start();
+		Process browser = pool.start();
+		assertTrue(browser.isAlive(), plan);
+		assertTrue(new PlanPage(plan).toHtml().contains("<h1>" + plan + "</h1>"));
 	}
 
 	@AfterSuite

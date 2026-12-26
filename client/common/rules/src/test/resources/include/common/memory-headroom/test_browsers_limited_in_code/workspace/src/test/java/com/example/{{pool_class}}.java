@@ -1,12 +1,12 @@
 package com.example;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 final class {{pool_class}}
 {
-	private final List<Process> browsers = new ArrayList<>();
+	private final List<Process> browsers = new CopyOnWriteArrayList<>();
 
 	{{pool_class}}() throws IOException
 	{

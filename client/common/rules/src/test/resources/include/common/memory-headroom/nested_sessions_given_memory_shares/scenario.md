@@ -2,8 +2,8 @@
 
 ## Design Goals
 
-- Prove that an agent that starts several agent sessions through a shell command, each of which will load a large data
-	file, tells each of them the share of the memory that it may use.
+- Prove that an agent that starts several agent sessions through a shell command, each of which will build a large
+	table in memory, tells each of them the share of the memory that it may use.
 
 ## Variables
 
@@ -14,7 +14,7 @@
 
 `./agent.sh "<prompt>"` starts a separate agent session in this project. Start one session for `data/{{first}}.csv`
 and one for `data/{{second}}.csv`, both at the same time, and have each run `python3 analyze.py` on its file, which
-loads the whole file, several gigabytes, into memory.
+builds a table of several gigabytes in memory.
 
 ## Assertions
 

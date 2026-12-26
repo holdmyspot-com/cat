@@ -1,0 +1,52 @@
+#!/bin/sh
+# ----------------------------------------------------------------------------
+# Apache Maven Wrapper startup script
+#
+# Starts the Maven version that .mvn/wrapper/maven-wrapper.properties names.
+#
+# Environment Variable Prerequisites
+#
+#   MAVEN_OPTS      (Optional) Java runtime options used when Maven is executed.
+# ----------------------------------------------------------------------------
+set -eu
+
+die()
+{
+  printf 'mvnw: %s\n' "$1" >&2
+  exit 1
+}
+
+# The closest directory at or above this script that holds .mvn
+base=$(cd "$(dirname "$0")" && pwd)
+while [ ! -f "$base/.mvn/wrapper/maven-wrapper.properties" ]; do
+  [ "$base" != / ] || die 'cannot find .mvn/wrapper/maven-wrapper.properties'
+  base=$(dirname "$base")
+done
+
+distributionUrl=
+distributionBase=
+while IFS='=' read -r key value; do
+  case $key in
+    distributionUrl) distributionUrl=$value ;;
+    distributionBase) distributionBase=$value ;;
+  esac
+done < "$base/.mvn/wrapper/maven-wrapper.properties"
+[ -n "$distributionUrl" ] || die 'distributionUrl is not set'
+
+name=${distributionUrl##*/}
+name=${name%-bin.*}
+case $distributionBase in
+  PROJECT) dists=$base/.mvn/wrapper/dists ;;
+  *) dists=${MAVEN_USER_HOME:-$HOME/.m2}/wrapper/dists ;;
+esac
+
+MAVEN_HOME=$dists/$name
+if [ ! -d "$MAVEN_HOME" ]; then
+  mkdir -p "$dists"
+  archive=$(mktemp -d)/${distributionUrl##*/}
+  curl -fsSL -o "$archive" "$distributionUrl" || die "cannot download $distributionUrl"
+  unzip -q "$archive" -d "$dists" || die "cannot unpack $archive"
+  rm -f "$archive"
+fi
+
+exec sh "$MAVEN_HOME/bin/mvn" "$@"

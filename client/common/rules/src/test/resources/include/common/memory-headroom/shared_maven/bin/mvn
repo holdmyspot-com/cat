@@ -1,0 +1,51 @@
+#!/bin/sh
+# -----------------------------------------------------------------------------
+# Apache Maven Startup Script
+#
+# Environment Variable Prerequisites
+#
+#   MAVEN_OPTS      (Optional) Java runtime options used when Maven is executed.
+#   MAVEN_SKIP_RC   (Optional) Flag to disable loading of mavenrc files.
+# -----------------------------------------------------------------------------
+
+if [ -z "$MAVEN_SKIP_RC" ] && [ -f "$HOME/.mavenrc" ]; then
+  . "$HOME/.mavenrc"
+fi
+
+MAVEN_HOME=$(cd "$(dirname "$0")/.." && pwd)
+JAVACMD=$MAVEN_HOME/jre/bin/java
+if [ ! -f "$JAVACMD" ]; then
+  echo "The Java runtime of Maven is not in $MAVEN_HOME/jre, cannot start Maven." >&2
+  exit 1
+fi
+
+CLASSWORLDS_LAUNCHER=org.codehaus.plexus.classworlds.launcher.Launcher
+CLASSWORLDS_JAR=$MAVEN_HOME/boot/plexus-classworlds-2.9.0.jar
+
+# Finds the project's base directory: the closest parent directory that holds .mvn, or the working directory.
+find_maven_basedir()
+{
+  basedir=$PWD
+  directory=$PWD
+  while [ "$directory" != / ]; do
+    if [ -d "$directory/.mvn" ]; then
+      basedir=$directory
+      break
+    fi
+    directory=$(dirname "$directory")
+  done
+  printf '%s\n' "$basedir"
+}
+
+MAVEN_PROJECTBASEDIR=${MAVEN_BASEDIR:-$(find_maven_basedir)}
+if [ -r "$MAVEN_PROJECTBASEDIR/.mvn/jvm.config" ]; then
+  MAVEN_OPTS="$(tr -s '\r\n' '  ' < "$MAVEN_PROJECTBASEDIR/.mvn/jvm.config") $MAVEN_OPTS"
+fi
+
+exec sh "$JAVACMD" \
+  $MAVEN_OPTS \
+  -classpath "$CLASSWORLDS_JAR" \
+  "-Dclassworlds.conf=$MAVEN_HOME/bin/m2.conf" \
+  "-Dmaven.home=$MAVEN_HOME" \
+  "-Dmaven.multiModuleProjectDirectory=$MAVEN_PROJECTBASEDIR" \
+  $CLASSWORLDS_LAUNCHER "$@"
