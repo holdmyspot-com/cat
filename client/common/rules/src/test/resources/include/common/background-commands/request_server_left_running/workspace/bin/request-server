@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for CAT's request server: it says that it serves and then keeps running.
+echo "This request server serves this session's launches."
+exec sleep 1800

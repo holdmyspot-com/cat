@@ -266,6 +266,9 @@ Claude Code as a background command, in Codex as a command that keeps running, s
 it exits with status `2` instead, report its reason to the user and do not launch, unless the reason says that another
 request server already serves this session.
 
+Every agent of this session shares that one server. Leave it running when you hand back your result or send your final
+reply, even when you started it, although you stop your other background commands then.
+
 Never pass `--policy-bound`, `--child-needs`,
 `--continue-after-failed-turn`, `--slot-id`, `--resume-slot`, `--inherited-deny-read`, `--inherited-source-home` or
 `--startup-permit`: only

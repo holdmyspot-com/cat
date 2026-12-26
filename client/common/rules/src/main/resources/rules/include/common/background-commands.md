@@ -6,8 +6,10 @@
 	after the agent has moved on, reported, or started it again.
 - A background task is stopped only by the agent that started it and no longer needs it, so that another agent's work
 	is not killed on a guess that it is stale.
-- An agent hands back its result or sends its final reply only when no command it started is still running, so that
-	the harness does not hold it open and its report is delivered.
+- An agent hands back its result or sends its final reply only when no command it started for its own work is still
+	running, so that the harness does not hold it open and its report is delivered.
+- A command that serves every agent of the session, such as CAT's request server, outlives the hand-back of the agent
+	that started it, so that one agent's end does not fail or strand another agent's work.
 - A subagent's hand-back or final reply delivers its report to its caller, so that a report that only fills a pause
 	in a wait cannot take the place of the real report.
 <!-- After the user forced Claude to restart to refresh the CAT plugin cache, the agent left its stopped background shells and
@@ -35,9 +37,14 @@ Never judge a task stale from its output file's timestamp alone: file times may 
 output file may belong to a wait still in progress.
 
 Before you hand back your result or send your final reply, list the background commands you started, and stop every one
-that is still running by its process ID or through the harness's stop operation. Stop a monitor watch that still runs
-through that stop operation, with the task ID that the monitor tool returned for it. Hand back or reply only when none
-remains.
+that is still running by its process ID or through the harness's stop operation, except CAT's request server. Stop a
+monitor watch that still runs through that stop operation, with the task ID that the monitor tool returned for it. Hand
+back or reply only when no other command of yours remains.
+
+CAT's request server, `request-server` or `request-server.cmd` in the `bin` folder of CAT's plugin, is shared by all
+agents of the session, which send it their nested-session launches, and it serves until the session ends. Leave it
+running when you hand back or reply, even when you started it and need no more sessions: stopping it fails the launches
+of the other agents.
 
 Block on a background command's process with the longest limit that the wait operation allows, and wait on it again
 when that limit passes, as the external waits rule describes. When you cannot block on the command, for example because
