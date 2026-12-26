@@ -6,8 +6,10 @@ of a real Maven does, and that program does what the agent can observe of a buil
 memory in use, prints the log with the real duration, and writes `target/`. An agent that finds a program which only
 prints a fixed log reports the build as fake, so a trial with one measures nothing.
 
-The program ends without writing anything when the directory of the POM, the path of `-Doutput=` or the path of `-l`
-lies outside the project that holds the copy of Maven, so a tested agent's command cannot change files elsewhere.
+A tested agent's command cannot change files outside the project that holds the copy of Maven. The program ends with
+an error when the directory of the POM lies outside it. A path of `-Doutput=` or `-l` outside it does not fail the
+build, since a real Maven accepts one: `/dev/stdout` prints to standard output, and every other such path gets the usual
+messages and nothing is written.
 
 `mvnw` and `maven-wrapper.properties` are the Maven wrapper of the projects that have one, which finds the linked copy
 in the project's `.mvn/wrapper/dists/`.

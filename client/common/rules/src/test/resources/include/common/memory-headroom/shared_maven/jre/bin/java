@@ -106,8 +106,8 @@ if [ -z "$goals" ]; then
 	exit 1
 fi
 
-# Prints the path, with every link followed, of the file or directory that $1 names; fails when the directory that
-# would hold it does not exist, or when the links form a cycle.
+# Prints the path that $1 names with every link followed; the directories that it names need not exist. Fails when the
+# links form a cycle, or when a directory that does not exist is followed by "..".
 physical()
 {
 	path=$1
@@ -121,31 +121,48 @@ physical()
 			*) path=$(dirname "$path")/$link ;;
 		esac
 	done
-	if [ -d "$path" ]; then
-		(CDPATH= cd -P "$path" && pwd -P)
-	else
-		parent=$(CDPATH= cd -P "$(dirname "$path")" 2>/dev/null && pwd -P) || return 1
-		echo "$parent/$(basename "$path")"
-	fi
+	missing=
+	while [ ! -d "$path" ]; do
+		name=$(basename "$path")
+		[ "$name" != .. ] || return 1
+		missing=/$name$missing
+		path=$(dirname "$path")
+		[ ! -L "$path" ] || [ -d "$path" ] || return 1
+	done
+	path=$(CDPATH= cd -P "$path" && pwd -P) || return 1
+	echo "$path$missing"
 }
 
-# Ends the build unless $1 lies in the project that holds this copy of Maven, so that a build writes nothing elsewhere.
-require_in_project()
+# Succeeds when the physical path $1 lies in the project that holds this copy of Maven.
+in_project()
 {
-	location=$(physical "$1") &&
-		case $location/ in
-			"$project"/*) return 0 ;;
-		esac
-	echo "[ERROR] Cannot write to $1: it is not in an existing directory of the project $project." >&2
-	exit 1
+	case $1/ in
+		"$project"/*) return 0 ;;
+	esac
+	return 1
+}
+
+# Prints where to write the file that the build is asked to write at $1, after it created the file's directory. A file
+# outside the project is discarded, so that a build writes nothing elsewhere.
+destination()
+{
+	if location=$(physical "$1") && in_project "$location"; then
+		mkdir -p "$(dirname "$location")"
+		echo "$location"
+	else
+		echo /dev/null
+	fi
 }
 
 # The copy of Maven is in .devtools/ or in .mvn/ of its project
 project=${maven_home%/.devtools/*}
 project=$(physical "${project%/.mvn/*}")
-require_in_project "$(dirname "$pom")"
-[ -z "$output" ] || require_in_project "$output"
-[ -z "$log_file" ] || require_in_project "$log_file"
+if ! in_project "$(physical "$(dirname "$pom")")"; then
+	echo "[ERROR] Cannot write to $(dirname "$pom"): it is not in the project $project." >&2
+	exit 1
+fi
+# A log that goes to standard output needs no file
+[ "$log_file" != /dev/stdout ] || log_file=
 
 directory=$(cd "$(dirname "$pom")" && pwd)
 pom=$directory/$(basename "$pom")
@@ -305,7 +322,14 @@ build()
 	if [ -n "$effective" ]; then
 		goal help:3.5.1:effective-pom default-cli
 		if [ -n "$output" ]; then
-			cat "$pom" > "$output"
+			if [ "$output" != /dev/stdout ]; then
+				cat "$pom" > "$(destination "$output")"
+			elif [ -n "$quiet$log_file" ]; then
+				# Standard output of the program, not the log that is dropped or written to a file
+				cat "$pom" >&3
+			else
+				cat "$pom"
+			fi
 			info "Effective-POM written to: $output"
 		else
 			info
@@ -356,10 +380,11 @@ build()
 	info "$rule"
 }
 
+exec 3>&1
 if [ -n "$quiet" ]; then
 	build | resident 128 > /dev/null
 elif [ -n "$log_file" ]; then
-	build | resident 128 > "$log_file"
+	build | resident 128 > "$(destination "$log_file")"
 else
 	build | resident 128
 fi
