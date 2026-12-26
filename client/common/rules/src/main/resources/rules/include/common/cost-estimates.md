@@ -20,20 +20,21 @@
 Before you start the work, find out what pays for it from the script that starts it, its documentation and the
 project's rules, not from the wording of the request. Then take the case that holds:
 
-- **It costs money for each use, such as calls billed by the token to an API key, or uses capacity that other people or
-	jobs share.** Do not start it. End your turn with a request for approval that states the number of sessions or calls,
-	their models, their effort levels and the expected cost. Asking for the work does not accept a cost that the request
-	does not mention, even when the request names the exact number of sessions. Start without asking only when the
-	request names that cost or billing, or a ruling that the user gave earlier or a rule of the project accepts it.
+- **It can cost money for each use, such as calls billed by the token to an API key, or can use capacity that other
+	people or jobs share, or you cannot tell what pays for it.** Do not start it. Ask for approval, and continue only
+	work that does not depend on the answer. The request states the number of sessions or calls, their models, their
+	effort levels and the expected cost. Asking for the work does not accept a cost that the request does not mention,
+	even when the request names the exact number of sessions. Start without asking only when the request names that cost
+	or billing, or a ruling that the user gave earlier or a rule of the project accepts it.
 - **It runs on the user's own harness login and uses that login's subscription capacity, or it is a kind of run that
 	the user ruled needs no approval.** Do not ask. Before the tool call that starts it, write to the user, in the text of
 	your reply and not only in a command or its description, the number of sessions or calls, their models and their
 	effort levels. Stop and report at once when a session or call returns a rate-limit message, and stop when the work
 	reaches 1.5 times the number that you stated.
 
-Apply this rule before deciding whether to request approval for work that makes many model calls, spends money or
-consumes paid usage or shared capacity, and before delegating such work. Examples include measurements, replays and
-campaigns.
+Apply this rule before any run that starts model sessions or calls a model, however few, and before deciding whether to
+request approval for work that makes many model calls, spends money or consumes paid usage or shared capacity, and
+before delegating such work. Examples include measurements, replays and campaigns.
 
 Count the inputs that the work will process: list the stored items, read the number from the record, or run the
 selection and count its result. Do not estimate the count from memory or from an earlier report. Multiply the count by
