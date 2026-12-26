@@ -20,6 +20,13 @@ paths:
 
 ## Guidance
 
+When writing or reviewing Java code, including a test, that needs a private or package-private member of another class
+or package, such as a private method that a test checks, or that obtains a class or member by name, invokes or reads a
+member through `java.lang.reflect` or a `MethodHandles` lookup, calls `setAccessible` or `trySetAccessible`, or opens a
+package for reflection within the project, lazy load `../include/common/reflection.md`, then
+`../include/java/reflection.md` in that order, before you choose how to reach the member. Reading only the first does
+not complete this route.
+
 When configuring Logback, lazy load `../include/java/logback.md`.
 
 When writing or reviewing a Maven POM or Maven configuration that refers to a project or root directory, or when adding
@@ -39,12 +46,6 @@ When writing or reviewing a Java declaration of `Optional`, passing one to a met
 When declaring or changing the type of a Java field, record component, parameter, return type, local variable or
 collection element that holds a filesystem path, or writing or reviewing path conversions, comparisons or combinations,
 lazy load `../include/java/paths.md`.
-
-When writing or reviewing Java code, including a test, that obtains a class or member by name, invokes or reads a
-member through `java.lang.reflect` or a `MethodHandles` lookup, calls `setAccessible` or `trySetAccessible`, opens a
-package for reflection within the project, or needs non-public behavior across packages or modules, lazy load
-`../include/common/reflection.md`, then `../include/java/reflection.md` in that order. Reading only the first does not
-complete this route.
 
 When declaring or changing a public or protected Java type that extends or implements another type or reuses the
 behavior of a non-public type, or a public or protected member whose parameter, return, field, or thrown type is not

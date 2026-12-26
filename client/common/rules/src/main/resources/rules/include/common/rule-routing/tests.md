@@ -9,6 +9,11 @@
 
 Before changing testable production behavior, lazy load `../tdd.md`.
 
+When writing or changing code, including a test, that has to use a member hidden from it, such as a private method under
+test or one that another package or module of the same project needs, even by widening it or adding a member for that
+caller, or that looks up or invokes a type, function, method, field, or module by a name at runtime or overrides access
+control, lazy load `../reflection.md` before you choose how to reach the member.
+
 When designing, changing, running to verify a change, or reviewing tests, lazy load `../testing.md`.
 
 When designing, changing, or reviewing a test or other check, lazy load `../distinguishing-causes.md`.

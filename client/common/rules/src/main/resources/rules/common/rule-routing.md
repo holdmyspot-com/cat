@@ -37,8 +37,6 @@ agents: ["main", "subagents"]
 	work, because an agent that regards taking it in as a Git action reads no index that leads to the guidance.
 - Route the adoption of rules from another source to the design rules before a candidate is opened, because an agent
 	passes over it inside the longer trigger for changes and briefs a reviewer without the method.
-- Route code that must use a member hidden from it to the reflection rules before the agent chooses how to reach the
-	member, because an agent that regards it as ordinary editing reads no index that leads to them.
 
 ## Guidance
 
@@ -241,11 +239,6 @@ When you are to accept, integrate or continue from work that an agent other than
 that the user started, whether you learn of it from a request, a message, its report, its patch, its commits or its
 branch, lazy load `../include/common/delegation/acceptance.md` before you open that report or run any command on that
 work. A review or research task on that work is not taking it in.
-<!-- eager: conversation-state -->
-
-Before writing code, a test included, that has to use a member that its visibility keeps from that code, such as a
-private method under test, lazy load `../include/common/reflection.md`, and for Java code
-`../include/java/reflection.md` too, before you choose how to reach the member.
 <!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
