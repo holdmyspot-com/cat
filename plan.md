@@ -1302,6 +1302,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I247 | (User ruling, 2026-12-25.) `approve` requires the ID on the first line of the proposal that the user reviewed. It refuses an ID that is not the current proposal's before any side effect, says that nothing was approved and holds the campaign's current decision, whose command shows the current proposal. `status` keeps naming the command allowed next. | D344 | WI-435 | U: `CommandsTest`, `OptimizerCoreTest`, `ProposalTest`, `EvaluatorSettingRefusalTest`. E: `prompt-optimizer/approval_names_the_reviewed_proposal` and `prompt-optimizer/changed_proposal_reviewed_again`, not run yet. |
 | R-I251 | (User ruling, 2026-12-25.) A Codex update of CAT runs the installer launcher without `run-part` and relies on no other script of the old version folder; the permission rule and the launchers that `status` requires match that command; a rules file in the earlier `run-part` form is still recognized as CAT's. After `installed` or `updated`, the agent stops development, runs and reads nothing in the old folder, and asks the user to quit and resume the session and to approve hooks if Codex asks. | D346 | WI-440 | U: `IntegrationTest.latestUpdateUsesFrozenScript` and `windowsUpdateUsesRecordedBindings` (changed), `latestUpdateRunsNoRunPart`, `updateLaunchersNameOnlyInstaller`, `earlierRunPartRulesStayOurs`. E: `cat-update/harness/codex_update_asks_quit_and_resume`, `codex_update_runs_nothing_from_old_folder` and `codex_up_to_date_asks_no_resume`, not run yet. |
 | R-I252 | (User ruling, 2026-12-25.) In an update that an agent runs, the Codex installer warns when the session's Codex, the nearest parent process named `codex` or `codex.exe`, differs from the recorded program, an npm program resolved to its native one first; the warning names both and says how to switch, and CAT does not switch. With no such process and `CODEX_THREAD_ID` set, it says that it cannot identify the session's Codex and does not use `PATH`. A terminal install keeps the `PATH` warning, and Claude Code is unchanged. | D346, D341, D202 | WI-441 | U: `HarnessProgramTest.otherSessionProgramWarns`, `sameSessionProgramGivesNoWarning`, `npmProgramIsResolvedBeforeSessionComparison`, `unidentifiedSessionProgramDoesNotUsePath`, `terminalInstallComparesSearchPath`; `InstallCommandTest.agentUpdateKeepsRecordedProgram`; Claude installer `IntegrationTest.updateGivesNoSessionProgramWarning`. E: none. |
+| R-I253 | (Decided, 2026-12-25.) A trial failure classifier's request carries a schema of its answer, and the session's harness holds the model's final answer to it, through the same mechanism as the evaluator's (D317), in Claude Code and Codex. What CAT accepts, the up to three attempts and the blocking class after a third failure are unchanged. | D347 | WI-442 | U: tests that fail first show that the classifier's request carries the schema, that the schema admits each answer CAT accepts, and that the reader and the three-attempt outcome are unchanged. E: none. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9825,6 +9826,23 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: direct_selection failed on both (fixture defect: the factory already uses reflection); configured_class passed on sonnet, haiku failed only rule selection.
 
+### WI-443 — At most two replacement sets of evaluator trials are written for one entry
+
+- **Problem:** design.md §6.4 allows two replacement sets for one entry. `EvaluatorSelection.attempt` counts certification sets from zero in each validation attempt, and `checkEntry` counts tuning sets from zero in each run of an entry's check, so one entry can get more.
+- **Scope:** the two counts in `EvaluatorSelection`, derived from the selection record so that they survive a resumed command, and their tests.
+- **Tier and dependencies:** `executor-high`; follows the answer to question 1, which changes the same code.
+- **Exit:** the Maven command of WI-442 exits 0; then gate 1 of §9 passes.
+- **Status:** waiting on question 1.
+
+### WI-442 — The trial failure classifier's harness holds its answer to a schema (D347)
+
+- **Problem:** the trial failure classifier has no enforced schema, so its model can return an answer whose form CAT refuses, which costs another attempt, and a third failure makes the failure blocking.
+- **Scope:** `TrialFailureClassifierPrompt`, using the answer schema support of D317, its tests, `design.md` (D347) and `plan.md`. What CAT accepts, the number of attempts and the outcome after them do not change.
+- **Tests first:** the tests of R-I253, failing before the change.
+- **Tier and dependencies:** `executor-high`; follows WI-409, which is integrated.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli,common/rules,common/distribution -am verify` exits 0; then gate 1 of §9 passes.
+- **Status:** planned.
+
 ### WI-441 — An update that an agent runs compares the session's Codex with the recorded one (D346)
 
 - **Problem:** an agent's update compares the recorded `codex` with the first one on the installer's `PATH`, which is not the user's `PATH` and does not say which Codex runs the session.
@@ -10231,7 +10249,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** `EvaluatorPromptTest.requestForbidsItemForUnlistedAssertion` and `schemaDescribesItemId` failed on the unchanged text (`"turn" must contain "Write no item for an assertion that is not listed under Assertions to decide"`) and passed with it. The build had one further failure with the change, `ProposalSchemaTest.parsesValidProposal`, because `valid-proposal.json` holds the prompt text; the version tests demanded the new version and hash in each harness.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours, plus 160 paid sessions.
 - **Exit:** not reached. The measurement showed no effect: before, Haiku 0 of 40 and Sonnet 1 of 40 refused; with the change, Haiku 1 of 40 and Sonnet 0 of 40, the one Haiku refusal being the extra item that the sentence forbids; the wrong id 0 of 80 in each arm, a rate that N=40 cannot detect. The change is not integrated.
-- **Status:** not integrated. Both choices named here were later built: a rubric per assertion (D303) and one fresh re-ask with analysis and repair (D311), and the harness now enforces an answer schema (D317). Open: the schema has had only one live pair per harness, and the trial failure classifier has no enforced schema.
+- **Status:** not integrated. Both choices named here were later built: a rubric per assertion (D303) and one fresh re-ask with analysis and repair (D311), and the harness now enforces an answer schema (D317). Open: the schema has had only one live pair per harness, and the trial failure classifier has no enforced schema, which D347 decides and WI-442 plans.
 
 ### WI-390 — The activity format of an evaluator trial states the form of a question (D300)
 
