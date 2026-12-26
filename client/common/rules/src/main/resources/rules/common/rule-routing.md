@@ -167,8 +167,7 @@ lazy load `../include/common/evidence-size.md`.
 
 When a request asks you to adopt, copy, port, or bring over rules, guidelines, or prompt text from another project or an
 external source, lazy load `../include/common/backward-design.md`, then `../include/common/design-quality.md`, then
-`../include/common/write-clearly/change-claims.md` before you open a candidate or brief an agent to evaluate one. A
-verbatim copy that the user has already decided on does not need them.
+`../include/common/write-clearly/change-claims.md` before you open a candidate or brief an agent to evaluate one.
 <!-- eager: backward-design -->
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a

@@ -95,8 +95,7 @@ public final class ExternalRuleAdoptionTest
 		requireThat(routing, ROUTING).
 			contains("When a request asks you to adopt, copy, port, or bring over rules, guidelines, or prompt text " +
 				"from another project or an external source, lazy load `../include/common/backward-design.md`").
-			contains("before you open a candidate or brief an agent to evaluate one. A verbatim copy that the user has " +
-				"already decided on does not need them.");
+			contains("before you open a candidate or brief an agent to evaluate one. <!-- eager: backward-design -->");
 		String delegation = bundled(DELEGATION);
 		requireThat(delegation, DELEGATION).
 			contains("lazy load that rule before you brief the delegate and state its requirements in the brief").
