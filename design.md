@@ -5584,8 +5584,8 @@ sandbox, and hosted Linux runners restrict the nested user namespaces that the h
 session therefore starts the same way, inside a nested session or not: the command that wants it packs a session request
 inside its own sandbox and a runner outside that sandbox serves it (user ruling, 2026-11-08: "i prefer using a single
 way to create child sessions, not two"). Inside a nested session that runner is the nested session's runner (above).
-Outside a nested session it is the session's request server: a program in each plugin, `bin/request-server`, which the
-session's agent starts in the background before its first launch, and which runs outside the session's sandbox through a
+Outside a nested session it is the session's request server: a program in each plugin, `bin/request-server`, which an agent
+of the session starts in the background before the first launch, which all the session's agents share and leave running when they hand back or reply, and which runs outside the session's sandbox through a
 sandbox exception that `install` adds to each harness and reports with its other settings entries, with the effect "Runs
 outside the sandbox"; `uninstall` removes it. The entry names the request server by its absolute path, and the server
 refuses every argument:
@@ -6051,8 +6051,8 @@ transcript, receipt and the nested session's results copy from it itself. Becaus
 writes its results inside the session's sandbox, every file a request carries is one the session may read, and every
 file a launch writes is one it may write. The results copy includes the public responses for requested sessions,
 including the evidence the receipt references. The isolated home and the private slots stay with the runner.
-A client that finds no request server serving the session refuses with status
-`2` before it changes anything and names the exact command to start one in the background. That command is the
+A client that would submit a request and finds no request server serving the session refuses with status `2` before it
+changes anything and names the exact command to start one in the background. That command is the
 installed plugin's `request-server`, whose sandbox exception `install` added. A client run from any other copy of CAT,
 such as an unpacked build or a copied runtime, says that only the installed plugin's launchers start sessions and names
 the installed plugin's launcher, or says to install CAT when no plugin is installed, because another copy's request
@@ -6063,6 +6063,11 @@ anything and says to run it from a Claude Code or Codex session (user ruling, 20
 for a launcher that no harness session runs). Only CAT's own starters, a session's request server and a nested session's
 runner, start a runner with no harness session around it, and each names the bound that it computed with
 `--policy-bound`; a command that hides which harness runs it gains nothing, because it is refused.
+
+While a client waits for a response, it checks that a server holds the session's server lock. When none does and no
+response exists, it removes its request archive if no server took it, and fails with status `1`, saying that the
+server ended, to start it again and to launch again. A response published before the server ended is accepted.
+`request-session --await` with no server returns a published response or fails in the same way.
 
 **The request server.** It serves one session, outside that session's sandbox, and treats every request as the
 session's input, because the session's model wrote it. Before it serves anything it checks the following, and it
@@ -6131,6 +6136,12 @@ implementation that its parent's selection gives, each of which counts as a sand
 configuration selects no implementation and lists none is refused, because Codex then runs it read-only and rejects
 every command (D189). A launcher whose launch fails after it starts, for example because Codex refuses the session's thread or the login service's socket path is too long (the reason then names each folder that the service tried and the limit), prints the reason without a stack trace and exits with status 1. The `request-session` launcher reports its user's errors the same way, as one line: options that it refuses end with
 status 2, and a file or a session that it cannot use ends with status 1. A stack trace is left for an internal error.
+
+A server that takes the session's lock first answers, before its first scan, every request that an ended server took
+and did not answer: the request failed because the server ended, launch again. It removes those requests' archives.
+The answer names no results copy or session transcripts, which may be half made. When the response folder holds
+`results-copy`, `session-transcripts` or `turn-copy`, the answer sets `partial_results` and says that partial results
+remain in that folder, and the client keeps the folder and the copies of the turns.
 
 Another session whose sandbox lets it write this session's CAT session directory can put a request there, and the
 server serves it within this session's bound, not its own: it reaches no further than that session already does by
@@ -6376,7 +6387,9 @@ campaigns it owns (D17). Turn numbers continue after the last turn that ended, a
 `"resumed": true`. The turn in progress at the interruption has no reply: the harness keeps its prompt and what it did
 before the interruption, and a later `turn` message asks it again. The sessions that the nested session had requested
 were interrupted with it, and their retained slots wait in its session folder for the resumed session to resume them;
-each of its requests that has no response is answered `ended`. A resumed launch that is itself interrupted leaves the
+each of its requests that has no response is answered `ended`. That answer, like the answer
+for a request of an ended server, names no results copy or session transcripts, and sets `partial_results` when the
+response folder holds `results-copy`, `session-transcripts` or `turn-copy`. A resumed launch that is itself interrupted leaves the
 slot retained again. Options that the nested session fixed at its start, `--project`, `--plugin`, `--install-cat`,
 `--workspace`, `--read-only-evidence`, `--deny-read`, `--instruction-files`, `--session-role`,
 `--tool-output-token-limit` and `--agent`, are refused with status 2; the model and effort may differ, and the receipt
