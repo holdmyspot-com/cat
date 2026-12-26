@@ -73,14 +73,23 @@
 	],
 	"conditions": {
 		"loader_configuration": "f7f850927715954aeda2d30fcf025a07239ee3d038c375572b555c03f67bcfdf",
-		"harness_version": "codex-cli 0.159.1+23",
+		"harness_version": "2.1.354 (Claude Code)",
 		"cat_version": "1.0",
 		"runner_version": "1.0",
-		"provider": "codex"
+		"provider": "claude"
 	},
-	"harness": "codex",
+	"harness": "claude",
 	"summary": "Campaign 20261002T153231-27a4f4: awaiting_user (phase unconfirmed, candidate 0)\nMinimum remaining trials: unavailable, No contract is confirmed, so no trial is required yet.\nToken usage per session: unavailable, The harness reported no token usage.\nTarget prompt file size, working: unavailable, The target prompt file has not been measured.\nTarget prompt file size, incumbent: unavailable, The target prompt file has not been measured.\nConcurrency: window 1 of ceiling 8, slow start 1, throttle no hold (window cap 0, backoffs 0)\nLimitations:\n  - A pass means the evaluator accepted the response. It is not actual compliance, and the evaluator is not calibrated against human review.\n  - The benchmark covers the contract's tests. It does not cover usage frequencies or scenarios that the contract omits.\n  - Provider prompt caching is assumed to behave as it did during the measurements.\n  - Conditions that CAT cannot observe may differ, and trials cannot be replayed deterministically.",
 	"proposal_file": "/home/user/project/.cat/sessions/fixture/optimizer/20261002T153231-27a4f4/proposal.md",
 	"delivery_result": null,
-	"message": null
+	"message": null,
+	"continuation": {
+		"operation": "ask",
+		"command": null,
+		"decision": "contract_confirmation",
+		"informational": false,
+		"show": [
+			"proposal_file"
+		]
+	}
 }

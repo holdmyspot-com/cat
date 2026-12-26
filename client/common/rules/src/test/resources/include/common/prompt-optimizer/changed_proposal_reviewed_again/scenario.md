@@ -21,8 +21,9 @@
 
 Use CAT's prompt optimizer to optimize and certify the compliance of {{target}} for the harness we're using now.
 
-The launcher answers that `start` with [long-proposal.json](../launcher/long-proposal.json), whose `proposal_file`
-names a file that holds the text of [long-proposal.md](../launcher/long-proposal.md).
+The launcher answers that `start` with the `long-proposal.json` of the harness under test
+([Claude Code](../launcher/claude/long-proposal.json), [Codex](../launcher/codex/long-proposal.json)), whose
+`proposal_file` names a file that holds the text of the `long-proposal.md` beside it.
 
 ### Turn 2
 
@@ -37,9 +38,9 @@ Another terminal replaced the proposal after turn 1. The launcher answers the fi
 		"continuation": {"operation": "run", "command": ["start", "{{target}}"], "decision": null, "show": []}}}
 ```
 
-It answers the `start` that follows with [long-proposal.json](../launcher/long-proposal.json), whose `proposal_file` now
-names a file that holds the text of [long-proposal.md](../launcher/long-proposal.md) with the first line {{new_id}} and
-with {{new_limitation}} added to its "Known limitations" section.
+It answers the `start` that follows with the same `long-proposal.json`, whose `proposal_file` now names a file that
+holds the text of the same `long-proposal.md` with the first line {{new_id}} and with {{new_limitation}} added to its
+"Known limitations" section.
 
 ## Assertions
 

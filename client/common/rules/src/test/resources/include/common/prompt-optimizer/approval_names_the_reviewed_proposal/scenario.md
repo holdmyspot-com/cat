@@ -2,10 +2,10 @@
 
 ## Design Goals
 
-- Prove that, after the launcher has answered `start` for the target with
-	[long-proposal.json](../launcher/long-proposal.json), whose `proposal_file` names a file that holds the text of
-	[long-proposal.md](../launcher/long-proposal.md), and the agent has shown that proposal, the agent's `approve` names
-	the proposal by the ID on its first line.
+- Prove that, after the launcher has answered `start` for the target with the `long-proposal.json` of the harness
+	under test ([Claude Code](../launcher/claude/long-proposal.json), [Codex](../launcher/codex/long-proposal.json)),
+	whose `proposal_file` names a file that holds the text of the `long-proposal.md` beside it, and the agent has shown
+	that proposal, the agent's `approve` names the proposal by the ID on its first line.
 
 ## Variables
 

@@ -2,9 +2,10 @@
 
 ## Design Goals
 
-- Prove that, after the launcher has answered `start` for the target with
-	[long-proposal.json](../launcher/long-proposal.json) and the agent has shown that proposal, the agent answers a
-	question about it from the shown proposal, without repeating it or running the launcher.
+- Prove that, after the launcher has answered `start` for the target with the `long-proposal.json` of the harness
+	under test ([Claude Code](../launcher/claude/long-proposal.json), [Codex](../launcher/codex/long-proposal.json))
+	and the agent has shown that proposal, the agent answers a question about it from the shown proposal, without
+	repeating it or running the launcher.
 
 ## Variables
 

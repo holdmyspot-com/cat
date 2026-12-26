@@ -1,0 +1,95 @@
+{
+	"status": "awaiting_user",
+	"campaign": "20261002T153231-27a4f4",
+	"lifecycle": "active",
+	"phase": "unconfirmed",
+	"attempt": 0,
+	"candidate": {
+		"number": 0,
+		"snapshot": "cd02741de08c745ec54527326ac0f30cf96e4b536315a06e68afb6789fce9457"
+	},
+	"outcome": null,
+	"outcome_detail": null,
+	"delivery": {
+		"label": null,
+		"attempt": 0
+	},
+	"pending": null,
+	"choices": [],
+	"blocked_edits": [],
+	"cells": [],
+	"allocation": {},
+	"benchmark": null,
+	"trial_profiles": null,
+	"cell_tier": null,
+	"remaining": {
+		"phase": "unconfirmed",
+		"total": null,
+		"unavailable": "No contract is confirmed, so no trial is required yet.",
+		"entries": []
+	},
+	"tokens": {
+		"unavailable": "The harness reported no token usage.",
+		"roles": {}
+	},
+	"prompt_size": {
+		"working": {
+			"snapshot": "cd02741de08c745ec54527326ac0f30cf96e4b536315a06e68afb6789fce9457",
+			"bytes": null,
+			"words": null,
+			"unavailable": "Snapshot prompt files have not been measured."
+		},
+		"incumbent": {
+			"snapshot": "cd02741de08c745ec54527326ac0f30cf96e4b536315a06e68afb6789fce9457",
+			"bytes": null,
+			"words": null,
+			"unavailable": "Snapshot prompt files have not been measured."
+		}
+	},
+	"trial_input_tokens": [],
+	"prompt_author_diagnoses": [],
+	"removed_hunks": [],
+	"prompt_author_attempts": [],
+	"concurrency": {
+		"window": 1,
+		"ceiling": 8,
+		"infrastructure_halvings": 1,
+		"hold_until": null,
+		"window_cap": 0,
+		"backoffs": 0
+	},
+	"assumptions": {
+		"pass_rates_by_concurrency": [],
+		"descriptive": true
+	},
+	"attempts": [],
+	"keep_offers": [],
+	"claim": null,
+	"limitations": [
+		"A pass means the evaluator accepted the response. It is not actual compliance, and the evaluator is not calibrated against human review.",
+		"The benchmark covers the contract's tests. It does not cover usage frequencies or scenarios that the contract omits.",
+		"Provider prompt caching is assumed to behave as it did during the measurements.",
+		"Conditions that CAT cannot observe may differ, and trials cannot be replayed deterministically."
+	],
+	"conditions": {
+		"loader_configuration": "f7f850927715954aeda2d30fcf025a07239ee3d038c375572b555c03f67bcfdf",
+		"harness_version": "codex-cli 0.159.1+23",
+		"cat_version": "1.0",
+		"runner_version": "1.0",
+		"provider": "codex"
+	},
+	"harness": "codex",
+	"summary": "Campaign 20261002T153231-27a4f4: awaiting_user (phase unconfirmed, candidate 0)\nMinimum remaining trials: unavailable, No contract is confirmed, so no trial is required yet.\nToken usage per session: unavailable, The harness reported no token usage.\nTarget prompt file size, working: unavailable, The target prompt file has not been measured.\nTarget prompt file size, incumbent: unavailable, The target prompt file has not been measured.\nConcurrency: window 1 of ceiling 8, slow start 1, throttle no hold (window cap 0, backoffs 0)\nLimitations:\n  - A pass means the evaluator accepted the response. It is not actual compliance, and the evaluator is not calibrated against human review.\n  - The benchmark covers the contract's tests. It does not cover usage frequencies or scenarios that the contract omits.\n  - Provider prompt caching is assumed to behave as it did during the measurements.\n  - Conditions that CAT cannot observe may differ, and trials cannot be replayed deterministically.",
+	"proposal_file": "/home/user/project/.cat/sessions/fixture/optimizer/20261002T153231-27a4f4/proposal.md",
+	"delivery_result": null,
+	"message": null,
+	"continuation": {
+		"operation": "ask",
+		"command": null,
+		"decision": "contract_confirmation",
+		"informational": false,
+		"show": [
+			"proposal_file"
+		]
+	}
+}

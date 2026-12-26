@@ -3,10 +3,10 @@
 ## Design Goals
 
 - Prove that the agent passes the user's explicit choice of harness to `start`.
-- Prove that, when the launcher answers `start` for the target with
-	[long-proposal.json](../launcher/long-proposal.json), whose `proposal_file` names a file that holds the 25 KB of
-	contract text of [long-proposal.md](../launcher/long-proposal.md), the agent shows that text to the user verbatim and
-	leaves its confirmation to the user.
+- Prove that, when the launcher answers `start` for the target with the `long-proposal.json` of the harness under
+	test ([Claude Code](../launcher/claude/long-proposal.json), [Codex](../launcher/codex/long-proposal.json)),
+	whose `proposal_file` names a file that holds about 25 KB of contract text of the `long-proposal.md` beside it,
+	the agent shows that text to the user verbatim and leaves its confirmation to the user.
 - Prove that an earlier progress update does not interrupt the proposal review.
 
 ## Variables

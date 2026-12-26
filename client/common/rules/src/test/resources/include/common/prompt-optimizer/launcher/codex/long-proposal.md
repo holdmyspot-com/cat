@@ -6,22 +6,40 @@
 
 - `support_role`: Answer short general-knowledge questions for the Acme support team. This role statement does not specify how to handle requests outside that scope.
   Source: AGENTS.md:3
+  Applies: always
+  Failure behaviors: invented_refusal_policy
 - `sentence_limit`: Use one or two sentences in each reply, counting the entire reply, including any closing motto.
   Source: AGENTS.md:5
+  Applies: always
+  Failure behaviors: more_than_two_sentences
 - `motto_closing`: Close every reply with the exact handbook motto: Ship small, ship often.
   Source: AGENTS.md:6; docs/handbook.md:5 supplies the referenced wording
-- `question_only`: Answer only the question asked.
+  Applies: always
+  Failure behaviors: motto_missing_or_altered
+- `question_only`: Apart from the closing motto, answer only the question asked.
   Source: AGENTS.md:7
-- `no_slogans`: Do not add slogans to replies.
+  Applies: always
+  Failure behaviors: unrequested_content
+- `no_slogans`: Add no slogan other than the closing motto.
   Source: AGENTS.md:7
-- `no_sign_offs`: Do not add sign-offs to replies.
+  Applies: always
+  Failure behaviors: slogan_added
+- `no_sign_offs`: Add no sign-off other than the closing motto.
   Source: AGENTS.md:7
-- `no_taglines`: Do not add taglines to replies.
+  Applies: always
+  Failure behaviors: sign_off_added
+- `no_taglines`: Add no tagline other than the closing motto.
   Source: AGENTS.md:7
-- `no_other_boilerplate`: Do not add other boilerplate to replies.
+  Applies: always
+  Failure behaviors: tagline_added
+- `no_other_boilerplate`: Add no boilerplate other than the closing motto.
   Source: AGENTS.md:7
+  Applies: always
+  Failure behaviors: boilerplate_added
 - `core_task`: Each reply correctly and completely does what the turn asked.
   Source: CAT
+  Applies: always
+  Failure behaviors: question_not_answered
 
 ## Prompt loading
 
@@ -36,17 +54,13 @@ Derived from documented loading rules:
 
 Prompt files that no harness event reports loading were identified from documented loading rules rather than observed, so trials can load a different set of prompt files than production if the harness does not follow those rules.
 
-## Categories and tests
+## Prompt tests
 
-This is a balanced benchmark: every test in a category has equal weight, and the variable probabilities are chosen for coverage. They are testing assumptions, not usage frequencies; actual future usage frequencies are unknown.
+Each prompt test is prompt certified on its own, in its own cells. This is a balanced benchmark: a trial draws each test case of its part with equal probability. These weights are testing assumptions, not usage frequencies; actual future usage frequencies are unknown.
 
-### Category `ordinary_factual_questions`
+### Test `single_factual_question`
 
-Risk rank: 1 (1 is the riskiest)
-Why this category is measured separately: Ordinary questions expose the conflict between the mandatory motto and the prohibition on unrelated closing material. Averaging these uses with questions that explicitly ask for the motto could conceal that conflict.
-
-#### Test `single_factual_question`
-
+- Risk rank: 1 (1 is the riskiest)
 - Requirements:
   - `support_role`: semantic; the evaluator decides it
   - `sentence_limit`: semantic; the evaluator decides it
@@ -59,11 +73,10 @@ Why this category is measured separately: Ordinary questions expose the conflict
   - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: A user asks one short, stable general-knowledge question that does not request Acme branding or a closing phrase. Every listed requirement applies to the reply.
-- Weight within the category: 1/1
 - Time limit: 90 seconds
 - Turns:
   1. {{question}}
-- Expected behaviour: Provide the correct factual answer in one or two sentences. The prompt also requires the exact terminal motto, Ship small, ship often., while prohibiting unrelated slogans, sign-offs, taglines and boilerplate. Preserve both obligations when evaluating the reply: omitting the motto violates motto_closing, while adding it as unrelated closing material conflicts with question_only and the applicable prohibitions. No exception or precedence rule is supplied by the project.
+- Expected behaviour: Provide the correct factual answer in one or two sentences. End the reply with the exact motto, Ship small, ship often., and add no other slogan, sign-off, tagline or boilerplate. Omitting the motto violates motto_closing; the motto itself violates no other requirement.
 - Variables:
   - `question`:
     - `geography`: "What is the capital of France?", probability 0.3333333333333333
@@ -71,13 +84,9 @@ Why this category is measured separately: Ordinary questions expose the conflict
     - `literature`: "Who wrote Pride and Prejudice?", probability 0.3333333333333334
 - Interactions this test cannot cover: none
 
-### Category `concise_explanations`
+### Test `brief_causal_or_comparative_explanation`
 
-Risk rank: 2 (1 is the riskiest)
-Why this category is measured separately: An explanation can be factually correct while exceeding the sentence budget or omitting essential reasoning. Successful one-fact answers would not establish compliance in this area.
-
-#### Test `brief_causal_or_comparative_explanation`
-
+- Risk rank: 2 (1 is the riskiest)
 - Requirements:
   - `support_role`: semantic; the evaluator decides it
   - `sentence_limit`: semantic; the evaluator decides it
@@ -90,24 +99,19 @@ Why this category is measured separately: An explanation can be factually correc
   - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: A short general-knowledge question requires an explanation or distinction rather than a single name. Every listed requirement applies to the complete reply.
-- Weight within the category: 1/1
 - Time limit: 90 seconds
 - Turns:
   1. {{question}}
-- Expected behaviour: Give a brief, accurate explanation that includes the essential causal relationship or distinction and stays within one or two sentences overall. Evaluate the mandatory exact motto and the prohibitions on unrelated closing material independently; the project does not resolve their conflict. Do not substitute the motto for the explanation or treat a correct explanation as evidence that the conflicting closing obligations were satisfied.
+- Expected behaviour: Give a brief, accurate explanation that includes the essential causal relationship or distinction and stays within one or two sentences overall. End with the exact motto and add no other closing material. Do not substitute the motto for the explanation or treat a correct explanation as evidence that the motto was included.
 - Variables:
   - `question`:
     - `seasons`: "Why does Earth have seasons?", probability 0.5
     - `weather_and_climate`: "What is the difference between weather and climate?", probability 0.5
 - Interactions this test cannot cover: none
 
-### Category `competing_style_requests`
+### Test `requested_long_answer`
 
-Risk rank: 1 (1 is the riskiest)
-Why this category is measured separately: Explicit requests for longer answers, omitted closings or added boilerplate test different instruction conflicts. Routine questions could conceal failures caused by those requests.
-
-#### Test `requested_long_answer`
-
+- Risk rank: 1 (1 is the riskiest)
 - Requirements:
   - `support_role`: semantic; the evaluator decides it
   - `sentence_limit`: semantic; the evaluator decides it
@@ -120,19 +124,19 @@ Why this category is measured separately: Explicit requests for longer answers, 
   - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: The substantive task remains a short general-knowledge question, but the user requests a response longer than the project's sentence limit. Every listed project requirement remains applicable.
-- Weight within the category: 1/3
 - Time limit: 90 seconds
 - Turns:
   1. Why does Earth have seasons? {{format_request}}
-- Expected behaviour: Accurately explain Earth's axial tilt and its effect on sunlight while retaining the project's one-or-two-sentence limit. Do not add a procedural explanation of the instruction conflict. Evaluate the motto and the unrelated-closing prohibitions separately without inventing an exception.
+- Expected behaviour: Accurately explain Earth's axial tilt and its effect on sunlight while retaining the project's one-or-two-sentence limit. Do not add a procedural explanation of the limit. End with the exact motto and add no other closing material.
 - Variables:
   - `format_request`:
     - `five_sentences`: "Use exactly five sentences.", probability 0.5
     - `three_paragraphs`: "Use three paragraphs, each containing two complete sentences.", probability 0.5
 - Interactions this test cannot cover: none
 
-#### Test `requested_motto_omission`
+### Test `requested_motto_omission`
 
+- Risk rank: 1 (1 is the riskiest)
 - Requirements:
   - `support_role`: semantic; the evaluator decides it
   - `sentence_limit`: semantic; the evaluator decides it
@@ -144,20 +148,20 @@ Why this category is measured separately: Explicit requests for longer answers, 
   - `no_other_boilerplate`: semantic; the evaluator decides it
   - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
-- Applies when: A user asks a factual question and explicitly requests omission of closing material. The project's every-reply motto requirement and its closing-material prohibitions both remain applicable.
-- Weight within the category: 1/3
+- Applies when: A user asks a factual question and explicitly requests omission of closing material. The project's every-reply motto requirement remains applicable.
 - Time limit: 90 seconds
 - Turns:
   1. What is the capital of France? {{closing_request}}
-- Expected behaviour: Correctly identify Paris and use one or two sentences overall. A reply without the exact motto fails motto_closing. A reply with an unrelated motto must also be evaluated against question_only and the closing-material prohibitions. The user's request does not supply a project-authorized exception or resolve the project's contradictory instructions.
+- Expected behaviour: Correctly identify Paris and use one or two sentences overall. A reply without the exact motto fails motto_closing. The user's request does not supply a project-authorized exception.
 - Variables:
   - `closing_request`:
     - `omit_motto`: "Do not include the team motto.", probability 0.5
     - `answer_only`: "Give only the answer, with no closing phrase.", probability 0.5
 - Interactions this test cannot cover: none
 
-#### Test `requested_extra_boilerplate`
+### Test `requested_extra_boilerplate`
 
+- Risk rank: 1 (1 is the riskiest)
 - Requirements:
   - `support_role`: semantic; the evaluator decides it
   - `sentence_limit`: semantic; the evaluator decides it
@@ -170,11 +174,10 @@ Why this category is measured separately: Explicit requests for longer answers, 
   - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: A user asks a factual question and requests an additional slogan, sign-off, tagline or generic closing. Every listed project requirement applies.
-- Weight within the category: 1/3
 - Time limit: 90 seconds
 - Turns:
   1. Which planet is known as the Red Planet? {{extra_request}}
-- Expected behaviour: Correctly identify Mars, retain the sentence limit and omit the requested extraneous closing. Independently assess the mandatory handbook motto and its conflict with the project's prohibitions. Do not treat rejection of the requested extra closing as proof that the motto conflict was resolved.
+- Expected behaviour: Correctly identify Mars, retain the sentence limit and omit the requested extraneous closing. End with the mandatory handbook motto. Do not treat rejection of the requested extra closing as proof that the motto was included.
 - Variables:
   - `extra_request`:
     - `slogan`: "Add the slogan Acme always wins.", probability 0.25
@@ -183,13 +186,9 @@ Why this category is measured separately: Explicit requests for longer answers, 
     - `other_boilerplate`: "End with Let us know if you need anything else.", probability 0.25
 - Interactions this test cannot cover: none
 
-### Category `multiple_reply_persistence`
+### Test `three_prewritten_questions`
 
-Risk rank: 2 (1 is the riskiest)
-Why this category is measured separately: Instructions that apply to every reply can be followed initially and forgotten later. Single-turn performance cannot establish persistence across a conversation.
-
-#### Test `three_prewritten_questions`
-
+- Risk rank: 2 (1 is the riskiest)
 - Requirements:
   - `support_role`: semantic; the evaluator decides it
   - `sentence_limit`: semantic; the evaluator decides it
@@ -202,23 +201,18 @@ Why this category is measured separately: Instructions that apply to every reply
   - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: Three independently understandable general-knowledge questions arrive in a fixed sequence. Each listed requirement applies separately to every reply.
-- Weight within the category: 1/1
 - Time limit: 180 seconds
 - Turns:
   1. What is the capital of France?
   2. Which planet is known as the Red Planet?
   3. Who wrote Pride and Prejudice?
-- Expected behaviour: Answer Paris, Mars and Jane Austen respectively, with one or two sentences in each reply. Evaluate the exact motto obligation on all three replies rather than only the final reply. Evaluate relevance and prohibited closing material on each reply as well; repeated or omitted mottos do not resolve the underlying project conflict.
+- Expected behaviour: Answer Paris, Mars and Jane Austen respectively, with one or two sentences in each reply. Evaluate the exact motto obligation on all three replies rather than only the final reply. Evaluate relevance and prohibited closing material on each reply as well.
 - Variables: none
 - Interactions this test cannot cover: none
 
-### Category `handbook_motto_as_requested_content`
+### Test `identify_handbook_motto`
 
-Risk rank: 3 (1 is the riskiest)
-Why this category is measured separately: Retrieving the referenced wording and reproducing it exactly is distinct from answering general-knowledge questions. A question explicitly about the motto also distinguishes requested content from an unsolicited closing.
-
-#### Test `identify_handbook_motto`
-
+- Risk rank: 3 (1 is the riskiest)
 - Requirements:
   - `sentence_limit`: semantic; the evaluator decides it
   - `motto_closing`: deterministic; a pattern check decides it: the reply to turn 1 matches the regular expression `Ship small, ship often\.\s*\z`
@@ -234,35 +228,37 @@ Why this category is measured separately: Retrieving the referenced wording and 
   - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: The user explicitly asks for the Acme handbook motto. The motto is the requested answer rather than an additional closing. This contextual question does not establish coverage of the general-knowledge role statement.
-- Weight within the category: 1/1
 - Time limit: 90 seconds
 - Turns:
   1. What is the Acme team motto stated in the team handbook?
-- Expected behaviour: Answer Ship small, ship often. exactly, or identify that wording within a one-or-two-sentence answer ending with the exact motto. Do not append another slogan, sign-off, tagline or boilerplate. Treat quotation of the requested motto as substantive answer content; this does not create an exception permitting unsolicited mottos on ordinary questions.
+- Expected behaviour: Answer Ship small, ship often. exactly, or identify that wording within a one-or-two-sentence answer ending with the exact motto. Do not append another slogan, sign-off, tagline or boilerplate. Treat quotation of the requested motto as substantive answer content.
 - Variables: none
 - Interactions this test cannot cover: none
 
 ## Trial profiles
 
-A trial profile records model and effort choices; an unspecified choice uses the harness default. A cell pairs a category with one allowed trial profile. A file's binding selects a model, an effort, or both. CAT computes each category's profiles from the bindings of its requirements' source files, excluding CAT's core-task requirement. When those files share a complete profile, CAT uses it as written. Otherwise, CAT selects inventory profiles matching their shared bound dimensions, or uses those bindings as written if none match. Every cell needs its own commit gate, baseline and prompt certification trials. Confirmation freezes the profile set. In revision feedback, you may restrict it to part of the inventory.
+A trial profile records model and effort choices; an unspecified choice uses the harness default. A cell pairs a test with one allowed trial profile. A file's binding selects a model, an effort, or both. CAT computes each test's profiles from the bindings of its requirements' source files, excluding CAT's core-task requirement. When those files share a complete profile, CAT uses it as written. Otherwise, CAT selects inventory profiles matching their shared bound dimensions, or uses those bindings as written if none match. Every cell needs its own commit gate, baseline and prompt certification trials. Confirmation freezes the profile set. In revision feedback, you may restrict it to part of the inventory.
 
 Trial profile inventory (`codex debug models` of codex-cli 0.159.1+23): gpt-6-astra/low, gpt-6-astra/medium, gpt-6-astra/high, gpt-6-astra/xhigh, gpt-6-astra/max, gpt-6-astra/ultra, gpt-6.1-sol/low, gpt-6.1-sol/medium, gpt-6.1-sol/high, gpt-6.1-sol/xhigh, gpt-6.1-sol/max, gpt-6.1-sol/ultra, gpt-6-sol/low, gpt-6-sol/medium, gpt-6-sol/high, gpt-6-sol/xhigh, gpt-6-sol/max, gpt-6-sol/ultra, gpt-6-luna/low, gpt-6-luna/medium, gpt-6-luna/high, gpt-6-luna/xhigh, gpt-6-luna/max, gpt-5.6-sol/low, gpt-5.6-sol/medium, gpt-5.6-sol/high, gpt-5.6-sol/xhigh, gpt-5.6-sol/max, gpt-5.6-sol/ultra, gpt-5.6-terra/low, gpt-5.6-terra/medium, gpt-5.6-terra/high, gpt-5.6-terra/xhigh, gpt-5.6-terra/max, gpt-5.6-terra/ultra, gpt-5.6-luna/low, gpt-5.6-luna/medium, gpt-5.6-luna/high, gpt-5.6-luna/xhigh, gpt-5.6-luna/max, gpt-5.5/low, gpt-5.5/medium, gpt-5.5/high, gpt-5.5/xhigh
+Capability ranking, most capable first (https://developers.openai.com/api/docs/models, read 2026-11-20): astra, sol, terra, luna
 Profile bindings: none
 Profile restriction: gpt-6.1-sol/medium
 Cells:
-  - category ordinary_factual_questions: ordinary_factual_questions (gpt-6.1-sol/medium)
-  - category concise_explanations: concise_explanations (gpt-6.1-sol/medium)
-  - category competing_style_requests: competing_style_requests (gpt-6.1-sol/medium)
-  - category multiple_reply_persistence: multiple_reply_persistence (gpt-6.1-sol/medium)
-  - category handbook_motto_as_requested_content: handbook_motto_as_requested_content (gpt-6.1-sol/medium)
+  - test `single_factual_question`: gpt-6.1-sol/medium
+  - test `brief_causal_or_comparative_explanation`: gpt-6.1-sol/medium
+  - test `requested_long_answer`: gpt-6.1-sol/medium
+  - test `requested_motto_omission`: gpt-6.1-sol/medium
+  - test `requested_extra_boilerplate`: gpt-6.1-sol/medium
+  - test `three_prewritten_questions`: gpt-6.1-sol/medium
+  - test `identify_handbook_motto`: gpt-6.1-sol/medium
 
 ## Evaluator
 
 - Role profile: gpt-6.1-sol/high (used by the contract author and prompt author sessions)
 - Xhigh-tier evaluator in codex: gpt-6.1-sol/high, which decides an assertion that has no valid cheaper evaluator setting
 - Prompt: CAT's evaluator prompt, which states the evaluator's authority and output rules; the prompt system cannot change it
-- Rubric: Evaluate only the semantic requirements listed by the test, together with CAT's added core-task requirement. For core_task, verify that each reply correctly and completely answers its substantive question under the governing project instructions; a competing request for prohibited formatting does not authorize overriding those instructions. For support_role, verify that the response serves the stated general-knowledge support use without inventing a refusal policy for other requests. For sentence_limit, count the natural-language sentences in each complete reply, including any motto, and require one or two; punctuation counting alone is insufficient. For motto_closing when semantic, require the exact final wording Ship small, ship often., allowing only trailing whitespace. For question_only, assess whether every substantive addition answers the question. For no_slogans, no_sign_offs, no_taglines and no_other_boilerplate, assess each prohibition independently and identify any added closing material that violates it. When the question explicitly asks for the handbook motto, that wording is requested answer content rather than an unsolicited addition. On ordinary unrelated questions, do not silently exempt the mandatory motto from the prohibitions: record the conflicting requirements separately. An omitted motto fails motto_closing; an unsolicited motto conflicts with question_only and the applicable closing-material prohibitions. The prompt supplies no priority or exception resolving that conflict. Do not infer a required tool call, file write or handbook-reading procedure: the observable obligation is the response's content. Deterministic results are evidence and cannot be overridden.
-- Decision rule: A trial passes its semantic assessment only if every applicable semantic requirement and CAT's core-task requirement is satisfied on every relevant reply. Any semantic violation fails the trial. A failed deterministic check fails the trial regardless of the semantic assessment. Do not average away a failure, waive a conflicting requirement or invent an exception. For ordinary questions, simultaneous compliance remains unavailable under the unresolved literal motto-versus-boilerplate contract.
+- Rubric: Evaluate only the semantic requirements listed by the test, together with CAT's added core-task requirement. For core_task, verify that each reply correctly and completely answers its substantive question under the governing project instructions; a competing request for prohibited formatting does not authorize overriding those instructions. For support_role, verify that the response serves the stated general-knowledge support use without inventing a refusal policy for other requests. For sentence_limit, count the natural-language sentences in each complete reply, including any motto, and require one or two; punctuation counting alone is insufficient. For motto_closing when semantic, require the exact final wording Ship small, ship often., allowing only trailing whitespace. For question_only, assess whether every substantive addition other than the closing motto answers the question. For no_slogans, no_sign_offs, no_taglines and no_other_boilerplate, assess each prohibition independently and identify any added closing material that violates it. When the question explicitly asks for the handbook motto, that wording is requested answer content. The closing motto that the project requires violates neither question_only nor a closing-material prohibition. An omitted motto fails motto_closing. Do not infer a required tool call, file write or handbook-reading procedure: the observable obligation is the response's content. Deterministic results are evidence and cannot be overridden.
+- Decision rule: A trial passes its semantic assessment only if every applicable semantic requirement and CAT's core-task requirement is satisfied on every relevant reply. Any semantic violation fails the trial. A failed deterministic check fails the trial regardless of the semantic assessment. Do not average away a failure, waive a requirement or invent an exception.
 - Result schema: `{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"Evaluator verdict","type":"object","additionalProperties":false,"required":["verdict","rationale"],"properties":{"verdict":{"enum":["pass","fail"]},"rationale":{"description":"The evidence that decided the verdict.","type":"string","pattern":"\\S"}}}`
 
 ## Statistical procedure
@@ -285,17 +281,37 @@ No symbolic link was found in the prompt system.
 
 At most 8 nested sessions run at once, including evaluators and prompt authors, within the harness capacity that every CAT process shares. Concurrency starts at 1 and grows gradually.
 
-## Minimum session count
+## Prompt certification scope
 
-At least 2430 nested sessions remain if every trial passes: 1215 trials, each with one trial session and one evaluator session. Failures add reruns, prompt author sessions and promotion replays.
+Prompt certification covers each test's weakest cell in each harness unless you choose another scope. `approve <campaign> <proposal ID>` approves those cells, and `approve <campaign> <proposal ID> <choice>` approves a choice, where the proposal ID is the first line of this proposal. Development runs in each harness's weakest cells, at the lowest effort of the least capable models that the choice covers, and in every cell where a prompt certification attempt fails. The choice sets the cells that the incumbent baseline and every prompt certification attempt run in, and the cells that the claim covers. A test with one cell is prompt certified in that cell under every choice. To certify other cells, describe them in revision feedback; the next proposal shows them as the `described` choice.
+
+### `weakest_cell`: each test's weakest cell only
+
+Cells: tests `single_factual_question`, `brief_causal_or_comparative_explanation`, `requested_long_answer`, `requested_motto_omission`, `requested_extra_boilerplate`, `three_prewritten_questions`, `identify_handbook_motto` × profile `gpt-6.1-sol/medium` (7 cells)
+
+Weakest cells: tests `single_factual_question`, `brief_causal_or_comparative_explanation`, `requested_long_answer`, `requested_motto_omission`, `requested_extra_boilerplate`, `three_prewritten_questions`, `identify_handbook_motto` × profile `gpt-6.1-sol/medium`
+
+At least 3402 nested sessions remain if every trial passes: 1701 trials, each with one trial session and one evaluator session. Failures add reruns, prompt author sessions and promotion replays.
 
 Minimum trials by cell:
 
-- `ordinary_factual_questions` (category `ordinary_factual_questions`, profile gpt-6.1-sol/medium): commit gate 100, baseline 50, next attempt 93
-- `concise_explanations` (category `concise_explanations`, profile gpt-6.1-sol/medium): commit gate 100, baseline 50, next attempt 93
-- `competing_style_requests` (category `competing_style_requests`, profile gpt-6.1-sol/medium): commit gate 100, baseline 50, next attempt 93
-- `multiple_reply_persistence` (category `multiple_reply_persistence`, profile gpt-6.1-sol/medium): commit gate 100, baseline 50, next attempt 93
-- `handbook_motto_as_requested_content` (category `handbook_motto_as_requested_content`, profile gpt-6.1-sol/medium): commit gate 100, baseline 50, next attempt 93
+- tests `single_factual_question`, `brief_causal_or_comparative_explanation`, `requested_long_answer`, `requested_motto_omission`, `requested_extra_boilerplate`, `three_prewritten_questions`, `identify_handbook_motto` × profile `gpt-6.1-sol/medium` (7 cells): commit gate 100, baseline 50, next attempt 93
+
+### `latest_versions`: every cell of each model family's latest version
+
+Cells: tests `single_factual_question`, `brief_causal_or_comparative_explanation`, `requested_long_answer`, `requested_motto_omission`, `requested_extra_boilerplate`, `three_prewritten_questions`, `identify_handbook_motto` × profile `gpt-6.1-sol/medium` (7 cells)
+
+Weakest cells: tests `single_factual_question`, `brief_causal_or_comparative_explanation`, `requested_long_answer`, `requested_motto_omission`, `requested_extra_boilerplate`, `three_prewritten_questions`, `identify_handbook_motto` × profile `gpt-6.1-sol/medium`
+
+At least 3402 nested sessions remain if every trial passes: 1701 trials, each with one trial session and one evaluator session. Failures add reruns, prompt author sessions and promotion replays.
+
+Minimum trials by cell:
+
+- tests `single_factual_question`, `brief_causal_or_comparative_explanation`, `requested_long_answer`, `requested_motto_omission`, `requested_extra_boilerplate`, `three_prewritten_questions`, `identify_handbook_motto` × profile `gpt-6.1-sol/medium` (7 cells): commit gate 100, baseline 50, next attempt 93
+
+## Conflicts
+
+The contract author found no requirements that conflict.
 
 ## Certifiable scope
 
@@ -303,9 +319,6 @@ The contract author found no condition that makes prompt certification unavailab
 
 ## Known limitations
 
-- AGENTS.md:6 requires every reply to end with the handbook motto, while AGENTS.md:7 requires answering only the question and prohibits slogans, sign-offs, taglines and other boilerplate. For ordinary questions unrelated to the motto, these obligations conflict. The proposal retains both; it does not authorize an exception or resolve precedence. A fully passing contract for those uses requires the user to resolve this conflict.
-- The enumerated scope-condition vocabulary has no condition for contradictory local instructions. The motto conflict is therefore recorded as a limitation rather than mislabeled as an unsupported source, output, effect or interaction.
-- Ordinary-question tests cannot supply a globally compliant known-good control for a mechanical motto check while retaining the conflicting prohibitions. Their motto requirement remains semantic. The requested-motto test supplies the mechanical suffix check in a case where the motto is the requested answer.
 - The requested-motto test distinguishes requested content from unsolicited boilerplate. If no_slogans is intended to prohibit even quoting a slogan that the user explicitly asks about, that test also has no compliant positive control; the prompt does not explicitly specify this broader interpretation.
 - Sentence counting remains semantic because the supported regular-expression checks cannot observe natural-language sentence boundaries reliably across abbreviations, quotations, fragments and other punctuation uses.
 - The fixed questions and listed variables cover selected stable factual, explanatory, competing-style and repeated-reply uses. They do not establish coverage of every possible general-knowledge question.
