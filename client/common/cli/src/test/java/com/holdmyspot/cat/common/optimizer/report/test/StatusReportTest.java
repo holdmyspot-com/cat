@@ -62,6 +62,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -131,6 +132,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -3222,6 +3224,95 @@ public final class StatusReportTest
 		requireThat(sessions.path("by_stage").path("development").asInt(), "development").isEqualTo(2);
 		requireThat(sessions.path("by_stage").path("evaluator selection").asInt(), "selection").isEqualTo(1);
 		requireThat(sessions.has("by_reason"), "sessionsByReason").isFalse();
+	}
+
+	/**
+	 * Status and the report warn about each harness in which the xhigh-tier evaluator decides an evaluated assertion,
+	 * naming the harness and the number of such assertions, warn about no other harness, and the warning pauses and
+	 * stops nothing.
+	 */
+	@Test
+	public void xhighAssertionsAreWarnedOn()
+	{
+		// Requirement: R-L30
+		StatusReport both = StatusReport.of(evaluatedByBoth(2, 1), ReportEvidence.NONE);
+		StatusReport one = StatusReport.of(evaluatedByBoth(0, 3), ReportEvidence.NONE);
+		StatusReport none = StatusReport.of(evaluatedByBoth(0, 0), ReportEvidence.NONE);
+
+		String twoInClaude = "2 evaluated assertions in claude use the xhigh-tier evaluator";
+		String oneInCodex = "1 evaluated assertion in codex uses the xhigh-tier evaluator";
+		requireThat(warnings(both), "bothText").
+			isEqualTo(List.of("  Warning: " + twoInClaude, "  Warning: " + oneInCodex));
+		requireThat(warnings(one), "oneText").
+			isEqualTo(List.of("  Warning: 3 evaluated assertions in codex use the xhigh-tier evaluator"));
+		requireThat(warnings(none), "noneText").isEmpty();
+		JsonNode shares = both.toJson(JsonMapper.builder().build()).path("evaluator_shares");
+		requireThat(shares.get(0).path("warning").asString(), "claudeJson").isEqualTo(twoInClaude);
+		requireThat(shares.get(1).path("warning").asString(), "codexJson").isEqualTo(oneInCodex);
+		for (JsonNode share : none.toJson(JsonMapper.builder().build()).path("evaluator_shares"))
+			requireThat(share.path("warning").isNull(), "noWarning").isTrue();
+		for (String warning : warnings(both))
+			requireThat(warning.toLowerCase(java.util.Locale.ROOT), "warning").doesNotContain("correct").
+				doesNotContain("intent");
+		requireThat(both.status(), "status").isEqualTo(none.status());
+		requireThat(both.pending(), "pending").isEqualTo(none.pending());
+		requireThat(both.choices(), "choices").isEqualTo(none.choices());
+		requireThat(both.continuation(), "continuation").isEqualTo(none.continuation());
+	}
+
+	/**
+	 * Returns a confirmed campaign that both harnesses evaluate, in which the xhigh-tier evaluator decides a number of
+	 * the three evaluated assertions of each harness and a low-tier evaluator decides the others.
+	 *
+	 * @param claude the number that the xhigh-tier evaluator decides in {@code claude}
+	 * @param codex  the number that the xhigh-tier evaluator decides in {@code codex}
+	 * @return the campaign
+	 */
+	private static Campaign evaluatedByBoth(int claude, int codex)
+	{
+		Contract contract = ContractFixtures.contract();
+		List<AssertionEvaluatorSetting> settings = new ArrayList<>();
+		for (Harness harness : Harness.values())
+		{
+			int xhigh = switch (harness)
+			{
+				case CLAUDE -> claude;
+				case CODEX -> codex;
+			};
+			for (PromptTest test : contract.tests())
+			{
+				for (Assertion assertion : test.evaluatedAssertions())
+				{
+					String agent = "assertion-evaluator-low";
+					String reason = null;
+					if (xhigh > 0)
+					{
+						--xhigh;
+						agent = AssertionEvaluatorTiers.XHIGH_AGENT;
+						reason = "no_cheaper_tier_passed";
+					}
+					settings.add(new AssertionEvaluatorSetting(harness, test.id(), assertion.id(),
+						new AssertionEvaluatorTierResolution(agent, "model", "high"), reason));
+				}
+			}
+		}
+		Header header = new Builder().build().header();
+		return new Builder().withoutEvaluatorSettings().
+			confirmed(ContractFixtures.withEvaluatorSettings(contract, settings), 1).working(1).readyBaseline().
+			header(new Header(header.id(), header.root(), header.target(), header.harness(), header.lifecycle(),
+				header.goal(), header.extraPermissions(), EnumSet.allOf(Harness.class), header.auditSeed())).
+			build();
+	}
+
+	/**
+	 * Returns the warning lines of a report's text.
+	 *
+	 * @param report the report
+	 * @return the lines, in order
+	 */
+	private static List<String> warnings(StatusReport report)
+	{
+		return report.summary(ZoneOffset.UTC).lines().filter(line -> line.strip().startsWith("Warning:")).toList();
 	}
 
 	/**

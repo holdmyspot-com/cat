@@ -8,12 +8,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 /**
  * How much of one harness's evaluation the xhigh-tier evaluator does, by reason.
  * <p>
- * The share never pauses or stops a campaign.
+ * A harness in which the xhigh-tier evaluator decides any evaluated assertion gets a warning. Neither a share nor the
+ * warning pauses or stops a campaign.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
@@ -71,6 +73,22 @@ public record EvaluatorShares(Harness harness, int assertions, int xhighAssertio
 		String line = harness.commandName() + ": " + xhighAssertions + " of " + assertions +
 			" evaluated assertions (" + percent(xhighAssertions, assertions) + ") use the xhigh-tier evaluator";
 		return line + counts(xhighAssertions, assertionReasons, "");
+	}
+
+	/**
+	 * Returns the warning about the evaluated assertions of the harness that the xhigh-tier evaluator decides, which
+	 * names the harness and their number.
+	 *
+	 * @return the warning, or empty if the xhigh-tier evaluator decides none of them
+	 */
+	Optional<String> warning()
+	{
+		if (xhighAssertions == 0)
+			return Optional.empty();
+		String subject = xhighAssertions + " evaluated assertions in " + harness.commandName() + " use";
+		if (xhighAssertions == 1)
+			subject = "1 evaluated assertion in " + harness.commandName() + " uses";
+		return Optional.of(subject + " the xhigh-tier evaluator");
 	}
 
 	/**

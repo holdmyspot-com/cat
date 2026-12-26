@@ -232,8 +232,8 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 	}
 
 	/**
-	 * Returns the lines of the text status that show the xhigh-tier evaluator's shares and the assertions that are not
-	 * evaluated.
+	 * Returns the lines of the text status that show the xhigh-tier evaluator's shares, the warning of each harness in
+	 * which it decides an assertion, and the assertions that are not evaluated.
 	 *
 	 * @return the lines, or none if there is nothing to show
 	 */
@@ -258,6 +258,7 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 					continue;
 				if (share.assertions() > 0)
 					lines.add("  " + share.assertionLine());
+				share.warning().ifPresent(warning -> lines.add("  Warning: " + warning));
 				if (share.sessions() > 0)
 					lines.add("  " + share.sessionLine());
 			}

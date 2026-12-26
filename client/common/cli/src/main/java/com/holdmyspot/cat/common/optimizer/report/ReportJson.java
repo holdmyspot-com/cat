@@ -254,6 +254,7 @@ final class ReportJson
 			sessions.put("xhigh", share.xhighSessions());
 			sessions.put("unclassified", share.sessionsWithoutAgent());
 			reasons(sessions.putObject("by_stage"), share.sessionStages());
+			putText(element, "warning", share.warning().orElse(null));
 		}
 	}
 
