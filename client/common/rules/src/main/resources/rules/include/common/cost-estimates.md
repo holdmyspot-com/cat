@@ -17,14 +17,19 @@
 
 ## Guidance
 
-This rule says how to estimate the cost of work; it does not say that the work needs approval. Ask the user to approve
-work only when it can cost money for each use, such as calls billed by the token to an API key, or can use capacity
-that other people or jobs share, and neither the user's request, a ruling that the user gave earlier, nor the project's
-rules already accepts that cost. A request for the work that does not mention its cost does not accept it. Do not ask
-for work that runs on the user's own harness login and uses that login's subscription capacity, or for a kind of run
-that the user ruled needs no approval. When you start either of these, state in the message that starts it the number of
-sessions or calls, their models and their effort levels; stop and report at once when a session or call returns a
-rate-limit message, and stop when the work reaches 1.5 times the number that you stated.
+Before you start the work, find out what pays for it from the script that starts it, its documentation and the
+project's rules, not from the wording of the request. Then take the case that holds:
+
+- **It costs money for each use, such as calls billed by the token to an API key, or uses capacity that other people or
+	jobs share.** Do not start it. End your turn with a request for approval that states the number of sessions or calls,
+	their models, their effort levels and the expected cost. Asking for the work does not accept a cost that the request
+	does not mention, even when the request names the exact number of sessions. Start without asking only when the
+	request names that cost or billing, or a ruling that the user gave earlier or a rule of the project accepts it.
+- **It runs on the user's own harness login and uses that login's subscription capacity, or it is a kind of run that
+	the user ruled needs no approval.** Do not ask. Before the tool call that starts it, write to the user, in the text of
+	your reply and not only in a command or its description, the number of sessions or calls, their models and their
+	effort levels. Stop and report at once when a session or call returns a rate-limit message, and stop when the work
+	reaches 1.5 times the number that you stated.
 
 Apply this rule before deciding whether to request approval for work that makes many model calls, spends money or
 consumes paid usage or shared capacity, and before delegating such work. Examples include measurements, replays and

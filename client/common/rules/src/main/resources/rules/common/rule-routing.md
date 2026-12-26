@@ -84,8 +84,10 @@ that a summary only names, lazy load `../include/common/lost-context.md` before 
 look it up, guessing or reporting it as unknown.
 <!-- eager: conversation-state -->
 
-Before asking the user to approve, starting, or handing to another agent, work that makes many model calls,
-spends money or consumes paid usage or shared capacity, lazy load `../include/common/cost-estimates.md`.
+Before running a command that starts model sessions or calls a model, such as a live prompt test, an evaluation or a
+replay, however few and even when the user asked for that very run, and before asking the user to approve, starting,
+or handing to another agent, other work that makes many model calls, spends money or consumes paid usage or shared
+capacity, lazy load `../include/common/cost-estimates.md`.
 <!-- eager: conversation-state -->
 
 When a trigger applies, reuse the full rule or index if it is still available in your context and current. Otherwise
