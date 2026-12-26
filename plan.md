@@ -80,6 +80,9 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 	plugin path changes at each update. Allow a saved script its own loop with a time limit (recommended), or keep
 	`wait-until`?
 
+4. **An existing wait without a time limit.** When asked for a narrow edit of a script step, Haiku keeps the step's
+	unbounded loop. Keep the edit narrow and say so in the reply (recommended), or add a time limit unasked?
+
 Answered by the user on 2026-12-25:
 
 - A real mismatch ends the attempt as failed, also when the repeated wording sensitivity check of the same set fails
