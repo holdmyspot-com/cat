@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
 import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.Cleanup;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
@@ -80,6 +81,7 @@ public final class SelectionRunTest
 {
 	private static final String CAMPAIGN = "campaign";
 	private static final Pattern CERTIFICATION_ID = Pattern.compile("c\\d+-t\\d+");
+	private static final Pattern THIRD_SET_TRIAL = Pattern.compile("\\[t3\\d\\d] Reply");
 	/**
 	 * A final message of the contract author that holds no trials, which CAT refuses.
 	 */
@@ -754,6 +756,114 @@ public final class SelectionRunTest
 			requireThat(second.selections().size(), "secondSelections").isEqualTo(1);
 			requireThat(script.everything.size(), "sessions").isEqualTo(whole.everything.size());
 		}
+	}
+
+	/**
+	 * A campaign that stopped during assertion certification after its entry got two replacement sets of assertion
+	 * tuning trials resumes with none left for the entry, so the first set of assertion certification that fails the
+	 * wording sensitivity check is not replaced.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeKeepsReplacementCount() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			// The first two tuning sets and every set of assertion certification fail the check
+			SelectionScript script = agreeing().altering(evaluation ->
+			{
+				String expected = SelectionFixture.expectedOf(evaluation.trial());
+				if (evaluation.condition() == 2 && evaluation.trial() < 2000)
+					return expected;
+				return SelectionFixture.opposite(expected);
+			});
+			Rig rig = new Rig(root, script, CAMPAIGN);
+			AtomicBoolean stopped = new AtomicBoolean(true);
+			SelectionSessions flaky = request ->
+			{
+				if (stopped.get() && request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR &&
+					request.turns().getFirst().contains("Write exactly 59"))
+				{
+					return new SessionResult.Failed("The provider is unavailable.", List.of());
+				}
+				return script.run(request);
+			};
+			requireThat(rig.run(flaky).unfinished().size(), "unfinished").isEqualTo(1);
+			stopped.set(false);
+
+			SelectionRun.Result resumed = rig.run(flaky);
+
+			requireThat(resumed.selections().size(), "selections").isEqualTo(1);
+			requireThat(resumed.selections().getFirst().reason(), "reason").
+				isEqualTo(EvaluatorSelection.TRIALS_IGNORE_WORDING);
+			requireThat(tuningSessions(script), "tuningSessions").isEqualTo(3);
+			requireThat(certificationSets(script), "certificationSets").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * A campaign that stopped after its entry got two replacement sets of trials of assertion certification resumes by
+	 * reading both again, and neither counts twice: the sessions of the stopped run and of the resumed run add up to
+	 * those of a run that did not stop.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeReplaysReplacementSets() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript.AlteredEvaluator twoSetsFail = evaluation ->
+			{
+				String expected = SelectionFixture.expectedOf(evaluation.trial());
+				if (evaluation.condition() == 2 && evaluation.trial() >= 100 && evaluation.trial() < 300)
+					return expected;
+				return SelectionFixture.opposite(expected);
+			};
+			SelectionScript whole = agreeing().altering(twoSetsFail);
+			new Rig(Files.createDirectory(root.resolve("whole")), whole, CAMPAIGN).run(whole);
+			SelectionScript script = agreeing().altering(twoSetsFail);
+			Rig rig = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
+			AtomicBoolean stopped = new AtomicBoolean(true);
+			SelectionSessions flaky = request ->
+			{
+				// Stop once both replacement sets are recorded, at the first session that reads a trial of the third set
+				if (stopped.get() && request.role() == SessionRole.EVALUATOR &&
+					THIRD_SET_TRIAL.matcher(request.turns().getFirst()).find())
+				{
+					return new SessionResult.Failed("The provider is unavailable.", List.of());
+				}
+				return script.run(request);
+			};
+			requireThat(rig.run(flaky).unfinished().size(), "unfinished").isEqualTo(1);
+			stopped.set(false);
+
+			SelectionRun.Result resumed = rig.run(flaky);
+
+			requireThat(resumed.selections().size(), "selections").isEqualTo(1);
+			requireThat(resumed.selections().getFirst().reason(), "reason").isNull();
+			requireThat(certificationSets(script), "certificationSets").isEqualTo(3);
+			requireThat(script.everything.size(), "sessions").isEqualTo(whole.everything.size());
+		}
+	}
+
+	/**
+	 * Returns the number of sessions that wrote a set of trials of assertion certification.
+	 *
+	 * @param script the script
+	 * @return the number
+	 */
+	private static int certificationSets(SelectionScript script)
+	{
+		return (int) script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+			filter(request -> request.turns().getFirst().contains("Write exactly 59")).count();
 	}
 
 	/**

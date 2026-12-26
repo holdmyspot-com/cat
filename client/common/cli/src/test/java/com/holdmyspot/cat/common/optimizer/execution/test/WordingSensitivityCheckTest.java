@@ -638,6 +638,75 @@ public final class WordingSensitivityCheckTest
 	}
 
 	/**
+	 * Verifies that an entry gets at most two replacement sets of trials of assertion certification over its validation
+	 * attempts: a replacement in the first attempt leaves one for the second.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void attemptsShareTheReplacementSets() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// The first attempt fails on trial 205 of its replacement set. The sets 1, 3 and 4 fail the check
+		SelectionScript script = new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.model().equals(CLAUDE_LOW) && evaluation.trial() == 205 && evaluation.version() == 0)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).conditions(2).altering(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			int trial = evaluation.trial();
+			if (evaluation.condition() == 2 && (trial >= 100 && trial < 200 || trial >= 300 && trial < 500))
+				return expected;
+			return SelectionFixture.opposite(expected);
+		});
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		requireThat(assertionCertificationSets(script).size(), "sets").isEqualTo(4);
+		EvaluatorSelectionResult.HarnessSelection selection = only(result);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.TRIALS_IGNORE_WORDING);
+		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "entryCheck").
+			isEqualTo(WordingSensitivityCheckResult.FAILED);
+	}
+
+	/**
+	 * Verifies that an entry gets at most two replacement sets of assertion tuning trials over the runs of its check:
+	 * the check that runs again after a rewrite gets only the replacement that the first run left.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void checkRunsShareTheReplacementSets() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// The first tuning set fails under the original text, and every tuning set fails under the rewritten text
+		SelectionScript script = new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.model().equals(CLAUDE_LOW) && evaluation.trial() == 105 && evaluation.version() == 0)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).conditions(2).altering(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.condition() == 2 && (evaluation.version() == 1 || evaluation.trial() < 100))
+				return expected;
+			return SelectionFixture.opposite(expected);
+		});
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		requireThat(tuningSets(script).size(), "sets").isEqualTo(3);
+		EvaluatorSelectionResult.HarnessSelection selection = only(result);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.TRIALS_IGNORE_WORDING);
+		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "entryCheck").
+			isEqualTo(WordingSensitivityCheckResult.FAILED);
+	}
+
+	/**
 	 * Returns the sessions that wrote a set of trials of assertion certification, in order.
 	 *
 	 * @param script the script

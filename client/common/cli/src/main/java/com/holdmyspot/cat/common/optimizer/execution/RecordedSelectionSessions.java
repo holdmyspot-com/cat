@@ -31,11 +31,15 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 /**
  * Records each completed session of evaluator selection as soon as it ends, so that a command that runs again after it
  * stopped replays the recorded sessions and pays for none of them twice, as long as nothing that the session saw has
  * changed.
+ * <p>
+ * The sessions of a {@link #series(String, int) series} are recorded in a directory of their own, so the sessions that
+ * a series holds are those that completed in any run that used the same directory, and a full series still reads them.
  * <p>
  * A session is read again only when every input that its model sees is identical. A request is identified by its role,
  * working directory, turns, model, effort and tool output limit, by the content of every file and directory that the
@@ -62,7 +66,7 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	private final FileReplacer replacer;
 	private final Path directory;
 	private final SelectionSessions delegate;
-	private final Map<String, Integer> occurrences = new ConcurrentHashMap<>();
+	private final Map<Path, Integer> occurrences = new ConcurrentHashMap<>();
 
 	/**
 	 * Creates the recorder.
@@ -96,10 +100,90 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	public Reserved reserve(SessionRequest request) throws IOException
 	{
 		requireThat(request, "request").isNotNull();
-		String key = key(request);
-		int occurrence = occurrences.merge(key, 1, Integer::sum) - 1;
-		String name = key + "-" + occurrence;
-		return recorded(request, directory.resolve(name + ".json"), directory.resolve(name + ".again.json"));
+		return placed(request, place(directory, request));
+	}
+
+	@Override
+	public Series series(String name, int maximum)
+	{
+		requireThat(name, "name").isNotBlank();
+		requireThat(maximum, "maximum").isNotNegative();
+		Path folder = directory.resolve("series-" + Sha256.of(name.getBytes(StandardCharsets.UTF_8)).hex());
+		return new Series()
+		{
+			@Override
+			public boolean isFull() throws IOException
+			{
+				return recordedSessions(folder) >= maximum;
+			}
+
+			@Override
+			public Optional<Reserved> reserve(SessionRequest request) throws IOException
+			{
+				requireThat(request, "request").isNotNull();
+				Path place = place(folder, request);
+				if (Files.notExists(record(place)) && isFull())
+					return Optional.empty();
+				return Optional.of(placed(request, place));
+			}
+		};
+	}
+
+	/**
+	 * Places a session among the identical requests of a directory.
+	 *
+	 * @param folder  the directory that records the session
+	 * @param request the session's request
+	 * @return the session's place: the path of its records, without their extension
+	 * @throws IOException if the request cannot be serialized or an evidence file cannot be read
+	 */
+	private Path place(Path folder, SessionRequest request) throws IOException
+	{
+		Path identical = folder.resolve(key(request));
+		int occurrence = occurrences.merge(identical, 1, Integer::sum) - 1;
+		return identical.resolveSibling(identical.getFileName() + "-" + occurrence);
+	}
+
+	/**
+	 * Returns the file that records the session of a place.
+	 *
+	 * @param place the session's place
+	 * @return the file
+	 */
+	private static Path record(Path place)
+	{
+		return place.resolveSibling(place.getFileName() + ".json");
+	}
+
+	/**
+	 * Returns the session of a place.
+	 *
+	 * @param request the session's request
+	 * @param place   the session's place
+	 * @return the session
+	 */
+	private Reserved placed(SessionRequest request, Path place)
+	{
+		return recorded(request, record(place), place.resolveSibling(place.getFileName() + ".again.json"));
+	}
+
+	/**
+	 * Returns the number of sessions that a directory records, without those that asked a session's request again.
+	 *
+	 * @param folder the directory, which may not exist
+	 * @return the number
+	 * @throws IOException if the directory cannot be listed
+	 */
+	private static int recordedSessions(Path folder) throws IOException
+	{
+		if (Files.notExists(folder))
+			return 0;
+		try (Stream<Path> files = Files.list(folder))
+		{
+			return (int) files.map(file -> file.getFileName().toString()).
+				filter(name -> name.endsWith(".json") && !name.endsWith(".again.json")).
+				count();
+		}
 	}
 
 	/**
@@ -281,7 +365,7 @@ public final class RecordedSelectionSessions implements SelectionSessions
 		ObjectNode settled = node.putObject("settled_assertions");
 		for (Map.Entry<String, Integer> entry : new TreeMap<>(completed.settledAssertions()).entrySet())
 			settled.put(entry.getKey(), entry.getValue());
-		Files.createDirectories(directory);
+		Files.createDirectories(file.getParent());
 		Path temporary = file.resolveSibling(file.getFileName() + "." + UUID.randomUUID() + ".tmp");
 		Files.writeString(temporary, json.writerWithDefaultPrettyPrinter().writeValueAsString(node),
 			StandardCharsets.UTF_8);

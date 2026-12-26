@@ -27,9 +27,10 @@ public record EvaluatorSelectionResult(List<EvaluatorTrial> trials, List<Harness
 	 *                      evaluator because no earlier tier agreed with every assertion tuning trial,
 	 *                      {@value EvaluatorSelection#ASSERTION_CERTIFICATION_FAILED} when it is because no earlier tier
 	 *                      passed validation, {@value EvaluatorSelection#TRIALS_IGNORE_WORDING} when it is because the
-	 *                      wording sensitivity check failed on a tier's first set of evaluator trials and on each
-	 *                      replacement set, {@value EvaluatorSelection#TOO_MANY_FAULTY_TRIALS} when it is because the
-	 *                      last validation attempt ended at the cap on faulty evaluator-trials, otherwise {@code null}
+	 *                      wording sensitivity check failed on a set of evaluator trials of a tier's entry that could
+	 *                      get no other replacement set, {@value EvaluatorSelection#TOO_MANY_FAULTY_TRIALS} when it is
+	 *                      because the last validation attempt ended at the cap on faulty evaluator-trials, otherwise
+	 *                      {@code null}
 	 * @param disagreements the trials on which the harness's last evaluated tier still disagreed, with that tier's
 	 *                      verdicts alone, empty when the tier agreed
 	 * @param assertionText the text that {@code evaluator} reads: the text of the cache entry for a certified evaluator's
@@ -150,10 +151,10 @@ public record EvaluatorSelectionResult(List<EvaluatorTrial> trials, List<Harness
 	 * @param mismatches each trial on which the tier's verdict differed from the expected verdict, in order
 	 * @param wordingSensitivityCheck what the wording sensitivity check decided for the attempt's 59 trials of assertion
 	 *   certification:
-	 *                   {@code FAILED} when the first set and each replacement set failed before the tier evaluated
-	 *                   them, so that it evaluated none of them, or when a set failed again after the replacement of a
-	 *                   faulty trial changed it, and either it was the last replacement set or it held a mismatch that
-	 *                   was not faulty
+	 *                   {@code FAILED} when a set failed before the tier evaluated it and the entry could get no
+	 *                   other replacement set, so that the attempt holds no trial, or when a set failed again after the
+	 *                   replacement of a faulty trial changed it, and either the entry could get no other replacement
+	 *                   set or the set held a mismatch that was not faulty
 	 * @param reason     {@value EvaluatorSelection#TOO_MANY_FAULTY_TRIALS} when a faulty evaluator-trial followed the
 	 *                   {@value EvaluatorSelection#MAXIMUM_FAULTY_TRIALS} trials of the attempt that were faulty and
 	 *                   replaced, which failed the attempt, otherwise {@code null}

@@ -6723,8 +6723,8 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that the evaluator selection section says, for an assertion that the xhigh tier decides because the
-	 * wording sensitivity check failed, that the check failed on the first set of evaluator trials and on its
-	 * replacements.
+	 * wording sensitivity check failed, that the check failed on a set of evaluator trials after the replacement sets
+	 * were written.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -6740,8 +6740,8 @@ public final class ProposalTest
 
 		requireThat(text, "text").
 			contains("`formatting` / `uses_requested_tone` on claude: WARNING: the xhigh tier decides this " +
-				"assertion because the wording sensitivity check failed on a set of evaluator trials and on each of " +
-				"its 2 replacement sets (trials_ignore_wording)");
+				"assertion because the wording sensitivity check failed on a set of evaluator trials after 2 " +
+				"replacement sets (trials_ignore_wording)");
 	}
 
 	/**

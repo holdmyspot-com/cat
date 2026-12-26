@@ -1200,8 +1200,7 @@ public final class Markdown
 			case EvaluatorSelection.ASSERTION_CERTIFICATION_FAILED -> "no earlier tier passed validation on the " +
 				"trials of assertion certification (" + reason + ")";
 			case EvaluatorSelection.TRIALS_IGNORE_WORDING -> "the wording sensitivity check failed on a set of evaluator " +
-				"trials and on each of its " + EvaluatorSelection.MAXIMUM_REPLACEMENT_SETS + " replacement sets (" +
-				reason + ")";
+				"trials after " + EvaluatorSelection.MAXIMUM_REPLACEMENT_SETS + " replacement sets (" + reason + ")";
 			case EvaluatorSelection.TOO_MANY_FAULTY_TRIALS -> "the last validation attempt ended at the cap of " +
 				EvaluatorSelection.MAXIMUM_FAULTY_TRIALS + " faulty evaluator-trials (" + reason + ")";
 			default -> reason;

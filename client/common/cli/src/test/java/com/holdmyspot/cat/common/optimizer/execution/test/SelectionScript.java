@@ -83,8 +83,9 @@ final class SelectionScript implements SelectionSessions
 	 * @param model     the model of the tier that evaluates
 	 * @param trial     the trial's number
 	 * @param condition the number of the altered text, from 1
+	 * @param version   the version of the assertion's text that the altered text was written from, 0 for the original
 	 */
-	record AlteredEvaluation(String model, int trial, int condition)
+	record AlteredEvaluation(String model, int trial, int condition, int version)
 	{
 	}
 
@@ -485,7 +486,8 @@ final class SelectionScript implements SelectionSessions
 		if (!altered.find())
 			throw new AssertionError("The evaluator request holds no altered text: " + turn);
 		return SelectionFixture.completed(message(altering.verdict(new AlteredEvaluation(
-			request.profile().model(), Integer.parseInt(trial.group(1)), Integer.parseInt(altered.group(1))))));
+			request.profile().model(), Integer.parseInt(trial.group(1)), Integer.parseInt(altered.group(1)),
+			Integer.parseInt(altered.group(2))))));
 	}
 
 	/**

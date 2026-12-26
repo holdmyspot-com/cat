@@ -95,13 +95,15 @@ import tools.jackson.databind.node.ObjectNode;
  * of them and the entry's check has not run, and the entry stores the result, and it runs on each set of 59 trials of
  * assertion certification before the tier evaluates the first of them. An entry whose check failed is not reused. A set
  * that fails the check is not used: a fresh session of the contract author writes a replacement set, and sees the
- * altered texts that drew no differing verdict and no verdict, and the check runs on the replacement. At most
- * {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets are written for an entry, so that the check runs at most three
- * times. A replacement of the assertion tuning trials replaces the shared set, and the tier is tuned to it again. When
- * the third set also fails, the entry keeps the failed result and the harness's xhigh-tier evaluator is its certified
- * evaluator, with the reason {@value #TRIALS_IGNORE_WORDING} and the text that the user wrote. A set of assertion
- * certification that fails the check after the replacement of a faulty trial changed it keeps each mismatch that was
- * not faulty: it fails the attempt as it does when the check passes.
+ * altered texts that drew no differing verdict and no verdict, and the check runs on the replacement. A replacement
+ * of the assertion tuning trials replaces the shared set, and the tier is tuned to it again. At most
+ * {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets are written for one entry, of both kinds of trials together, over
+ * all its validation attempts and runs of its check, and over every run of the command that shares the record of the
+ * contract author's sessions. When a set fails and its entry can get no other replacement set, the entry keeps the
+ * failed result and the harness's xhigh-tier evaluator is its certified evaluator, with the reason
+ * {@value #TRIALS_IGNORE_WORDING} and the text that the user wrote. A set of assertion certification that fails the
+ * check after the replacement of a faulty trial changed it keeps each mismatch that was not faulty: it fails the
+ * attempt as it does when the check passes.
  * <p>
  * After {@value #MAXIMUM_ATTEMPTS} failed attempts, and for a tier that does not agree with every assertion tuning
  * trial, the harness tries its next tier, {@code medium} and then {@code high}, with an entry of its own. When no tier
@@ -137,8 +139,8 @@ public final class EvaluatorSelection
 	 */
 	public static final String ASSERTION_CERTIFICATION_FAILED = "assertion_certification_failed";
 	/**
-	 * The reason that records that the wording sensitivity check failed on the first set of evaluator trials of a tier's
-	 * entry and on each of the {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets.
+	 * The reason that records that the wording sensitivity check failed on a set of evaluator trials of a tier's entry
+	 * when the entry could get no other replacement set.
 	 */
 	public static final String TRIALS_IGNORE_WORDING = "trials_ignore_wording";
 	/**
@@ -768,9 +770,9 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * Returns the selection of a harness whose tier's entry failed the wording sensitivity check on its first set of
-	 * evaluator trials and on each replacement set: the harness's xhigh-tier evaluator, which reads the text that the
-	 * user wrote.
+	 * Returns the selection of a harness whose tier's entry failed the wording sensitivity check on a set of evaluator
+	 * trials when it could get no other replacement set: the harness's xhigh-tier evaluator, which reads the text that
+	 * the user wrote.
 	 *
 	 * @param lane     the harness's own copy of the state
 	 * @param member   the harness
@@ -889,26 +891,27 @@ public final class EvaluatorSelection
 		EvaluatedAssertion frozen = lane.current();
 		String key = State.key(member.harness().name(), tier);
 		List<String> texts = lane.entries.get(key).alteredTexts();
-		AssertionCertificationSet set = assertionCertificationSet(lane, frozen, directory, List.of());
+		SelectionSessions.Series replacementSets = lane.replacementSets(key);
+		AssertionCertificationSet set = assertionCertificationSet(lane, frozen, directory);
 		Check altered = wordingSensitivityCheck(lane, member, texts, set.trials(), Check.NONE);
-		int replacements = 0;
+		List<EvaluatorTrial> evaluated = List.of();
+		List<EvaluatorSelectionResult.Mismatch> mismatches = List.of();
 		int faultyTrials = 0;
 		while (true)
 		{
-			for (; replacements < MAXIMUM_REPLACEMENT_SETS && altered.result() == WordingSensitivityCheckResult.FAILED;
-				++replacements)
+			while (altered.result() == WordingSensitivityCheckResult.FAILED)
 			{
-				set = assertionCertificationSet(lane, frozen, directory, altered.unmoved());
+				Optional<AssertionCertificationSet> replacement = replacementCertificationSet(lane, frozen, directory,
+					altered.unmoved(), replacementSets);
+				if (replacement.isEmpty())
+					return withoutReplacementSet(lane, tier, key, texts, evaluated, mismatches);
+				set = replacement.get();
+				evaluated = List.of();
+				mismatches = List.of();
 				altered = wordingSensitivityCheck(lane, member, texts, set.trials(), Check.NONE);
 			}
-			if (altered.result() == WordingSensitivityCheckResult.FAILED)
-			{
-				lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts, altered.result()));
-				lane.keep();
-				return new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), altered.result(), null);
-			}
-			List<EvaluatorTrial> evaluated = new ArrayList<>(set.trials().size());
-			List<EvaluatorSelectionResult.Mismatch> mismatches = new ArrayList<>();
+			evaluated = new ArrayList<>(set.trials().size());
+			mismatches = new ArrayList<>();
 			boolean capped = evaluateSet(lane, member, members, tier, frozen, set, directory, faultyTrials, evaluated,
 				mismatches);
 			if (capped)
@@ -924,17 +927,39 @@ public final class EvaluatorSelection
 			altered = wordingSensitivityCheck(lane, member, texts, evaluated, altered);
 			if (altered.result() == WordingSensitivityCheckResult.PASSED)
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
-			if (replacements == MAXIMUM_REPLACEMENT_SETS)
-			{
-				lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts, altered.result()));
-				lane.keep();
-				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
-			}
 			// Replacing the failed set would drop a mismatch that was not faulty, and the next set could then certify the
 			// tier despite it, so such a mismatch ends the attempt
 			if (mismatches.stream().anyMatch(mismatch -> !mismatch.faulty()))
+			{
+				if (replacementSets.isFull())
+					return withoutReplacementSet(lane, tier, key, texts, evaluated, mismatches);
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
+			}
 		}
+	}
+
+	/**
+	 * Ends an attempt whose set failed the wording sensitivity check when its entry can get no other replacement set:
+	 * the entry keeps the failed result.
+	 *
+	 * @param lane       the harness's own copy of the state, which this call changes
+	 * @param tier       the tier
+	 * @param key        the key of the tier's entry
+	 * @param texts      the altered texts that the set was checked under
+	 * @param evaluated  the trials of the set that the tier evaluated and that were not faulty
+	 * @param mismatches the mismatches of the set
+	 * @return the attempt
+	 * @throws IOException if the cache cannot be kept
+	 */
+	private static EvaluatorSelectionResult.Attempt withoutReplacementSet(State lane,
+		AssertionEvaluatorTierResolution tier, String key, List<String> texts, List<EvaluatorTrial> evaluated,
+		List<EvaluatorSelectionResult.Mismatch> mismatches) throws IOException
+	{
+		lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts,
+			WordingSensitivityCheckResult.FAILED));
+		lane.keep();
+		return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, WordingSensitivityCheckResult.FAILED,
+			null);
 	}
 
 	/**
@@ -1078,30 +1103,62 @@ public final class EvaluatorSelection
 	 * @param lane      the harness's own copy of the state, which this call changes
 	 * @param frozen    the assertion with its frozen text
 	 * @param directory the contract author's directory
-	 * @param unmoved   the altered texts that drew no differing verdict on the set that this one replaces, or empty if it
-	 *                  replaces none
 	 * @return the set
 	 * @throws IOException          if a session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private AssertionCertificationSet assertionCertificationSet(State lane, EvaluatedAssertion frozen, Path directory,
-		List<String> unmoved) throws IOException, InterruptedException
+	private AssertionCertificationSet assertionCertificationSet(State lane, EvaluatedAssertion frozen, Path directory)
+		throws IOException, InterruptedException
 	{
-		SessionRequest request;
-		if (unmoved.isEmpty())
-		{
-			request = evaluatorTrials.request(directory, authoring, EvaluatorTrialsJob.ASSERTION_CERTIFICATION, frozen,
-				lane.test, lane.cases);
-		}
-		else
-		{
-			request = evaluatorTrials.requestReplacementSet(directory, authoring, EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
-				frozen,
-				lane.test, lane.cases, unmoved);
-		}
-		int session = lane.authorSessions.incrementAndGet();
+		SessionRequest request = evaluatorTrials.request(directory, authoring, EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
+			frozen, lane.test, lane.cases);
 		SessionResult.Completed completed = authorSession(request.withHeldOutResults(),
 			"The evaluator trials session of assertion certification");
+		return certificationSet(lane, frozen, directory, completed);
+	}
+
+	/**
+	 * Has a fresh session of the contract author write a set of trials of assertion certification in place of one that
+	 * failed the wording sensitivity check, if the entry can get another replacement set.
+	 *
+	 * @param lane            the harness's own copy of the state, which this call changes
+	 * @param frozen          the assertion with its frozen text
+	 * @param directory       the contract author's directory
+	 * @param unmoved         the altered texts that drew no differing verdict on the failed set
+	 * @param replacementSets the replacement sets of the entry
+	 * @return the set, or empty if the entry can get no other replacement set
+	 * @throws IOException          if a session does not complete or its output is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private Optional<AssertionCertificationSet> replacementCertificationSet(State lane, EvaluatedAssertion frozen,
+		Path directory, List<String> unmoved, SelectionSessions.Series replacementSets)
+		throws IOException, InterruptedException
+	{
+		SessionRequest request = evaluatorTrials.requestReplacementSet(directory, authoring,
+			EvaluatorTrialsJob.ASSERTION_CERTIFICATION, frozen, lane.test, lane.cases, unmoved);
+		Optional<SessionResult.Completed> completed = replacementSession(replacementSets, request.withHeldOutResults(),
+			"The evaluator trials session of assertion certification");
+		if (completed.isEmpty())
+			return Optional.empty();
+		return Optional.of(certificationSet(lane, frozen, directory, completed.get()));
+	}
+
+	/**
+	 * Returns the set of trials of assertion certification that a session of the contract author wrote, with a
+	 * replacement in place of each trial that repeats another.
+	 *
+	 * @param lane      the harness's own copy of the state, which this call changes
+	 * @param frozen    the assertion with its frozen text
+	 * @param directory the contract author's directory
+	 * @param completed the session
+	 * @return the set
+	 * @throws IOException          if a session does not complete or its output is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private AssertionCertificationSet certificationSet(State lane, EvaluatedAssertion frozen, Path directory,
+		SessionResult.Completed completed) throws IOException, InterruptedException
+	{
+		int session = lane.authorSessions.incrementAndGet();
 		EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed,
 			EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
 			frozen, lane.cases, List.of());
@@ -1133,9 +1190,8 @@ public final class EvaluatorSelection
 	 * holds them.
 	 * <p>
 	 * A set that fails the check is not used: a fresh session writes a replacement set, which replaces the shared
-	 * assertion tuning trials, the tier is tuned to it again, and the check runs on it. At most
-	 * {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets are written, so that the entry's check runs at most three
-	 * times, and the entry keeps the result of the last one.
+	 * assertion tuning trials, the tier is tuned to it again, and the check runs on it. The entry gets at most
+	 * {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets in all, and keeps the result of the last check.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
 	 * @param member    the harness
@@ -1159,11 +1215,12 @@ public final class EvaluatorSelection
 			texts = writeAlteredTexts(lane, directory);
 		Check check = wordingSensitivityCheck(lane, member, texts, lane.live, Check.NONE);
 		lane.entries.put(key, entry.withWordingSensitivityCheck(texts, check.result()));
-		for (int replacements = 0; replacements < MAXIMUM_REPLACEMENT_SETS &&
-			check.result() == WordingSensitivityCheckResult.FAILED; ++replacements)
+		SelectionSessions.Series replacementSets = lane.replacementSets(key);
+		while (check.result() == WordingSensitivityCheckResult.FAILED)
 		{
 			String tuned = lane.text;
-			replaceTuningTrials(lane, directory, check.unmoved());
+			if (!replaceTuningTrials(lane, directory, check.unmoved(), replacementSets))
+				break;
 			Tuned retuned = tune(lane, member, tier, directory, false);
 			lane.firstRound = retuned.firstRound();
 			List<TuningRecord> remaining = disagreeing(retuned.records());
@@ -1180,23 +1237,28 @@ public final class EvaluatorSelection
 
 	/**
 	 * Has a fresh session of the contract author write a set of assertion tuning trials in place of a set that failed
-	 * the wording sensitivity check, and makes it the shared assertion tuning trials. The verdicts that the lane cached
-	 * for the discarded set are dropped.
+	 * the wording sensitivity check, and makes it the shared assertion tuning trials, if the entry can get another
+	 * replacement set. The verdicts that the lane cached for the discarded set are dropped.
 	 *
-	 * @param lane      the harness's own copy of the state, which this call changes
-	 * @param directory the contract author's directory
-	 * @param unmoved   the altered texts that drew no differing verdict on the discarded set
+	 * @param lane            the harness's own copy of the state, which this call changes
+	 * @param directory       the contract author's directory
+	 * @param unmoved         the altered texts that drew no differing verdict on the discarded set
+	 * @param replacementSets the replacement sets of the entry
+	 * @return {@code false} if the entry can get no other replacement set, and the trials are as they were
 	 * @throws IOException          if the session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private void replaceTuningTrials(State lane, Path directory, List<String> unmoved)
-		throws IOException, InterruptedException
+	private boolean replaceTuningTrials(State lane, Path directory, List<String> unmoved,
+		SelectionSessions.Series replacementSets) throws IOException, InterruptedException
 	{
 		SessionRequest request = evaluatorTrials.requestReplacementSet(directory, authoring, EvaluatorTrialsJob.TUNING,
 			lane.declared, lane.test, lane.cases, unmoved);
+		Optional<SessionResult.Completed> completed = replacementSession(replacementSets, request,
+			"The evaluator trials session");
+		if (completed.isEmpty())
+			return false;
 		int session = lane.authorSessions.incrementAndGet();
-		SessionResult.Completed completed = authorSession(request, "The evaluator trials session");
-		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, lane.declared,
+		List<EvaluatorTrial> trials = evaluatorTrials.read(completed.get(), EvaluatorTrialsJob.TUNING, lane.declared,
 			lane.cases);
 		List<EvaluatorTrial> named = new ArrayList<>(trials.size());
 		for (EvaluatorTrial trial : trials)
@@ -1211,6 +1273,7 @@ public final class EvaluatorSelection
 		lane.cached.clear();
 		// The replacement set is the assertion tuning trials from here on, and no entry was tuned on it
 		lane.keep();
+		return true;
 	}
 
 	/**
@@ -2146,6 +2209,27 @@ public final class EvaluatorSelection
 	}
 
 	/**
+	 * Runs the session of the contract author that writes a replacement set of evaluator trials, if the entry can get
+	 * another one.
+	 *
+	 * @param replacementSets the replacement sets of the entry
+	 * @param request         the session's request
+	 * @param name            names the session
+	 * @return the completed session, or empty if the entry can get no other replacement set
+	 * @throws IOException          if the session does not complete
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private Optional<SessionResult.Completed> replacementSession(SelectionSessions.Series replacementSets,
+		SessionRequest request, String name) throws IOException, InterruptedException
+	{
+		Optional<SelectionSessions.Reserved> reserved = replacementSets.reserve(request);
+		if (reserved.isEmpty())
+			return Optional.empty();
+		SelectionSessions.Reserved session = reserved.get();
+		return Optional.of(window.run(() -> completed(session.run(), name)));
+	}
+
+	/**
 	 * Returns a completed session.
 	 *
 	 * @param result the session's result
@@ -2194,8 +2278,8 @@ public final class EvaluatorSelection
 
 	/**
 	 * The state of one selection. The state that {@link #fork()} gives a harness shares the assertion tuning trials, the
-	 * cache entries, the records of the staged trials and the count of the contract author's sessions with the state that
-	 * it was forked from, and holds the harness's own text, rewrites and verdicts.
+	 * cache entries, the records of the staged trials, the count of the contract author's sessions and each entry's
+	 * replacement sets with the state that it was forked from, and holds the harness's own text, rewrites and verdicts.
 	 */
 	private final class State
 	{
@@ -2214,6 +2298,7 @@ public final class EvaluatorSelection
 		private final Path analyses;
 		private final Path heldOutAnalyses;
 		private final Map<String, Integer> analysisNumbers;
+		private final Map<String, SelectionSessions.Series> replacementSets;
 		private final Map<String, Tally> tallies = new LinkedHashMap<>();
 		private final Map<String, Integer> repairs = new HashMap<>();
 		private final List<EvaluatorSelectionResult.Rewrite> rewrites = new ArrayList<>();
@@ -2255,6 +2340,7 @@ public final class EvaluatorSelection
 			this.analyses = analyses;
 			this.heldOutAnalyses = heldOutAnalyses;
 			this.analysisNumbers = new HashMap<>();
+			this.replacementSets = new HashMap<>();
 			this.text = declared.assertion().statement();
 		}
 
@@ -2280,6 +2366,7 @@ public final class EvaluatorSelection
 			this.analyses = other.analyses;
 			this.heldOutAnalyses = other.heldOutAnalyses;
 			this.analysisNumbers = other.analysisNumbers;
+			this.replacementSets = other.replacementSets;
 			this.text = other.declared.assertion().statement();
 		}
 
@@ -2347,6 +2434,20 @@ public final class EvaluatorSelection
 		static String key(CacheEntry entry)
 		{
 			return entry.harness() + "/" + entry.model() + "/" + entry.effort();
+		}
+
+		/**
+		 * Returns the replacement sets of evaluator trials of an entry: the sessions of the contract author that write
+		 * them, counted under the entry and the tuning identity.
+		 *
+		 * @param entry the entry's key
+		 * @return the replacement sets
+		 */
+		SelectionSessions.Series replacementSets(String entry)
+		{
+			return replacementSets.computeIfAbsent(entry, key -> sessions.series(String.join("\n", identity.requirement(),
+				identity.requirementDigest(), identity.evidenceScope(), identity.boundaryClasses().toString(),
+				identity.fixtureDigests().toString(), identity.assertionDigest(), key), MAXIMUM_REPLACEMENT_SETS));
 		}
 
 		/**

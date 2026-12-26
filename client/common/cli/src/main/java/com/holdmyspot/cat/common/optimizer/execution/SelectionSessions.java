@@ -56,6 +56,34 @@ public interface SelectionSessions
 	}
 
 	/**
+	 * The sessions of one series, of which at most a fixed number run. The series counts the sessions that run in every
+	 * run that shares the record of these sessions, and a session that the record already holds counts once, however
+	 * often it is read.
+	 */
+	interface Series
+	{
+		/**
+		 * Indicates whether the series holds as many sessions as it may, so that only a session that it already holds can
+		 * still be reserved.
+		 *
+		 * @return whether the series is full
+		 * @throws IOException if the record cannot be read
+		 */
+		boolean isFull() throws IOException;
+
+		/**
+		 * Reserves the session of a request, as {@link SelectionSessions#reserve(SessionRequest)} does, if the series
+		 * holds that session or is not full.
+		 *
+		 * @param request the session's request
+		 * @return the session, or empty if the series is full and does not hold it
+		 * @throws NullPointerException if {@code request} is null
+		 * @throws IOException          if the request cannot be placed or the record cannot be read
+		 */
+		Optional<Reserved> reserve(SessionRequest request) throws IOException;
+	}
+
+	/**
 	 * Runs one session.
 	 *
 	 * @param request the session's request
@@ -80,5 +108,43 @@ public interface SelectionSessions
 	{
 		requireThat(request, "request").isNotNull();
 		return () -> run(request);
+	}
+
+	/**
+	 * Returns a series of sessions. The default records no session, so the series that it returns counts the sessions
+	 * that are reserved through it alone.
+	 *
+	 * @param name    names the series among the series of these sessions
+	 * @param maximum the most sessions that the series runs
+	 * @return the series
+	 * @throws NullPointerException     if {@code name} is null
+	 * @throws IllegalArgumentException if {@code name} is blank or {@code maximum} is negative
+	 */
+	default Series series(String name, int maximum)
+	{
+		requireThat(name, "name").isNotBlank();
+		requireThat(maximum, "maximum").isNotNegative();
+		SelectionSessions sessions = this;
+		return new Series()
+		{
+			private int held;
+
+			@Override
+			public boolean isFull()
+			{
+				return held >= maximum;
+			}
+
+			@Override
+			public Optional<Reserved> reserve(SessionRequest request) throws IOException
+			{
+				requireThat(request, "request").isNotNull();
+				if (isFull())
+					return Optional.empty();
+				Reserved reserved = sessions.reserve(request);
+				++held;
+				return Optional.of(reserved);
+			}
+		};
 	}
 }
