@@ -343,6 +343,7 @@ public final class HookCheckTest
 			session.printError("warned\n");
 			session.exit();
 			trial.holdPipesAfterExit();
+			trial.keepRunningWhenInputCloses();
 			trial.whenOutputOpened(() -> time.advance(Duration.ofMillis(10)));
 			trial.whenErrorOpened(() -> time.advance(Duration.ofMillis(20)));
 			trial.whenExitAwaited(() -> exitAfterOutput(trial, time));
