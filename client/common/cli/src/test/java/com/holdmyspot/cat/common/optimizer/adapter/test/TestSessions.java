@@ -31,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  * rate-limit windows, whether the model produced output, the tool calls of its agents, whether a hook is running, and
  * whether the provider rejected or refused a request.
  */
-final class TestSessions extends RunnerSessions
+public final class TestSessions extends RunnerSessions
 {
 	/**
 	 * The harness's identifier.
@@ -120,7 +120,7 @@ final class TestSessions extends RunnerSessions
 	 * @param settings how the runner is configured
 	 * @param bridge   runs the runner's bridge
 	 */
-	TestSessions(String harness, Settings settings, Bridge bridge)
+	public TestSessions(String harness, Settings settings, Bridge bridge)
 	{
 		super(harness, settings, bridge);
 	}

@@ -95,6 +95,8 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * Each session runs in a fresh, isolated session folder and holds one {@link HarnessCapacity} permit for its lifetime.
  * A session of the held-out part runs under the held-out results folder and is denied nothing; a session of the
  * development part runs under the results folder and its harness sandbox denies it reading every held-out location. A
+ * session of the development part whose prompt or answer holds content that no session that shapes a candidate may read
+ * runs under the held-out results folder too, and is denied the results folder as well. A
  * session sends the request's turns one at a time through the runner's JSONL bridge. It parses the harness's events for
  * the observed model, the token usage and the rate-limit windows, and keeps the events as the transcript. The runner
  * selects the request's profile: {@code --model} and {@code --effort} for each bound dimension, and nothing for an
@@ -1168,6 +1170,26 @@ public abstract class RunnerSessions implements SessionPort
 		if (part == Part.DEVELOPMENT)
 			return heldOut;
 		return List.of();
+	}
+
+	/**
+	 * Returns the locations that the launch of a session denies reading: those that {@link #deniedReads(Part)} names
+	 * for its part, and also the results folder for a session of the development part that runs under the held-out
+	 * results folder. Every session is denied its own results folder, so without this such a session could read the
+	 * results of the other sessions of the development part.
+	 *
+	 * @param request the session's request
+	 * @return the real paths of the locations
+	 * @throws IOException if a location cannot be created or listed
+	 */
+	final List<Path> launchDeniedReads(SessionRequest request) throws IOException
+	{
+		List<Path> denied = deniedReads(request.part());
+		if (request.part() != Part.DEVELOPMENT || !request.heldOutResults())
+			return denied;
+		List<Path> locations = new ArrayList<>(denied);
+		locations.add(Files.createDirectories(settings.resultsFolder()).toRealPath());
+		return locations;
 	}
 
 	/**

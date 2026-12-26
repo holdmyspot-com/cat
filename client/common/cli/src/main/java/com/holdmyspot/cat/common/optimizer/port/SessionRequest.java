@@ -23,8 +23,8 @@ import java.util.Optional;
  *
  * @param role the kind of work that the session performs
  * @param part the part of the contract whose content the session may read: {@link Part#HELD_OUT} for formal and
- *   baseline trials and for evaluators, which run under the held-out results folder and are denied nothing, and
- *   {@link Part#DEVELOPMENT} for every other session, which is denied reading every held-out location
+ *   baseline trials and for evaluators, which are denied nothing, and {@link Part#DEVELOPMENT} for every other
+ *   session, which is denied reading every held-out location
  * @param source the directory that the session works in
  * @param turns the complete turn sequence, sent one turn at a time
  * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
@@ -48,12 +48,16 @@ import java.util.Optional;
  * @param answerSchema the JSON schema, as compact JSON text of one object, that the session's harness holds each
  *   answer of the session to, so that the model cannot end a turn with an answer that the schema refuses; empty to
  *   leave the answers free
+ * @param heldOutResults {@code true} if the session keeps its results in the held-out results folder, which every
+ *   session of the held-out part does, and which a session of the development part does when its prompt or its answer
+ *   holds content that no session that shapes a candidate may read; such a session stays denied reading held-out
+ *   content
  */
 public record SessionRequest(SessionRole role, Part part, Path source, List<String> turns, List<Path> readOnly,
 	Duration timeLimit, TrialProfile profile, WorkspaceFiles files,
 	Optional<FollowUp> followUp, boolean controlSource, ExtraPermissions extraPermissions,
 	Optional<TurnObserver> turnObserver, Optional<EvidencePrompt> evidencePrompt, List<TrialPluginInput> pluginInputs,
-	Optional<String> answerSchema)
+	Optional<String> answerSchema, boolean heldOutResults)
 {
 	/**
 	 * Creates a request whose workspace receives no files.
@@ -234,6 +238,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 		requireThat(answerSchema, "answerSchema").isNotNull();
 		if (answerSchema.isPresent())
 			requireThat(answerSchema.get(), "answerSchema").isNotBlank();
+		heldOutResults = heldOutResults || part == Part.HELD_OUT;
 		if (turnObserver.isPresent() && role != SessionRole.TRIAL)
 			throw new IllegalArgumentException("Only a trial session may end early");
 		if (role != SessionRole.TRIAL && role != SessionRole.CONTRACT_AUTHOR && !files.isEmpty())
@@ -273,7 +278,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 		Optional<EvidencePrompt> evidencePrompt, List<TrialPluginInput> pluginInputs)
 	{
 		this(role, part, source, turns, readOnly, timeLimit, profile, files, followUp, controlSource, extraPermissions,
-			turnObserver, evidencePrompt, pluginInputs, Optional.empty());
+			turnObserver, evidencePrompt, pluginInputs, Optional.empty(), false);
 	}
 
 	/** Creates a request with exact trial plugin inputs and default extra permissions. */
@@ -324,7 +329,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	public SessionRequest withExtraPermissions(ExtraPermissions permissions)
 	{
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
-			controlSource, permissions, turnObserver, evidencePrompt, pluginInputs, answerSchema);
+			controlSource, permissions, turnObserver, evidencePrompt, pluginInputs, answerSchema, heldOutResults);
 	}
 
 	/**
@@ -338,7 +343,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	{
 		requireThat(next, "next").isNotNull();
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, Optional.of(next),
-			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, answerSchema);
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, answerSchema, heldOutResults);
 	}
 
 	/**
@@ -351,14 +356,15 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	public SessionRequest withProfile(TrialProfile selectedProfile)
 	{
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, selectedProfile, files, followUp,
-			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, answerSchema);
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, answerSchema, heldOutResults);
 	}
 
 	/** Returns this request with a completed-turn observer. */
 	public SessionRequest withTurnObserver(TurnObserver observer)
 	{
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
-			controlSource, extraPermissions, Optional.of(observer), evidencePrompt, pluginInputs, answerSchema);
+			controlSource, extraPermissions, Optional.of(observer), evidencePrompt, pluginInputs, answerSchema,
+			heldOutResults);
 	}
 
 	/**
@@ -371,7 +377,8 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	public SessionRequest withEvidencePrompt(EvidencePrompt prompt)
 	{
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
-			controlSource, extraPermissions, turnObserver, Optional.of(prompt), pluginInputs, answerSchema);
+			controlSource, extraPermissions, turnObserver, Optional.of(prompt), pluginInputs, answerSchema,
+			heldOutResults);
 	}
 
 	/**
@@ -386,7 +393,20 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	{
 		requireThat(schema, "schema").isNotBlank();
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
-			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, Optional.of(schema));
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, Optional.of(schema),
+			heldOutResults);
+	}
+
+	/**
+	 * Returns this request for a session that keeps its results in the held-out results folder, because its prompt or
+	 * its answer holds content that no session that shapes a candidate may read.
+	 *
+	 * @return the updated request
+	 */
+	public SessionRequest withHeldOutResults()
+	{
+		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, answerSchema, true);
 	}
 
 	/**

@@ -1093,7 +1093,7 @@ public final class EvaluatorSelection
 				lane.test, lane.cases, unmoved);
 		}
 		int session = lane.authorSessions.incrementAndGet();
-		SessionResult.Completed completed = authorSession(request,
+		SessionResult.Completed completed = authorSession(request.withHeldOutResults(),
 			"The evaluator trials session of assertion certification");
 		EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed,
 			EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
@@ -1351,7 +1351,7 @@ public final class EvaluatorSelection
 			SessionRequest request = evaluatorTrials.requestReplacement(directory, authoring, frozen, lane.test, lane.cases,
 				replaced.trialClass(), replaced.kind(), required);
 			int session = lane.authorSessions.incrementAndGet();
-			SessionResult.Completed completed = authorSession(request, "The replacement session");
+			SessionResult.Completed completed = authorSession(request.withHeldOutResults(), "The replacement session");
 			EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed, EvaluatorTrialsJob.REPLACEMENT,
 				frozen, lane.cases, seen);
 			if (written.trials().isEmpty())
@@ -1806,6 +1806,9 @@ public final class EvaluatorSelection
 			String before = lane.text;
 			SessionRequest request = repairing.request(directory, authoring, lane.current(before), analysis.toJson(json),
 				lane.test, lane.cases);
+			// The repair session reads the analysis, which quotes the refused trials
+			if (isHeldOut)
+				request = request.withHeldOutResults();
 			SessionResult.Completed author = authorSession(request, "The assertion repair session");
 			AssertionRepairProtocol.AssertionRepair repair;
 			try
@@ -1950,6 +1953,8 @@ public final class EvaluatorSelection
 		SessionRequest request = analyzing.request(directory, authoring, evaluated, evaluator.rubric(decided),
 			evaluator.decisionRule(decided), lane.test, lane.cases,
 			new RefusalAnalysisPrompt.RefusalEvidence(refused.trigger, refused.asked, refused.refused, answers));
+		if (holdsCertificationTrial(refused))
+			request = request.withHeldOutResults();
 		return authorSession(request, "The refusal analysis session");
 	}
 

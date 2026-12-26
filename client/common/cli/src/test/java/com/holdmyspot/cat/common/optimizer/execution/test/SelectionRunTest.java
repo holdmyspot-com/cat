@@ -4,7 +4,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
+import com.holdmyspot.cat.common.optimizer.adapter.test.TestSessions;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
@@ -36,14 +39,18 @@ import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionRun;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
+import com.holdmyspot.cat.common.runner.HarnessCapacity;
+import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -53,8 +60,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
@@ -83,6 +93,11 @@ public final class SelectionRunTest
 	 */
 	private static final Pattern CERTIFICATION_CONTENT =
 		Pattern.compile("c1-t150|Reply number 150 |Intent number 150\\.");
+	/**
+	 * The id, the intent or the prompt of a trial that a session of assertion certification or its replacement writes.
+	 */
+	private static final Pattern CERTIFICATION_SESSION =
+		Pattern.compile("c\\d+-t\\d{3}|number [1-9]\\d\\d[. ]|number 100\\d\\d[. ]");
 	/**
 	 * What the record of an assertion evaluator's session holds: the field of its answer that lists the verdicts, quoted
 	 * inside the record's JSON.
@@ -1072,6 +1087,120 @@ public final class SelectionRunTest
 	}
 
 	/**
+	 * Each session that writes a trial of assertion certification, or that reads one after CAT refused a verdict on it,
+	 * keeps its results in the held-out results folder only and is denied reading both results folders, while the other
+	 * sessions of the contract author keep their results in the ordinary folder.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void certificationResultsAreHeldOut() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		try (TestJvmScope jvm = new TestJvmScope();
+		     TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "selection-run")).toRealPath();
+			SelectionScript script = refusingCertification().
+				analyzing((_, _) -> analysisQuotingCertification("tuned_text")).
+				certifying(output ->
+				{
+					// The eleventh trial repeats the first one, so a replacement session writes a trial in its place
+					ArrayNode trials = (ArrayNode) output.get("trials");
+					ObjectNode repeat = (ObjectNode) trials.get(10);
+					repeat.put("test_case", trials.get(0).get("test_case").asInt());
+					repeat.set("trial_response", trials.get(0).get("trial_response").deepCopy());
+					return output;
+				});
+			Rig rig = new Rig(root, script, CAMPAIGN);
+			List<Launch> launches = new CopyOnWriteArrayList<>();
+
+			SelectionRun.Result result = rig.run(served(jvm, root, script, launches));
+
+			requireThat(result.selections().size(), "selections").isEqualTo(1);
+			Path ordinary = root.resolve("results");
+			Path heldOut = root.resolve("results-held_out");
+			requireThat(holding(ordinary, CERTIFICATION_SESSION.asPredicate()), "inOrdinaryResults").isEmpty();
+			requireThat(holding(heldOut, CERTIFICATION_SESSION.asPredicate()), "inHeldOutResults").isNotEmpty();
+			Set<SessionRole> held = new LinkedHashSet<>();
+			Set<SessionRole> others = new LinkedHashSet<>();
+			for (Launch launch : launches)
+			{
+				boolean certification = CERTIFICATION_SESSION.matcher(launch.content()).find();
+				List<Path> denied = new ArrayList<>();
+				for (int i = 0; i < launch.options().size() - 1; ++i)
+				{
+					if (launch.options().get(i).equals("--deny-read"))
+						denied.add(Path.of(launch.options().get(i + 1)));
+				}
+				Path results = ordinary;
+				if (certification)
+				{
+					results = heldOut;
+					held.add(launch.role());
+					requireThat(denied, "denied").contains(ordinary);
+				}
+				else
+				{
+					others.add(launch.role());
+					requireThat(denied.contains(ordinary), "deniesOrdinary").withContext(launch.content(), "session").isFalse();
+				}
+				requireThat(ScriptedHarness.optionValue(launch.options(), "--results"), "results").
+					isEqualTo(results.toString());
+				requireThat(launch.options().contains("--held-out"), "heldOutSlot").isEqualTo(certification);
+				requireThat(denied, "denied").contains(heldOut);
+			}
+			requireThat(held, "heldOutRoles").containsAll(List.of(SessionRole.EVALUATOR_TRIALS_AUTHOR,
+				SessionRole.EVALUATOR_REFUSAL_ANALYST, SessionRole.ASSERTION_REWRITER));
+			requireThat(others, "otherRoles").contains(SessionRole.EVALUATOR_TRIALS_AUTHOR);
+			requireThat(launches.stream().filter(launch -> launch.content().contains("Intent number 10000.")).count(),
+				"replacements").isEqualTo(1L);
+		}
+	}
+
+	/**
+	 * Returns sessions of evaluator selection whose contract author and refusal analyst sessions run through the real
+	 * adapter and runner bridge, which keep each session's prompt and reply in its results, while the script decides
+	 * every reply.
+	 *
+	 * @param jvm      the scope of the sessions
+	 * @param root     the directory that holds the results folders
+	 * @param script   decides every reply
+	 * @param launches receives each session that the runner launched
+	 * @return the sessions
+	 */
+	private SelectionSessions served(TestJvmScope jvm, Path root, SelectionScript script, List<Launch> launches)
+	{
+		RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, root.resolve("results"), List::of,
+			false, Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
+		return request ->
+		{
+			SessionResult scripted = script.run(request);
+			if (request.role() == SessionRole.EVALUATOR)
+				return scripted;
+			String prompt = request.turns().getFirst();
+			String reply = ((SessionResult.Completed) scripted).responses().getLast().getLast();
+			String event = fixture.json.writeValueAsString(fixture.json.createObjectNode().put("type", "note").
+				put("prompt", prompt).put("reply", reply));
+			TestSessions port = new TestSessions("claude", settings, (options, input, output) ->
+			{
+				launches.add(new Launch(request.role(), prompt + reply, List.copyOf(options)));
+				ScriptedHarness.serve(Path.of(ScriptedHarness.optionValue(options, "--results")), "claude",
+					List.of(ScriptedHarness.Turn.replies(reply, event)), input, output);
+			});
+			try
+			{
+				return port.start(request).completion().toCompletableFuture().get(PATIENCE_SECONDS, TimeUnit.SECONDS);
+			}
+			catch (ExecutionException | TimeoutException e)
+			{
+				throw new IOException(e);
+			}
+		};
+	}
+
+	/**
 	 * Returns sessions whose evaluators agree with every trial, except that CAT refuses each verdict that they give
 	 * on one trial of assertion certification under the text that the user wrote.
 	 *
@@ -1543,6 +1672,17 @@ public final class SelectionRunTest
 	{
 		return (int) script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
 			filter(request -> !request.turns().getFirst().contains("Write exactly")).count();
+	}
+
+	/**
+	 * A session that the runner launched.
+	 *
+	 * @param role    the session's role
+	 * @param content the session's prompt followed by its reply
+	 * @param options the runner's options
+	 */
+	private record Launch(SessionRole role, String content, List<String> options)
+	{
 	}
 
 	/**

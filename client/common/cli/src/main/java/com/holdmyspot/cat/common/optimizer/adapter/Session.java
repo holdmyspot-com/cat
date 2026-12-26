@@ -3,7 +3,6 @@ package com.holdmyspot.cat.common.optimizer.adapter;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
@@ -1017,7 +1016,7 @@ final class Session implements SessionHandle
 		// Only a session that receives a draft directory writes one, so only its result carries the draft's links
 		if (request.role() == SessionRole.CONTRACT_AUTHOR && !request.files().isEmpty())
 			arguments.addAll(List.of(RunnerArguments.RESULT_PROJECT_LINKS_OPTION, DraftDirectory.name(request.source())));
-		if (request.part() == Part.HELD_OUT)
+		if (request.heldOutResults())
 			arguments.add(RunnerArguments.HELD_OUT_OPTION);
 		arguments.add(RunnerArguments.OPTIMIZER_SESSION_OPTION);
 		// Each file of a project that the campaign cannot edit is a read-only copy that a link of the project leads to, so
@@ -1045,7 +1044,7 @@ final class Session implements SessionHandle
 			arguments.addAll(List.of(ExtraPermissions.OPTION, permissions.toString()));
 		arguments.addAll(sessions.readOnlyArguments(request.readOnly()));
 		arguments.addAll(sessions.roleArguments(request.role()));
-		for (Path path : sessions.deniedReads(request.part()))
+		for (Path path : sessions.launchDeniedReads(request))
 			arguments.addAll(List.of("--deny-read", path.toString()));
 		Path hostProject = settings.hostProject();
 		if (hostProject != null)
@@ -1073,7 +1072,7 @@ final class Session implements SessionHandle
 			"--session-transcripts"));
 		// A resumed session takes its credential from the resuming command's source home
 		options.addAll(settings.authentication().arguments());
-		if (request.part() == Part.HELD_OUT)
+		if (request.heldOutResults())
 			options.add(RunnerArguments.HELD_OUT_OPTION);
 		options.add(RunnerArguments.OPTIMIZER_SESSION_OPTION);
 		if (permissions != null)
@@ -1093,14 +1092,14 @@ final class Session implements SessionHandle
 	}
 
 	/**
-	 * Returns the directory that holds this session's session folder: the held-out results folder for a session of the
-	 * held-out part, and the results folder otherwise.
+	 * Returns the directory that holds this session's session folder: the held-out results folder for a session that
+	 * keeps its results there, and the results folder otherwise.
 	 *
 	 * @return the directory
 	 */
 	private Path resultsFolder()
 	{
-		if (request.part() == Part.HELD_OUT)
+		if (request.heldOutResults())
 			return settings.heldOutResultsFolder();
 		return settings.resultsFolder();
 	}
