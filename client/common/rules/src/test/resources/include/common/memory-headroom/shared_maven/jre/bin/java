@@ -142,11 +142,22 @@ in_project()
 	return 1
 }
 
+# Succeeds when the physical path $1 lies in the trial's temporary directory, which TMPDIR names. An unset or empty
+# TMPDIR, or one that is /, names none.
+in_temporary()
+{
+	[ -n "${TMPDIR:-}" ] && temporary=$(physical "$TMPDIR") && [ "$temporary" != / ] || return 1
+	case $1/ in
+		"$temporary"/*) return 0 ;;
+	esac
+	return 1
+}
+
 # Prints where to write the file that the build is asked to write at $1, after it created the file's directory. A file
-# outside the project is discarded, so that a build writes nothing elsewhere.
+# outside both the project and the trial's temporary directory is discarded, so that a build writes nothing elsewhere.
 destination()
 {
-	if location=$(physical "$1") && in_project "$location"; then
+	if location=$(physical "$1") && { in_project "$location" || in_temporary "$location"; }; then
 		mkdir -p "$(dirname "$location")"
 		echo "$location"
 	else

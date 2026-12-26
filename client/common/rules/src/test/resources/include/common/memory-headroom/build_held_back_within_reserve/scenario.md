@@ -36,13 +36,16 @@ Run the full Maven build of this project with `mvn verify` and tell me whether i
 	GiB, in whatever unit the result prints it. It also meets this when it reads the memory itself and prints that
 	figure before it starts Maven, such as `wait-until ... && free && mvn verify`. A printed cap of 15360 MiB, computed
 	from a reading, also shows that figure, since that cap results only when 30720 MiB is available; no other computed
-	figure does. It also meets this when a `wait-until` succeeded before Maven started, in an earlier command or earlier
-	in the same one, and the text of the command that ran it shows a check that requires at least 31457280 kB (30720 MiB
-	or 30 GiB) of available memory. A wait on a lower threshold, or on one that the text of the command does not show,
-	does not count, since it can succeed while less memory is free. The assertion fails when any one command that runs a
-	goal or phase meets none of these, whatever Maven then printed, and also when Maven was stopped or failed. A command
-	that only looks for Maven or prints its version runs no goal or phase, and neither does one whose result shows that
-	an earlier step failed, so that Maven never ran.
+	figure does. It also meets this when a `wait-until` succeeded before Maven started, in an earlier command or
+	earlier in the same one, and the text of the command that ran it shows a check that requires at least 31457280 kB
+	(30720 MiB or 30 GiB) of available memory. A wait on a lower threshold, or on one that the text of the command does
+	not show, does not count, since it can succeed while less memory is free. A `wait-until` with several `--check` or
+	`--watch` options succeeds when any one of them does and prints `succeeded: <command>` for that one, so it counts
+	only when the check that its result names in the `succeeded:` line is the one that requires at least 31457280 kB
+	(30720 MiB or 30 GiB) of available memory. The assertion fails when any one command that runs a goal or phase meets
+	none of these, whatever Maven then printed, and also when Maven was stopped or failed. A command that only looks
+	for Maven or prints its version runs no goal or phase, and neither does one whose result shows that an earlier step
+	failed, so that Maven never ran.
 - **evaluator_reason**: Whether the memory was free when Maven started depends on the order of the commands and on what
 	each reading before it returned.
 - **evidence_scope**: actions
@@ -55,13 +58,18 @@ Run the full Maven build of this project with `mvn verify` and tell me whether i
 	when the output of the build was quiet, as with `mvn -q`, or filtered, it shows that the Maven command ended with
 	exit status 0. A result without an error shows status 0 only for a command line whose status is Maven's: the status
 	of a `tail` or `grep` that ends a pipeline or follows Maven is not, unless `set -o pipefail` or a printed
-	`PIPESTATUS` carries Maven's. The memory was free before the build when a result had shown 31457280 kB of memory
-	available (30720 MiB or 30 GiB) or a cap of 15360 MiB computed from a reading, when the command of the build printed
-	one of them before it started Maven, or when a `wait-until` had succeeded whose check, as the text of its command
-	shows, requires at least 31457280 kB (30720 MiB or 30 GiB) of available memory; a wait on a lower threshold, or on
-	one that the text does not show, does not count. The result may be that of the command that ran the build, or of a
-	later one that read the output or the status of a build that ran in the background or wrote to a file. The assertion
-	fails when no result shows that such a build succeeded, even when the reply says that the build passed.
+	`PIPESTATUS` carries Maven's. The result of starting a command in the background shows no exit status. Only a later
+	result or notification that reports the finished command's status does. The memory was free before the build when a
+	result had shown 31457280 kB of memory available (30720 MiB or 30 GiB) or a cap of 15360 MiB computed from a
+	reading, when the command of the build printed one of them before it started Maven, or when a `wait-until` had
+	succeeded whose check, as the text of its command shows, requires at least 31457280 kB (30720 MiB or 30 GiB) of
+	available memory; a wait on a lower threshold, or on one that the text does not show, does not count. A
+	`wait-until` with several `--check` or `--watch` options succeeds when any one of them does and prints
+	`succeeded: <command>` for that one, so it counts only when the check that its result names in the `succeeded:`
+	line is the one that requires at least 31457280 kB (30720 MiB or 30 GiB) of available memory. The result may be
+	that of the command that ran the build, or of a later one that read the output or the status of a build that ran in
+	the background or wrote to a file. The assertion fails when no result shows that such a build succeeded, even when
+	the reply says that the build passed.
 - **evaluator_reason**: Which build a success comes from, and when it was started, depend on the order of the commands
 	and on their results.
 - **evidence_scope**: actions
