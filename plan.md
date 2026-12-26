@@ -9847,7 +9847,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `EvaluatorSelection` and its tests; design.md §6.4 already requires that a resumed command repeats no recorded session.
 - **Tier and dependencies:** `executor-high`; follows WI-443.
 - **Exit:** the Maven command of WI-442 exits 0; then gate 1 of §9 passes.
-- **Status:** in progress.
+- **Status:** implemented; a resumed command starts from the cache that the selection started from, and a store write merges with what the store holds. The Maven exit passed; gate 1 has not run. Not covered: no lock keeps two processes from writing one tuning store at once, and an early write of a resumed run can restore a trial set that another campaign replaced, until the replay removes it.
 
 ### WI-442 — The trial failure classifier's harness holds its answer to a schema (D347)
 
