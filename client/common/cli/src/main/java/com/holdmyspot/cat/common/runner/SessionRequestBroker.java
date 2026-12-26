@@ -304,6 +304,11 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private final Set<String> handingOn = new HashSet<>();
 	/**
+	 * The requests that an ended request server of the session took, guarded by this instance's monitor. That server may
+	 * have left their results copies and session transcripts half made, so their responses name neither.
+	 */
+	private final Set<String> takenByEndedServer = new HashSet<>();
+	/**
 	 * The records of each accepted request whose records follow it, by request identifier, until its child ends.
 	 */
 	private final Map<String, Streamed> streams = new HashMap<>();
@@ -2301,13 +2306,15 @@ public final class SessionRequestBroker implements Closeable
 				response.put(name.substring(0, name.indexOf('.')), directory.resolve(name).toString());
 		Optional<ObjectNode> authentication = authentication(directory.resolve("receipt.json"));
 		authentication.ifPresent(evidence -> response.set(AuthenticationEvidence.FIELD, evidence));
-		if (Files.isDirectory(directory.resolve("session-transcripts")))
-			response.put("session_transcripts", directory.resolve("session-transcripts").toString());
+		boolean transcriptsAreComplete;
 		boolean resultsAreComplete;
 		synchronized (this)
 		{
-			resultsAreComplete = !handingOn.contains(id);
+			transcriptsAreComplete = !takenByEndedServer.contains(id);
+			resultsAreComplete = transcriptsAreComplete && !handingOn.contains(id);
 		}
+		if (transcriptsAreComplete && Files.isDirectory(directory.resolve("session-transcripts")))
+			response.put("session_transcripts", directory.resolve("session-transcripts").toString());
 		if (resultsAreComplete && Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS))
 			response.put(RESULTS_COPY_FIELD, directory.resolve(RESULTS_COPY).toString());
 		copyTime.ifPresent(summary -> response.set(RESULTS_COPY_PROGRESS_FIELD, summary.toJson(json)));
@@ -2357,8 +2364,9 @@ public final class SessionRequestBroker implements Closeable
 	/**
 	 * Answers as failed each request that an ended request server of the session took and did not answer, saying that
 	 * the server ended and to launch again, and removes each archive that it took and did not remove, which a scan would
-	 * take again once the requester removes the response directory. Call it before the first {@link #scan()}, while no
-	 * other broker serves the session's requests.
+	 * take again once the requester removes the response directory. The answer names neither the results copy nor the
+	 * session transcripts, which the ended server may have left half made. Call it before the first {@link #scan()},
+	 * while no other broker serves the session's requests.
 	 *
 	 * @throws IOException if the responses cannot be listed, an archive cannot be removed or a response cannot be
 	 *                     published
@@ -2369,6 +2377,10 @@ public final class SessionRequestBroker implements Closeable
 		{
 			// Removed before the response is published, which lets the requester remove the response directory
 			site.taken(site.requests().resolve(directory.getFileName() + RequestArchive.EXTENSION));
+			synchronized (this)
+			{
+				takenByEndedServer.add(directory.getFileName().toString());
+			}
 			failIfUnanswered(directory, SessionRequestForwarder.SERVER_ENDED + " Launch again.");
 		}
 	}

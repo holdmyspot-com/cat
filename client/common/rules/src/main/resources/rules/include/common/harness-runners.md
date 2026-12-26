@@ -150,9 +150,7 @@ receipt, and with `--session-transcripts` its `session_transcripts` field names 
 transcripts; you may read those files although they lie under the results folder. If the wait ends first, the launcher
 prints `id=<id>`; run the launcher again by its absolute path with only `--await <id>` to keep waiting. It exits with
 `0` when the session completed, `2` when this nested session's runner refused the request, `3` when the wait ended
-first, and `1` otherwise. Outside a nested session, `--await` also works after the request server has ended: it prints
-the path of a response that the server published. When the launcher's error or that response's `reason` says that the
-request server ended, start the request server as below and launch again.
+first, and `1` otherwise.
 
 With either launcher, `--install-cat` also installs CAT in the requested session, and each `--plugin` installs that
 plugin directory. A prompt file must not be a symbolic link, and a plugin must contain none. A runner keeps a symbolic
@@ -277,10 +275,14 @@ Never pass `--policy-bound`, `--child-needs`,
 CAT itself passes them, and the launcher refuses them. The launcher
 exits with `0` when the session completed, `75` when no capacity was free, `2` when CAT refused to start the session,
 and `1` otherwise, and prints the reason for any status other than `0`. When the reason says that no request server
-serves this session, or that the request server ended while the launch was waiting, start it as above and launch again.
-Report any other reason to the user. When it asks the user to start a new session or to change a setting, as it does
-when this session started before CAT was installed or updated, ask the user to do so and run the task in a new session.
-Do not start the session any other way, and do not change sandbox settings yourself.
+serves this session, start it as above and launch again. When it says that the request server ended while this request
+was waiting and tells you to start it again, do so as above and launch again. When it says that the server ended and
+only to launch again, a request server that started later wrote it: launch again, and start one only if the launcher
+then says that no request server serves this session. `request-session --await <id>` needs no running request server to
+print the path of a response that a request server published before it ended. Report any other reason to the user. When
+it asks the user to start a new session or to change a setting, as it does when this session started before CAT was
+installed or updated, ask the user to do so and run the task in a new session. Do not start the session any other way,
+and do not change sandbox settings yourself.
 
 ### Conversations
 
