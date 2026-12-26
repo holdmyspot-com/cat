@@ -488,6 +488,16 @@ public final class CommandsTest
 	}
 
 	/**
+	 * Verifies that the usage text states that {@code approve} takes the proposal ID after the campaign and before the
+	 * optional scope.
+	 */
+	@Test
+	public void usageListsProposalIdOfApprove()
+	{
+		requireThat(Commands.USAGE, "usage").contains("approve <campaign> <proposal ID> [<");
+	}
+
+	/**
 	 * Returns each command that starts or continues a campaign, and so can start a trial.
 	 *
 	 * @return the arguments of each command

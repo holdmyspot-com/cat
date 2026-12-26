@@ -1106,6 +1106,24 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the rendered proposal states both forms of {@code approve}, each with the proposal ID, and that the
+	 * ID is the proposal's first line.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void namesApproveFormsWithProposalId() throws InvalidProposalException
+	{
+		Proposal proposal = proposal(noLinks());
+
+		String text = proposal.render();
+
+		requireThat(text, "text").contains("`approve <campaign> <proposal ID>` approves those cells").
+			contains("`approve <campaign> <proposal ID> <choice>` approves a choice").
+			contains("where the proposal ID is the first line of this proposal.");
+	}
+
+	/**
 	 * Verifies that a proposal gets a new ID when a result or warning that its text shows changes while its contract
 	 * stays the same.
 	 *
