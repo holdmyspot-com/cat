@@ -63,13 +63,19 @@ public interface SelectionSessions
 	interface Series
 	{
 		/**
-		 * Indicates whether the series holds as many sessions as it may, so that only a session that it already holds can
-		 * still be reserved.
+		 * Indicates whether the series held as many sessions as it may when the selection reached a point of its work, so
+		 * that only a session that it held by then could still be reserved. The answer is kept with the record of these
+		 * sessions: a run that reaches a point again gets the answer that was given there first, however many sessions
+		 * the series holds by then.
 		 *
-		 * @return whether the series is full
-		 * @throws IOException if the record cannot be read
+		 * @param point names the point by what the selection had seen there, so that every run that reaches it names it
+		 *              alike
+		 * @return whether the series was full
+		 * @throws NullPointerException     if {@code point} is null
+		 * @throws IllegalArgumentException if {@code point} is blank
+		 * @throws IOException              if the record cannot be read or written
 		 */
-		boolean isFull() throws IOException;
+		boolean wasFull(String point) throws IOException;
 
 		/**
 		 * Reserves the session of a request, as {@link SelectionSessions#reserve(SessionRequest)} does, if the series
@@ -130,8 +136,9 @@ public interface SelectionSessions
 			private int held;
 
 			@Override
-			public boolean isFull()
+			public boolean wasFull(String point)
 			{
+				requireThat(point, "point").isNotBlank();
 				return held >= maximum;
 			}
 
@@ -139,7 +146,7 @@ public interface SelectionSessions
 			public Optional<Reserved> reserve(SessionRequest request) throws IOException
 			{
 				requireThat(request, "request").isNotNull();
-				if (isFull())
+				if (held >= maximum)
 					return Optional.empty();
 				Reserved reserved = sessions.reserve(request);
 				++held;

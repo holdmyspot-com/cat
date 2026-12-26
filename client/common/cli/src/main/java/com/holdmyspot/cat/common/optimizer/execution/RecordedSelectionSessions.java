@@ -40,6 +40,8 @@ import java.util.stream.Stream;
  * <p>
  * The sessions of a {@link #series(String, int) series} are recorded in a directory of their own, so the sessions that
  * a series holds are those that completed in any run that used the same directory, and a full series still reads them.
+ * Whether a series was full at a point of the selection's work is recorded there too, so a run that reaches the point
+ * again does not count the sessions that completed after it.
  * <p>
  * A session is read again only when every input that its model sees is identical. A request is identified by its role,
  * working directory, turns, model, effort and tool output limit, by the content of every file and directory that the
@@ -100,7 +102,7 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	public Reserved reserve(SessionRequest request) throws IOException
 	{
 		requireThat(request, "request").isNotNull();
-		return placed(request, place(directory, request));
+		return placed(request, place(directory, key(request)));
 	}
 
 	@Override
@@ -112,17 +114,24 @@ public final class RecordedSelectionSessions implements SelectionSessions
 		return new Series()
 		{
 			@Override
-			public boolean isFull() throws IOException
+			public boolean wasFull(String point) throws IOException
 			{
-				return recordedSessions(folder) >= maximum;
+				requireThat(point, "point").isNotBlank();
+				Path place = place(folder, Sha256.of(point.getBytes(StandardCharsets.UTF_8)).hex());
+				Path answer = place.resolveSibling(place.getFileName() + ".full");
+				if (Files.isRegularFile(answer))
+					return Boolean.parseBoolean(Files.readString(answer, StandardCharsets.UTF_8));
+				boolean full = recordedSessions(folder) >= maximum;
+				writeFile(answer, Boolean.toString(full));
+				return full;
 			}
 
 			@Override
 			public Optional<Reserved> reserve(SessionRequest request) throws IOException
 			{
 				requireThat(request, "request").isNotNull();
-				Path place = place(folder, request);
-				if (Files.notExists(record(place)) && isFull())
+				Path place = place(folder, key(request));
+				if (Files.notExists(record(place)) && recordedSessions(folder) >= maximum)
 					return Optional.empty();
 				return Optional.of(placed(request, place));
 			}
@@ -130,16 +139,16 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	}
 
 	/**
-	 * Places a session among the identical requests of a directory.
+	 * Places a session among the identical requests of a directory, or a point of the selection's work among the
+	 * identical points of a series.
 	 *
-	 * @param folder  the directory that records the session
-	 * @param request the session's request
-	 * @return the session's place: the path of its records, without their extension
-	 * @throws IOException if the request cannot be serialized or an evidence file cannot be read
+	 * @param folder   the directory that keeps the records
+	 * @param identity the identity of the request or of the point
+	 * @return the place: the path of its records, without their extension
 	 */
-	private Path place(Path folder, SessionRequest request) throws IOException
+	private Path place(Path folder, String identity)
 	{
-		Path identical = folder.resolve(key(request));
+		Path identical = folder.resolve(identity);
 		int occurrence = occurrences.merge(identical, 1, Integer::sum) - 1;
 		return identical.resolveSibling(identical.getFileName() + "-" + occurrence);
 	}
@@ -365,10 +374,21 @@ public final class RecordedSelectionSessions implements SelectionSessions
 		ObjectNode settled = node.putObject("settled_assertions");
 		for (Map.Entry<String, Integer> entry : new TreeMap<>(completed.settledAssertions()).entrySet())
 			settled.put(entry.getKey(), entry.getValue());
+		writeFile(file, json.writerWithDefaultPrettyPrinter().writeValueAsString(node));
+	}
+
+	/**
+	 * Writes a file of the record, so that no reader sees a part of it.
+	 *
+	 * @param file    the file
+	 * @param content the file's content
+	 * @throws IOException if the file cannot be written
+	 */
+	private void writeFile(Path file, String content) throws IOException
+	{
 		Files.createDirectories(file.getParent());
 		Path temporary = file.resolveSibling(file.getFileName() + "." + UUID.randomUUID() + ".tmp");
-		Files.writeString(temporary, json.writerWithDefaultPrettyPrinter().writeValueAsString(node),
-			StandardCharsets.UTF_8);
+		Files.writeString(temporary, content, StandardCharsets.UTF_8);
 		replacer.replace(temporary, file);
 	}
 

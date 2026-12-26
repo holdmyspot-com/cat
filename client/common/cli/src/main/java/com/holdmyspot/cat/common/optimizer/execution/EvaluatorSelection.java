@@ -931,7 +931,11 @@ public final class EvaluatorSelection
 			// tier despite it, so such a mismatch ends the attempt
 			if (mismatches.stream().anyMatch(mismatch -> !mismatch.faulty()))
 			{
-				if (replacementSets.isFull())
+				// A resumed command can reach this point after later replacement sets were recorded, and counting them would
+				// end the entry's selection where the command that first got here went on. The point is named without the
+				// trials' ids, which hold session numbers that a resumed command can assign otherwise
+				String point = frozen.assertion().statement() + evaluated.stream().map(trial -> trial.withId("-")).toList();
+				if (replacementSets.wasFull(point))
 					return withoutReplacementSet(lane, tier, key, texts, evaluated, mismatches);
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 			}

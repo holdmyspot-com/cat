@@ -68,6 +68,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -82,6 +83,10 @@ public final class SelectionRunTest
 	private static final String CAMPAIGN = "campaign";
 	private static final Pattern CERTIFICATION_ID = Pattern.compile("c\\d+-t\\d+");
 	private static final Pattern THIRD_SET_TRIAL = Pattern.compile("\\[t3\\d\\d] Reply");
+	/**
+	 * A turn of a trial of the fourth set of assertion certification, whose trials the script numbers from 400.
+	 */
+	private static final Pattern FOURTH_SET_TRIAL = Pattern.compile("\\[t4\\d\\d] Reply");
 	/**
 	 * A final message of the contract author that holds no trials, which CAT refuses.
 	 */
@@ -852,6 +857,92 @@ public final class SelectionRunTest
 			requireThat(certificationSets(script), "certificationSets").isEqualTo(3);
 			requireThat(script.everything.size(), "sessions").isEqualTo(whole.everything.size());
 		}
+	}
+
+	/**
+	 * A campaign that stopped after its entry got two replacement sets of trials of assertion certification, and that
+	 * resumes from the tuned assertion cache as it was before the first validation attempt, decides that attempt's
+	 * failed check again as it did when the entry could still get a replacement set: the resumed run selects what a run
+	 * that did not stop selects, and the sessions of the stopped run and of the resumed run add up to its sessions.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeRepeatsFailedAttempt() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript whole = firstAttemptFailsRecheck();
+			SelectionRun.Result uninterrupted = new Rig(Files.createDirectory(root.resolve("whole")), whole, CAMPAIGN).
+				run(whole);
+			SelectionScript script = firstAttemptFailsRecheck();
+			Rig rig = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
+			AtomicBoolean stopped = new AtomicBoolean(true);
+			AtomicReference<TunedAssertionCache> beforeValidation = new AtomicReference<>();
+			SelectionSessions flaky = request ->
+			{
+				if (beforeValidation.get() == null && request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR &&
+					request.turns().getFirst().contains("Write exactly 59"))
+				{
+					beforeValidation.set(TunedAssertionCacheFiles.readFolder(fixture.json, SelectionFixture.ASSERTION_ID,
+						rig.tuningFolder()));
+				}
+				// Stop once both replacement sets are recorded, at the first session that reads a trial of the second one
+				if (stopped.get() && request.role() == SessionRole.EVALUATOR &&
+					FOURTH_SET_TRIAL.matcher(request.turns().getFirst()).find())
+				{
+					return new SessionResult.Failed("The provider is unavailable.", List.of());
+				}
+				return script.run(request);
+			};
+			requireThat(rig.run(flaky).unfinished().size(), "unfinished").isEqualTo(1);
+			stopped.set(false);
+			rig.store.writeTunedAssertionCache(CAMPAIGN, fixture.test.id(), beforeValidation.get());
+
+			SelectionRun.Result resumed = rig.run(flaky);
+
+			RecordedSelection expected = uninterrupted.selections().getFirst();
+			requireThat(expected.reason(), "uninterruptedReason").isNull();
+			RecordedSelection selected = resumed.selections().getFirst();
+			requireThat(selected.reason(), "reason").isNull();
+			requireThat(selected.resolution(), "resolution").isEqualTo(expected.resolution());
+			requireThat(selected.tunedText(), "tunedText").isEqualTo(expected.tunedText());
+			requireThat(selected.validation(), "validation").isEqualTo(expected.validation());
+			requireThat(script.everything.size(), "sessions").isEqualTo(whole.everything.size());
+		}
+	}
+
+	/**
+	 * Returns a script in which the first validation attempt of the cheapest tier fails: trial 105 is faulty, the tier
+	 * reads trial 106 wrongly under the original text, and the set without its faulty trial fails the wording
+	 * sensitivity check. The second and third sets of assertion certification fail the check too, and the fourth passes
+	 * it.
+	 *
+	 * @return the script
+	 */
+	private SelectionScript firstAttemptFailsRecheck()
+	{
+		return new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			boolean cheapest = evaluation.model().equals("model-low");
+			if (evaluation.trial() == 105 && (cheapest || evaluation.model().endsWith("xhigh")))
+				return SelectionFixture.opposite(expected);
+			if (evaluation.trial() == 106 && cheapest && evaluation.version() == 0)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).conditions(2).altering(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			int trial = evaluation.trial();
+			boolean unmoved = trial >= 100 && trial < 400 && trial != 105 || trial >= SelectionFixture.REPLACEMENT_BASE;
+			if (evaluation.condition() == 2 && unmoved)
+				return expected;
+			return SelectionFixture.opposite(expected);
+		});
 	}
 
 	/**
