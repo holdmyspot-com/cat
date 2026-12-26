@@ -44,6 +44,32 @@ public record CacheEntry(String harness, String model, String effort, String tex
 	public static final String UNRECORDED_FORM = "unrecorded";
 
 	/**
+	 * What a cache holds at most one entry for: one pair of one harness.
+	 *
+	 * @param harness the harness's name
+	 * @param model   the model of the pair
+	 * @param effort  the reasoning effort of the pair
+	 */
+	public record Pair(String harness, String model, String effort)
+	{
+		/**
+		 * Creates a pair.
+		 *
+		 * @param harness the harness's name
+		 * @param model   the model of the pair
+		 * @param effort  the reasoning effort of the pair
+		 * @throws NullPointerException     if an argument is null
+		 * @throws IllegalArgumentException if an argument is blank
+		 */
+		public Pair
+		{
+			requireThat(harness, "harness").isNotBlank();
+			requireThat(model, "model").isNotBlank();
+			requireThat(effort, "effort").isNotBlank();
+		}
+	}
+
+	/**
 	 * Creates an entry.
 	 *
 	 * @param harness                 the name of the harness
@@ -78,6 +104,16 @@ public record CacheEntry(String harness, String model, String effort, String tex
 		requireThat(storyForm, "storyForm").isNotBlank();
 		alteredTexts = List.copyOf(alteredTexts);
 		trialIds = List.copyOf(trialIds);
+	}
+
+	/**
+	 * Returns the pair that the entry is for.
+	 *
+	 * @return the pair
+	 */
+	public Pair pair()
+	{
+		return new Pair(harness, model, effort);
 	}
 
 	/**

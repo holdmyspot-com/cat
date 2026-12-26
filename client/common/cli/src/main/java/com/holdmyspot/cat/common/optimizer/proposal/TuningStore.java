@@ -5,18 +5,26 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
+import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheSink;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -31,11 +39,11 @@ import java.util.stream.Stream;
  * never a trial of assertion certification except a mismatched one that joined the assertion tuning trials. Delivery
  * does not read it and does not change it.
  * <p>
- * A write replaces the files of one assertion with the files of its cache. Each file is replaced whole: a temporary
- * file in the file's folder takes the new content, and a rename replaces the file, so that a reader never sees half of
- * a file. A file whose content is unchanged is not written. A store that holds another tuning identity for the
- * assertion, or a file that cannot be read, is emptied before the write, so that an entry never meets trials of
- * another identity.
+ * A write adds to what the store holds what a selection tuned, so that what other campaigns and harnesses added
+ * stays. Each file is replaced whole: a temporary file in the file's folder takes the new content, and a rename
+ * replaces the file, so that a reader never sees half of a file. A file whose content is unchanged is not written. A
+ * store that holds another tuning identity for the assertion, or a file that cannot be read, is emptied before the
+ * write, so that an entry never meets trials of another identity.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe: the caller serializes the reads and writes of one assertion.
  */
@@ -82,15 +90,7 @@ public final class TuningStore
 		Path folder = folder(testId, assertionId);
 		if (!Files.isDirectory(folder))
 			return Optional.empty();
-		Map<String, byte[]> files = new HashMap<>();
-		try (Stream<Path> walk = Files.walk(folder))
-		{
-			for (Path file : walk.filter(Files::isRegularFile).toList())
-			{
-				if (!file.getFileName().toString().endsWith(TEMPORARY_SUFFIX))
-					files.put(relative(folder, file), Files.readAllBytes(file));
-			}
-		}
+		Map<String, byte[]> files = files(folder);
 		try
 		{
 			TunedAssertionCacheFiles.Stored stored = TunedAssertionCacheFiles.readStored(json, assertionId, files);
@@ -105,21 +105,31 @@ public final class TuningStore
 	}
 
 	/**
-	 * Replaces what the store holds for an assertion with a cache.
+	 * Adds to what the store holds for an assertion what a selection tuned. The store keeps each entry of the current
+	 * tuning identity whose pair the selection neither wrote nor pruned, and holds the assertion tuning trials of the
+	 * store and of the selection, each content once, without those that the selection removed. Of more than
+	 * {@value TunedAssertionCache#MAXIMUM_ENTRIES} entries, the least recently used ones go.
 	 *
-	 * @param testId the identifier of the assertion's prompt test
-	 * @param cache  the assertion's cache
+	 * @param testId  the identifier of the assertion's prompt test
+	 * @param update  the selection's cache and what the selection changed
+	 * @param resumed {@code true} if the selection resumes a stopped one. Its cache then holds what the stopped selection
+	 *                found when it started, so the store takes only the entries that the selection wrote; otherwise it
+	 *                also takes the entries of each pair that the store holds none for.
 	 * @throws NullPointerException if an argument is null
-	 * @throws IOException          if a file cannot be written
+	 * @throws IOException          if a file cannot be read or written
 	 */
-	public void write(String testId, TunedAssertionCache cache) throws IOException
+	public void write(String testId, TunedAssertionCacheSink.Update update, boolean resumed) throws IOException
 	{
 		requireThat(testId, "testId").isNotBlank();
-		requireThat(cache, "cache").isNotNull();
+		requireThat(update, "update").isNotNull();
+		TunedAssertionCache cache = update.cache();
 		Path folder = folder(testId, cache.assertionId());
-		Map<String, byte[]> files = TunedAssertionCacheFiles.write(json, cache);
-		if (Files.exists(folder) && !holdsIdentityOf(folder, cache))
+		Optional<TunedAssertionCache> held = held(folder, cache);
+		if (held.isEmpty())
 			TemporaryDirectories.deleteRecursively(folder);
+		else
+			cache = merge(held.get(), update, resumed);
+		Map<String, byte[]> files = TunedAssertionCacheFiles.write(json, cache);
 		for (Map.Entry<String, byte[]> file : files.entrySet())
 		{
 			Path target = folder.resolve(file.getKey());
@@ -159,33 +169,120 @@ public final class TuningStore
 	}
 
 	/**
-	 * Indicates whether the folder's tuning file holds the tuning identity of a cache.
+	 * Returns the content of each file of an assertion's folder, without the temporary files of a write.
+	 *
+	 * @param folder the assertion's folder
+	 * @return the content of each file, by its path in the folder
+	 * @throws IOException if a file cannot be read
+	 */
+	private static Map<String, byte[]> files(Path folder) throws IOException
+	{
+		Map<String, byte[]> files = new HashMap<>();
+		try (Stream<Path> walk = Files.walk(folder))
+		{
+			for (Path file : walk.filter(Files::isRegularFile).toList())
+			{
+				if (!file.getFileName().toString().endsWith(TEMPORARY_SUFFIX))
+					files.put(relative(folder, file), Files.readAllBytes(file));
+			}
+		}
+		return files;
+	}
+
+	/**
+	 * Returns what an assertion's folder holds for the tuning identity of a cache.
 	 *
 	 * @param folder the assertion's folder
 	 * @param cache  the cache
-	 * @return {@code false} if the file is missing, does not follow the format, or holds another identity
-	 * @throws IOException if the file cannot be read for another reason
+	 * @return empty if the folder is missing, does not follow the format, or holds another identity
+	 * @throws IOException if a file cannot be read
 	 */
-	private boolean holdsIdentityOf(Path folder, TunedAssertionCache cache) throws IOException
+	private Optional<TunedAssertionCache> held(Path folder, TunedAssertionCache cache) throws IOException
 	{
-		byte[] tuning;
+		if (!Files.isDirectory(folder))
+			return Optional.empty();
 		try
 		{
-			tuning = Files.readAllBytes(folder.resolve(TunedAssertionCacheFiles.TUNING));
-		}
-		catch (NoSuchFileException _)
-		{
-			return false;
-		}
-		try
-		{
-			return TunedAssertionCacheFiles.read(json, cache.assertionId(),
-				Map.of(TunedAssertionCacheFiles.TUNING, tuning)).identity().equals(cache.identity());
+			return TunedAssertionCacheFiles.readStored(json, cache.assertionId(), files(folder)).cache().
+				filter(held -> held.identity().equals(cache.identity()));
 		}
 		catch (ScenarioFormatException _)
 		{
-			return false;
+			return Optional.empty();
 		}
+	}
+
+	/**
+	 * Returns what the store holds after a selection's update.
+	 *
+	 * @param held    what the store holds, of the same tuning identity as the update's cache
+	 * @param update  the update
+	 * @param resumed whether the selection resumes a stopped one
+	 * @return the cache
+	 */
+	private static TunedAssertionCache merge(TunedAssertionCache held, TunedAssertionCacheSink.Update update,
+		boolean resumed)
+	{
+		TunedAssertionCache own = update.cache();
+		List<EvaluatorTrial> trials = new ArrayList<>(own.trials());
+		Map<TrialContent, String> ids = new HashMap<>();
+		Set<String> taken = new HashSet<>();
+		for (EvaluatorTrial trial : own.trials())
+		{
+			ids.put(TrialContent.of(trial), trial.id());
+			taken.add(trial.id());
+		}
+		Set<TrialContent> removed = new HashSet<>();
+		for (EvaluatorTrial trial : update.removedTrials())
+			removed.add(TrialContent.of(trial));
+		// The identifier that each of the store's trials has from here on
+		Map<String, String> renamed = new HashMap<>();
+		for (EvaluatorTrial trial : held.trials())
+		{
+			TrialContent content = TrialContent.of(trial);
+			String id = ids.get(content);
+			if (id == null)
+			{
+				if (removed.contains(content))
+					continue;
+				id = trial.id();
+				for (int number = 2; !taken.add(id); ++number)
+					id = trial.id() + "-" + number;
+				ids.put(content, id);
+				trials.add(trial.withId(id));
+			}
+			renamed.put(trial.id(), id);
+		}
+		Map<CacheEntry.Pair, CacheEntry> entries = new LinkedHashMap<>();
+		for (CacheEntry entry : held.entries())
+		{
+			if (!update.changed().contains(entry.pair()) && !update.prunes().test(entry))
+				entries.put(entry.pair(), withTrialIds(entry, renamed));
+		}
+		for (CacheEntry entry : own.entries())
+		{
+			if (update.changed().contains(entry.pair()) || !resumed && !entries.containsKey(entry.pair()))
+				entries.put(entry.pair(), entry);
+		}
+		List<CacheEntry> kept = new ArrayList<>(entries.values());
+		kept.sort(Comparator.comparing(CacheEntry::lastUse).reversed());
+		return new TunedAssertionCache(own.assertionId(), own.identity(), trials,
+			kept.subList(0, Math.min(kept.size(), TunedAssertionCache.MAXIMUM_ENTRIES)));
+	}
+
+	/**
+	 * Returns an entry of the store that names its trials by the identifiers that they have after a merge.
+	 *
+	 * @param entry   the entry
+	 * @param renamed the identifier of each trial that the store keeps, by the identifier that the store gave it
+	 * @return the entry, without the trials that the store no longer holds
+	 */
+	private static CacheEntry withTrialIds(CacheEntry entry, Map<String, String> renamed)
+	{
+		List<String> ids = entry.trialIds().stream().map(renamed::get).filter(Objects::nonNull).toList();
+		return new CacheEntry(entry.harness(), entry.model(), entry.effort(), entry.text(), entry.alteredTexts(),
+			entry.check(), entry.firstRoundDisagreements(), entry.agreed(), ids, entry.lastUse(), entry.evaluatorVersion(),
+			entry.storyForm());
 	}
 
 	/**
@@ -220,6 +317,33 @@ public final class TuningStore
 		{
 			if (!file.getFileName().toString().endsWith(TEMPORARY_SUFFIX) && !kept.contains(relative(folder, file)))
 				Files.delete(file);
+		}
+	}
+
+	/**
+	 * What makes two assertion tuning trials the same trial: what an evaluator reads and what kind of trial it is. Their
+	 * identifiers, expected verdicts and intents may differ.
+	 *
+	 * @param testCase       the number of the test case
+	 * @param trialClass     the trial's class
+	 * @param kind           the trial's kind
+	 * @param responses      the responses
+	 * @param story          the story, or {@code null} if the trial has none
+	 * @param projectChanges the changes of the project, or {@code null} if the trial has no story
+	 */
+	private record TrialContent(int testCase, String trialClass, EvaluatorTrial.Kind kind, List<List<String>> responses,
+		TrialStory story, List<EvaluatorTrial.ProjectChange> projectChanges)
+	{
+		/**
+		 * Returns the content of a trial.
+		 *
+		 * @param trial the trial
+		 * @return the content
+		 */
+		static TrialContent of(EvaluatorTrial trial)
+		{
+			return new TrialContent(trial.testCase(), trial.trialClass(), trial.kind(), trial.responses(), trial.story(),
+				trial.projectChanges());
 		}
 	}
 }

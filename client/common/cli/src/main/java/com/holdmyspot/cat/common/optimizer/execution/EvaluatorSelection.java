@@ -39,11 +39,13 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
@@ -368,7 +370,8 @@ public final class EvaluatorSelection
 			throw new IOException("The prompt test '" + test.id() + "' has no development test case");
 		String id = assertion.assertion().id();
 		TuningIdentity identity = TuningIdentity.of(test, assertion, cases);
-		State state = new State(test, cases, project, scratch, assertion, identity, sink, analyses, heldOutAnalyses);
+		State state = new State(test, cases, project, scratch, assertion, identity, sink,
+			entry -> !resolvesFromATier(entry, members), analyses, heldOutAnalyses);
 		if (stored.isPresent() && stored.get().assertionId().equals(id) && stored.get().identity().equals(identity))
 		{
 			requireStoredTurns(test, stored.get());
@@ -715,6 +718,9 @@ public final class EvaluatorSelection
 		throws IOException, InterruptedException
 	{
 		String name = member.harness().name();
+		// The sink learns of the pair before any of its sessions, so that a resumed selection knows that this one tried it
+		if (lane.tried.add(new CacheEntry.Pair(name, tier.model(), tier.effort())))
+			lane.keep();
 		CacheEntry found = lane.entries.get(State.key(name, tier));
 		if (found != null && !found.check().allowsReuse())
 			found = null;
@@ -727,7 +733,7 @@ public final class EvaluatorSelection
 			boolean current = found.agreesWith(expander.evaluatorVersion(), expander.form());
 			lane.text = found.text();
 			lane.firstRound = found.firstRoundDisagreements();
-			lane.entries.put(State.key(name, tier), found.withLastUse(clock.instant()));
+			lane.put(found.withLastUse(clock.instant()));
 			if (found.agreed() && current)
 				remaining = List.of();
 			else
@@ -959,7 +965,7 @@ public final class EvaluatorSelection
 		AssertionEvaluatorTierResolution tier, String key, List<String> texts, List<EvaluatorTrial> evaluated,
 		List<EvaluatorSelectionResult.Mismatch> mismatches) throws IOException
 	{
-		lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts,
+		lane.put(lane.entries.get(key).withWordingSensitivityCheck(texts,
 			WordingSensitivityCheckResult.FAILED));
 		lane.keep();
 		return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, WordingSensitivityCheckResult.FAILED,
@@ -1218,7 +1224,7 @@ public final class EvaluatorSelection
 		if (texts.isEmpty())
 			texts = writeAlteredTexts(lane, directory);
 		Check check = wordingSensitivityCheck(lane, member, texts, lane.live, Check.NONE);
-		lane.entries.put(key, entry.withWordingSensitivityCheck(texts, check.result()));
+		lane.put(entry.withWordingSensitivityCheck(texts, check.result()));
 		SelectionSessions.Series replacementSets = lane.replacementSets(key);
 		while (check.result() == WordingSensitivityCheckResult.FAILED)
 		{
@@ -1234,7 +1240,7 @@ public final class EvaluatorSelection
 			if (!lane.text.equals(tuned))
 				texts = writeAlteredTexts(lane, directory);
 			check = wordingSensitivityCheck(lane, member, texts, lane.live, Check.NONE);
-			lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts, check.result()));
+			lane.put(lane.entries.get(key).withWordingSensitivityCheck(texts, check.result()));
 		}
 		return List.of();
 	}
@@ -1272,6 +1278,7 @@ public final class EvaluatorSelection
 			named.add(renamed);
 		}
 		stageAll(lane, named);
+		lane.removed.addAll(lane.live);
 		lane.live.clear();
 		lane.live.addAll(named);
 		lane.cached.clear();
@@ -1908,7 +1915,7 @@ public final class EvaluatorSelection
 			lane.text = repair.assertionText();
 			// What was counted and tuned on the refused text no longer stands for the tier
 			lane.tallies.clear();
-			lane.entries.remove(key);
+			lane.remove(new CacheEntry.Pair(member.harness().name(), tier.model(), tier.effort()));
 			lane.keep();
 			Optional<RefusedVerdictsException> check = preCheck(lane, pending, repair.assertionText());
 			if (check.isEmpty())
@@ -2282,8 +2289,9 @@ public final class EvaluatorSelection
 
 	/**
 	 * The state of one selection. The state that {@link #fork()} gives a harness shares the assertion tuning trials, the
-	 * cache entries, the records of the staged trials, the count of the contract author's sessions and each entry's
-	 * replacement sets with the state that it was forked from, and holds the harness's own text, rewrites and verdicts.
+	 * cache entries, what the selection changed in them, the records of the staged trials, the count of the contract
+	 * author's sessions and each entry's replacement sets with the state that it was forked from, and holds the harness's
+	 * own text, rewrites and verdicts.
 	 */
 	private final class State
 	{
@@ -2296,6 +2304,22 @@ public final class EvaluatorSelection
 		private final TunedAssertionCacheSink sink;
 		private final List<EvaluatorTrial> live;
 		private final Map<String, CacheEntry> entries;
+		/**
+		 * The pairs whose entry the selection wrote or removed.
+		 */
+		private final Set<CacheEntry.Pair> changed;
+		/**
+		 * The pairs whose entry the selection looked up to try their tier.
+		 */
+		private final Set<CacheEntry.Pair> tried;
+		/**
+		 * The assertion tuning trials that the selection removed.
+		 */
+		private final List<EvaluatorTrial> removed;
+		/**
+		 * Tells an entry that no tier of its requested harness resolves to.
+		 */
+		private final Predicate<CacheEntry> prunes;
 		private final AtomicInteger authorSessions;
 		private final Map<String, RecordedTrial> recorded;
 		private final Map<String, Path> changedProjects;
@@ -2323,11 +2347,13 @@ public final class EvaluatorSelection
 		 * @param declared  the evaluated assertion with the text that the user wrote
 		 * @param identity  the assertion's tuning identity
 		 * @param sink      receives the cache each time it changes
+		 * @param prunes    tells an entry that the cache drops because no tier resolves to it
 		 * @param analyses  the directory that receives the analyses of refused answers
 		 * @param heldOutAnalyses the directory that receives those of answers on trials of assertion certification
 		 */
 		State(PromptTest test, List<TestCase> cases, Path project, Path scratch, EvaluatedAssertion declared,
-			TuningIdentity identity, TunedAssertionCacheSink sink, Path analyses, Path heldOutAnalyses)
+			TuningIdentity identity, TunedAssertionCacheSink sink, Predicate<CacheEntry> prunes, Path analyses,
+			Path heldOutAnalyses)
 		{
 			this.test = test;
 			this.cases = cases;
@@ -2338,6 +2364,10 @@ public final class EvaluatorSelection
 			this.sink = sink;
 			this.live = new ArrayList<>();
 			this.entries = new LinkedHashMap<>();
+			this.changed = new LinkedHashSet<>();
+			this.tried = new LinkedHashSet<>();
+			this.removed = new ArrayList<>();
+			this.prunes = prunes;
 			this.authorSessions = new AtomicInteger();
 			this.recorded = new HashMap<>();
 			this.changedProjects = new HashMap<>();
@@ -2364,6 +2394,10 @@ public final class EvaluatorSelection
 			this.sink = other.sink;
 			this.live = other.live;
 			this.entries = other.entries;
+			this.changed = other.changed;
+			this.tried = other.tried;
+			this.removed = other.removed;
+			this.prunes = other.prunes;
 			this.authorSessions = other.authorSessions;
 			this.recorded = other.recorded;
 			this.changedProjects = other.changedProjects;
@@ -2408,13 +2442,35 @@ public final class EvaluatorSelection
 		}
 
 		/**
-		 * Hands the assertion's cache as the selection has it now to the sink.
+		 * Hands the assertion's cache as the selection has it now, and what the selection changed, to the sink.
 		 *
 		 * @throws IOException if the sink cannot keep the cache
 		 */
 		void keep() throws IOException
 		{
-			sink.write(cache());
+			sink.write(new TunedAssertionCacheSink.Update(cache(), changed, tried, removed, prunes));
+		}
+
+		/**
+		 * Writes an entry, replacing an entry of the same pair.
+		 *
+		 * @param entry the entry
+		 */
+		void put(CacheEntry entry)
+		{
+			entries.put(key(entry), entry);
+			changed.add(entry.pair());
+		}
+
+		/**
+		 * Removes the entry of a pair.
+		 *
+		 * @param pair the pair
+		 */
+		void remove(CacheEntry.Pair pair)
+		{
+			entries.remove(pair.harness() + "/" + pair.model() + "/" + pair.effort());
+			changed.add(pair);
 		}
 
 		/**
@@ -2491,8 +2547,8 @@ public final class EvaluatorSelection
 			List<String> ids = new ArrayList<>(live.size());
 			for (EvaluatorTrial trial : live)
 				ids.add(trial.id());
-			entries.put(key(harness, tier), new CacheEntry(harness, tier.model(), tier.effort(), text, alteredTexts, check,
-				firstRound, agreed, ids, now, expander.evaluatorVersion(), expander.form()));
+			put(new CacheEntry(harness, tier.model(), tier.effort(), text, alteredTexts, check, firstRound, agreed, ids, now,
+				expander.evaluatorVersion(), expander.form()));
 		}
 
 		/**
@@ -2589,7 +2645,7 @@ public final class EvaluatorSelection
 					}
 					case CHANGE_EXPECTED_VERDICT -> live.set(index, live.get(index).
 						withExpectedVerdict(opposite(live.get(index))));
-					case FAULTY -> live.remove(index);
+					case FAULTY -> removed.add(live.remove(index));
 				}
 			}
 			if (rewrite.assertionText() == null)

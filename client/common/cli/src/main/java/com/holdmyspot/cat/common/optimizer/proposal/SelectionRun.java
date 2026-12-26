@@ -25,6 +25,7 @@ import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.execution.WindowStoppedException;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import tools.jackson.databind.json.JsonMapper;
@@ -61,11 +62,13 @@ import java.util.TreeMap;
  * they are reached, so an assertion that does not finish loses none of it. An assertion that the campaign's store
  * holds no cache for starts from the project's tuning store or from the cache that the project delivered, whichever
  * holds the entry that a campaign used later, if either holds its current tuning identity. A command that resumes an
- * assertion's selection starts from the cache that the selection started from before, not from what the tuning store
- * holds by then, so it takes the steps that the stopped command took and counts what that command counted. An
- * assertion whose selection cannot finish stays without a valid selection, so it is not evaluated until a later run
- * selects its evaluator, and the result says why. A harness that lacks any of the four assertion evaluator agents fails
- * the assertion's selection with a notice that names the agent, before any session starts.
+ * assertion's selection, in which a session of the stopped command completed under the same tuning identity, starts
+ * from the cache that the selection started from before for each pair that the stopped command tried, so it takes the
+ * steps that the stopped command took and counts what that command counted; for every other pair it takes the entry
+ * that the campaign's store, the tuning store or the delivered cache holds now. What the tuning store holds for other
+ * pairs stays there. An assertion whose selection cannot finish stays without a valid selection, so it is not evaluated
+ * until a later run selects its evaluator, and the result says why. A harness that lacks any of the four assertion
+ * evaluator agents fails the assertion's selection with a notice that names the agent, before any session starts.
  * <p>
  * The sessions that do not depend on one another run side by side, at most the run's window of them at once across
  * every assertion: the assertions' selections, the two verdicts of each trial, the verdicts of different trials and
@@ -381,6 +384,7 @@ public final class SelectionRun
 		SelectionPlan plan = SelectionPlan.of(contract, harnesses.keySet(), recorded, tiers);
 		List<Target> targets = targets(contract, plan);
 		// A refused session or verdict stops the sessions of every assertion, and other failures end only their own
+		retireWritten(recorded);
 		Pass pass = new Pass(contract, author, harnesses, project, file, recorded,
 			new ParallelWindow(window, RefusedSessionException.class::isInstance));
 		List<ParallelWindow.Work<Optional<IOException>>> work = new ArrayList<>(targets.size());
@@ -391,6 +395,65 @@ public final class SelectionRun
 		}
 		List<Optional<IOException>> ends = new ParallelWindow(window).runAll(work);
 		return result(pass.kept(), targets, ends, pass.ignored());
+	}
+
+	/**
+	 * Retires the records of the sessions of each selection that a command wrote and that stopped before it retired
+	 * them.
+	 *
+	 * @param recorded the selections that the campaign has recorded
+	 * @throws IOException if the records cannot be read or retired
+	 */
+	private void retireWritten(List<RecordedSelection> recorded) throws IOException
+	{
+		Set<Path> assertions = new LinkedHashSet<>();
+		for (RecordedSelection selection : recorded)
+			assertions.add(Path.of(STAGING, selection.testId(), selection.assertionId()));
+		for (Path part : assertions)
+		{
+			List<RecordedSelection> written = new SelectionFile(journal(part), json, replacer).read();
+			// The records name the selections that a command was about to write, which it may have failed to write
+			if (!written.isEmpty() && recorded.containsAll(written))
+				clear(part);
+		}
+	}
+
+	/**
+	 * Returns the directory of the records of one assertion's sessions.
+	 *
+	 * @param part the assertion's directory below the campaign
+	 * @return the directory, which may not exist
+	 */
+	private Path journal(Path part)
+	{
+		return heldStaging(part).resolve("sessions");
+	}
+
+	/**
+	 * Returns the directory in which the selection of one assertion works on what no session of the development part may
+	 * read.
+	 *
+	 * @param part the assertion's directory below the campaign
+	 * @return the directory
+	 */
+	private Path heldStaging(Path part)
+	{
+		// Sessions of the development part are denied the held-out directory, so none of them can read the trials of
+		// assertion certification that the records, the evidence files and the analyses of refused verdicts hold
+		return FileCampaignStore.heldOutDirectory(directory.getParent(), campaignId).resolve(part);
+	}
+
+	/**
+	 * Removes what the selection of one assertion left and retires the records of its sessions.
+	 *
+	 * @param part the assertion's directory below the campaign
+	 * @throws IOException if a directory cannot be removed or renamed
+	 */
+	private void clear(Path part) throws IOException
+	{
+		TemporaryDirectories.deleteRecursively(heldStaging(part).resolve("scratch"));
+		TemporaryDirectories.deleteRecursively(directory.resolve(part));
+		retire(journal(part));
 	}
 
 	/**
@@ -596,12 +659,16 @@ public final class SelectionRun
 			try
 			{
 				Path stagedProject = staged();
-				List<RecordedSelection> selected = select(index, test, assertion, target.needed(), stagedProject);
+				Path part = Path.of(STAGING, test.id(), assertion.id());
+				List<RecordedSelection> selected = select(index, test, assertion, target.needed(), stagedProject, part);
 				synchronized (lock)
 				{
 					finished.put(index, new Finished(target, selected));
+					// A command that stops before it retires the records learns from them that the selection was written
+					new SelectionFile(journal(part), json, replacer).write(selected);
 					file.write(kept());
 				}
+				clear(part);
 				return Optional.empty();
 			}
 			catch (IOException e)
@@ -635,49 +702,50 @@ public final class SelectionRun
 		 * @param assertion the assertion
 		 * @param needed    the harnesses whose selection is not valid
 		 * @param project   the staged project
+		 * @param part      the assertion's directory below the campaign
 		 * @return the selection of each harness in {@code needed}
 		 * @throws IOException          if a session does not complete or the staging or the cache cannot be used
 		 * @throws InterruptedException if the operation is interrupted
 		 */
 		private List<RecordedSelection> select(int index, PromptTest test, Assertion assertion, List<Harness> needed,
-			Path project) throws IOException, InterruptedException
+			Path project, Path part) throws IOException, InterruptedException
 		{
-			Path part = Path.of(STAGING, test.id(), assertion.id());
-			Path staging = directory.resolve(part);
-			// Sessions of the development part are denied the held-out directory, so none of them can read the trials of
-			// assertion certification that the records, the evidence files and the analyses of refused verdicts hold
-			Path heldOut = FileCampaignStore.heldOutDirectory(directory.getParent(), campaignId);
-			Path heldStaging = heldOut.resolve(part);
-			Path authorDirectory = recreate(staging.resolve("author"));
-			Path scratch = recreate(heldStaging.resolve("scratch"));
-			Path journal = heldStaging.resolve("sessions");
+			Path authorDirectory = recreate(directory.resolve(part).resolve("author"));
+			Path scratch = recreate(heldStaging(part).resolve("scratch"));
+			Path journal = journal(part);
+			String requirementId = test.requirementId(assertion.id());
+			Requirement requirement = contract.requirements().stream().filter(candidate -> candidate.id().equals(
+				requirementId)).findFirst().orElseThrow();
+			EvaluatedAssertion evaluated = new EvaluatedAssertion(assertion, requirement);
+			List<TestCase> cases = contract.split().testCases(test, Part.DEVELOPMENT);
+			// Without development test cases the assertion has no tuning identity, and no session of its selection can run
+			if (cases.isEmpty())
+				throw new IOException("The prompt test '" + test.id() + "' has no development test case");
+			TuningIdentity tuning = TuningIdentity.of(test, evaluated, cases);
+			SelectionStart start = new SelectionStart(json, replacer, journal, assertion.id(), tuning);
+			Optional<TunedAssertionCache> stored = start.resolve(() -> currentCache(index, test, assertion.id(), tuning));
 			List<SelectionHarness> requested = new ArrayList<>();
 			Map<String, Harness> byName = new LinkedHashMap<>();
 			for (Harness harness : needed)
 			{
 				SelectionHarness raw = harnesses.get(harness);
 				requested.add(new SelectionHarness(raw.name(), raw.protocol(), raw.evaluator(), raw.tiers(),
-					new RecordedSelectionSessions(json, replacer, journal.resolve(raw.name()), raw.sessions()), raw.expander()));
+					recorded(journal.resolve(raw.name()), start, raw.sessions()), raw.expander()));
 				byName.put(raw.name(), harness);
 			}
-			String requirementId = test.requirementId(assertion.id());
-			Requirement requirement = contract.requirements().stream().filter(candidate -> candidate.id().equals(
-				requirementId)).findFirst().orElseThrow();
 			TrialProfile authoring = contract.evaluator().profile();
 			EvaluatorSelection selection = new EvaluatorSelection(json, authoring, contract.split(),
-				new RecordedSelectionSessions(json, replacer, journal.resolve("author"), author), requested, clock,
-				sessions);
-			EvaluatedAssertion evaluated = new EvaluatedAssertion(assertion, requirement);
-			Optional<TunedAssertionCache> stored = startingCache(index, test, evaluated, journal);
+				recorded(journal.resolve("author"), start, author), requested, clock, sessions);
 			Path analysed = Path.of(ANALYSES, test.id(), assertion.id());
 			EvaluatorSelectionResult result = selection.select(test, evaluated, project, authorDirectory, scratch,
-				stored, cache ->
+				stored, update ->
 				{
 					synchronized (lock)
 					{
-						tuningStore.write(test.id(), cache);
+						start.tried(update.tried());
+						tuningStore.write(test.id(), update, start.resumed());
 					}
-				}, directory.resolve(analysed), heldOut.resolve(analysed));
+				}, directory.resolve(analysed), heldStaging(analysed));
 			String identity = SelectionPlan.identity(contract, test, assertion);
 			List<RecordedSelection> selected = new ArrayList<>();
 			for (HarnessSelection harnessSelection : result.harnesses())
@@ -689,39 +757,47 @@ public final class SelectionRun
 			{
 				store.writeTunedAssertionCache(campaignId, test.id(), result.cache());
 			}
-			retire(journal);
-			TemporaryDirectories.deleteRecursively(scratch);
-			TemporaryDirectories.deleteRecursively(staging);
 			return selected;
 		}
 
 		/**
-		 * Returns the cache that the selection of an assertion starts from: the one that it started from before, when a
-		 * command is resuming it, and otherwise the campaign's own cache or an earlier campaign's.
+		 * Returns sessions that are recorded in a directory and that tell the selection's start when one of them completes,
+		 * from which on a later command resumes the selection.
 		 *
-		 * @param index     the assertion's place in the plan
-		 * @param test      the assertion's prompt test
-		 * @param evaluated the evaluated assertion
-		 * @param journal   the directory of the records of the selection's sessions
-		 * @return empty if the selection starts without a cache
-		 * @throws IOException if a cache or the records cannot be used
+		 * @param records  the directory of the records
+		 * @param start    the selection's start
+		 * @param delegate runs the sessions that have no record
+		 * @return the sessions
 		 */
-		private Optional<TunedAssertionCache> startingCache(int index, PromptTest test, EvaluatedAssertion evaluated,
-			Path journal) throws IOException
+		private SelectionSessions recorded(Path records, SelectionStart start, SelectionSessions delegate)
 		{
-			String assertionId = evaluated.assertion().id();
-			List<TestCase> cases = contract.split().testCases(test, Part.DEVELOPMENT);
-			// Without development test cases the assertion has no tuning identity to find an earlier campaign's cache by
-			if (cases.isEmpty())
-				return campaignCache(test, assertionId);
-			TuningIdentity current = TuningIdentity.of(test, evaluated, cases);
-			return new SelectionStart(json, replacer).resolve(journal, assertionId, current, () ->
+			return new RecordedSelectionSessions(json, replacer, records, request ->
 			{
-				Optional<TunedAssertionCache> stored = campaignCache(test, assertionId);
-				if (stored.isEmpty())
-					return earlierTuning(index, test, assertionId, current);
-				return stored;
+				SessionResult result = delegate.run(request);
+				if (result instanceof SessionResult.Completed)
+					start.used();
+				return result;
 			});
+		}
+
+		/**
+		 * Returns the cache that a selection which starts now takes: the campaign's own cache, or else an earlier
+		 * campaign's.
+		 *
+		 * @param index       the assertion's place in the plan
+		 * @param test        the assertion's prompt test
+		 * @param assertionId the assertion's identifier
+		 * @param current     the assertion's current tuning identity
+		 * @return empty if there is none
+		 * @throws IOException if a cache cannot be used
+		 */
+		private Optional<TunedAssertionCache> currentCache(int index, PromptTest test, String assertionId,
+			TuningIdentity current) throws IOException
+		{
+			Optional<TunedAssertionCache> stored = campaignCache(test, assertionId);
+			if (stored.isEmpty())
+				return earlierTuning(index, test, assertionId, current);
+			return stored;
 		}
 
 		/**

@@ -72,6 +72,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -1015,6 +1016,203 @@ public final class SelectionRunTest
 
 			requireThat(resumed.unfinished(), "unfinished").isEmpty();
 			requireThat(tuningSessions(script), "tuningSessions").isZero();
+		}
+	}
+
+	/**
+	 * A resumed selection keeps in the project's tuning store what another campaign added while it was stopped: the
+	 * entry of another harness and the trials of assertion certification that joined the assertion tuning trials.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeKeepsWhatAnotherCampaignStored() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = tuning();
+			Rig stopped = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
+			stopped.run(failing(script, SelectionRunTest::certifies));
+			// Only the cheapest tier of the other harness misreads one trial of assertion certification, which is therefore
+			// a real mismatch
+			SelectionScript other = new SelectionScript(fixture, evaluation ->
+			{
+				String expected = SelectionFixture.expectedOf(evaluation.trial());
+				if (evaluation.model().equals("codex-low") && evaluation.trial() == 150 && evaluation.version() == 0)
+					return SelectionFixture.opposite(expected);
+				return expected;
+			}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			sharing(Files.createDirectory(root.resolve("other")), other, "other-campaign", stopped).
+				requesting(Harness.CODEX).run(other);
+			TunedAssertionCache added = stored(stopped);
+			requireThat(certificationIds(added), "joinedByOtherCampaign").isNotEmpty();
+
+			SelectionRun.Result resumed = stopped.run(script);
+
+			requireThat(resumed.unfinished(), "unfinished").isEmpty();
+			TunedAssertionCache kept = stored(stopped);
+			requireThat(harnessesOf(kept), "harnesses").isEqualTo(Set.of("claude", "codex"));
+			requireThat(certificationIds(kept), "certificationIds").isEqualTo(certificationIds(added));
+			requireThat(kept.trials().size(), "trials").isEqualTo(added.trials().size());
+		}
+	}
+
+	/**
+	 * A resumed selection that requests fewer harnesses than the stopped one keeps in the project's tuning store the
+	 * entry of the harness that it no longer requests.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void narrowedResumeKeepsOtherHarnessEntry() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = agreeing();
+			Rig rig = new Rig(root, script, CAMPAIGN);
+			rig.requesting(Harness.CLAUDE, Harness.CODEX).run(failing(script,
+				request -> request.role() == SessionRole.EVALUATOR && request.profile().model().startsWith("codex-")));
+			requireThat(harnessesOf(stored(rig)), "harnessesBefore").isEqualTo(Set.of("claude"));
+
+			SelectionRun.Result resumed = rig.requesting(Harness.CODEX).run(script);
+
+			requireThat(resumed.unfinished(), "unfinished").isEmpty();
+			requireThat(harnessesOf(stored(rig)), "harnesses").isEqualTo(Set.of("claude", "codex"));
+		}
+	}
+
+	/**
+	 * A resumed selection whose tier's model changed takes the entry of the new model, which the stopped run never
+	 * tried, from what the project holds now.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeLooksUpUntriedPair() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = tuning();
+			Rig rig = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
+			rig.run(failing(script, SelectionRunTest::certifies));
+			AssertionEvaluatorTiers changed = SelectionFixture.tiersOf("claude");
+			SelectionScript other = tuning();
+			sharing(Files.createDirectory(root.resolve("other")), other, "other-campaign", rig).resolving(changed).
+				run(other);
+			SelectionScript resuming = tuning();
+
+			SelectionRun.Result resumed = rig.resolving(changed).run(resuming);
+
+			requireThat(resumed.unfinished(), "unfinished").isEmpty();
+			requireThat(resumed.selections().getFirst().cacheUses().getFirst().reused(), "reused").isTrue();
+			requireThat(resuming.requests(SessionRole.ASSERTION_REWRITER), "rewriteSessions").isEmpty();
+		}
+	}
+
+	/**
+	 * The sessions that an earlier tuning identity recorded do not make a selection that completed no session of its own
+	 * resume from what it found before: it uses the tuning that another campaign did in the meantime.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeIgnoresAnotherIdentitysSessions() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = agreeing();
+			Rig rig = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
+			rig.run(failing(script, SelectionRunTest::certifies));
+			Rig changed = rig.testing(fixture.test("brief_answer", "The answer is brief."));
+			changed.run(_ -> new SessionResult.Failed("The provider is unavailable.", List.of()));
+			SelectionScript other = agreeing();
+			sharing(Files.createDirectory(root.resolve("other")), other, "other-campaign", rig).
+				testing(fixture.test("brief_answer", "The answer is brief.")).run(other);
+			SelectionScript resuming = agreeing();
+
+			SelectionRun.Result resumed = changed.run(resuming);
+
+			requireThat(resumed.unfinished(), "unfinished").isEmpty();
+			requireThat(tuningSessions(resuming), "tuningSessions").isZero();
+		}
+	}
+
+	/**
+	 * A selection whose record cannot be written keeps the records of its sessions, so that the run that follows repeats
+	 * none of them.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void unwrittenSelectionRepeatsNoSession() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = agreeing();
+			Rig rig = new Rig(root, script, CAMPAIGN);
+			// A directory that holds a file cannot be replaced by a file
+			Path selectionFile = FileCampaignStore.heldOutDirectory(rig.directory).resolve(SelectionFile.NAME);
+			SelectionRun.Result first = rig.run(request ->
+			{
+				if (certifies(request))
+					Files.createDirectories(selectionFile.resolve("blocker"));
+				return script.run(request);
+			});
+			requireThat(first.unfinished().size(), "unfinished").isEqualTo(1);
+			int sessions = script.everything.size();
+			Files.delete(selectionFile.resolve("blocker"));
+			Files.delete(selectionFile);
+
+			SelectionRun.Result second = rig.run(script);
+
+			requireThat(second.unfinished(), "secondUnfinished").isEmpty();
+			requireThat(second.selections().size(), "selections").isEqualTo(1);
+			requireThat(script.everything.size(), "sessions").isEqualTo(sessions);
+		}
+	}
+
+	/**
+	 * A command that stopped after it wrote a selection and before it retired the records of the selection's sessions
+	 * leaves records that the run that follows retires, so that no later selection reads them.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void nextRunRetiresWrittenSelectionRecords() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = agreeing();
+			Rig rig = new Rig(root, script, CAMPAIGN);
+			rig.run(script);
+			Path records = FileCampaignStore.heldOutDirectory(rig.directory).resolve("selection").
+				resolve(fixture.test.id()).resolve(SelectionFixture.ASSERTION_ID);
+			// The state that a stop between the two steps leaves
+			Files.move(records.resolve("finished-1"), records.resolve("sessions"));
+			int sessions = script.everything.size();
+
+			rig.run(script);
+
+			requireThat(Files.exists(records.resolve("sessions")), "sessionsExist").isFalse();
+			requireThat(script.everything.size(), "sessions").isEqualTo(sessions);
 		}
 	}
 
@@ -2026,6 +2224,17 @@ public final class SelectionRunTest
 	}
 
 	/**
+	 * Returns the harnesses that the entries of a cache are for.
+	 *
+	 * @param cache the cache
+	 * @return the harnesses' names
+	 */
+	private static Set<String> harnessesOf(TunedAssertionCache cache)
+	{
+		return cache.entries().stream().map(CacheEntry::harness).collect(Collectors.toSet());
+	}
+
+	/**
 	 * Returns the cache that the tuning store holds for the assertion.
 	 *
 	 * @param rig the campaign whose tuning store is read
@@ -2140,8 +2349,11 @@ public final class SelectionRunTest
 		private final Path project;
 		private final FileCampaignStore store;
 		private final Contract contract;
-		private final SelectionHarness harness;
-		private final AssertionEvaluatorTiers tiers;
+		/**
+		 * What runs each harness's evaluator sessions, whether or not a run requests it.
+		 */
+		private final Map<Harness, SelectionHarness> harnesses;
+		private final List<Harness> requested;
 		private final int window;
 
 		/**
@@ -2219,16 +2431,86 @@ public final class SelectionRunTest
 		{
 			this.campaign = campaign;
 			this.tuningStore = tuningStore;
-			this.tiers = tiers;
 			this.window = window;
 			Path campaigns = Files.createDirectory(root.resolve("campaigns"));
 			this.directory = Files.createDirectory(campaigns.resolve(campaign));
 			this.project = Files.createDirectory(root.resolve("project"));
 			this.store = new FileCampaignStore(campaigns, fixture.json, Yielding.fileReplacer());
-			this.contract = new Contract(List.of(fixture.requirement), tests,
+			this.contract = contractOf(tests);
+			this.harnesses = Map.of(Harness.CLAUDE, fixture.harness("claude", tiers, script, root), Harness.CODEX,
+				fixture.harness("codex", SelectionFixture.tiersOf("codex"), script, root));
+			this.requested = List.of(Harness.CLAUDE);
+		}
+
+		/**
+		 * Creates the rig of the same campaign with another contract or other harnesses.
+		 *
+		 * @param earlier   the rig whose campaign and project are used
+		 * @param contract  the contract
+		 * @param harnesses what runs each harness's evaluator sessions
+		 * @param requested the harnesses that a run requests, in order
+		 */
+		private Rig(Rig earlier, Contract contract, Map<Harness, SelectionHarness> harnesses, List<Harness> requested)
+		{
+			this.campaign = earlier.campaign;
+			this.directory = earlier.directory;
+			this.tuningStore = earlier.tuningStore;
+			this.project = earlier.project;
+			this.store = earlier.store;
+			this.window = earlier.window;
+			this.contract = contract;
+			this.harnesses = harnesses;
+			this.requested = requested;
+		}
+
+		/**
+		 * Returns this rig with a contract of one prompt test.
+		 *
+		 * @param test the prompt test
+		 * @return the rig
+		 */
+		Rig testing(PromptTest test)
+		{
+			return new Rig(this, contractOf(List.of(test)), harnesses, requested);
+		}
+
+		/**
+		 * Returns this rig with other harnesses requested.
+		 *
+		 * @param names the harnesses, in the order that they are tried
+		 * @return the rig
+		 */
+		Rig requesting(Harness... names)
+		{
+			return new Rig(this, contract, harnesses, List.of(names));
+		}
+
+		/**
+		 * Returns this rig with other tiers of Claude Code.
+		 *
+		 * @param tiers resolves the assertion evaluator agents
+		 * @return the rig
+		 */
+		Rig resolving(AssertionEvaluatorTiers tiers)
+		{
+			SelectionHarness claude = harnesses.get(Harness.CLAUDE);
+			Map<Harness, SelectionHarness> changed = new LinkedHashMap<>(harnesses);
+			changed.put(Harness.CLAUDE, new SelectionHarness(claude.name(), claude.protocol(), claude.evaluator(), tiers,
+				claude.sessions(), claude.expander()));
+			return new Rig(this, contract, changed, requested);
+		}
+
+		/**
+		 * Returns the contract of some prompt tests.
+		 *
+		 * @param tests the prompt tests
+		 * @return the contract
+		 */
+		private Contract contractOf(List<PromptTest> tests)
+		{
+			return new Contract(List.of(fixture.requirement), tests,
 				ContractFixtures.profiles(List.of(fixture.requirement), tests), fixture.evaluator,
 				List.of(), Contract.DEFAULT_MINIMUM_PASS_RATE, 7);
-			this.harness = fixture.harness("claude", tiers, script, root);
 		}
 
 		/**
@@ -2277,16 +2559,20 @@ public final class SelectionRunTest
 		SelectionRun.Result run(SelectionSessions sessions, DeliveredCalibration delivered)
 			throws IOException, InterruptedException
 		{
-			Map<Harness, SelectionHarness> harnesses = new LinkedHashMap<>();
-			harnesses.put(Harness.CLAUDE, new SelectionHarness(harness.name(), harness.protocol(), harness.evaluator(),
-				harness.tiers(), sessions, harness.expander()));
+			Map<Harness, SelectionHarness> running = new LinkedHashMap<>();
+			for (Harness name : requested)
+			{
+				SelectionHarness harness = harnesses.get(name);
+				running.put(name, new SelectionHarness(harness.name(), harness.protocol(), harness.evaluator(),
+					harness.tiers(), sessions, harness.expander()));
+			}
 			return new SelectionRun(fixture.json, Yielding.fileReplacer(), fixture.clock, store, campaign, directory,
 				tuningStore, delivered, window).
-				run(contract, sessions, harnesses, () -> project, (_, agent) ->
+				run(contract, sessions, running, () -> project, (name, agent) ->
 			{
 				try
 				{
-					return tiers.resolve(agent);
+					return harnesses.get(name).tiers().resolve(agent);
 				}
 				catch (InterruptedException e)
 				{
