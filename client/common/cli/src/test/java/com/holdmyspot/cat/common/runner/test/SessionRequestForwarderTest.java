@@ -1909,6 +1909,102 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
+	 * Verifies that a launch whose response says that it holds partial results leaves the response folder, and the files
+	 * in it, in place.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void keepsPartialResultsOfEndedServer() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			AtomicReference<Path> moved = new AtomicReference<>();
+			int status;
+			try (FileChannel channel = fixture.openServerLock();
+				FileLock _ = channel.lock())
+			{
+				status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "harnessa",
+					new String[]{"--project", fixture.project.toString(), "--model", "model-a", "--effort", "effort-a"},
+					new StringReader(RECORDS), fixture.requests, fixture.root.resolve("results"), () ->
+					{
+						Path response = Files.createDirectories(fixture.responseDirectory());
+						moved.set(Files.writeString(Files.createDirectories(response.resolve("results-copy")).
+							resolve("moved-result.txt"), "only copy"));
+						publishPartialResults(response);
+					}, OutputStream.nullOutputStream(), new PrintWriter(fixture.errors, true));
+			}
+
+			requireThat(status, "status").withContext(fixture.errors, "errors").isEqualTo(1);
+			requireThat(Files.readString(moved.get()), "moved").isEqualTo("only copy");
+		}
+	}
+
+	/**
+	 * Verifies that a served session whose response says that it holds partial results keeps both the response folder
+	 * and the evidence of its completed turns, which no copy of the whole nested session replaces.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void keepsTurnsOfEndedServer() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path artifact = Files.createDirectory(fixture.root.resolve("artifact"));
+			Path results = fixture.root.resolve("results");
+			AtomicReference<Path> partial = new AtomicReference<>();
+			AtomicInteger pauses = new AtomicInteger();
+			Pause pause = () ->
+			{
+				Path response = Files.createDirectories(fixture.responseDirectory());
+				if (pauses.incrementAndGet() == 1)
+				{
+					writeTurnSnapshot(response.resolve("turn-copy"), 1);
+					Files.writeString(response.resolve("transcript.jsonl"),
+						"{\"type\":\"session_id\",\"session_id\":\"" + SESSION_ID + "\"}\n" +
+							"{\"type\":\"turn_completed\"}\n");
+					return;
+				}
+				partial.set(Files.writeString(Files.createDirectories(response.resolve("results-copy")).
+					resolve("moved-result.txt"), "only copy"));
+				publishPartialResults(response);
+			};
+
+			try (FileChannel channel = fixture.openServerLock();
+				FileLock _ = channel.lock())
+			{
+				expectThrows(IOException.class, () -> SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER,
+					"test command", "harness-a", artifact, List.of("--project", fixture.project.toString(), "--results",
+						results.toString(), "--model", "model-a", "--effort", "effort-a"), new StringReader(RECORDS),
+					new StringWriter(), fixture.requests, pause));
+			}
+
+			requireThat(Files.readString(partial.get()), "partial").isEqualTo("only copy");
+			requireThat(Files.readString(results.resolve("harness-a").resolve(SESSION_ID).resolve("project/marker")),
+				"turnProject").isEqualTo("project-1");
+		}
+	}
+
+	/**
+	 * Publishes the answer of a request server for a request that an ended server took and left partial results of.
+	 *
+	 * @param response the request's response directory
+	 */
+	private static void publishPartialResults(Path response)
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		json.writeValue(response.resolve("response.json").toFile(), json.createObjectNode().
+			put("status", "failed").put("reason", "The request server ended").put("partial_results", true));
+	}
+
+	/**
 	 * A nested session's requests directory with a fake parent runner that answers the first request.
 	 */
 	private static final class Fixture

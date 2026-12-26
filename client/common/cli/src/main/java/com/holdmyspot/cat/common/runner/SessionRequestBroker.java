@@ -108,6 +108,11 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	static final String RESULTS_COPY_PROGRESS_FIELD = "results_copy_progress";
 	/**
+	 * The response's field that is {@code true} when the response directory holds a results copy or session transcripts
+	 * that may be half made, and absent otherwise. A requester leaves such a directory in place.
+	 */
+	static final String PARTIAL_RESULTS_FIELD = "partial_results";
+	/**
 	 * The response's field that holds the identifier that the harness gave the requested session, or an empty string if
 	 * the harness reported none.
 	 */
@@ -304,10 +309,11 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private final Set<String> handingOn = new HashSet<>();
 	/**
-	 * The requests that an ended request server of the session took, guarded by this instance's monitor. That server may
-	 * have left their results copies and session transcripts half made, so their responses name neither.
+	 * The requests that an ended broker of the session took, a request server's or an interrupted nested session's,
+	 * guarded by this instance's monitor. It may have left their results copies and session transcripts half made, so
+	 * their responses name neither as results.
 	 */
-	private final Set<String> takenByEndedServer = new HashSet<>();
+	private final Set<String> takenByEndedBroker = new HashSet<>();
 	/**
 	 * The records of each accepted request whose records follow it, by request identifier, until its child ends.
 	 */
@@ -2306,16 +2312,23 @@ public final class SessionRequestBroker implements Closeable
 				response.put(name.substring(0, name.indexOf('.')), directory.resolve(name).toString());
 		Optional<ObjectNode> authentication = authentication(directory.resolve("receipt.json"));
 		authentication.ifPresent(evidence -> response.set(AuthenticationEvidence.FIELD, evidence));
-		boolean transcriptsAreComplete;
-		boolean resultsAreComplete;
+		boolean isTakenByEndedBroker;
+		boolean isHandingOn;
 		synchronized (this)
 		{
-			transcriptsAreComplete = !takenByEndedServer.contains(id);
-			resultsAreComplete = transcriptsAreComplete && !handingOn.contains(id);
+			isTakenByEndedBroker = takenByEndedBroker.contains(id);
+			isHandingOn = handingOn.contains(id);
 		}
-		if (transcriptsAreComplete && Files.isDirectory(directory.resolve("session-transcripts")))
+		boolean hasTranscripts = Files.isDirectory(directory.resolve("session-transcripts"));
+		boolean hasResults = Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS);
+		if (isTakenByEndedBroker && (hasTranscripts || hasResults))
+		{
+			response.put("reason", reason + "\nPartial results remain in " + directory).
+				put(PARTIAL_RESULTS_FIELD, true);
+		}
+		if (!isTakenByEndedBroker && hasTranscripts)
 			response.put("session_transcripts", directory.resolve("session-transcripts").toString());
-		if (resultsAreComplete && Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS))
+		if (!isTakenByEndedBroker && !isHandingOn && hasResults)
 			response.put(RESULTS_COPY_FIELD, directory.resolve(RESULTS_COPY).toString());
 		copyTime.ifPresent(summary -> response.set(RESULTS_COPY_PROGRESS_FIELD, summary.toJson(json)));
 		SessionRequestCli.write(json, directory.resolve("response.json"), response);
@@ -2350,7 +2363,9 @@ public final class SessionRequestBroker implements Closeable
 	/**
 	 * Answers {@code ended} each request whose response directory holds no response, once the nested session that made
 	 * the requests resumes its harness session: those requests were interrupted with the nested session, and the sessions
-	 * that they started keep their retained slots for the resumed session to resume. Call it before {@link
+	 * that they started keep their retained slots for the resumed session to resume. An answer names neither a results
+	 * copy nor session transcripts as results, since they may be half made; for a request whose response directory holds
+	 * either, it sets {@link #PARTIAL_RESULTS_FIELD} and names that directory in the reason. Call it before {@link
 	 * #start(HeartbeatTicker)}.
 	 *
 	 * @throws IOException if the responses cannot be listed or a response cannot be published
@@ -2358,14 +2373,15 @@ public final class SessionRequestBroker implements Closeable
 	public void endUnanswered() throws IOException
 	{
 		for (Path directory : responseDirectories())
-			failIfUnanswered(directory, ENDED);
+			failTakenByEndedBroker(directory, ENDED);
 	}
 
 	/**
 	 * Answers as failed each request that an ended request server of the session took and did not answer, saying that
 	 * the server ended and to launch again, and removes each archive that it took and did not remove, which a scan would
-	 * take again once the requester removes the response directory. The answer names neither the results copy nor the
-	 * session transcripts, which the ended server may have left half made. Call it before the first {@link #scan()},
+	 * take again once the requester removes the response directory. An answer names neither a results copy nor session
+	 * transcripts as results, since they may be half made; for a request whose response directory holds either, it sets
+	 * {@link #PARTIAL_RESULTS_FIELD} and names that directory in the reason. Call it before the first {@link #scan()},
 	 * while no other broker serves the session's requests.
 	 *
 	 * @throws IOException if the responses cannot be listed, an archive cannot be removed or a response cannot be
@@ -2377,12 +2393,25 @@ public final class SessionRequestBroker implements Closeable
 		{
 			// Removed before the response is published, which lets the requester remove the response directory
 			site.taken(site.requests().resolve(directory.getFileName() + RequestArchive.EXTENSION));
-			synchronized (this)
-			{
-				takenByEndedServer.add(directory.getFileName().toString());
-			}
-			failIfUnanswered(directory, SessionRequestForwarder.SERVER_ENDED + " Launch again.");
+			failTakenByEndedBroker(directory, SessionRequestForwarder.SERVER_ENDED + " Launch again.");
 		}
+	}
+
+	/**
+	 * Answers as failed a request that an ended broker of the session took, unless its response directory holds a
+	 * response.
+	 *
+	 * @param directory the request's response directory
+	 * @param reason    why the request failed
+	 * @throws IOException if the response cannot be published
+	 */
+	private void failTakenByEndedBroker(Path directory, String reason) throws IOException
+	{
+		synchronized (this)
+		{
+			takenByEndedBroker.add(directory.getFileName().toString());
+		}
+		failIfUnanswered(directory, reason);
 	}
 
 	/**

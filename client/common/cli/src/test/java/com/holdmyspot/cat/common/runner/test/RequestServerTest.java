@@ -2213,8 +2213,9 @@ public final class RequestServerTest
 	 * Verifies that a server answers as failed a request that an ended server of the session took and did not answer, so
 	 * that a command that waits for it again ends, and removes the archives that the ended server left, which a later
 	 * scan would take again. The answer names neither the results copy nor the session transcripts, which the ended
-	 * server may have left half made, and leaves their files in place. A response that the ended server published stays
-	 * as it was.
+	 * server may have left half made, but names the response folder that keeps their files, so that the requester leaves
+	 * it in place. The answer for a request without them names no such folder. A response that the ended server
+	 * published stays as it was.
 	 *
 	 * @throws IOException          if the fixture cannot be created or a request cannot be served
 	 * @throws InterruptedException if the test is interrupted
@@ -2234,6 +2235,8 @@ public final class RequestServerTest
 				resolve("first-result.txt"), "half");
 			Path partialTranscripts = Files.writeString(Files.createDirectory(
 				unansweredDirectory.resolve("session-transcripts")).resolve("first.jsonl"), "half");
+			String untouched = UUID.randomUUID().toString();
+			Path untouchedDirectory = Files.createDirectory(responses.resolve(untouched));
 			String answered = UUID.randomUUID().toString();
 			Path published = Files.writeString(Files.createDirectory(responses.resolve(answered)).
 				resolve("response.json"), "{\"status\":\"completed\"}");
@@ -2254,6 +2257,13 @@ public final class RequestServerTest
 					contains("Launch again");
 				requireThat(response.has("results_copy"), "namesResultsCopy").isFalse();
 				requireThat(response.has("session_transcripts"), "namesSessionTranscripts").isFalse();
+				requireThat(response.path("partial_results").asBoolean(false), "holdsPartialResults").isTrue();
+				requireThat(response.path("reason").asString(), "reason").
+					contains("Partial results remain in " + unansweredDirectory);
+				JsonNode withoutResults = fixture.json.readTree(untouchedDirectory.resolve("response.json").toFile());
+				requireThat(withoutResults.has("partial_results"), "namesPartialResults").isFalse();
+				requireThat(withoutResults.path("reason").asString(), "reasonWithoutResults").
+					doesNotContain("Partial results");
 				requireThat(Files.readString(partialResults), "partialResults").isEqualTo("half");
 				requireThat(Files.readString(partialTranscripts), "partialTranscripts").isEqualTo("half");
 				requireThat(Files.exists(unansweredArchive), "unansweredArchiveExists").isFalse();

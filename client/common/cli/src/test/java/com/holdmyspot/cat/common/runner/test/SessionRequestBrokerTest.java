@@ -3098,7 +3098,8 @@ public final class SessionRequestBrokerTest
 	/**
 	 * Verifies that a broker of a nested session that resumes its harness session answers {@code ended} each request that
 	 * the nested session made before its interruption and that has no response, and leaves each answered request as it
-	 * was.
+	 * was. The answer for a request whose results copy or session transcripts may be half made names neither, but names
+	 * the response folder that keeps their files.
 	 *
 	 * @throws IOException if fixture or broker I/O fails
 	 */
@@ -3111,6 +3112,11 @@ public final class SessionRequestBrokerTest
 			Path worktree = Files.createDirectories(fixture.responses.resolve(WorktreeRequest.PREFIX + "b2"));
 			Path answered = Files.createDirectories(fixture.responses.resolve("c3"));
 			Files.writeString(answered.resolve("response.json"), "{\"status\":\"completed\"}");
+			Path interrupted = Files.createDirectories(fixture.responses.resolve("d4"));
+			Path partialResults = Files.writeString(Files.createDirectory(interrupted.resolve("results-copy")).
+				resolve("first-result.txt"), "half");
+			Path partialTranscripts = Files.writeString(Files.createDirectory(
+				interrupted.resolve("session-transcripts")).resolve("first.jsonl"), "half");
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
 				fixture.options, (_, _, _) ->
 				{
@@ -3122,6 +3128,14 @@ public final class SessionRequestBrokerTest
 			JsonNode launch = fixture.json.readTree(Files.readString(unanswered.resolve("response.json")));
 			requireThat(launch.path("status").asString(), "status").isEqualTo("failed");
 			requireThat(launch.path("reason").asString(), "reason").isEqualTo("ended");
+			JsonNode half = fixture.json.readTree(Files.readString(interrupted.resolve("response.json")));
+			requireThat(half.has("results_copy"), "namesResultsCopy").isFalse();
+			requireThat(half.has("session_transcripts"), "namesSessionTranscripts").isFalse();
+			requireThat(half.path("partial_results").asBoolean(false), "holdsPartialResults").isTrue();
+			requireThat(half.path("reason").asString(), "halfReason").
+				isEqualTo("ended\nPartial results remain in " + interrupted);
+			requireThat(Files.readString(partialResults), "partialResults").isEqualTo("half");
+			requireThat(Files.readString(partialTranscripts), "partialTranscripts").isEqualTo("half");
 			requireThat(WorktreeResponse.read(fixture.json, worktree).orElseThrow().reason(), "worktreeReason").
 				isEqualTo("ended");
 			requireThat(Files.readString(answered.resolve("response.json")), "answered").

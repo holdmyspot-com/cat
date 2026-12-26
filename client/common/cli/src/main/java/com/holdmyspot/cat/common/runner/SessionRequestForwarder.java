@@ -357,12 +357,12 @@ public final class SessionRequestForwarder
 	 * Keeps what a launch takes from its session's response: the receipt that {@code --receipt} names and the session's
 	 * results, which go into the launch's results folder outside a nested session, and inside a nested session when the
 	 * launch names one. Outside a nested session, the results move out of the response, which is removed once the launch
-	 * has taken what it needs; inside one, the response keeps its results for as long as the nested session lasts, so
-	 * they are copied. A copy that takes long enough to report its progress, including one that replaces a move that
-	 * cannot rename, writes its progress records to {@code records}, and the receipt lists the summary of each such copy,
-	 * its runner's and the launch's, as the reason why the session's end waited. A summary of the runner's copy that
-	 * is malformed is left out of the receipt, and its reason goes to {@code errors}. A completed session's runner states
-	 * no reason, so what it wrote to standard error goes to {@code errors} too.
+	 * has taken what it needs unless it holds partial results; inside one, the response keeps its results for as long as
+	 * the nested session lasts, so they are copied. A copy that takes long enough to report its progress, including one
+	 * that replaces a move that cannot rename, writes its progress records to {@code records}, and the receipt lists the
+	 * summary of each such copy, its runner's and the launch's, as the reason why the session's end waited. A summary of
+	 * the runner's copy that is malformed is left out of the receipt, and its reason goes to {@code errors}. A completed
+	 * session's runner states no reason, so what it wrote to standard error goes to {@code errors} too.
 	 *
 	 * @param route                the runner that serves the request
 	 * @param harness              the harness of the runner launcher
@@ -441,7 +441,7 @@ public final class SessionRequestForwarder
 			copyTimes.add(copyTime.get());
 			keepReceipt(json, childReceipt, launch.receipt(), copyTimes);
 		}
-		if (route == Route.SERVER)
+		if (route == Route.SERVER && !response.has(SessionRequestBroker.PARTIAL_RESULTS_FIELD))
 			TemporaryDirectories.deleteRecursively(responses(requests, id));
 		return incomplete;
 	}
@@ -680,8 +680,9 @@ public final class SessionRequestForwarder
 			}
 			response = await(json, requests, id, route.serverCheck(requests), clock, sending, copy);
 			// The nested session's copy replaces the copies of the turns, which the copy of the nested session would
-			// otherwise collide with
-			copy.deleteTurnCopies();
+			// otherwise collide with. No such copy follows a response that holds partial results, so the turns' copies stay
+			if (!response.has(SessionRequestBroker.PARTIAL_RESULTS_FIELD))
+				copy.deleteTurnCopies();
 		}
 		String status = response.path("status").asString("");
 		String reason = response.path("reason").asString("");
@@ -703,7 +704,7 @@ public final class SessionRequestForwarder
 		Optional<String> incomplete = copyResults(response, launch.resultsFolder().resolve(harness), project,
 			retained.map(RetainedLaunch::claim), moves, progress);
 		progress.finish();
-		if (route == Route.SERVER)
+		if (route == Route.SERVER && !response.has(SessionRequestBroker.PARTIAL_RESULTS_FIELD))
 			TemporaryDirectories.deleteRecursively(responses(requests, id));
 		boolean succeeded = status.equals("completed") || status.equals(SessionRequestBroker.SUSPENDED);
 		if (incomplete.isPresent() && succeeded)
