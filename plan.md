@@ -105,13 +105,14 @@ Answered by the user on 2026-12-26:
 - Where Haiku edits without opening the area indexes, optimize the triggers until Haiku follows them; do not ask to
 	accept the lower rate. Keep R-I136: no direct route loads an area index.
 
-Rule triggers still missed on Claude Haiku (measured 2026-12-26, to fix after this round):
+Rule triggers measured on Claude Haiku at low effort on 2026-12-26, 10 trials each, rule read before the governed
+action, on the merged routing text: vendored patch 10, widened hidden member 9, process count 10 (browser, macOS and
+converter each), acceptance of delegated work 10, background-command rule before a hand-back 10. The background trials
+ran with the request-server guidance of commit 4fb5a18c76, not the final wording. Codex, other Claude models and the
+scenarios' outcome assertions were not measured.
 
-- Vendored patch route: 1 of 4. Widened hidden member route: 0 of 5. No new always-loaded line without a set reason.
-- Acceptance rule loaded before acting on delegated work: was 6 of 10; its route now leads the routes (10 of 10 in a
-	build that also held the line of question 7).
-- Process-count route: browser 2, converter 9 and macOS 4 of 10; the code area index was not opened in the failures.
-- `background-commands.md` is often not opened before a hand-back with a running request server (read in 3 of 8).
+Rule triggers still missed on Claude Haiku (not part of that round):
+
 - Hang investigation is never delegated (0 of 10); unassigned CI runner 1 and Windows-only CI failure 0 of 10.
 
 ## 1. Working rules for implementers
