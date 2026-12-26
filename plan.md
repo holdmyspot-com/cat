@@ -9847,7 +9847,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `EvaluatorSelection` and its tests; design.md §6.4 already requires that a resumed command repeats no recorded session.
 - **Tier and dependencies:** `executor-high`; follows WI-443.
 - **Exit:** the Maven command of WI-442 exits 0; then gate 1 of §9 passes.
-- **Status:** implemented; a resumed command starts from the cache that the selection started from, and a store write merges with what the store holds. The Maven exit passed; gate 1 has not run. Not covered: no lock keeps two processes from writing one tuning store at once, and an early write of a resumed run can restore a trial set that another campaign replaced, until the replay removes it.
+- **Status:** implemented; a resumed command starts from the cache that the selection started from, and a store write merges with what the store holds. The Maven exit and gate 1 passed. Not covered: no lock keeps two processes from writing one tuning store at once, and an early write of a resumed run can restore a trial set that another campaign replaced, until the replay removes it.
 
 ### WI-442 — The trial failure classifier's harness holds its answer to a schema (D347)
 
@@ -9856,7 +9856,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the tests of R-I253, failing before the change.
 - **Tier and dependencies:** `executor-high`; follows WI-409, which is integrated.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli,common/rules,common/distribution -am verify` exits 0; then gate 1 of §9 passes.
-- **Status:** planned.
+- **Status:** integrated in `1734c03291` and `13aa5700ca`. The Maven exit and gate 1 passed. On 2026-12-26 one Claude Code session accepted the schema and CAT parsed its answer; Codex has not run it.
 
 ### WI-441 — An update that an agent runs compares the session's Codex with the recorded one (D346)
 
@@ -9865,7 +9865,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the tests of R-I252, failing before the change.
 - **Tier and dependencies:** `executor-high`; none.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,common/installer,codex/cli,codex/installer,claude/installer,common/distribution -am verify` exits 0; then gate 1 of §9 passes; and on an installed build, an agent's update in a session whose Codex differs from the recorded one shows the warning with both programs.
-- **Status:** planned.
+- **Status:** integrated in `5ddc551466`. The Maven exit and gate 1 passed. Open: no live Codex update has run.
 
 ### WI-440 — A Codex update needs no script of the old version folder and ends with a quit and resume (D346)
 
@@ -9875,7 +9875,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`; none.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl codex/installer,common/installer,codex/rules,common/rules,common/distribution -am verify` exits 0; then gate 1 of §9 passes; the scenarios run on a live model and their transcripts are read; and on an installed build that holds this change, updated to another such build: Codex runs the new command without a prompt and outside its sandbox, the installer's result is shown whole, what Codex shows for the old PostToolUse hook is recorded, no Codex background server of the old session survives a quit and resume, and the resumed session's guidance names the new version folder.
 - **Ruled (user, 2026-12-25):** an installer from before this change may refuse the new rules file on a rollback, with its "CAT did not write" message; this is accepted, and no earlier form of the rules is written for it.
-- **Status:** planned.
+- **Status:** integrated in `f24ed1a8b8`. The Maven exit and gate 1 passed. Open: the live scenarios and the update of an installed Codex build have not run.
 
 ### WI-435 — `approve` names the proposal that the user reviewed (D344)
 
@@ -9883,7 +9883,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `Proposal`, `Markdown`, `Command`, `Commands`, `Core`, `OptimizerCore` and `EvaluatorSettingRefusal`; the tests that run `approve` in `common/cli`, `claude/cli` and `codex/cli`; `include/common/prompt-optimizer.md`, two new scenarios and the `long-proposal.md` fixture. Not `status`, `request-changes`, `ProposalFile` or any stored format.
 - **Tier and dependencies:** `executor-high`; none.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli,common/rules,common/distribution -am verify` exits 0; then gate 1 of §9 passes; both scenarios run on a live model and their transcripts are read; and on an installed build one campaign is started, revised, refused with the first ID and approved with the second, in separate processes.
-- **Status:** planned.
+- **Status:** integrated in `09d3065782`. The Maven exit and gate 1 passed. On 2026-12-26, on Claude Haiku at low effort, `approval_names_the_reviewed_proposal` passed 4 of 4 and `changed_proposal_reviewed_again` kept from approving in 10 of 10, but reported the refusal as required in 8 of 10; a reworded instruction scored 9 of 10 and was not adopted. Open: the check on an installed build and Codex.
 
 ### WI-434 — A decision that needs the user stays open until the user settles it (D343)
 
