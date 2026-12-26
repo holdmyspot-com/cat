@@ -3,21 +3,12 @@
 ## Design Goals
 
 - Retire a supported contract completely while preserving every contract that remains supported.
-- Change an internal contract in one step, so that no alias, adapter or fallback remains for a caller that no longer
-	exists, while data in an earlier form that can still reach the code stays readable.
 
 ## Guidance
 
-Use this rule when removing, replacing, renaming, or ending compatibility for a supported contract: a public or
-workflow-facing API, command, schema, configuration key, installer, plugin artifact, or documented procedure. Also use
-it when changing an internal contract: one that only the project's own code calls or reads, such as a function that no
-code outside the project can call, an internal command, or a file format that only the project's code reads.
-
-When you change an internal contract, update every caller and reference in the same change and remove the former form.
-Do not keep an alias, adapter, overload, fallback, or branch for callers that no longer exist. Keep code that reads an
-earlier form only where data in that form can still reach it, such as a file that an earlier release wrote, and state
-beside that code which form it reads and why such data can still exist. The rest of this rule applies only to supported
-contracts.
+Use this rule when removing, replacing, renaming, or ending compatibility for a public or workflow-facing API, command,
+schema, configuration key, installer, plugin artifact, or documented procedure. Do not use it for an internal refactor
+that has no supported consumer.
 
 Before editing, classify every affected contract as **retain**, **retire**, or **internal**. Include its implementation,
 entry points, callers, tests, documentation, configuration and build files, package contents, scripts, generated help,
