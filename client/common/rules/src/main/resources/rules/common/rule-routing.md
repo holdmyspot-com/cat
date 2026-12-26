@@ -39,6 +39,8 @@ agents: ["main", "subagents"]
 	of rules from another source to the design rules before a candidate is opened, because an agent takes the first for
 	ordinary editing, and passes over the second inside the longer trigger for changes and briefs a reviewer without the
 	method.
+- Route code that must use a member hidden from it to the reflection rules before the agent chooses how to reach the
+	member, because an agent that regards it as ordinary editing reads no index that leads to them.
 
 ## Guidance
 
@@ -246,6 +248,11 @@ lazy load `../include/common/delegation/acceptance.md` before you open that repo
 Before you change another project's code that this project keeps a copy of, such as a vendored dependency, to fix or
 work around its behavior, or update a dependency or upstream base that a local patch changes, lazy load
 `../include/common/external-workarounds.md`.
+<!-- eager: conversation-state -->
+
+Before writing code, a test included, that has to use a member that its visibility keeps from that code, such as a
+private method under test, lazy load `../include/common/reflection.md`, and for Java code
+`../include/java/reflection.md` too, before you choose how to reach the member.
 <!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
