@@ -54,12 +54,12 @@ that work does not meet this condition.
 
 When a request asks you to start a command in the background, such as a server or a watch, lazy load
 `../include/common/background-commands.md` before you run any command or open any file of the project. Before you start
-a command in the background for any other reason or one that may take longer than the shell tool's default time limit,
-when the harness moves a running command into the background, before you hand back your result or send your final reply
-while a command you started through a shell tool may still be running, before stopping a background task, and when a
-notice says that a background command, a monitor or a subagent did not finish before the previous session ended, lazy
-load `../include/common/background-commands.md`. Also apply this route when a restart, crash or sleep interrupted such
-work without a notice.
+any other command in the background, before you start a command that may take longer than the shell tool's default time
+limit, when the harness moves a running command into the background, before you hand back your result or send your
+final reply while a command you started through a shell tool may still be running, before stopping a background task,
+and when a notice says that a background command, a monitor or a subagent did not finish before the previous session
+ended, lazy load `../include/common/background-commands.md`. Also apply this route when a restart, crash or sleep
+interrupted such work without a notice.
 <!-- eager: conversation-state -->
 
 When the user reports that you or another agent ignored or misapplied a rule or instruction, or asks why that happened,
@@ -328,10 +328,10 @@ whose condition holds. Writing text for the user is not a kind: its routes are a
 	`../include/common/rule-routing/values.md` before you run any command or open any file of the project for it. Read
 	them for a one-line change too, and also when you might end up asking a question instead of editing. They only name
 	rules: once you have seen the project's files, read every rule whose condition in them holds before you edit a file
-	or ask that question. A correction of only the wording of text, such as a typo in a comment, does not need them.
-- When creating, editing, moving or removing a file, or designing, recommending, reviewing or auditing one, even
-	without an edit, use every index that matches its path and purpose. For a proposed interface, component or
-	feature, use the interface index even before a file exists.
+	or ask that question.
+- When creating, editing, moving or removing a file, use every index that matches its path and purpose. When
+	designing, recommending, reviewing or auditing, even without an edit, use the file kinds below for the artifacts
+	involved. For a proposed interface, component or feature, use the interface index even before a file exists.
 	- a test or fixture: `../include/common/rule-routing/tests.md`, besides the indexes for source code when it is code;
 	- a build or CI file: `../include/common/rule-routing/builds.md`, besides the indexes for configuration;
 	- a prompt or rule file that CAT ships, code that supplies or removes prompt instructions or their prerequisites,

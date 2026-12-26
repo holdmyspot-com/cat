@@ -458,6 +458,32 @@ public final class RuleRoutingStructureTest
 	}
 
 	/**
+	 * Verifies that the entry for files applies design and review to the artifacts involved, so that they apply before
+	 * a file exists.
+	 *
+	 * @throws IOException        if the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void designAndReviewApplyBeforeAFileExists() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I136
+		RuleRoutingText text = RuleRoutingText.load();
+		String entry = null;
+		for (String candidate : text.entries)
+		{
+			if (candidate.contains("rule-routing/documentation.md"))
+				entry = candidate;
+		}
+		requireThat(entry, "filesEntry").isNotNull();
+		requireThat(entry, "filesEntry").
+			contains("When designing, recommending, reviewing or auditing, even without an edit, use the file kinds " +
+				"below for the artifacts involved.").
+			contains("For a proposed interface, component or feature, use the interface index even before a file " +
+				"exists.");
+	}
+
+	/**
 	 * Verifies that the clause about an upstream fix for a defect that a workaround marker names is its own condition
 	 * of the route, as in the failure index, wherever it appears.
 	 *
@@ -486,9 +512,9 @@ public final class RuleRoutingStructureTest
 	}
 
 	/**
-	 * Verifies that the rule on background commands is reached by a direct route that names both conditions of its
-	 * first sentence, a command that may outlast the shell tool's default time limit and a command that the harness
-	 * moves into the background.
+	 * Verifies that the rule on background commands is reached by a direct route that names each moment at which a
+	 * command starts to run unattended: any other command started in the background, a command that may outlast the
+	 * shell tool's default time limit, and a command that the harness moves into the background.
 	 *
 	 * @throws IOException        if the bundled rules cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -500,7 +526,9 @@ public final class RuleRoutingStructureTest
 		RuleRoutingText text = RuleRoutingText.load();
 		List<Route> routes = text.directRoutesTo("include/common/background-commands.md");
 		requireThat(routes.size(), "routes.size()").isEqualTo(1);
-		requireThat(routes.getFirst().text(), "route").contains("default time limit").
+		requireThat(routes.getFirst().text(), "route").
+			contains("Before you start any other command in the background,").
+			contains("before you start a command that may take longer than the shell tool's default time limit,").
 			contains("moves a running command into the background");
 	}
 
