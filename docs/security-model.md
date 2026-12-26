@@ -134,10 +134,11 @@ environment. An installation serves only its own harness: its installer refuses 
 A first install also refuses a release older than the data version in `migration-version` in the data directory, which
 records the newest data migration that has shaped CAT's data, because the older release cannot read that data.
 
-For Codex, when the recorded program still runs and the first `codex` on the installer's `PATH` is a different file, the
-result of the install or update warns you. The warning names both programs, says which one CAT uses and says how to have
-CAT record the one that `PATH` names. A link to the recorded program counts as the same file, and the other program is
-not run.
+For Codex, when the recorded program still runs, the result of the install or update warns you if CAT does not use your
+Codex. In an update that a Codex session runs, that is the Codex of the session; in an install that you run in a
+terminal, it is the first `codex` on `PATH`. The warning names both programs and says how to have CAT record another
+one. If CAT cannot identify the session's Codex, or cannot compare the two, the warning says so. A link to the recorded
+program counts as the same file, and neither program is run.
 
 ## Permission boundary
 
