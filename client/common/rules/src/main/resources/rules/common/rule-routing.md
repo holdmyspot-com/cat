@@ -37,6 +37,11 @@ agents: ["main", "subagents"]
 	work, because an agent that regards taking it in as a Git action reads no index that leads to the guidance.
 - Route the adoption of rules from another source to the design rules before a candidate is opened, because an agent
 	passes over it inside the longer trigger for changes and briefs a reviewer without the method.
+- Name source code as a kind that a request to change it already has, and give it the first class entry, because an
+	agent that starts by exploring the project goes from what it finds to an edit, or to a question, without naming the
+	kind of its next action.
+- Route the start of a background command to the rule for background commands, because an agent that has started one
+	does not open the rule when it hands back.
 
 ## Guidance
 
@@ -45,6 +50,16 @@ started, has finished work, or gives you its report, patch, commits or branch, a
 continue from that work, lazy load `../include/common/delegation/acceptance.md` as your next action, before you run any
 command or open any file, even one that only shows you the state of the project. A task that only reviews or researches
 that work does not meet this condition.
+<!-- eager: conversation-state -->
+
+When a request asks you to start a command in the background, such as a server or a watch, lazy load
+`../include/common/background-commands.md` before you run any command or open any file of the project. Before you start
+a command in the background for any other reason or one that may take longer than the shell tool's default time limit,
+when the harness moves a running command into the background, before you hand back your result or send your final reply
+while a command you started through a shell tool may still be running, before stopping a background task, and when a
+notice says that a background command, a monitor or a subagent did not finish before the previous session ended, lazy
+load `../include/common/background-commands.md`. Also apply this route when a restart, crash or sleep interrupted such
+work without a notice.
 <!-- eager: conversation-state -->
 
 When the user reports that you or another agent ignored or misapplied a rule or instruction, or asks why that happened,
@@ -247,14 +262,6 @@ before you hand back your result or send your final reply, lazy load
 `../include/common/temporary-resources/agent-cleanup.md`.
 <!-- eager: conversation-state -->
 
-Before you start a command that may take longer than the shell tool's default time limit, when the harness moves a
-running command into the background, before you hand back your result or send your final reply while a command you
-started through a shell tool may still be running, before stopping a background task, and when a notice says that a
-background command, a monitor or a subagent did not finish before the previous session ended, lazy load
-`../include/common/background-commands.md`. Also apply this route when a restart, crash or sleep interrupted such
-work without a notice.
-<!-- eager: conversation-state -->
-
 Before staging or committing files, or listing the untracked or modified files that a commit or release will include or
 leave out, in a report or a question to the user, lazy load `../include/common/sandbox-placeholders.md`.
 <!-- eager: reply -->
@@ -315,14 +322,16 @@ action's kind before each action; the first time a kind arises in this conversat
 one action can be several kinds, and an action that spans kinds reads the index of each. Apply every route of an index
 whose condition holds. Writing text for the user is not a kind: its routes are above.
 
-- When designing, recommending, reviewing or auditing, even without an edit, use the file kinds below for the
-	artifacts involved. For a proposed interface, component or feature, use the interface index even before a file
-	exists.
-- Writing, changing or running a test or its fixture, such as when asked to add a test for a method and run it: read
-	`../include/common/rule-routing/tests.md`, besides the indexes for the file kinds below when you write a file.
-- When creating, editing, moving or removing a file, use every index that matches its path and purpose.
-	- source code, a script or configuration, test code included: `../include/common/rule-routing/code.md`,
-		`../include/common/rule-routing/interfaces.md` and `../include/common/rule-routing/values.md`;
+- Source code, a script or configuration, test code included, that you are asked to write, change, fix or patch, or
+	that you create, edit, move, remove, design, review, audit or recommend a change to: read
+	`../include/common/rule-routing/code.md`, `../include/common/rule-routing/interfaces.md` and
+	`../include/common/rule-routing/values.md` before you run any command or open any file of the project for it. Read
+	them for a one-line change too, and also when you might end up asking a question instead of editing. They only name
+	rules: once you have seen the project's files, read every rule whose condition in them holds before you edit a file
+	or ask that question. A correction of only the wording of text, such as a typo in a comment, does not need them.
+- When creating, editing, moving or removing a file, or designing, recommending, reviewing or auditing one, even
+	without an edit, use every index that matches its path and purpose. For a proposed interface, component or
+	feature, use the interface index even before a file exists.
 	- a test or fixture: `../include/common/rule-routing/tests.md`, besides the indexes for source code when it is code;
 	- a build or CI file: `../include/common/rule-routing/builds.md`, besides the indexes for configuration;
 	- a prompt or rule file that CAT ships, code that supplies or removes prompt instructions or their prerequisites,
@@ -330,6 +339,8 @@ whose condition holds. Writing text for the user is not a kind: its routes are a
 		`../include/common/rule-routing/prompts.md`;
 	- a document, a source or documentation comment, command help text or release notes, a plan or design document
 		included: `../include/common/rule-routing/documentation.md`.
+- Writing, changing or running a test or its fixture, such as when asked to add a test for a method and run it: read
+	`../include/common/rule-routing/tests.md`, besides the indexes for the other file kinds when you write a file.
 - Running a build, a test or test suite, a CI or hosted workflow run, a publishing run or a probe: read
 	`../include/common/rule-routing/builds.md`.
 - Delegating or continuing work: moving work to another agent, session or later time, such as delegating to or
