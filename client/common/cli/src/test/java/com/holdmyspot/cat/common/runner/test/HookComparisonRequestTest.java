@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.runner.HookComparisonResult;
+import com.holdmyspot.cat.common.runner.HookRead;
 import com.holdmyspot.cat.common.runner.HookComparisonLaunch;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
 import com.holdmyspot.cat.common.runner.RequestArchive;
@@ -15,6 +16,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -42,6 +44,33 @@ public final class HookComparisonRequestTest
 	{
 		HookComparisonResult result = new HookComparisonResult(new HookReport(1, List.of(), List.of("startup hook")),
 			List.of(), List.of());
+
+		HookComparisonResult parsed = HookComparisonResult.parse(result.document(JSON));
+
+		requireThat(parsed, "parsed").isEqualTo(result);
+	}
+
+	/**
+	 * Confirms that the runner's result document carries every slow read to the caller, with each time that the read
+	 * has and without the ones that never came.
+	 *
+	 * @throws IOException if the document cannot be parsed
+	 */
+	@Test
+	public void resultKeepsSlowReads() throws IOException
+	{
+		HookRead closed = new HookRead(Optional.of(Duration.ofMillis(3)), Duration.ofMillis(40),
+			Optional.of(Duration.ofMillis(3_000)), Optional.empty(), Duration.ofMillis(3_100), HookRead.EndedBy.CLOSED,
+			Optional.empty(), Optional.empty());
+		HookRead abandoned = new HookRead(Optional.empty(), Duration.ofMillis(40), Optional.empty(),
+			Optional.of(Duration.ofMillis(5_000)), Duration.ofMillis(35_000), HookRead.EndedBy.ABANDONED,
+			Optional.of(HookRead.WaitingFor.PIPE), Optional.of("D"));
+		HookReport report = new HookReport(1, List.of(), List.of("startup hook"), List.of(
+			new HookReport.SlowRead("startup hook", false, HookReport.RunKind.SESSION, HookReport.StreamKind.OUTPUT,
+				Duration.ofSeconds(5), closed),
+			new HookReport.SlowRead("startup hook", false, HookReport.RunKind.TRIAL, HookReport.StreamKind.ERROR,
+				Duration.ofSeconds(5), abandoned)));
+		HookComparisonResult result = new HookComparisonResult(report, List.of(), List.of());
 
 		HookComparisonResult parsed = HookComparisonResult.parse(result.document(JSON));
 

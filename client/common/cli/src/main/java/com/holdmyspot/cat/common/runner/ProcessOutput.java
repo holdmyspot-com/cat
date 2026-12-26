@@ -2,14 +2,20 @@ package com.holdmyspot.cat.common.runner;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
@@ -26,9 +32,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * The stream ends, and closes the pipe, once one of these holds:
  * <ul>
  * <li>the process has exited and everything that was in the pipe at that time has been read, unless the stream was
- * created by {@link #outlastingExit(Process, InputStream)};</li>
+ * created by {@link #outlastingExit(Process, InputStream, LongSupplier)};</li>
  * <li>the pipe has ended, if the stream was created by {@link #endingWithPipe(Process, InputStream)} or
- * {@link #outlastingExit(Process, InputStream)};</li>
+ * {@link #outlastingExit(Process, InputStream, LongSupplier)};</li>
  * <li>{@link #endAfterAvailable()} was called and everything that was in the pipe at that time has been read;</li>
  * <li>{@link #close()} was called, which discards what was not read yet.</li>
  * </ul>
@@ -36,9 +42,13 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * the process exits.
  * <p>
  * If the stream has to end because of an exit or {@link #endAfterAvailable()}, but its thread is still waiting for the
- * pipe or in a call on it after about half a second, the stream ends without that thread. The thread then stays until
- * the wait or the call returns, and a process that holds the pipe can write to it until then.
+ * pipe or in a call on it after about half a second, the stream ends without that thread. A stream that
+ * {@link #outlastingExit(Process, InputStream, LongSupplier)} created ends that way only once 30 seconds have also
+ * passed since {@link #endAfterAvailable()} or {@link #endAtExit()} was first called. The thread then stays until the
+ * wait or the call returns, and a process that holds the pipe can write to it until then.
  * {@link #leftOutputUnread()} tells whether output may be missing from a stream that ended that way.
+ * <p>
+ * The stream also notes when each step of its read happened, which {@link #readTimes(long, long)} returns.
  */
 public final class ProcessOutput extends InputStream
 {
@@ -58,14 +68,23 @@ public final class ProcessOutput extends InputStream
 	private static final int LOOKS_BEFORE_GIVING_UP = 25;
 	/**
 	 * The longest that {@link #close()} waits for the pipe to close, and that
-	 * {@link #outlastingExit(Process, InputStream)} waits to hold it, both of which wait for the JDK's drain.
+	 * {@link #outlastingExit(Process, InputStream, LongSupplier)} waits to hold it, both of which wait for the JDK's
+	 * drain.
 	 */
 	private static final Duration PIPE_LOCK_WAIT = Duration.ofSeconds(1);
+	/**
+	 * How long after it was asked to end a stream that outlasts the exit waits for its thread.
+	 */
+	private static final Duration WAIT_AFTER_END_ASKED = Duration.ofSeconds(30);
 	private static final int BUFFER_BYTES = 8192;
 
 	private final Process process;
 	private final InputStream pipe;
 	private final End end;
+	/**
+	 * The monotonic clock, in nanoseconds.
+	 */
+	private final LongSupplier nanoTime;
 	private final Lock lock = new ReentrantLock();
 	/**
 	 * Signalled when bytes arrive or are taken, and when the stream is asked to end.
@@ -106,6 +125,15 @@ public final class ProcessOutput extends InputStream
 	 */
 	private boolean leftUnread;
 	private IOException failure;
+	// When the steps of the read happened, as "nanoTime" counts it
+	private OptionalLong heldAt = OptionalLong.empty();
+	private OptionalLong lastOutputAt = OptionalLong.empty();
+	private OptionalLong endAskedAt = OptionalLong.empty();
+	private Optional<ReadEnd> readEnd = Optional.empty();
+	/**
+	 * The file in which the kernel states the state of the pipe's thread, if the system has one.
+	 */
+	private Optional<Path> readerStatus = Optional.empty();
 
 	/**
 	 * Creates a stream that ends once the process has exited.
@@ -116,24 +144,27 @@ public final class ProcessOutput extends InputStream
 	 */
 	public ProcessOutput(Process process, InputStream stream)
 	{
-		this(process, stream, End.AT_EXIT);
+		this(process, stream, End.AT_EXIT, System::nanoTime);
 	}
 
 	/**
 	 * Creates a stream.
 	 *
-	 * @param process the process that writes the output
-	 * @param stream  the process's output or standard error
-	 * @param end     when the stream ends by itself
+	 * @param process  the process that writes the output
+	 * @param stream   the process's output or standard error
+	 * @param end      when the stream ends by itself
+	 * @param nanoTime the monotonic clock, in nanoseconds
 	 * @throws NullPointerException if any argument is null
 	 */
-	private ProcessOutput(Process process, InputStream stream, End end)
+	private ProcessOutput(Process process, InputStream stream, End end, LongSupplier nanoTime)
 	{
 		requireThat(process, "process").isNotNull();
 		requireThat(stream, "stream").isNotNull();
+		requireThat(nanoTime, "nanoTime").isNotNull();
 		this.process = process;
 		this.pipe = stream;
 		this.end = end;
+		this.nanoTime = nanoTime;
 		this.endsAtExit = end != End.WITH_PIPE_AFTER_EXIT;
 	}
 
@@ -151,7 +182,7 @@ public final class ProcessOutput extends InputStream
 	 */
 	public static ProcessOutput endingWithPipe(Process process, InputStream stream)
 	{
-		return new ProcessOutput(process, stream, End.AT_EXIT_OR_WITH_PIPE);
+		return new ProcessOutput(process, stream, End.AT_EXIT_OR_WITH_PIPE, System::nanoTime);
 	}
 
 	/**
@@ -162,14 +193,15 @@ public final class ProcessOutput extends InputStream
 	 * Call this right after starting the process. The stream holds the pipe once this returns, and what is written after
 	 * the exit of a process that exited before that is lost.
 	 *
-	 * @param process the process that writes the output
-	 * @param stream  the process's output or standard error, which this stream closes
+	 * @param process  the process that writes the output
+	 * @param stream   the process's output or standard error, which this stream closes
+	 * @param nanoTime the monotonic clock, in nanoseconds, that times the read and its end
 	 * @return the stream
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static ProcessOutput outlastingExit(Process process, InputStream stream)
+	public static ProcessOutput outlastingExit(Process process, InputStream stream, LongSupplier nanoTime)
 	{
-		ProcessOutput output = new ProcessOutput(process, stream, End.WITH_PIPE_AFTER_EXIT);
+		ProcessOutput output = new ProcessOutput(process, stream, End.WITH_PIPE_AFTER_EXIT, nanoTime);
 		output.holdPipe();
 		return output;
 	}
@@ -246,7 +278,7 @@ public final class ProcessOutput extends InputStream
 					++stuckLooks;
 				else
 					stuckLooks = 0;
-				if (stuckLooks == LOOKS_BEFORE_GIVING_UP)
+				if (stuckLooks >= LOOKS_BEFORE_GIVING_UP && isGivingUpDue())
 				{
 					// Closing the pipe does not end the call, but keeps the JDK from draining the pipe once it returns
 					ended = true;
@@ -254,6 +286,7 @@ public final class ProcessOutput extends InputStream
 					// A read of an empty pipe returns as soon as output arrives, so a thread that is still in one has
 					// nothing to deliver. A thread that is held up anywhere else may not have got at the output yet.
 					leftUnread = !awaitingOutput;
+					recordAbandonment();
 					closePipe(new AtomicReference<>());
 					return -1;
 				}
@@ -322,6 +355,32 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
+	 * Returns the times of the read of a stream that {@link #outlastingExit(Process, InputStream, LongSupplier)}
+	 * created and that has ended.
+	 *
+	 * @param startedAt when the process started, as the stream's time source counts it
+	 * @param exitedAt  when the caller saw the process end, as the stream's time source counts it
+	 * @return the times, each counted from {@code startedAt}
+	 * @throws IllegalStateException    if the stream has not ended, or ended because it was closed or could not be read
+	 * @throws IllegalArgumentException if a step of the read or the process's end lies before {@code startedAt}
+	 */
+	public HookRead readTimes(long startedAt, long exitedAt)
+	{
+		lock.lock();
+		try
+		{
+			ReadEnd last = readEnd.orElseThrow(() -> new IllegalStateException("The read has not ended"));
+			return new HookRead(since(startedAt, heldAt), Duration.ofNanos(exitedAt - startedAt),
+				since(startedAt, lastOutputAt), since(startedAt, endAskedAt), Duration.ofNanos(last.at() - startedAt),
+				last.endedBy(), last.waitingFor(), last.readerState());
+		}
+		finally
+		{
+			lock.unlock();
+		}
+	}
+
+	/**
 	 * Ends the stream once what the pipe holds now has been read, without waiting for the process to exit or for the
 	 * pipe to end. A caller that could not stop the process, or that waited long enough, uses this to take in what was
 	 * written. Any thread may call this while another reads.
@@ -332,6 +391,7 @@ public final class ProcessOutput extends InputStream
 		try
 		{
 			ending = true;
+			recordEndRequest();
 			changed.signalAll();
 		}
 		finally
@@ -341,9 +401,9 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
-	 * Makes a stream that {@link #outlastingExit(Process, InputStream)} created end once the process has exited, as a
-	 * stream that the constructor created does. A caller that is about to stop the process uses this. Any thread may
-	 * call this while another reads.
+	 * Makes a stream that {@link #outlastingExit(Process, InputStream, LongSupplier)} created end once the process has
+	 * exited, as a stream that the constructor created does. A caller that is about to stop the process uses this. Any
+	 * thread may call this while another reads.
 	 */
 	public void endAtExit()
 	{
@@ -351,6 +411,7 @@ public final class ProcessOutput extends InputStream
 		try
 		{
 			endsAtExit = true;
+			recordEndRequest();
 		}
 		finally
 		{
@@ -395,6 +456,20 @@ public final class ProcessOutput extends InputStream
 		IOException thrown = closeFailure.get();
 		if (thrown != null)
 			throw thrown;
+	}
+
+	/**
+	 * Returns how long after a process's start a step happened.
+	 *
+	 * @param startedAt when the process started
+	 * @param at        when the step happened, or empty if it did not
+	 * @return the time since the start, or empty if the step did not happen
+	 */
+	private static Optional<Duration> since(long startedAt, OptionalLong at)
+	{
+		if (at.isEmpty())
+			return Optional.empty();
+		return Optional.of(Duration.ofNanos(at.getAsLong() - startedAt));
 	}
 
 	/**
@@ -447,6 +522,68 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
+	 * Indicates whether a stream whose thread stays in one call may end without that thread. The stream has to end, and
+	 * the caller holds {@link #lock}.
+	 *
+	 * @return {@code true} if it may
+	 */
+	private boolean isGivingUpDue()
+	{
+		// A stream that outlasts the exit has to end only once it was asked to
+		return end != End.WITH_PIPE_AFTER_EXIT ||
+			nanoTime.getAsLong() - endAskedAt.orElseThrow() >= WAIT_AFTER_END_ASKED.toNanos();
+	}
+
+	/**
+	 * Notes when the stream was first asked to end, unless its read ended before. The caller holds {@link #lock}.
+	 */
+	private void recordEndRequest()
+	{
+		if (readEnd.isEmpty() && endAskedAt.isEmpty())
+			endAskedAt = OptionalLong.of(nanoTime.getAsLong());
+	}
+
+	/**
+	 * Notes that the stream ends without its thread, and what the thread was waiting for. The caller holds
+	 * {@link #lock}.
+	 */
+	private void recordAbandonment()
+	{
+		HookRead.WaitingFor waitingFor;
+		if (end == End.WITH_PIPE_AFTER_EXIT && heldAt.isEmpty())
+			waitingFor = HookRead.WaitingFor.PIPE;
+		else if (awaitingOutput)
+			waitingFor = HookRead.WaitingFor.OUTPUT;
+		else
+			waitingFor = HookRead.WaitingFor.CALL;
+		readEnd = Optional.of(new ReadEnd(nanoTime.getAsLong(), HookRead.EndedBy.ABANDONED, Optional.of(waitingFor),
+			readerStatus.flatMap(ProcessOutput::stateIn)));
+	}
+
+	/**
+	 * Returns the letter that the kernel gives for the state of a thread.
+	 *
+	 * @param status the file that states it
+	 * @return the letter, or empty if it cannot be read, as after the thread ended
+	 */
+	private static Optional<String> stateIn(Path status)
+	{
+		try
+		{
+			// The line is "<id> (<name>) <state> ...", and the name may hold parentheses
+			String line = Files.readString(status, StandardCharsets.ISO_8859_1);
+			int state = line.lastIndexOf(')') + 2;
+			if (state < 2 || state >= line.length())
+				return Optional.empty();
+			return Optional.of(line.substring(state, state + 1));
+		}
+		catch (IOException _)
+		{
+			return Optional.empty();
+		}
+	}
+
+	/**
 	 * Starts the pipe's thread if the stream has none. The caller holds {@link #lock}.
 	 */
 	private void start()
@@ -477,9 +614,11 @@ public final class ProcessOutput extends InputStream
 				// The JDK drains and closes the pipe at the process's exit once it gets the stream's monitor. Holding the
 				// monitor keeps the pipe open for what is written after the exit. A drain that already started holds the
 				// monitor, so the wait for it counts as a use of the pipe, which lets a caller give up on this thread.
+				identifyReader();
 				startUsingPipe();
 				synchronized (pipe)
 				{
+					recordHold();
 					holdsPipe.countDown();
 					transfer();
 				}
@@ -495,6 +634,68 @@ public final class ProcessOutput extends InputStream
 		finally
 		{
 			publishEnd(thrown);
+		}
+	}
+
+	/**
+	 * Notes where the kernel states the state of the calling thread, which is the pipe's thread.
+	 */
+	private void identifyReader()
+	{
+		Optional<Path> status;
+		try
+		{
+			// Linux links this name to the calling thread's folder; other systems have no such link
+			Path thread = Files.readSymbolicLink(Path.of("/proc/thread-self"));
+			status = Optional.of(Path.of("/proc").resolve(thread).resolve("stat"));
+		}
+		catch (IOException _)
+		{
+			status = Optional.empty();
+		}
+		lock.lock();
+		try
+		{
+			readerStatus = status;
+		}
+		finally
+		{
+			lock.unlock();
+		}
+	}
+
+	/**
+	 * Notes when the pipe's thread took hold of the pipe.
+	 */
+	private void recordHold()
+	{
+		lock.lock();
+		try
+		{
+			heldAt = OptionalLong.of(nanoTime.getAsLong());
+		}
+		finally
+		{
+			lock.unlock();
+		}
+	}
+
+	/**
+	 * Notes that the pipe's thread read the last of the output, unless the stream ended or was closed before.
+	 *
+	 * @param endedBy how the read ended
+	 */
+	private void recordEnd(HookRead.EndedBy endedBy)
+	{
+		lock.lock();
+		try
+		{
+			if (!closed && !ended)
+				readEnd = Optional.of(new ReadEnd(nanoTime.getAsLong(), endedBy, Optional.empty(), Optional.empty()));
+		}
+		finally
+		{
+			lock.unlock();
 		}
 	}
 
@@ -563,6 +764,10 @@ public final class ProcessOutput extends InputStream
 			}
 			if (count == -1)
 			{
+				if (remaining < 0)
+					recordEnd(HookRead.EndedBy.CLOSED);
+				else
+					recordEnd(HookRead.EndedBy.DRAINED);
 				// Closed before the caller learns of the end, so that the pipe is closed by then
 				pipe.close();
 				return;
@@ -642,7 +847,10 @@ public final class ProcessOutput extends InputStream
 			position = 0;
 			limit = count;
 			if (count > 0)
+			{
+				lastOutputAt = OptionalLong.of(nanoTime.getAsLong());
 				changed.signalAll();
+			}
 		}
 		finally
 		{
@@ -696,6 +904,19 @@ public final class ProcessOutput extends InputStream
 		{
 			lock.unlock();
 		}
+	}
+
+	/**
+	 * How and when a read ended.
+	 *
+	 * @param at          when, as the stream's time source counts it
+	 * @param endedBy     how the read ended
+	 * @param waitingFor  what the pipe's thread was waiting for, only for a read that was given up
+	 * @param readerState the state of the pipe's thread, only for a read that was given up
+	 */
+	private record ReadEnd(long at, HookRead.EndedBy endedBy, Optional<HookRead.WaitingFor> waitingFor,
+		Optional<String> readerState)
+	{
 	}
 
 	/**

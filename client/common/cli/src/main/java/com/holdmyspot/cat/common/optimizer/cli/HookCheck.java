@@ -38,6 +38,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 
 /**
  * Runs the hooks that run before the model acts, at session start or prompt submission, without a model: once in a
@@ -73,12 +74,13 @@ public final class HookCheck
 	 * @param forkSource  a staged source that holds every file of the fork
 	 * @param plugins     the staged plugin inputs for the trial
 	 * @param scratch     a directory that receives the copies and the hooks' output, and is deleted afterwards
+	 * @param nanoTime    the monotonic clock, in nanoseconds, that times the reads of the hooks' output
 	 * @return the hooks that succeed in the user's sessions and fail in trials, each as a sentence, and the report
 	 * @throws IOException          if a copy cannot be made, a hook cannot be started or its output cannot be read
 	 * @throws InterruptedException if the thread is interrupted while it waits for a hook
 	 */
 	static Result run(HookPairResolver hooks, Launcher launcher, Path trialSource, Path forkSource,
-		List<TrialPluginInput> plugins, Path scratch) throws IOException, InterruptedException
+		List<TrialPluginInput> plugins, Path scratch, LongSupplier nanoTime) throws IOException, InterruptedException
 	{
 		requireThat(hooks, "hooks").isNotNull();
 		requireThat(launcher, "launcher").isNotNull();
@@ -87,7 +89,7 @@ public final class HookCheck
 			Path trialHome = Files.createDirectories(request.trial().resolveSibling("home"));
 			HookInspection inspection = hooks.read(request.production(), request.trial(), trialHome, request.plugins());
 			return comparePrepared(inspection, launcher, request.production(), request.trial(), trialHome,
-				request.workspace());
+				request.workspace(), nanoTime);
 		});
 	}
 
@@ -150,23 +152,24 @@ public final class HookCheck
 	 * Runs hooks already paired by the harness against two prepared workspace copies.
 	 *
 	 * @param inspection the paired invocations and any unapproved hooks observed by the harness
-	 * @param launcher starts each invocation within the owner's tool policy
+	 * @param launcher   starts each invocation within the owner's tool policy
 	 * @param production the prepared production workspace
-	 * @param trial the prepared trial workspace
-	 * @param trialHome the fresh trial home
-	 * @param directory the comparison directory holding the workspaces and home
+	 * @param trial      the prepared trial workspace
+	 * @param trialHome  the fresh trial home
+	 * @param directory  the comparison directory holding the workspaces and home
+	 * @param nanoTime   the monotonic clock, in nanoseconds, that times the reads of the hooks' output
 	 * @return the comparison observations
-	 * @throws IOException if a hook cannot be started or its output cannot be read
+	 * @throws IOException          if a hook cannot be started or its output cannot be read
 	 * @throws InterruptedException if the comparison is interrupted
 	 */
 	public static Result comparePrepared(HookInspection inspection, Launcher launcher, Path production, Path trial,
-		Path trialHome, Path directory) throws IOException, InterruptedException
+		Path trialHome, Path directory, LongSupplier nanoTime) throws IOException, InterruptedException
 	{
 		List<HookComparison.Run> runs = new ArrayList<>();
 		for (HookPair pair : inspection.pairs())
 		{
-			Outcome session = execute(launcher, pair.production(), production, directory, Optional.empty());
-			Outcome isolated = execute(launcher, pair.trial(), trial, directory, Optional.of(trialHome));
+			Outcome session = execute(launcher, pair.production(), production, directory, Optional.empty(), nanoTime);
+			Outcome isolated = execute(launcher, pair.trial(), trial, directory, Optional.of(trialHome), nanoTime);
 			runs.add(new HookComparison.Run(pair.production().name(), session, isolated));
 		}
 		HookComparison.Verdict verdict = HookComparison.compare(runs);
@@ -200,19 +203,21 @@ public final class HookCheck
 	/**
 	 * Runs one hook as the harness runs it. What a process that the hook started prints after the hook exited counts
 	 * too, as long as it arrives within the hook's time limit. The outcome records whether all of the output was read,
-	 * which it may not be while a process outside the hook's process tree keeps writing to it.
+	 * which it may not be while a process outside the hook's process tree keeps writing to it. The outcome also records
+	 * when each step of the two reads happened since the hook started.
 	 *
 	 * @param launcher  starts the confined hook
 	 * @param hook      the hook
 	 * @param project   the directory that the hook runs in
 	 * @param directory the comparison directory
 	 * @param trialHome the isolated trial home, or empty for a production comparison
+	 * @param nanoTime  the monotonic clock that times the reads of the output
 	 * @return how the hook ended
 	 * @throws IOException          if the hook cannot be started or its output cannot be read
 	 * @throws InterruptedException if the thread is interrupted while it waits for the hook
 	 */
 	private static Outcome execute(Launcher launcher, HookInvocation hook, Path project, Path directory,
-		Optional<Path> trialHome)
+		Optional<Path> trialHome, LongSupplier nanoTime)
 		throws IOException, InterruptedException
 	{
 		ProcessBuilder builder = new ProcessBuilder(hook.command()).directory(project.toFile());
@@ -227,9 +232,10 @@ public final class HookCheck
 		// The copies lie inside the user's repository, which the hook must not find in place of the project's
 		HarnessEnvironment.preventGitDiscoveryAbove(environment, project.getParent());
 		Process process = launcher.start(builder, directory, trialHome);
+		long started = nanoTime.getAsLong();
 		try (Closeable _ = () -> close(process);
-			ProcessOutput standardOutput = ProcessOutput.outlastingExit(process, process.getInputStream());
-			ProcessOutput standardError = ProcessOutput.outlastingExit(process, process.getErrorStream()))
+			ProcessOutput standardOutput = ProcessOutput.outlastingExit(process, process.getInputStream(), nanoTime);
+			ProcessOutput standardError = ProcessOutput.outlastingExit(process, process.getErrorStream(), nanoTime))
 		{
 			long end = System.nanoTime() + hook.timeout().toNanos();
 			FutureTask<String> output = new FutureTask<>(() -> BoundedInput.readUtf8(standardOutput, hook.name(),
@@ -242,18 +248,25 @@ public final class HookCheck
 			try
 			{
 				Optional<Integer> exitStatus = Optional.empty();
+				long exited;
 				if (process.waitFor(hook.timeout().toMillis(), TimeUnit.MILLISECONDS))
+				{
+					exited = nanoTime.getAsLong();
 					exitStatus = Optional.of(process.exitValue());
+				}
 				else
 				{
 					// What a hook that ran out of time printed ends with the hook, not with a process that it left behind
 					standardOutput.endAtExit();
 					standardError.endAtExit();
 					HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
+					exited = nanoTime.getAsLong();
 				}
-				String printed = resultBy(end, output, standardOutput);
+				endReadsBy(end, output, standardOutput, error, standardError);
+				String printed = output.get();
 				boolean outputRead = !standardOutput.leftOutputUnread();
-				return new Outcome(exitStatus, printed, resultBy(end, error, standardError), hook.timeout(), outputRead);
+				return new Outcome(exitStatus, printed, error.get(), hook.timeout(), outputRead,
+					standardOutput.readTimes(started, exited), standardError.readTimes(started, exited));
 			}
 			catch (ExecutionException e)
 			{
@@ -310,26 +323,29 @@ public final class HookCheck
 	}
 
 	/**
-	 * Returns what a read of a hook's output delivered, ending the read with what has arrived once a time passes.
+	 * Waits for the reads of a hook's output until a time passes, and then asks both streams to end with what has
+	 * arrived. They are asked at the same moment, so that the time that each may still take runs once for the hook.
 	 *
-	 * @param end    the time, as {@link System#nanoTime()} counts it
-	 * @param read   the read
-	 * @param stream the stream that the read takes from
-	 * @return the output
-	 * @throws ExecutionException   if the read fails
+	 * @param end            the time, as {@link System#nanoTime()} counts it
+	 * @param output         the read of the standard output
+	 * @param standardOutput the stream that {@code output} takes from
+	 * @param error          the read of the standard error
+	 * @param standardError  the stream that {@code error} takes from
+	 * @throws ExecutionException   if a read fails
 	 * @throws InterruptedException if the thread is interrupted while it waits
 	 */
-	private static String resultBy(long end, FutureTask<String> read, ProcessOutput stream)
-		throws ExecutionException, InterruptedException
+	private static void endReadsBy(long end, FutureTask<String> output, ProcessOutput standardOutput,
+		FutureTask<String> error, ProcessOutput standardError) throws ExecutionException, InterruptedException
 	{
 		try
 		{
-			return read.get(end - System.nanoTime(), TimeUnit.NANOSECONDS);
+			output.get(end - System.nanoTime(), TimeUnit.NANOSECONDS);
+			error.get(end - System.nanoTime(), TimeUnit.NANOSECONDS);
 		}
 		catch (TimeoutException _)
 		{
-			stream.endAfterAvailable();
-			return read.get();
+			standardOutput.endAfterAvailable();
+			standardError.endAfterAvailable();
 		}
 	}
 

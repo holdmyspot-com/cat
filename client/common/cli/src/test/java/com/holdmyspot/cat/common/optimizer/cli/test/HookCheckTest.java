@@ -8,8 +8,11 @@ import com.holdmyspot.cat.common.optimizer.cli.HookCheck;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookPair;
+import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
+import com.holdmyspot.cat.common.runner.HookRead;
 import com.holdmyspot.cat.common.runner.fakes.test.EscapedWriter;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeNanoTime;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -64,7 +67,7 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory);
+				}, project, project, directory.resolve("home"), directory, System::nanoTime);
 
 			requireThat(result.failures().toString(), "failures").contains("cannot find the hook's configuration");
 		}
@@ -93,7 +96,7 @@ public final class HookCheckTest
 			HookInspection inspection = new HookInspection(List.of(new HookPair(quick, hanging)), Optional.empty());
 
 			HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project, project,
-				directory.resolve("home"), directory);
+				directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)));
 
 			requireThat(EscapedWriter.foundPipeClosed(writer), "pipeClosed").isTrue();
 		}
@@ -134,7 +137,7 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory));
+				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1))));
 			try
 			{
 				Thread.ofVirtual().start(comparison);
@@ -221,7 +224,7 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory));
+				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1))));
 			try
 			{
 				Thread.ofVirtual().start(comparison);
@@ -234,6 +237,183 @@ public final class HookCheckTest
 			{
 				session.releasePipes();
 				trial.releasePipes();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a read of output that a process holds for more than 1 second after the hook exits, and then closes,
+	 * is recorded with the hook, the run, the stream and the read's times, and that quick reads are not recorded.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	public void recordsSlowReadOfHeldOutput() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli session = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli trial = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			FakeNanoTime time = new FakeNanoTime(Duration.ZERO);
+			session.emit("done");
+			session.exit();
+			trial.holdPipesAfterExit();
+			trial.emit("done");
+			trial.closeError();
+			trial.exit();
+			trial.whenExitStatusRead(() -> closeOutputLater(trial, time, Duration.ofMillis(1_500)));
+			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
+				Duration.ofSeconds(5));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
+
+			HookCheck.Result result = HookCheck.comparePrepared(inspection, (_, _, trialHome) ->
+			{
+				if (trialHome.isPresent())
+					return trial;
+				return session;
+			}, project, project, directory.resolve("home"), directory, time);
+
+			requireThat(result.report().differences(), "differences").isEmpty();
+			requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(new HookReport.SlowRead("The hook",
+				true, HookReport.RunKind.TRIAL, HookReport.StreamKind.OUTPUT, Duration.ofSeconds(5),
+				new HookRead(Optional.of(Duration.ZERO), Duration.ZERO, Optional.of(Duration.ZERO), Optional.empty(),
+					Duration.ofMillis(1_500), HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty()))));
+		}
+	}
+
+	/**
+	 * Closes the output of an exited child once its error output was read and its standard output is being waited for,
+	 * after moving the time on.
+	 *
+	 * @param child the child
+	 * @param time  the clock
+	 * @param delay how far the time moves before the output closes
+	 */
+	private static void closeOutputLater(FakeHarnessCli child, FakeNanoTime time, Duration delay)
+	{
+		try
+		{
+			requireThat(child.awaitErrorClosed(Duration.ofSeconds(5)), "errorClosed").isTrue();
+			requireThat(child.awaitPendingRead(Duration.ofSeconds(5)), "readPending").isTrue();
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+		}
+		time.advance(delay);
+		child.closeOutput();
+	}
+
+	/**
+	 * Verifies that CAT asks both outputs of a run to end at the same moment, so that a run whose two outputs are stuck
+	 * ends once 30 seconds have passed, not 60.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the wait for the comparison is interrupted
+	 * @throws ExecutionException   if the comparison fails
+	 */
+	@Test(timeOut = 10_000)
+	public void asksBothStreamsToEndTogether() throws IOException, InterruptedException, ExecutionException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli session = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli trial = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			FakeNanoTime time = new FakeNanoTime(Duration.ZERO);
+			session.exit();
+			trial.holdPipesAfterExit();
+			trial.exit();
+			trial.whenExitStatusRead(() -> awaitPendingReads(trial));
+			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
+				Duration.ofMillis(100));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
+			FutureTask<HookCheck.Result> comparison = new FutureTask<>(() -> HookCheck.comparePrepared(inspection,
+				(_, _, trialHome) ->
+				{
+					if (trialHome.isPresent())
+						return trial;
+					return session;
+				}, project, project, directory.resolve("home"), directory, time));
+			try
+			{
+				Thread.ofVirtual().start(comparison);
+
+				List<HookRead> reads = runToEnd(comparison, time).report().slowReads().stream().
+					filter(read -> read.run() == HookReport.RunKind.TRIAL).
+					map(HookReport.SlowRead::read).toList();
+
+				requireThat(reads.size(), "reads.size()").isEqualTo(2);
+				Duration firstAsked = reads.get(0).endAsked().orElseThrow();
+				Duration secondAsked = reads.get(1).endAsked().orElseThrow();
+				requireThat(firstAsked.minus(secondAsked).abs(), "betweenRequests").isLessThan(Duration.ofSeconds(30));
+				for (HookRead read : reads)
+				{
+					requireThat(read.end().minus(read.endAsked().orElseThrow()), "waited").
+						isGreaterThanOrEqualTo(Duration.ofSeconds(30));
+					requireThat(read.end().minus(firstAsked), "runWaited").isLessThan(Duration.ofSeconds(60));
+				}
+			}
+			finally
+			{
+				trial.releasePipes();
+			}
+		}
+	}
+
+	/**
+	 * Waits until the reads of both of a child's outputs wait for the child to write, so that a time limit that passes
+	 * afterwards finds them stuck.
+	 *
+	 * @param child the child
+	 */
+	private static void awaitPendingReads(FakeHarnessCli child)
+	{
+		try
+		{
+			requireThat(child.awaitPendingRead(Duration.ofSeconds(5)), "outputReadPending").isTrue();
+			requireThat(child.awaitPendingErrorRead(Duration.ofSeconds(5)), "errorReadPending").isTrue();
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+		}
+	}
+
+	/**
+	 * Lets a comparison run to its end while its clock moves 1 second each 20 milliseconds.
+	 *
+	 * @param comparison the running comparison
+	 * @param time       the comparison's clock
+	 * @return the comparison's result
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException   if the comparison fails
+	 */
+	private static HookCheck.Result runToEnd(FutureTask<HookCheck.Result> comparison, FakeNanoTime time)
+		throws InterruptedException, ExecutionException
+	{
+		while (true)
+		{
+			time.advance(Duration.ofSeconds(1));
+			try
+			{
+				return comparison.get(20, TimeUnit.MILLISECONDS);
+			}
+			catch (TimeoutException _)
+			{
+				// Still running
 			}
 		}
 	}
@@ -261,7 +441,7 @@ public final class HookCheckTest
 			HookInspection inspection = new HookInspection(List.of(new HookPair(silent, late)), Optional.empty());
 
 			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project,
-				project, directory.resolve("home"), directory);
+				project, directory.resolve("home"), directory, System::nanoTime);
 
 			requireThat(result.report().differences().toString(), "differences").contains("late");
 		}
@@ -308,7 +488,7 @@ public final class HookCheckTest
 					if (builder.command().equals(quick.command()))
 						return quickChild;
 					return escapingChild;
-				}, project, project, directory.resolve("home"), directory);
+				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)));
 
 				requireThat(result.failures(), "failures").isEmpty();
 				requireThat(result.report().differences(), "differences").isEmpty();

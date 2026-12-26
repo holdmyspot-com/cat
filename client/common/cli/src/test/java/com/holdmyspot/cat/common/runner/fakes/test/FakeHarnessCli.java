@@ -76,6 +76,12 @@ public final class FakeHarnessCli extends Process
 	 * The actions to run when the child exits, guarded by this list's monitor, which also guards the exit.
 	 */
 	private final List<Runnable> exitActions = new ArrayList<>();
+	/**
+	 * Runs in each call that reads the child's exit status.
+	 */
+	private volatile Runnable exitStatusAction = () ->
+	{
+	};
 	private volatile boolean keepsRunningWhenInputCloses;
 	private volatile boolean ignoresNormalStops;
 	private volatile boolean stallsInput;
@@ -117,6 +123,10 @@ public final class FakeHarnessCli extends Process
 	 * Released when a read of the child's standard output first waits for the child to write.
 	 */
 	private final CountDownLatch readPending = new CountDownLatch(1);
+	/**
+	 * Released when a read of the child's standard error first waits for the child to write.
+	 */
+	private final CountDownLatch errorReadPending = new CountDownLatch(1);
 	private final CountDownLatch outputClosed = new CountDownLatch(1);
 	private final CountDownLatch errorClosed = new CountDownLatch(1);
 	private final ChildOutput outputStream = new ChildOutput(standardOutput, outputClosed);
@@ -291,6 +301,18 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Waits until a read of the child's standard error waits for the child to write.
+	 *
+	 * @param limit how long to wait
+	 * @return {@code true} once one does, or {@code false} if the limit passed first
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	public boolean awaitPendingErrorRead(Duration limit) throws InterruptedException
+	{
+		return errorReadPending.await(limit.toNanos(), TimeUnit.NANOSECONDS);
+	}
+
+	/**
 	 * Waits for the caller to close the child's standard output.
 	 *
 	 * @param limit how long to wait
@@ -435,6 +457,17 @@ public final class FakeHarnessCli extends Process
 			else
 				exitActions.add(action);
 		}
+	}
+
+	/**
+	 * Runs an action in the thread that reads the child's exit status, before the status is returned, so that a test
+	 * acts on the child once its caller has seen it exit.
+	 *
+	 * @param action the action
+	 */
+	public void whenExitStatusRead(Runnable action)
+	{
+		exitStatusAction = action;
 	}
 
 	/**
@@ -592,6 +625,7 @@ public final class FakeHarnessCli extends Process
 	{
 		if (exited.getCount() != 0)
 			throw new IllegalThreadStateException("The child has not exited");
+		exitStatusAction.run();
 		return exitStatus;
 	}
 
@@ -857,6 +891,8 @@ public final class FakeHarnessCli extends Process
 			{
 				if (chunks == standardOutput && chunks.isEmpty())
 					readPending.countDown();
+				if (chunks == standardError && chunks.isEmpty())
+					errorReadPending.countDown();
 				while (true)
 				{
 					try

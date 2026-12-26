@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.runner.HookRead;
 import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
@@ -116,6 +117,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -2574,6 +2576,46 @@ public final class ProposalTest
 
 			- The SessionStart hook `serve` of `.claude/settings.json`
 			""").doesNotContain("These hooks print different output");
+	}
+
+	/**
+	 * Verifies that the proposal gives a hook with several slow reads one line after the hooks that could not be
+	 * compared, gives a hook that could not be compared no such line, and says nothing of slow reads without one.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void listsSlowHookOnce() throws InvalidProposalException
+	{
+		String daemon = "the SessionStart hook `daemon` of `.claude/settings.json`";
+		String serve = "the SessionStart hook `serve` of `.claude/settings.json`";
+		HookRead read = new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(),
+			Optional.empty(), Duration.ofSeconds(3), HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty());
+		HookReport report = new HookReport(2, List.of(), List.of(serve), List.of(
+			new HookReport.SlowRead(daemon, true, HookReport.RunKind.SESSION, HookReport.StreamKind.OUTPUT,
+				Duration.ofSeconds(30), read),
+			new HookReport.SlowRead(daemon, true, HookReport.RunKind.TRIAL, HookReport.StreamKind.OUTPUT,
+				Duration.ofSeconds(30), read),
+			new HookReport.SlowRead(daemon, true, HookReport.RunKind.TRIAL, HookReport.StreamKind.ERROR,
+				Duration.ofSeconds(30), read),
+			new HookReport.SlowRead(serve, false, HookReport.RunKind.TRIAL, HookReport.StreamKind.OUTPUT,
+				Duration.ofSeconds(30), read)));
+
+		String text = hookProposal(report).render();
+		String quick = hookProposal(new HookReport(1, List.of())).render();
+
+		requireThat(text, "text").contains("""
+			These hooks could not be compared, because part of their output was not read:
+
+			- The SessionStart hook `serve` of `.claude/settings.json`
+
+			Reading the output of these hooks ended more than 1 second after the hook did, which a process that the \
+			hook left running can explain. The campaign's `hooks.json` holds the times:
+
+			- The SessionStart hook `daemon` of `.claude/settings.json`
+			""");
+		requireThat(text.indexOf("hook `daemon`"), "firstMention").isEqualTo(text.lastIndexOf("hook `daemon`"));
+		requireThat(quick, "quick").doesNotContain("Reading the output of these hooks");
 	}
 
 	/**

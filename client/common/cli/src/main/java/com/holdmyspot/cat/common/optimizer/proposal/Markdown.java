@@ -253,7 +253,8 @@ public final class Markdown
 
 	/**
 	 * Lists the prompt loading that the contract author session observed, the loading that was derived, the files
-	 * that every trial receives and the hooks whose output differs in a trial's workspace.
+	 * that every trial receives and the hooks whose output differs in a trial's workspace, could not be compared or was
+	 * read slowly.
 	 */
 	private void loading()
 	{
@@ -292,6 +293,16 @@ public final class Markdown
 		{
 			text.append("\nThese hooks could not be compared, because part of their output was not read:\n\n");
 			for (String hook : hooks.uncompared())
+				text.append("- ").append(Character.toUpperCase(hook.charAt(0))).append(hook.substring(1)).append('\n');
+		}
+		// A hook that could not be compared is listed above, and only there
+		List<String> slow = hooks.slowReads().stream().filter(HookReport.SlowRead::compared).
+			map(HookReport.SlowRead::hook).distinct().toList();
+		if (!slow.isEmpty())
+		{
+			text.append("\nReading the output of these hooks ended more than 1 second after the hook did, which a " +
+				"process that the hook left running can explain. The campaign's `hooks.json` holds the times:\n\n");
+			for (String hook : slow)
 				text.append("- ").append(Character.toUpperCase(hook.charAt(0))).append(hook.substring(1)).append('\n');
 		}
 		text.append('\n').append(Proposal.DERIVED_LOADING_LIMIT).append('\n');

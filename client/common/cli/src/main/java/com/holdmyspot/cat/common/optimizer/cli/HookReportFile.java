@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
+import com.holdmyspot.cat.common.runner.HookComparisonResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -40,6 +41,7 @@ final class HookReportFile
 	 */
 	private static final int SCOPED_VERSION = 2;
 	private static final String UNAPPROVED = "unapproved";
+	private static final String SLOW_READS = "slow_reads";
 	private final Path file;
 	private final JsonMapper json;
 	private final FileReplacer replacer;
@@ -102,10 +104,10 @@ final class HookReportFile
 	}
 
 	/**
-	 * Writes the count, differences and uncompared hooks of a report.
+	 * Writes the count, differences, uncompared hooks and slow reads of a report.
 	 *
 	 * @param reportNode the document to describe the report in
-	 * @param report the result of checking the hooks
+	 * @param report     the result of checking the hooks
 	 * @param unapproved the hooks without verified approval, when inspected
 	 */
 	private static void writeReport(ObjectNode reportNode, HookReport report, Optional<List<String>> unapproved)
@@ -128,6 +130,7 @@ final class HookReportFile
 		}
 		ArrayNode uncompared = reportNode.putArray("uncompared");
 		report.uncompared().forEach(uncompared::add);
+		HookComparisonResult.writeSlowReads(reportNode.putArray(SLOW_READS), report.slowReads());
 	}
 
 	/**
@@ -216,6 +219,7 @@ final class HookReportFile
 		int checked = 0;
 		List<HookReport.HookDifference> differences = new ArrayList<>();
 		List<String> uncompared = new ArrayList<>();
+		List<HookReport.SlowRead> slowReads = new ArrayList<>();
 		for (Map.Entry<Harness, HookReport> entry : reports.entrySet())
 		{
 			checked = Math.addExact(checked, entry.getValue().checked());
@@ -227,17 +231,24 @@ final class HookReportFile
 			}
 			for (String hook : entry.getValue().uncompared())
 				uncompared.add(label + hook);
+			for (HookReport.SlowRead slow : entry.getValue().slowReads())
+			{
+				slowReads.add(new HookReport.SlowRead(label + slow.hook(), slow.compared(), slow.run(), slow.stream(),
+					slow.limit(), slow.read()));
+			}
 		}
-		return new HookReport(checked, differences, uncompared);
+		return new HookReport(checked, differences, uncompared, slowReads);
 	}
 
 	/**
-	 * Reads the count, differences and uncompared hooks of a report in either format.
+	 * Reads the count, differences, uncompared hooks and slow reads of a report in either format. A report without slow
+	 * reads holds none.
 	 *
 	 * @param root the report's document
 	 * @return the stored report
+	 * @throws IOException if the recorded slow reads are invalid
 	 */
-	private static HookReport readReport(JsonNode root)
+	private static HookReport readReport(JsonNode root) throws IOException
 	{
 		List<HookReport.HookDifference> differences = new ArrayList<>();
 		for (JsonNode node : root.path("differences"))
@@ -245,7 +256,10 @@ final class HookReportFile
 			differences.add(new HookReport.HookDifference(node.path("hook").asString(), strings(node.path("trial")),
 				strings(node.path("session"))));
 		}
-		return new HookReport(root.path("checked").asInt(), differences, strings(root.path("uncompared")));
+		List<HookReport.SlowRead> slowReads = List.of();
+		if (root.has(SLOW_READS))
+			slowReads = HookComparisonResult.parseSlowReads(root.path(SLOW_READS));
+		return new HookReport(root.path("checked").asInt(), differences, strings(root.path("uncompared")), slowReads);
 	}
 
 	/**

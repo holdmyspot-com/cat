@@ -153,6 +153,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
 import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeNanoTime;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.secrets.OptimizerCommandScopeSecrets;
 import org.testng.Assert.ThrowingRunnable;
@@ -8675,6 +8676,129 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code start} shows one line for a hook whose output reads were slow and records each of them,
+	 * under each harness's name when two harnesses are compared. Two public starts can take more than one second.
+	 *
+	 * @throws Exception if a project fixture or command fails
+	 */
+	@Test(timeOut = 30_000)
+	public void slowHookReadIsShownAndRecorded() throws Exception
+	{
+		String hook = "the SessionStart hook `serve` of `.claude/settings.json`";
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			repository.sessions().earlyHooks(List.of("serve"), repository.root());
+			useSlowHooks(repository);
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(proposalText(result), "proposal").isNotNull().contains("""
+				Reading the output of these hooks ended more than 1 second after the hook did, which a process that \
+				the hook left running can explain. The campaign's `hooks.json` holds the times:
+
+				- The SessionStart hook `serve` of `.claude/settings.json`
+				""");
+			requireSlowReads(JSON.readTree(Files.readString(repository.directory(result.status().campaignId()).
+				resolve("hooks.json"))), hook);
+		}
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
+				Set.of(target, entry));
+			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
+			SessionScript peer = sharedPeer(repository, target, entry, cleanup);
+			peer.earlyHooks(List.of("serve"), repository.root());
+			repository.sessions().earlyHooks(List.of("serve"), repository.root());
+			useSlowHooks(repository);
+
+			CommandResult result = repository.core().start(target, Campaign.DEFAULT_CEILING, null, null,
+				Set.of(Harness.CLAUDE, Harness.CODEX));
+
+			requireThat(proposalText(result), "sharedProposal").isNotNull().contains("""
+				- Claude Code — the SessionStart hook `serve` of `.claude/settings.json`
+				- Codex — the SessionStart hook `serve` of `.claude/settings.json`
+				""");
+			JsonNode scoped = JSON.readTree(Files.readString(repository.directory(result.status().campaignId()).
+				resolve("hooks.json"))).path("evaluators");
+			requireSlowReads(scoped.path("claude"), hook);
+			requireSlowReads(scoped.path("codex"), hook);
+		}
+	}
+
+	/**
+	 * Makes every startup hook leave a process that holds its output until CAT has seen the hook exit, on a clock that
+	 * moves 2 seconds at each reading, so that every read of a hook's output is slow.
+	 *
+	 * @param repository the repository whose commands run the hooks
+	 */
+	private static void useSlowHooks(Repository repository)
+	{
+		repository.scope().hookClock = Optional.of(new FakeNanoTime(Duration.ofSeconds(2)));
+		repository.scope().hookLauncher = Optional.of((_, _, _) ->
+		{
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			});
+			child.holdPipesAfterExit();
+			child.exit();
+			child.whenExitStatusRead(child::releasePipes);
+			return child;
+		});
+	}
+
+	/**
+	 * Requires a report to record a slow read of each output of both runs of one hook.
+	 *
+	 * @param report the report's document
+	 * @param hook   the hook's name
+	 */
+	private static void requireSlowReads(JsonNode report, String hook)
+	{
+		List<String> reads = new ArrayList<>();
+		for (JsonNode read : report.path("slow_reads"))
+		{
+			requireThat(read.path("hook").asString(), "hook").isEqualTo(hook);
+			requireThat(read.path("compared").asBoolean(), "compared").isTrue();
+			requireThat(read.path("ended_by").asString(), "ended_by").isEqualTo("closed");
+			requireThat(read.path("limit_ms").asLong(), "limit_ms").isEqualTo(30_000L);
+			requireThat(read.path("end_ms").asLong() - read.path("exit_ms").asLong(), "afterExit").
+				isGreaterThan(1_000L);
+			reads.add(read.path("run").asString() + " " + read.path("stream").asString());
+		}
+		requireThat(reads, "reads").isEqualTo(List.of("session output", "session error", "trial output", "trial error"));
+	}
+
+	/**
+	 * Verifies that a proposal is read and approved from a stored hook report that has no {@code slow_reads}, which
+	 * reads as a report without slow reads.
+	 *
+	 * @throws Exception if a project fixture or command fails
+	 */
+	@Test
+	public void approvesStoredReportWithoutSlowReads() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			repository.sessions().earlyHooks(List.of("echo context"), repository.root());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			String shown = proposalId(repository, id);
+			Path file = repository.directory(id).resolve("hooks.json");
+			ObjectNode report = (ObjectNode) JSON.readTree(Files.readString(file));
+			report.remove("slow_reads");
+			Files.writeString(file, JSON.writeValueAsString(report));
+
+			CommandResult approved = repository.core().approve(id, shown, PromptCertificationScope.LATEST_VERSIONS);
+
+			requireThat(approved.status().campaignId(), "campaign").isEqualTo(id);
+		}
+	}
+
+	/**
 	 * Verifies that a hook whose output could not be read is listed in the stored proposal as not compared. Reading
 	 * gives up on each of the four streams only after about half a second, so the test takes more than one second.
 	 *
@@ -8698,6 +8822,7 @@ public final class OptimizerCoreTest
 			session.exit();
 			trial.drainForeverAfterExit();
 			trial.exit();
+			repository.scope().hookClock = Optional.of(new FakeNanoTime(Duration.ofMinutes(1)));
 			repository.scope().hookLauncher = Optional.of((_, _, trialHome) ->
 			{
 				if (trialHome.isPresent())

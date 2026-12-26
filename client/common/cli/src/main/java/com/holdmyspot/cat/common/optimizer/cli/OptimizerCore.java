@@ -5405,7 +5405,8 @@ public final class OptimizerCore implements Core
 			{
 				AbstractOptimizerCommandScope.HookPairResolver pairs =
 					nativeComparison.orElseGet(() -> HookCheck.matchingDeclarations(hooks));
-				result = HookCheck.run(pairs, scope::startHookProcess, trialSource, staged, inputs, directory);
+				result = HookCheck.run(pairs, scope::startHookProcess, trialSource, staged, inputs, directory,
+					scope.hookNanoTime());
 			}
 			reports.put(harness, result.report());
 			result.unapproved().ifPresent(values -> unapproved.put(harness, values));

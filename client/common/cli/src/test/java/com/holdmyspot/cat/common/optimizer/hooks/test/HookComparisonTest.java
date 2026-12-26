@@ -7,6 +7,9 @@ import com.holdmyspot.cat.common.optimizer.hooks.HookComparison.Outcome;
 import com.holdmyspot.cat.common.optimizer.hooks.HookComparison.Run;
 import com.holdmyspot.cat.common.optimizer.hooks.HookComparison.Verdict;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
+import com.holdmyspot.cat.common.optimizer.proposal.HookReport.RunKind;
+import com.holdmyspot.cat.common.optimizer.proposal.HookReport.StreamKind;
+import com.holdmyspot.cat.common.runner.HookRead;
 
 import java.time.Duration;
 import java.util.List;
@@ -21,6 +24,14 @@ public final class HookComparisonTest
 {
 	private static final String HOOK = "the SessionStart hook `start.sh` of `.claude/settings.json`";
 	private static final Duration TIMEOUT = Duration.ofSeconds(30);
+	/**
+	 * A read that ended right after the hook did.
+	 */
+	private static final HookRead QUICK = closedAt(Duration.ofMillis(20));
+	/**
+	 * A read that ended well after the hook did.
+	 */
+	private static final HookRead SLOW = closedAt(Duration.ofSeconds(2));
 
 	/**
 	 * Creates a test instance.
@@ -56,7 +67,7 @@ public final class HookComparisonTest
 	public void hookThatTimesOutInTrialsFails()
 	{
 		Run run = new Run(HOOK, ended(0, "", ""),
-			new Outcome(Optional.empty(), "", "  \n", TIMEOUT, true));
+			new Outcome(Optional.empty(), "", "  \n", TIMEOUT, true, QUICK, QUICK));
 
 		Verdict result = HookComparison.compare(List.of(run));
 
@@ -147,6 +158,77 @@ public final class HookComparisonTest
 	}
 
 	/**
+	 * Verifies that equal and differing outputs compare as they do after quick reads when a read was slow, and that
+	 * each slow read is recorded with its hook, run and stream, while a quick read is not.
+	 */
+	@Test
+	public void slowReadLeavesComparisonUnchanged()
+	{
+		List<Run> quick = List.of(
+			new Run("equal", ended(0, "same\n", ""), ended(0, "same\n", "")),
+			new Run("differing", ended(0, "session\n", ""), ended(0, "trial\n", "")));
+		List<Run> slow = List.of(
+			new Run("equal", ended(0, "same\n", ""), readAs(ended(0, "same\n", ""), SLOW, QUICK)),
+			new Run("differing", readAs(ended(0, "session\n", ""), QUICK, SLOW), ended(0, "trial\n", "")));
+
+		Verdict expected = HookComparison.compare(quick);
+		Verdict result = HookComparison.compare(slow);
+
+		requireThat(expected.report().slowReads(), "quickSlowReads").isEmpty();
+		requireThat(result.failures(), "failures").isEqualTo(expected.failures());
+		requireThat(result.report().differences(), "differences").isEqualTo(expected.report().differences());
+		requireThat(result.report().uncompared(), "uncompared").isEqualTo(expected.report().uncompared());
+		requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(
+			new HookReport.SlowRead("equal", true, RunKind.TRIAL, StreamKind.OUTPUT, TIMEOUT, SLOW),
+			new HookReport.SlowRead("differing", true, RunKind.SESSION, StreamKind.ERROR, TIMEOUT, SLOW)));
+	}
+
+	/**
+	 * Verifies that a slow read of a hook whose outputs could not be compared, or that fails the check, is recorded as
+	 * not compared, and that the hook stays listed as before.
+	 */
+	@Test
+	public void uncomparedSlowReadIsRecordedAsUncompared()
+	{
+		Run unread = new Run("unread", ended(0, "same\n", ""), readAs(partlyRead("other\n"), SLOW, QUICK));
+		Run failing = new Run("failing", ended(0, "", ""), readAs(ended(1, "", ""), QUICK, SLOW));
+
+		Verdict result = HookComparison.compare(List.of(unread, failing));
+
+		requireThat(result.report().uncompared(), "uncompared").isEqualTo(List.of("unread"));
+		requireThat(result.failures().size(), "failures.size()").isEqualTo(1);
+		requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(
+			new HookReport.SlowRead("unread", false, RunKind.TRIAL, StreamKind.OUTPUT, TIMEOUT, SLOW),
+			new HookReport.SlowRead("failing", false, RunKind.TRIAL, StreamKind.ERROR, TIMEOUT, SLOW)));
+	}
+
+	/**
+	 * Returns a read of a pipe that every process closed, of a hook that ended 10 ms after it started.
+	 *
+	 * @param end when the read ended
+	 * @return the read
+	 */
+	private static HookRead closedAt(Duration end)
+	{
+		return new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(), Optional.empty(), end,
+			HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty());
+	}
+
+	/**
+	 * Returns an outcome with other times of its reads.
+	 *
+	 * @param outcome the outcome
+	 * @param output  the read of the standard output
+	 * @param error   the read of the error output
+	 * @return the outcome with those reads
+	 */
+	private static Outcome readAs(Outcome outcome, HookRead output, HookRead error)
+	{
+		return new Outcome(outcome.exitStatus(), outcome.output(), outcome.error(), outcome.timeout(),
+			outcome.outputRead(), output, error);
+	}
+
+	/**
 	 * Returns how a hook ended when it succeeded and part of its output was not read.
 	 *
 	 * @param output the part that was read
@@ -154,7 +236,7 @@ public final class HookComparisonTest
 	 */
 	private static Outcome partlyRead(String output)
 	{
-		return new Outcome(Optional.of(0), output, "", TIMEOUT, false);
+		return new Outcome(Optional.of(0), output, "", TIMEOUT, false, QUICK, QUICK);
 	}
 
 	/**
@@ -167,6 +249,6 @@ public final class HookComparisonTest
 	 */
 	private static Outcome ended(int status, String output, String error)
 	{
-		return new Outcome(Optional.of(status), output, error, TIMEOUT, true);
+		return new Outcome(Optional.of(status), output, error, TIMEOUT, true, QUICK, QUICK);
 	}
 }

@@ -57,6 +57,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
 /**
@@ -330,6 +331,16 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 		throws IOException
 	{
 		return builder.start();
+	}
+
+	/**
+	 * Returns the monotonic clock that times the reads of a startup hook's output.
+	 *
+	 * @return the clock, in nanoseconds from an arbitrary origin
+	 */
+	protected LongSupplier hookNanoTime()
+	{
+		return System::nanoTime;
 	}
 
 	/**

@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.hooks;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
+import com.holdmyspot.cat.common.runner.HookRead;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -13,7 +14,7 @@ import java.util.Optional;
  * Evaluates the hooks that run before the model acts from how each one ended in the user's sessions and in a trial's
  * workspace. A hook that succeeds in the user's sessions and fails in trials fails the check. Of the other hooks, the
  * proposal lists those whose output differs and those whose output could not be compared because part of it was not
- * read.
+ * read. A slow read of an output is recorded and does not change how the hook is evaluated.
  */
 public final class HookComparison
 {
@@ -46,14 +47,18 @@ public final class HookComparison
 		List<String> failures = new ArrayList<>();
 		List<HookReport.HookDifference> differences = new ArrayList<>();
 		List<String> uncompared = new ArrayList<>();
+		List<HookReport.SlowRead> slowReads = new ArrayList<>();
 		for (Run run : runs)
 		{
-			if (run.session().succeeded() && !run.trial().succeeded())
+			boolean refused = run.session().succeeded() && !run.trial().succeeded();
+			boolean compared = !refused && run.session().outputRead() && run.trial().outputRead();
+			slowReads.addAll(slowReadsOf(run, compared));
+			if (refused)
 			{
 				failures.add(run.hook() + " " + run.trial().describeFailure());
 				continue;
 			}
-			if (!run.session().outputRead() || !run.trial().outputRead())
+			if (!compared)
 			{
 				uncompared.add(run.hook());
 				continue;
@@ -72,7 +77,38 @@ public final class HookComparison
 					from(sessionLines, first)));
 			}
 		}
-		return new Verdict(failures, new HookReport(runs.size(), differences, uncompared));
+		return new Verdict(failures, new HookReport(runs.size(), differences, uncompared, slowReads));
+	}
+
+	/**
+	 * Returns the slow reads of a hook's outputs.
+	 *
+	 * @param run      how the hook ended in both places
+	 * @param compared whether the hook's outputs are compared
+	 * @return the slow reads, those of the user's sessions first, each run's standard output before its error output
+	 */
+	private static List<HookReport.SlowRead> slowReadsOf(Run run, boolean compared)
+	{
+		List<HookReport.SlowRead> reads = new ArrayList<>();
+		for (HookReport.RunKind kind : List.of(HookReport.RunKind.SESSION, HookReport.RunKind.TRIAL))
+		{
+			Outcome outcome = switch (kind)
+			{
+				case SESSION -> run.session();
+				case TRIAL -> run.trial();
+			};
+			for (HookReport.StreamKind stream : HookReport.StreamKind.values())
+			{
+				HookRead times = switch (stream)
+				{
+					case OUTPUT -> outcome.outputTimes();
+					case ERROR -> outcome.errorTimes();
+				};
+				if (times.isSlow())
+					reads.add(new HookReport.SlowRead(run.hook(), compared, kind, stream, outcome.timeout(), times));
+			}
+		}
+		return reads;
 	}
 
 	/**
@@ -92,23 +128,27 @@ public final class HookComparison
 	/**
 	 * How a hook ended.
 	 *
-	 * @param exitStatus the hook's exit status, or empty if it did not end before its timeout
-	 * @param output     the hook's standard output
-	 * @param error      the hook's error output
-	 * @param timeout    how long the harness lets the hook run
-	 * @param outputRead whether all of the hook's standard output was read
+	 * @param exitStatus  the hook's exit status, or empty if it did not end before its timeout
+	 * @param output      the hook's standard output
+	 * @param error       the hook's error output
+	 * @param timeout     how long the harness lets the hook run
+	 * @param outputRead  whether all of the hook's standard output was read
+	 * @param outputTimes when the steps of the read of the standard output happened
+	 * @param errorTimes  when the steps of the read of the error output happened
 	 */
 	public record Outcome(Optional<Integer> exitStatus, String output, String error, Duration timeout,
-		boolean outputRead)
+		boolean outputRead, HookRead outputTimes, HookRead errorTimes)
 	{
 		/**
 		 * Creates an outcome.
 		 *
-		 * @param exitStatus the hook's exit status, or empty if it did not end before its timeout
-		 * @param output     the hook's standard output
-		 * @param error      the hook's error output
-		 * @param timeout    how long the harness lets the hook run
-		 * @param outputRead whether all of the hook's standard output was read
+		 * @param exitStatus  the hook's exit status, or empty if it did not end before its timeout
+		 * @param output      the hook's standard output
+		 * @param error       the hook's error output
+		 * @param timeout     how long the harness lets the hook run
+		 * @param outputRead  whether all of the hook's standard output was read
+		 * @param outputTimes when the steps of the read of the standard output happened
+		 * @param errorTimes  when the steps of the read of the error output happened
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Outcome
@@ -117,6 +157,8 @@ public final class HookComparison
 			requireThat(output, "output").isNotNull();
 			requireThat(error, "error").isNotNull();
 			requireThat(timeout, "timeout").isNotNull();
+			requireThat(outputTimes, "outputTimes").isNotNull();
+			requireThat(errorTimes, "errorTimes").isNotNull();
 		}
 
 		/**

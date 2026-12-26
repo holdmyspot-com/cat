@@ -234,7 +234,7 @@ public final class CodexRunnerCli
 				{
 					throw new IOException(e.messageFor("Codex"), e);
 				}
-			}, request.production(), request.trial(), trialHome, request.workspace());
+			}, request.production(), request.trial(), trialHome, request.workspace(), System::nanoTime);
 			HookComparisonResult response = new HookComparisonResult(result.report(), result.failures(),
 				result.unapproved().orElseThrow());
 			byte[] bytes = json.writeValueAsBytes(response.document(json));

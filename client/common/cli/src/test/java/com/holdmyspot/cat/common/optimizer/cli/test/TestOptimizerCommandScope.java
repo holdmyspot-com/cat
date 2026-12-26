@@ -64,6 +64,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
 /**
@@ -171,6 +172,10 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	 * Starts the processes of the startup-hook comparison in place of real ones.
 	 */
 	Optional<HookCheck.Launcher> hookLauncher = Optional.empty();
+	/**
+	 * Times the reads of the startup hooks' output in place of the system's monotonic clock.
+	 */
+	Optional<LongSupplier> hookClock = Optional.empty();
 	Consumer<String> backgroundNotice = _ ->
 	{
 	};
@@ -193,6 +198,12 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		if (hookLauncher.isPresent())
 			return hookLauncher.get().start(builder, scratch, trialHome);
 		return super.startHookProcess(builder, scratch, trialHome);
+	}
+
+	@Override
+	protected LongSupplier hookNanoTime()
+	{
+		return hookClock.orElseGet(super::hookNanoTime);
 	}
 
 	@Override
