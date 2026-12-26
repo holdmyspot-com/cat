@@ -47,6 +47,12 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 	private static final Duration TIME_LIMIT = Duration.ofMinutes(10);
 	private static final String PROMPT_RESOURCE = "/optimizer/trial-failure-classifier/trial-failure-classifier.md";
 	private static final String SCHEMA_RESOURCE = "/optimizer/trial-failure-classifier/trial-failure-class.schema.json";
+	/**
+	 * Matches a character for which {@code Character.isWhitespace} is false. It names code points instead of using a
+	 * shorthand class, whose characters differ between regular expression dialects.
+	 */
+	private static final String NOT_BLANK_PATTERN = "[^\\u0009-\\u000D\\u001C-\\u0020\\u1680\\u2000-\\u2006" +
+		"\\u2008-\\u200A\\u2028\\u2029\\u205F\\u3000]";
 	private final JsonMapper json;
 	private final Path classifierDirectory;
 	private final JsonResponse responses;
@@ -80,7 +86,9 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 	 * Returns the JSON schema that the harness holds a classifier session's answer to, so that the model cannot finish
 	 * with an answer that {@link #classification} refuses for its form. It is the result schema that the prompt shows,
 	 * without its annotations and with the string type of the trial failure class spelled out, because the schema uses
-	 * only what both harnesses' model services accept for an answer's schema.
+	 * only what both harnesses' model services accept for an answer's schema. Its pattern for the rationale refuses
+	 * exactly the texts that CAT finds blank, which the packaged pattern does not: the regular expression dialect of
+	 * JSON Schema also counts some characters as whitespace that Java does not, such as the no-break space.
 	 *
 	 * @param resultSchema the packaged result schema, which this method edits into the answer's schema
 	 * @return the schema as compact JSON text
@@ -90,7 +98,9 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 		resultSchema.remove(List.of("$schema", "title"));
 		ObjectNode properties = (ObjectNode) resultSchema.get("properties");
 		((ObjectNode) properties.get("trial_failure_class")).put("type", "string");
-		((ObjectNode) properties.get("rationale")).remove("description");
+		ObjectNode rationale = (ObjectNode) properties.get("rationale");
+		rationale.remove("description");
+		rationale.put("pattern", NOT_BLANK_PATTERN);
 		return resultSchema.toString();
 	}
 

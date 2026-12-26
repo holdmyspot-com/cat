@@ -18,6 +18,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -145,6 +147,58 @@ public final class TrialFailureClassifierAnswerSchemaTest
 			}
 		}
 		requireThat(problems, "problems").isEmpty();
+	}
+
+	/**
+	 * Verifies that a rationale made only of a space that Java does not count as whitespace (U+00A0, U+2007, U+202F or
+	 * U+FEFF) is read by CAT and admitted by the schema's pattern, even when the pattern's shorthand classes take their
+	 * Unicode meaning, as they do in the dialect of JSON Schema. The pattern therefore names its code points and uses no
+	 * shorthand class.
+	 */
+	@Test
+	public void admitsSpaceThatJavaDoesNotCountBlank()
+	{
+		String pattern = rationalePattern();
+		Pattern unicodeMeaning = Pattern.compile(pattern, Pattern.UNICODE_CHARACTER_CLASS);
+		for (int codePoint : new int[]{0x00A0, 0x2007, 0x202F, 0xFEFF})
+		{
+			String name = "U+%04X".formatted(codePoint);
+			String rationale = Character.toString(codePoint);
+			String answer = json.createObjectNode().put("trial_failure_class", "blocking").put("rationale", rationale).
+				toString();
+
+			requireThat(prompt.classification(completed(answer)), name + ".classification").isPresent();
+			requireThat(unicodeMeaning.matcher(rationale).find(), name + ".admitted").isTrue();
+		}
+		requireThat(pattern.replaceAll("\\\\u[0-9A-F]{4}", ""), "patternWithoutCodePoints").doesNotContain("\\");
+	}
+
+	/**
+	 * Verifies that, over every code point, the schema's pattern is satisfied by exactly the characters for which
+	 * {@code Character.isWhitespace} is false, so that the schema refuses a rationale exactly when CAT finds it blank.
+	 */
+	@Test
+	public void patternRefusesExactlyJavaWhitespace()
+	{
+		Matcher matcher = Pattern.compile(rationalePattern()).matcher("");
+		List<String> mismatches = new ArrayList<>();
+		for (int codePoint = Character.MIN_CODE_POINT; codePoint <= Character.MAX_CODE_POINT; ++codePoint)
+		{
+			if (matcher.reset(Character.toString(codePoint)).find() == Character.isWhitespace(codePoint))
+				mismatches.add("U+%04X".formatted(codePoint));
+		}
+		requireThat(mismatches, "mismatches").isEmpty();
+	}
+
+	/**
+	 * Returns the pattern that the schema of a classifier request holds a rationale to.
+	 *
+	 * @return the pattern
+	 */
+	private String rationalePattern()
+	{
+		JsonNode schema = json.readTree(request().answerSchema().orElseThrow());
+		return schema.path("properties").path("rationale").path("pattern").asString();
 	}
 
 	/**
