@@ -91,8 +91,7 @@ missing or fails, report it and repair the integration within the task's authori
 	session and every client that uses it have ended.
 	When the user will join from this machine, dispatch with this pair all the same, without first asking them for a
 	public key, and tell them how to join: the `ssh` command of section 5 with the paths of the private key and
-	known-hosts files, and where they read its destination once the session publishes it. When they will join from any
-	other machine, ask them how the workflow can accept their key too.
+	known-hosts files, and where they read its destination once the session publishes it.
 2. Keep the key files and the pinned known-hosts file available until the session ends.
 
 ### 3. Track the worker's deadlines
