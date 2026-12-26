@@ -202,9 +202,11 @@ public final class HookCheck
 
 	/**
 	 * Runs one hook as the harness runs it. What a process that the hook started prints after the hook exited counts
-	 * too, as long as it arrives within the hook's time limit. The outcome records whether all of the output was read,
-	 * which it may not be while a process outside the hook's process tree keeps writing to it. The outcome also records
-	 * when each step of the two reads happened since the hook started.
+	 * too: the outcome holds all output that is read before the read of it ends. CAT asks for that end when the hook's
+	 * time limit passes, or when it stops a hook that ran out of time, and a read whose thread is then still in a call
+	 * on the pipe may last up to 30 seconds longer, so output that arrives in that time can count too. The outcome
+	 * records whether all of the output was read, which it may not be while a process outside the hook's process tree
+	 * keeps writing to it. The outcome also records when each step of the two reads happened since the hook started.
 	 *
 	 * @param launcher  starts the confined hook
 	 * @param hook      the hook

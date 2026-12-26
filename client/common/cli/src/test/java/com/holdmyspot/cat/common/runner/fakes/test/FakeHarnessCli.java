@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -129,6 +130,23 @@ public final class FakeHarnessCli extends Process
 	private final CountDownLatch errorReadPending = new CountDownLatch(1);
 	private final CountDownLatch outputClosed = new CountDownLatch(1);
 	private final CountDownLatch errorClosed = new CountDownLatch(1);
+	private volatile boolean stallsOutputClose;
+	/**
+	 * Released when a close of the child's standard output first stalls.
+	 */
+	private final CountDownLatch closeStalled = new CountDownLatch(1);
+	/**
+	 * Runs once, in the next call that returns the child's standard output.
+	 */
+	private final AtomicReference<Runnable> outputOpenedAction = new AtomicReference<>();
+	/**
+	 * Runs once, in the next call that returns the child's standard error.
+	 */
+	private final AtomicReference<Runnable> errorOpenedAction = new AtomicReference<>();
+	/**
+	 * Runs once, in the next wait with a time limit, before it waits.
+	 */
+	private final AtomicReference<Runnable> exitAwaitedAction = new AtomicReference<>();
 	private final ChildOutput outputStream = new ChildOutput(standardOutput, outputClosed);
 	private final ChildOutput errorStream = new ChildOutput(standardError, errorClosed);
 	/**
@@ -313,6 +331,27 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Makes a close of the child's standard output wait until {@link #releasePipes()}, as a close of a pipe does while
+	 * something else holds the stream's locks.
+	 */
+	public void stallOutputClose()
+	{
+		stallsOutputClose = true;
+	}
+
+	/**
+	 * Waits until a close of the child's standard output stalls.
+	 *
+	 * @param limit how long to wait
+	 * @return {@code true} once one does, or {@code false} if the limit passed first
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	public boolean awaitStalledClose(Duration limit) throws InterruptedException
+	{
+		return closeStalled.await(limit.toNanos(), TimeUnit.NANOSECONDS);
+	}
+
+	/**
 	 * Waits for the caller to close the child's standard output.
 	 *
 	 * @param limit how long to wait
@@ -471,6 +510,36 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Runs an action once in the thread that next asks for the child's standard output, before the stream is returned.
+	 *
+	 * @param action the action
+	 */
+	public void whenOutputOpened(Runnable action)
+	{
+		outputOpenedAction.set(action);
+	}
+
+	/**
+	 * Runs an action once in the thread that next asks for the child's standard error, before the stream is returned.
+	 *
+	 * @param action the action
+	 */
+	public void whenErrorOpened(Runnable action)
+	{
+		errorOpenedAction.set(action);
+	}
+
+	/**
+	 * Runs an action once in the thread that next waits for the child's exit with a time limit, before it waits.
+	 *
+	 * @param action the action
+	 */
+	public void whenExitAwaited(Runnable action)
+	{
+		exitAwaitedAction.set(action);
+	}
+
+	/**
 	 * Marks the child as exited, which runs the actions that {@link #whenExited(Runnable)} registered and then
 	 * releases the callers that wait for the exit. Does nothing if the child has exited.
 	 */
@@ -584,12 +653,14 @@ public final class FakeHarnessCli extends Process
 	@Override
 	public InputStream getInputStream()
 	{
+		runOnce(outputOpenedAction);
 		return outputStream;
 	}
 
 	@Override
 	public InputStream getErrorStream()
 	{
+		runOnce(errorOpenedAction);
 		return errorStream;
 	}
 
@@ -604,6 +675,7 @@ public final class FakeHarnessCli extends Process
 	public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException
 	{
 		exitAwaited.countDown();
+		runOnce(exitAwaitedAction);
 		if (exitsWhenAwaited)
 		{
 			exit();
@@ -656,6 +728,18 @@ public final class FakeHarnessCli extends Process
 		discardUnread();
 		stop(true);
 		return this;
+	}
+
+	/**
+	 * Runs an action that waits to be run once.
+	 *
+	 * @param action holds the action, or {@code null} without one
+	 */
+	private static void runOnce(AtomicReference<Runnable> action)
+	{
+		Runnable waiting = action.getAndSet(null);
+		if (waiting != null)
+			waiting.run();
 	}
 
 	/**
@@ -777,6 +861,11 @@ public final class FakeHarnessCli extends Process
 		@Override
 		public void close()
 		{
+			if (stallsOutputClose && chunks == standardOutput)
+			{
+				closeStalled.countDown();
+				awaitUninterruptibly(pipesReleased);
+			}
 			synchronized (closeLock)
 			{
 				closed.countDown();

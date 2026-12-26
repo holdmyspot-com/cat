@@ -2587,6 +2587,7 @@ public final class ProposalTest
 	@Test
 	public void listsSlowHookOnce() throws InvalidProposalException
 	{
+		// Requirement: R-I254
 		String daemon = "the SessionStart hook `daemon` of `.claude/settings.json`";
 		String serve = "the SessionStart hook `serve` of `.claude/settings.json`";
 		HookRead read = new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(),
@@ -2615,6 +2616,8 @@ public final class ProposalTest
 			- The SessionStart hook `daemon` of `.claude/settings.json`
 			""");
 		requireThat(text.indexOf("hook `daemon`"), "firstMention").isEqualTo(text.lastIndexOf("hook `daemon`"));
+		requireThat(text.indexOf("hook `serve`"), "firstUncomparedMention").
+			isEqualTo(text.lastIndexOf("hook `serve`"));
 		requireThat(quick, "quick").doesNotContain("Reading the output of these hooks");
 	}
 

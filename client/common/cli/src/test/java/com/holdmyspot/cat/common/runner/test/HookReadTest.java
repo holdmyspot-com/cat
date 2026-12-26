@@ -21,6 +21,7 @@ public final class HookReadTest
 	@Test
 	public void slowOnlyAfterOneSecondPastExit()
 	{
+		// Requirement: R-I254
 		Duration exit = Duration.ofSeconds(5);
 
 		HookRead atLimit = readFrom(exit, exit.plusSeconds(1));

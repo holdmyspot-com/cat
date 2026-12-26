@@ -59,6 +59,7 @@ public final class HookComparisonRequestTest
 	@Test
 	public void resultKeepsSlowReads() throws IOException
 	{
+		// Requirement: R-I254
 		HookRead closed = new HookRead(Optional.of(Duration.ofMillis(3)), Duration.ofMillis(40),
 			Optional.of(Duration.ofMillis(3_000)), Optional.empty(), Duration.ofMillis(3_100), HookRead.EndedBy.CLOSED,
 			Optional.empty(), Optional.empty());
@@ -75,6 +76,14 @@ public final class HookComparisonRequestTest
 		HookComparisonResult parsed = HookComparisonResult.parse(result.document(JSON));
 
 		requireThat(parsed, "parsed").isEqualTo(result);
+		// Reading the written text again gives numbers of equal values the same node type as the expected text's
+		requireThat(JSON.readTree(result.document(JSON).path("slow_reads").toString()), "slowReads").
+			isEqualTo(JSON.readTree("""
+				[{"hook": "startup hook", "compared": false, "run": "session", "stream": "output", "limit_ms": 5000,
+				"held_ms": 3, "exit_ms": 40, "last_output_ms": 3000, "end_ms": 3100, "ended_by": "closed"},
+				{"hook": "startup hook", "compared": false, "run": "trial", "stream": "error", "limit_ms": 5000,
+				"exit_ms": 40, "end_asked_ms": 5000, "end_ms": 35000, "ended_by": "abandoned", "waiting_for": "pipe",
+				"reader_state": "D"}]"""));
 	}
 
 	/**

@@ -44,9 +44,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * If the stream has to end because of an exit or {@link #endAfterAvailable()}, but its thread is still waiting for the
  * pipe or in a call on it after about half a second, the stream ends without that thread. A stream that
  * {@link #outlastingExit(Process, InputStream, LongSupplier)} created ends that way only once 30 seconds have also
- * passed since {@link #endAfterAvailable()} or {@link #endAtExit()} was first called. The thread then stays until the
- * wait or the call returns, and a process that holds the pipe can write to it until then.
- * {@link #leftOutputUnread()} tells whether output may be missing from a stream that ended that way.
+ * passed since {@link #endAfterAvailable()} or {@link #endAtExit()} was first called, unless the thread has read to the
+ * end of the output and is held up only while closing the pipe. The thread then stays until the wait or the call
+ * returns, and a process that holds the pipe can write to it until then. {@link #leftOutputUnread()} tells whether
+ * output may be missing from a stream that ended that way.
  * <p>
  * The stream also notes when each step of its read happened, which {@link #readTimes(long, long)} returns.
  */
@@ -280,14 +281,19 @@ public final class ProcessOutput extends InputStream
 					stuckLooks = 0;
 				if (stuckLooks >= LOOKS_BEFORE_GIVING_UP && isGivingUpDue())
 				{
-					// Closing the pipe does not end the call, but keeps the JDK from draining the pipe once it returns
 					ended = true;
 					gaveUp = true;
-					// A read of an empty pipe returns as soon as output arrives, so a thread that is still in one has
-					// nothing to deliver. A thread that is held up anywhere else may not have got at the output yet.
-					leftUnread = !awaitingOutput;
-					recordAbandonment();
-					closePipe(new AtomicReference<>());
+					// A thread that noted how its read ended has nothing left to deliver and closes the pipe itself
+					if (readEnd.isEmpty())
+					{
+						// A read of an empty pipe returns as soon as output arrives, so a thread that is still in one has
+						// nothing to deliver. A thread that is held up anywhere else may not have got at the output yet.
+						leftUnread = !awaitingOutput;
+						recordAbandonment();
+						// Closing the pipe does not end the call, but keeps the JDK from draining the pipe once it
+						// returns
+						closePipe(new AtomicReference<>());
+					}
 					return -1;
 				}
 				seenCalls = pipeCalls;
@@ -436,7 +442,8 @@ public final class ProcessOutput extends InputStream
 				return;
 			closed = true;
 			changed.signalAll();
-			// The pipe was asked to close when the stream gave up, and the call that it gave up on may hold that up
+			// The pipe was asked to close by the time the stream gave up, and the call that it gave up on may hold
+			// that up
 			if (gaveUp)
 				return;
 		}
@@ -529,8 +536,9 @@ public final class ProcessOutput extends InputStream
 	 */
 	private boolean isGivingUpDue()
 	{
-		// A stream that outlasts the exit has to end only once it was asked to
-		return end != End.WITH_PIPE_AFTER_EXIT ||
+		// A stream that outlasts the exit has to end only once it was asked to, or once its read ended, after which no
+		// request is noted
+		return end != End.WITH_PIPE_AFTER_EXIT || readEnd.isPresent() ||
 			nanoTime.getAsLong() - endAskedAt.orElseThrow() >= WAIT_AFTER_END_ASKED.toNanos();
 	}
 

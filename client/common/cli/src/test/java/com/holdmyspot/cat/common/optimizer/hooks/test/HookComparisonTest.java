@@ -164,6 +164,7 @@ public final class HookComparisonTest
 	@Test
 	public void slowReadLeavesComparisonUnchanged()
 	{
+		// Requirement: R-I254
 		List<Run> quick = List.of(
 			new Run("equal", ended(0, "same\n", ""), ended(0, "same\n", "")),
 			new Run("differing", ended(0, "session\n", ""), ended(0, "trial\n", "")));
@@ -190,6 +191,7 @@ public final class HookComparisonTest
 	@Test
 	public void uncomparedSlowReadIsRecordedAsUncompared()
 	{
+		// Requirement: R-I254
 		Run unread = new Run("unread", ended(0, "same\n", ""), readAs(partlyRead("other\n"), SLOW, QUICK));
 		Run failing = new Run("failing", ended(0, "", ""), readAs(ended(1, "", ""), QUICK, SLOW));
 

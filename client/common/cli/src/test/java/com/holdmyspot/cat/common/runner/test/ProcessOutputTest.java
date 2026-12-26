@@ -120,6 +120,7 @@ public final class ProcessOutputTest
 	public void endsAfterExitWhilePipeIsHeld()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
+		// Requirement: R-I254
 		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
 		{
 		}))
@@ -315,6 +316,7 @@ public final class ProcessOutputTest
 	public void hookReadIsAbandonedThirtySecondsAfterAsk()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
+		// Requirement: R-I254
 		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
 		{
 		}))
@@ -332,8 +334,9 @@ public final class ProcessOutputTest
 				Thread.ofVirtual().start(read);
 				try
 				{
-					// Long enough for the read to take every look that it takes before it may end
-					read.get(700, TimeUnit.MILLISECONDS);
+					// The looks that the read takes before it may end last about half a second, so this leaves several
+					// seconds for a loaded machine to take them
+					read.get(3, TimeUnit.SECONDS);
 				}
 				catch (TimeoutException _)
 				{
@@ -353,6 +356,58 @@ public final class ProcessOutputTest
 	}
 
 	/**
+	 * Verifies that output that a reader delivers within a few looks is not lost when the 30 seconds pass at once, as
+	 * in a pause of the whole JVM: the stream gives up on a thread only once it also found it in the same call at many
+	 * looks in a row.
+	 *
+	 * @throws IOException          if the stream cannot be read or closed
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if the read fails
+	 * @throws TimeoutException     if the read does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void waitsForLooksWhenThirtySecondsPass()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-I254
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			FakeNanoTime time = new FakeNanoTime(Duration.ZERO);
+			process.stallReads();
+			process.emit("late");
+			try (ProcessOutput output = ProcessOutput.outlastingExit(process, process.getInputStream(), time))
+			{
+				output.endAfterAvailable();
+				time.advance(Duration.ofSeconds(31));
+				FutureTask<byte[]> read = new FutureTask<>(output::readAllBytes);
+				Thread.ofVirtual().start(read);
+				try
+				{
+					// Time for a few looks, far fewer than the stream takes before it gives up
+					read.get(100, TimeUnit.MILLISECONDS);
+				}
+				catch (TimeoutException _)
+				{
+					// The read is still waiting, as it should
+				}
+				requireThat(read.isDone(), "readEndedBeforeOutput").isFalse();
+				process.resumeReads();
+
+				requireThat(new String(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), UTF_8), "read").
+					isEqualTo("late\n");
+				requireThat(output.leftOutputUnread(), "leftOutputUnread").isFalse();
+			}
+			finally
+			{
+				process.resumeReads();
+				process.releasePipes();
+			}
+		}
+	}
+
+	/**
 	 * Verifies the times and the kind of end that a stream that outlasts the exit records: for a pipe that every
 	 * process closed, for one that was read up to what it held when the end was asked for, and for a read that was
 	 * given up, while it waited for output and while the JDK's drain held the pipe.
@@ -366,6 +421,7 @@ public final class ProcessOutputTest
 	public void recordsHowReadEnded()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
+		// Requirement: R-I254
 		requireThat(readOfClosedPipe(), "closed").isEqualTo(new HookRead(Optional.of(Duration.ZERO), Duration.ZERO,
 			Optional.of(Duration.ofMillis(10)), Optional.empty(), Duration.ofMillis(20), HookRead.EndedBy.CLOSED,
 			Optional.empty(), Optional.empty()));
@@ -483,6 +539,76 @@ public final class ProcessOutputTest
 			{
 				silent.releasePipes();
 				draining.releasePipes();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a read that reached the end of the output stays recorded as it ended, with nothing left unread, and
+	 * that the stream ends although closing the pipe stalls: when the pipe had ended before the caller asks for the
+	 * end, and when the request drained the pipe and 30 seconds have passed since.
+	 *
+	 * @throws IOException          if a stream cannot be read or closed
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if a read fails
+	 * @throws TimeoutException     if a read does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void keepsEndOfReadWhoseCloseStalls()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-I254
+		requireThat(readWithStalledClose(false), "closed").isEqualTo(new HookRead(Optional.of(Duration.ZERO),
+			Duration.ZERO, Optional.of(Duration.ofMillis(10)), Optional.empty(), Duration.ofMillis(20),
+			HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty()));
+		requireThat(readWithStalledClose(true), "drained").isEqualTo(new HookRead(Optional.of(Duration.ZERO),
+			Duration.ZERO, Optional.of(Duration.ofMillis(10)), Optional.of(Duration.ofMillis(20)), Duration.ofMillis(20),
+			HookRead.EndedBy.DRAINED, Optional.empty(), Optional.empty()));
+	}
+
+	/**
+	 * Reads the output of a process that writes a line, on a pipe whose close stalls once the reader reached the end of
+	 * the output.
+	 *
+	 * @param drained whether the reader reaches the end because the caller asked for it, while the process runs, rather
+	 *                than because the process exited
+	 * @return the times of the read, on a clock that the fixture advances
+	 * @throws IOException          if the stream cannot be read or closed
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if the read fails
+	 * @throws TimeoutException     if the read does not end
+	 */
+	private static HookRead readWithStalledClose(boolean drained)
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.stallOutputClose();
+			FakeNanoTime time = new FakeNanoTime(Duration.ZERO);
+			try (ProcessOutput output = ProcessOutput.outlastingExit(process, process.getInputStream(), time))
+			{
+				time.advance(Duration.ofMillis(10));
+				process.emit("written");
+				requireThat(output.readNBytes("written\n".length()).length, "firstLength").isEqualTo(8);
+				time.advance(Duration.ofMillis(10));
+				if (drained)
+					output.endAfterAvailable();
+				else
+					process.exit();
+				requireThat(process.awaitStalledClose(READ_LIMIT), "closeStalled").isTrue();
+				// A request that comes after the pipe ended is not part of the read
+				output.endAfterAvailable();
+				time.advance(Duration.ofSeconds(30));
+
+				requireThat(readToEnd(output), "rest").isEmpty();
+				requireThat(output.leftOutputUnread(), "leftOutputUnread").isFalse();
+				return output.readTimes(0, 0);
+			}
+			finally
+			{
+				process.releasePipes();
 			}
 		}
 	}

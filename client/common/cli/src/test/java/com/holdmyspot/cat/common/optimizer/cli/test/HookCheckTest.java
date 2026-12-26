@@ -21,10 +21,15 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -251,6 +256,7 @@ public final class HookCheckTest
 	@Test(timeOut = 10_000)
 	public void recordsSlowReadOfHeldOutput() throws IOException, InterruptedException
 	{
+		// Requirement: R-I254
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			FakeHarnessCli session = new FakeHarnessCli(_ ->
 			{
@@ -312,16 +318,192 @@ public final class HookCheckTest
 	}
 
 	/**
-	 * Verifies that CAT asks both outputs of a run to end at the same moment, so that a run whose two outputs are stuck
-	 * ends once 30 seconds have passed, not 60.
+	 * Verifies that each time of a read counts from the start of its own hook: the clock moves before the hook starts,
+	 * and then between the start, each reader's hold of its pipe, the last output, the exit and the end of each read.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	public void countsReadTimesFromHookStart() throws IOException, InterruptedException
+	{
+		// Requirement: R-I254
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli session = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli trial = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			FakeNanoTime time = new FakeNanoTime(Duration.ZERO);
+			session.emit("done");
+			session.printError("warned\n");
+			session.exit();
+			trial.holdPipesAfterExit();
+			trial.whenOutputOpened(() -> time.advance(Duration.ofMillis(10)));
+			trial.whenErrorOpened(() -> time.advance(Duration.ofMillis(20)));
+			trial.whenExitAwaited(() -> exitAfterOutput(trial, time));
+			trial.whenExitStatusRead(() -> closeStreamsApart(trial, time));
+			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
+				Duration.ofSeconds(5));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
+
+			HookCheck.Result result = HookCheck.comparePrepared(inspection, (_, _, trialHome) ->
+			{
+				if (trialHome.isEmpty())
+					return session;
+				// Time that passes before the hook starts is not part of its reads
+				time.advance(Duration.ofSeconds(7));
+				return trial;
+			}, project, project, directory.resolve("home"), directory, time);
+
+			requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(
+				new HookReport.SlowRead("The hook", true, HookReport.RunKind.TRIAL, HookReport.StreamKind.OUTPUT,
+					Duration.ofSeconds(5), new HookRead(Optional.of(Duration.ofMillis(10)), Duration.ofMillis(120),
+						Optional.of(Duration.ofMillis(70)), Optional.empty(), Duration.ofMillis(1_220),
+						HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty())),
+				new HookReport.SlowRead("The hook", true, HookReport.RunKind.TRIAL, HookReport.StreamKind.ERROR,
+					Duration.ofSeconds(5), new HookRead(Optional.of(Duration.ofMillis(30)), Duration.ofMillis(120),
+						Optional.of(Duration.ofMillis(70)), Optional.empty(), Duration.ofMillis(1_250),
+						HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty()))));
+		}
+	}
+
+	/**
+	 * Makes a child whose pipes stay open print on both outputs 40 milliseconds later, and exit 50 milliseconds after
+	 * both were read.
+	 *
+	 * @param child the child
+	 * @param time  the clock
+	 */
+	private static void exitAfterOutput(FakeHarnessCli child, FakeNanoTime time)
+	{
+		time.advance(Duration.ofMillis(40));
+		child.emit("done");
+		child.printError("warned\n");
+		child.exit();
+		// A read waits again only once it has handed over what it read before
+		awaitPendingReads(child);
+		time.advance(Duration.ofMillis(50));
+	}
+
+	/**
+	 * Closes an exited child's standard output 1.1 seconds later, and its standard error 30 milliseconds after that
+	 * output was read to its end.
+	 *
+	 * @param child the child
+	 * @param time  the clock
+	 */
+	private static void closeStreamsApart(FakeHarnessCli child, FakeNanoTime time)
+	{
+		time.advance(Duration.ofMillis(1_100));
+		child.closeOutput();
+		try
+		{
+			requireThat(child.awaitOutputClosed(Duration.ofSeconds(5)), "outputClosed").isTrue();
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+		}
+		time.advance(Duration.ofMillis(30));
+		child.closeError();
+	}
+
+	/**
+	 * Verifies that for a hook stopped at its time limit, the exit of a read is when CAT saw the stopped hook end, and
+	 * the request to end the read is when CAT was about to stop it.
 	 *
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the wait for the comparison is interrupted
 	 * @throws ExecutionException   if the comparison fails
+	 * @throws TimeoutException     if the comparison does not end
 	 */
 	@Test(timeOut = 10_000)
-	public void asksBothStreamsToEndTogether() throws IOException, InterruptedException, ExecutionException
+	public void recordsExitOfHookStoppedAtTimeLimit()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
+		// Requirement: R-I254
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli session = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli trial = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			FakeNanoTime time = new FakeNanoTime(Duration.ZERO);
+			session.emit("done");
+			session.exit();
+			trial.keepRunningWhenInputCloses();
+			trial.outlastTimedWaits();
+			// The output's reader is held up, so that its read is still open after the hook was stopped
+			trial.stallReads();
+			trial.emit("done");
+			trial.whenExitAwaited(() -> time.advance(Duration.ofMillis(40)));
+			trial.whenExited(() -> time.advance(Duration.ofMillis(60)));
+			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
+				Duration.ofSeconds(5));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
+			AtomicReference<Thread> comparing = new AtomicReference<>();
+			CountDownLatch exitSeen = new CountDownLatch(1);
+			// The first time that the comparison's thread reads after the hook ended is when it saw the end
+			LongSupplier nanoTime = () ->
+			{
+				long now = time.getAsLong();
+				if (Thread.currentThread() == comparing.get() && !trial.isAlive())
+					exitSeen.countDown();
+				return now;
+			};
+			FutureTask<HookCheck.Result> comparison = new FutureTask<>(() -> HookCheck.comparePrepared(inspection,
+				(_, _, trialHome) ->
+				{
+					if (trialHome.isPresent())
+						return trial;
+					return session;
+				}, project, project, directory.resolve("home"), directory, nanoTime));
+			try
+			{
+				comparing.set(Thread.ofVirtual().unstarted(comparison));
+				comparing.get().start();
+				requireThat(exitSeen.await(5, TimeUnit.SECONDS), "exitSeen").isTrue();
+				requireThat(trial.awaitErrorClosed(Duration.ofSeconds(5)), "errorReadEnded").isTrue();
+				time.advance(Duration.ofSeconds(2));
+				trial.resumeReads();
+
+				List<HookReport.SlowRead> slowReads = comparison.get(5, TimeUnit.SECONDS).report().slowReads();
+
+				requireThat(slowReads.stream().map(HookReport.SlowRead::read).toList(), "reads").isEqualTo(List.of(
+					new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(100),
+						Optional.of(Duration.ofMillis(2_100)), Optional.of(Duration.ofMillis(40)),
+						Duration.ofMillis(2_100), HookRead.EndedBy.DRAINED, Optional.empty(), Optional.empty())));
+			}
+			finally
+			{
+				trial.resumeReads();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that CAT asks both outputs of a run to end at the same moment, so that a run whose two outputs are stuck
+	 * ends once 30 seconds have passed, not 60: both are asked before either ends, and 31 seconds on the clock end both.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the wait for the comparison is interrupted
+	 * @throws ExecutionException   if the comparison fails
+	 * @throws TimeoutException     if the comparison does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void asksBothStreamsToEndTogether()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-I254
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			FakeHarnessCli session = new FakeHarnessCli(_ ->
 			{
@@ -336,7 +518,24 @@ public final class HookCheckTest
 			session.exit();
 			trial.holdPipesAfterExit();
 			trial.exit();
-			trial.whenExitStatusRead(() -> awaitPendingReads(trial));
+			AtomicReference<Thread> comparing = new AtomicReference<>();
+			Set<Thread> limitCheckers = ConcurrentHashMap.newKeySet();
+			CountDownLatch bothAsked = new CountDownLatch(2);
+			trial.whenExitStatusRead(() ->
+			{
+				awaitPendingReads(trial);
+				comparing.set(Thread.currentThread());
+			});
+			// A thread that waits for a read reads the clock only once the read was asked to end, to learn whether it may
+			// give up on it, so two such threads besides the comparison's own mean that both reads were asked
+			LongSupplier nanoTime = () ->
+			{
+				long now = time.getAsLong();
+				Thread current = Thread.currentThread();
+				if (comparing.get() != null && current != comparing.get() && limitCheckers.add(current))
+					bothAsked.countDown();
+				return now;
+			};
 			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
 				Duration.ofMillis(100));
 			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
@@ -346,24 +545,23 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory, time));
+				}, project, project, directory.resolve("home"), directory, nanoTime));
 			try
 			{
 				Thread.ofVirtual().start(comparison);
+				requireThat(bothAsked.await(5, TimeUnit.SECONDS), "bothAsked").isTrue();
+				time.advance(Duration.ofSeconds(31));
 
-				List<HookRead> reads = runToEnd(comparison, time).report().slowReads().stream().
+				List<HookRead> reads = comparison.get(5, TimeUnit.SECONDS).report().slowReads().stream().
 					filter(read -> read.run() == HookReport.RunKind.TRIAL).
 					map(HookReport.SlowRead::read).toList();
 
 				requireThat(reads.size(), "reads.size()").isEqualTo(2);
-				Duration firstAsked = reads.get(0).endAsked().orElseThrow();
-				Duration secondAsked = reads.get(1).endAsked().orElseThrow();
-				requireThat(firstAsked.minus(secondAsked).abs(), "betweenRequests").isLessThan(Duration.ofSeconds(30));
 				for (HookRead read : reads)
 				{
-					requireThat(read.end().minus(read.endAsked().orElseThrow()), "waited").
-						isGreaterThanOrEqualTo(Duration.ofSeconds(30));
-					requireThat(read.end().minus(firstAsked), "runWaited").isLessThan(Duration.ofSeconds(60));
+					requireThat(read.endAsked(), "endAsked").isEqualTo(Optional.of(Duration.ZERO));
+					requireThat(read.end(), "end").isEqualTo(Duration.ofSeconds(31));
+					requireThat(read.endedBy(), "endedBy").isEqualTo(HookRead.EndedBy.ABANDONED);
 				}
 			}
 			finally
@@ -374,8 +572,8 @@ public final class HookCheckTest
 	}
 
 	/**
-	 * Waits until the reads of both of a child's outputs wait for the child to write, so that a time limit that passes
-	 * afterwards finds them stuck.
+	 * Waits until the reads of both of an exited child's outputs wait for the child to write. A read waits only once
+	 * what was read before it was handed over, and a time limit that passes afterwards finds both reads stuck.
 	 *
 	 * @param child the child
 	 */
@@ -389,32 +587,6 @@ public final class HookCheckTest
 		catch (InterruptedException _)
 		{
 			Thread.currentThread().interrupt();
-		}
-	}
-
-	/**
-	 * Lets a comparison run to its end while its clock moves 1 second each 20 milliseconds.
-	 *
-	 * @param comparison the running comparison
-	 * @param time       the comparison's clock
-	 * @return the comparison's result
-	 * @throws InterruptedException if the wait is interrupted
-	 * @throws ExecutionException   if the comparison fails
-	 */
-	private static HookCheck.Result runToEnd(FutureTask<HookCheck.Result> comparison, FakeNanoTime time)
-		throws InterruptedException, ExecutionException
-	{
-		while (true)
-		{
-			time.advance(Duration.ofSeconds(1));
-			try
-			{
-				return comparison.get(20, TimeUnit.MILLISECONDS);
-			}
-			catch (TimeoutException _)
-			{
-				// Still running
-			}
 		}
 	}
 

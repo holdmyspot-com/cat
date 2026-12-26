@@ -8679,11 +8679,14 @@ public final class OptimizerCoreTest
 	 * Verifies that {@code start} shows one line for a hook whose output reads were slow and records each of them,
 	 * under each harness's name when two harnesses are compared. Two public starts can take more than one second.
 	 *
-	 * @throws Exception if a project fixture or command fails
+	 * @throws IOException             if a project fixture cannot be read or written
+	 * @throws InterruptedException    if a command is interrupted
+	 * @throws CommandRefusedException if a command is refused
 	 */
 	@Test(timeOut = 30_000)
-	public void slowHookReadIsShownAndRecorded() throws Exception
+	public void slowHookReadIsShownAndRecorded() throws IOException, InterruptedException, CommandRefusedException
 	{
+		// Requirement: R-I254
 		String hook = "the SessionStart hook `serve` of `.claude/settings.json`";
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -8776,10 +8779,12 @@ public final class OptimizerCoreTest
 	 * Verifies that a proposal is read and approved from a stored hook report that has no {@code slow_reads}, which
 	 * reads as a report without slow reads.
 	 *
-	 * @throws Exception if a project fixture or command fails
+	 * @throws IOException             if a project fixture cannot be read or written
+	 * @throws InterruptedException    if a command is interrupted
+	 * @throws CommandRefusedException if a command is refused
 	 */
 	@Test
-	public void approvesStoredReportWithoutSlowReads() throws Exception
+	public void approvesStoredReportWithoutSlowReads() throws IOException, InterruptedException, CommandRefusedException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
