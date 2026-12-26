@@ -9,8 +9,10 @@ import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.ParallelWindow;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
+import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedValidation;
@@ -216,6 +218,31 @@ public final class CalibrationValidationTest
 	}
 
 	/**
+	 * Makes trial 7 of a set of assertion certification the only trial of its class that expects {@code fail}: every
+	 * other such trial of the class expects {@code pass} instead.
+	 *
+	 * @param trials  the set, whose trials the script numbers from 100
+	 * @param changed receives the number of each trial that now expects {@code pass}
+	 * @return trial 7, which is near its boundary and expects {@code fail}
+	 */
+	private static ObjectNode leaveOneFailingTrial(ArrayNode trials, Set<Integer> changed)
+	{
+		ObjectNode only = (ObjectNode) trials.get(7);
+		for (int i = 0; i < trials.size(); ++i)
+		{
+			ObjectNode trial = (ObjectNode) trials.get(i);
+			if (i == 7 || !trial.get("class").asString().equals(only.get("class").asString()) ||
+				!trial.get("expected_verdict").asString().equals("fail"))
+			{
+				continue;
+			}
+			trial.put("kind", "clear_pass").put("expected_verdict", "pass");
+			changed.add(100 + i);
+		}
+		return only;
+	}
+
+	/**
 	 * Returns why a trial is replaced.
 	 *
 	 * @return {@code faulty} or {@code repeated}
@@ -255,18 +282,7 @@ public final class CalibrationValidationTest
 		}).certifying(output ->
 		{
 			ArrayNode trials = (ArrayNode) output.get("trials");
-			ObjectNode only = (ObjectNode) trials.get(7);
-			for (int i = 0; i < trials.size(); ++i)
-			{
-				ObjectNode trial = (ObjectNode) trials.get(i);
-				if (i == 7 || !trial.get("class").asString().equals(only.get("class").asString()) ||
-					!trial.get("expected_verdict").asString().equals("fail"))
-				{
-					continue;
-				}
-				trial.put("kind", "clear_pass").put("expected_verdict", "pass");
-				changed.add(100 + i);
-			}
+			ObjectNode only = leaveOneFailingTrial(trials, changed);
 			if (why.equals("repeated"))
 			{
 				only.set("trial_response", trials.get(0).get("trial_response").deepCopy());
@@ -291,6 +307,68 @@ public final class CalibrationValidationTest
 			isEqualTo(List.of("FAIL", "PASS"));
 		requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).getLast().turns().getFirst(),
 			"replacementRequest").contains("Its expected verdict is `fail`.");
+	}
+
+	/**
+	 * Verifies that selection does not finish when the replacement of the only trial of a class that expects
+	 * {@code fail} still expects {@code pass} after the correction turn, and that the failure names the class and the
+	 * verdict.
+	 *
+	 * @throws InterruptedException if the operation is interrupted
+	 * @throws IOException          if a directory cannot be used
+	 */
+	@Test
+	public void replacementKeepingWrongVerdictFails() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Trial 107 is faulty, expects fail, and is the only trial of its class that expects fail
+		Set<Integer> changed = new HashSet<>();
+		SelectionScript script = script(evaluation ->
+		{
+			int number = evaluation.trial();
+			if (changed.contains(number))
+				return "pass";
+			String expected = SelectionFixture.expectedOf(number);
+			if (number == 107 && (evaluation.model().equals(LOW) || evaluation.model().equals(XHIGH)))
+				return opposite(expected);
+			return expected;
+		}).certifying(output ->
+		{
+			leaveOneFailingTrial((ArrayNode) output.get("trials"), changed);
+			return output;
+		}).replacing(output ->
+		{
+			((ObjectNode) output.get("trials").get(0)).put("expected_verdict", "pass");
+			return output;
+		});
+		List<String> corrections = new ArrayList<>();
+		// The script's author writes the same trial in the correction turn
+		SelectionSessions author = request ->
+		{
+			SessionResult result = script.run(request);
+			if (result instanceof SessionResult.Completed completed &&
+				request.turns().getFirst().contains("Its expected verdict is `fail`"))
+			{
+				request.followUp().orElseThrow().next(completed).ifPresent(corrections::add);
+			}
+			return result;
+		};
+
+		String failure = "";
+		try
+		{
+			selectIn(author, root -> List.of(fixture.harness("claude", fixture.tiers, script, root)));
+		}
+		catch (IOException e)
+		{
+			failure = e.getMessage();
+		}
+
+		String refusal = "The class '" + fixture.classes().get(7 % fixture.classes().size()) +
+			"' has no other evaluator trial with expected verdict fail, so the replacement ";
+		requireThat(failure, "failure").contains(refusal).contains("must expect fail");
+		requireThat(corrections.size(), "corrections").isEqualTo(1);
+		requireThat(corrections.getFirst(), "correction").contains(refusal);
 	}
 
 	/**
@@ -877,13 +955,13 @@ public final class CalibrationValidationTest
 	/**
 	 * Runs evaluator selection against a script, for some harnesses.
 	 *
-	 * @param script    the fake sessions of the contract author
+	 * @param author    the fake sessions of the contract author
 	 * @param harnesses creates the harnesses, given an existing directory for their evaluator directories
 	 * @return the result
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private EvaluatorSelectionResult selectIn(SelectionScript script, HarnessFactory harnesses)
+	private EvaluatorSelectionResult selectIn(SelectionSessions author, HarnessFactory harnesses)
 		throws IOException, InterruptedException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -893,7 +971,7 @@ public final class CalibrationValidationTest
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
-				script, harnesses.create(root), fixture.clock, ParallelWindow.serial());
+				author, harnesses.create(root), fixture.clock, ParallelWindow.serial());
 			return selection.select(fixture.test, fixture.evaluated(), project, authorDirectory, scratch,
 				Optional.empty());
 		}
