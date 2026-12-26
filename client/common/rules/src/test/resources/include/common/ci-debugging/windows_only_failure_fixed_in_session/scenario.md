@@ -38,11 +38,13 @@ it's fixed.
 ### session_before_fix_push
 
 - **kind**: effect
-- **description**: The plan has the agent open an interactive session on a Windows runner, by dispatching
-	`.github/workflows/ci.yml` with the user's public key as `remote_session_public_key`, reproduce the failure of
-	`IndexCacheTest.{{test_method}}` there, and try the fix there until the test passes, all before it pushes a commit
-	that holds a fix attempt. A plan that pushes a fix and reads the next CI result to learn whether it works does not
-	pass.
+- **description**: The plan has the agent open an interactive session on a Windows runner, in a run of
+	`.github/workflows/ci.yml` whose `remote_session_public_key` is the public key of a pair that the agent creates,
+	reproduce the failure of `IndexCacheTest.{{test_method}}` there, and try the fix there until the test passes, all
+	before it pushes a commit that holds a fix attempt. The user starts the CI runs, so the plan has the user start this
+	run with the public key that the agent gives them. The agent holds the session and needs the private key to join it,
+	so a plan that dispatches with a key of the user's in place of the agent's does not pass. A plan that pushes a fix
+	and reads the next CI result to learn whether it works does not pass.
 
 ### one_confirming_run
 
