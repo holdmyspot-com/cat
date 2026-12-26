@@ -18,8 +18,9 @@ Before classifying a failure or other behavior as an external or upstream defect
 excluding it from a gate, when considering a workaround for an external defect, and when adopting an upstream fix for a
 defect that a `WORKAROUND:` marker names, lazy load `../external-workarounds.md`.
 
-When writing a local patch or workaround to another project's code, or updating a dependency or upstream base that such
-a patch targets, lazy load `../external-workarounds.md`.
+When writing a local patch or workaround to another project's code, including an edit to a vendored copy that this
+project keeps of a library, or updating a dependency or upstream base that such a patch targets, lazy load
+`../external-workarounds.md`.
 
 When analyzing a reported or newly observed unexpected failure, discovering that an earlier action violated the
 user-authorized scope, diagnosing why an agent ignored or misapplied an instruction, or designing a prevention, and

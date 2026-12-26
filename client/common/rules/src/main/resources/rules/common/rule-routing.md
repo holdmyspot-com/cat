@@ -35,10 +35,8 @@ agents: ["main", "subagents"]
 	the rule.
 - Route the taking in of another agent's work to the acceptance guidance as soon as a request or a message reports that
 	work, because an agent that regards taking it in as a Git action reads no index that leads to the guidance.
-- Route a patch to another project's code to the external-workaround rule before the patch is written, and the adoption
-	of rules from another source to the design rules before a candidate is opened, because an agent takes the first for
-	ordinary editing, and passes over the second inside the longer trigger for changes and briefs a reviewer without the
-	method.
+- Route the adoption of rules from another source to the design rules before a candidate is opened, because an agent
+	passes over it inside the longer trigger for changes and briefs a reviewer without the method.
 - Route code that must use a member hidden from it to the reflection rules before the agent chooses how to reach the
 	member, because an agent that regards it as ordinary editing reads no index that leads to them.
 
@@ -171,9 +169,8 @@ lazy load `../include/common/evidence-size.md`.
 
 When a request asks you to adopt, copy, port, or bring over rules, guidelines, or prompt text from another project or an
 external source, lazy load `../include/common/backward-design.md`, then `../include/common/design-quality.md`, then
-`../include/common/write-clearly/change-claims.md` as your first tool calls, before you open a candidate file or launch
-an agent, and state in the brief of each agent that you direct to evaluate candidates what those rules require of each
-one.
+`../include/common/write-clearly/change-claims.md` before you open a candidate or brief an agent to evaluate one. A
+verbatim copy that the user has already decided on does not need them.
 <!-- eager: backward-design -->
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
@@ -244,11 +241,6 @@ When you are to accept, integrate or continue from work that an agent other than
 that the user started, whether you learn of it from a request, a message, its report, its patch, its commits or its
 branch, lazy load `../include/common/delegation/acceptance.md` before you open that report or run any command on that
 work. A review or research task on that work is not taking it in.
-<!-- eager: conversation-state -->
-
-Before you change another project's code that this project keeps a copy of, such as a vendored dependency, to fix or
-work around its behavior, or update a dependency or upstream base that a local patch changes, lazy load
-`../include/common/external-workarounds.md`.
 <!-- eager: conversation-state -->
 
 Before writing code, a test included, that has to use a member that its visibility keeps from that code, such as a

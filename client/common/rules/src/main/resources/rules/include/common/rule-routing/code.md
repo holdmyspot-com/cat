@@ -56,8 +56,9 @@ When adding or widening a command-line option, launch, build, container or sandb
 declaration that grants code a permission or access, or that adds modules to a runtime or image, lazy load
 `../minimal-grants.md`.
 
-When writing a local patch or workaround to another project's code, or updating a dependency or upstream base that such
-a patch targets, lazy load `../external-workarounds.md`.
+When writing a local patch or workaround to another project's code, including an edit to a vendored copy that this
+project keeps of a library, or updating a dependency or upstream base that such a patch targets, lazy load
+`../external-workarounds.md`.
 
 When writing or changing code, including a test, that looks up or invokes a type, function, method, field, or module by
 a name at runtime or overrides access control to reach a non-public member, or that needs non-public behavior of

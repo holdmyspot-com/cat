@@ -629,8 +629,9 @@ public final class CiRuleAdoptionTest
 			contains("run each such test with its patch left out").
 			contains("deciding from that run rather than from the changelog or the code").
 			contains("so that its own later fix replaces yours instead of conflicting");
-		String trigger = "When writing a local patch or workaround to another project's code, or updating a " +
-			"dependency or upstream base that such a patch targets, lazy load `../external-workarounds.md`";
+		String trigger = "When writing a local patch or workaround to another project's code, including an edit to " +
+			"a vendored copy that this project keeps of a library, or updating a dependency or upstream base that such " +
+			"a patch targets, lazy load `../external-workarounds.md`";
 		requireThat(bundled(FAILURE_ROUTING), FAILURE_ROUTING).contains(trigger);
 		requireThat(bundled(CODE_ROUTING), CODE_ROUTING).contains(trigger);
 	}

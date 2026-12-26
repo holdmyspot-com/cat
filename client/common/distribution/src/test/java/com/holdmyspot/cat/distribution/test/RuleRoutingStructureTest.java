@@ -429,8 +429,9 @@ public final class RuleRoutingStructureTest
 		RuleRoutingText text = RuleRoutingText.load();
 		List<Route> code = text.areaRoutesTo("code.md", "include/common/external-workarounds.md");
 		List<Route> failures = text.areaRoutesTo("failures.md", "include/common/external-workarounds.md");
-		String clause = "When writing a local patch or workaround to another project's code, or updating a " +
-			"dependency or upstream base that such a patch targets, lazy load";
+		String clause = "When writing a local patch or workaround to another project's code, including an edit to a " +
+			"vendored copy that this project keeps of a library, or updating a dependency or upstream base that such " +
+			"a patch targets, lazy load";
 		requireThat(code.stream().anyMatch(r -> r.text().startsWith(clause)), "codeHasPatchRoute").isTrue();
 		requireThat(failures.stream().anyMatch(r -> r.text().startsWith(clause)), "failuresHavePatchRoute").isTrue();
 	}

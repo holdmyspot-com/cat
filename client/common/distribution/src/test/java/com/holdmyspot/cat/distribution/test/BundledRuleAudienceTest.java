@@ -1462,8 +1462,9 @@ public final class BundledRuleAudienceTest
 			requireThat(oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md"))), "routing").
 				contains("as evidence that a project's build or tests pass, lazy load " +
 					"`${CAT_PLUGIN_ROOT}/rules/include/common/build-verification.md`");
-			String patchClause = "writing a local patch or workaround to another project's code, or updating a " +
-				"dependency or upstream base that such a patch targets";
+			String patchClause = "writing a local patch or workaround to another project's code, including an edit to " +
+				"a vendored copy that this project keeps of a library, or updating a dependency or upstream base that " +
+				"such a patch targets";
 			requireThat(oneLine(Files.readString(include.resolve("rule-routing/failures.md"))), "failureIndex").
 				contains(patchClause).
 				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/external-workarounds.md`");
