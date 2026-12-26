@@ -274,10 +274,11 @@ Never pass `--policy-bound`, `--child-needs`,
 `--startup-permit`: only
 CAT itself passes them, and the launcher refuses them. The launcher
 exits with `0` when the session completed, `75` when no capacity was free, `2` when CAT refused to start the session,
-and `1` otherwise, and prints the reason for any status other than `0`. When the reason says that no request server serves this session, start it as above and launch again. Report any
-other reason to the user. When it asks the user to start a new session or to change a setting, as it does when this
-session started before CAT was installed or updated, ask the user to do so and run the task in a new session. Do not
-start the session any other way, and do not change sandbox settings yourself.
+and `1` otherwise, and prints the reason for any status other than `0`. When the reason says that no request server
+serves this session, or that the request server ended while the launch was waiting, start it as above and launch again.
+Report any other reason to the user. When it asks the user to start a new session or to change a setting, as it does
+when this session started before CAT was installed or updated, ask the user to do so and run the task in a new session.
+Do not start the session any other way, and do not change sandbox settings yourself.
 
 ### Conversations
 

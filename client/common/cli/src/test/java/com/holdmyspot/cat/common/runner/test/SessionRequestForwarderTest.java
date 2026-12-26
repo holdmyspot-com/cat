@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.runner.LaunchRefusedException;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.NestedSessionReceipt;
+import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.ResultsCopy;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.HarnessSession;
@@ -842,13 +843,18 @@ public final class SessionRequestForwarderTest
 			ObjectNode malformed = json.createObjectNode().put("copier", "nobody").put("files", 1).put("bytes", 2).
 				put("seconds", 3);
 			Path[] response = new Path[1];
+			int status;
 
-			int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "harnessa",
-				new String[]{"--project", fixture.project.toString(), "--results", results.toString(), "--model",
-					"model-a", "--effort", "effort-a"}, new StringReader(RECORDS), fixture.requests, results,
-				InstantSource.system(), ResultsCopy.Mover.rename(),
-				publishResultsWithProgress(jvm, fixture, json, Optional.of(malformed), response),
-				OutputStream.nullOutputStream(), new PrintWriter(fixture.errors, true));
+			try (FileChannel channel = fixture.openServerLock();
+				FileLock _ = channel.lock())
+			{
+				status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "harnessa",
+					new String[]{"--project", fixture.project.toString(), "--results", results.toString(), "--model",
+						"model-a", "--effort", "effort-a"}, new StringReader(RECORDS), fixture.requests, results,
+					InstantSource.system(), ResultsCopy.Mover.rename(),
+					publishResultsWithProgress(jvm, fixture, json, Optional.of(malformed), response),
+					OutputStream.nullOutputStream(), new PrintWriter(fixture.errors, true));
+			}
 
 			requireThat(status, "status").withContext(fixture.errors, "errors").isEqualTo(0);
 			requireThat(fixture.errors.toString(), "errors").
@@ -1051,10 +1057,14 @@ public final class SessionRequestForwarderTest
 					Yielding.fileReplacer());
 				Bridge bridge = RunnerSessions.harnessBridge(settings, "claude",
 					SessionRequestForwarder.Route.SERVER, fixture.requests);
-				bridge.serveTrial(requestId, Optional.empty(), fixture.project, List.of("--project",
-					fixture.project.toString(), "--results", results.toString(), "--model", "model-a", "--effort",
-					"effort-a", "--agent", "harness-agent", "--install-cat", "--artifact",
-					harnessArtifact.toString()), new StringReader(""), new StringWriter());
+				try (FileChannel channel = fixture.openServerLock();
+					FileLock _ = channel.lock())
+				{
+					bridge.serveTrial(requestId, Optional.empty(), fixture.project, List.of("--project",
+						fixture.project.toString(), "--results", results.toString(), "--model", "model-a", "--effort",
+						"effort-a", "--agent", "harness-agent", "--install-cat", "--artifact",
+						harnessArtifact.toString()), new StringReader(""), new StringWriter());
+				}
 			}
 		}
 	}
@@ -1100,12 +1110,16 @@ public final class SessionRequestForwarderTest
 					json.createObjectNode().put("status", "refused").put("reason", "The fixture stopped"));
 			};
 
-			SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "test command", "codex", artifact,
-				List.of("--project", fixture.project.toString(), "--results", fixture.root.resolve("results").toString(),
-					"--artifact", candidate.toString(), "--install-cat", "--model", "model-a", "--effort", "effort-a",
-					"--plugin", first.toString(), TrialPluginInput.ID_OPTION, "guide@one", "--plugin", legacy.toString(),
-					"--plugin", last.toString(), TrialPluginInput.ID_OPTION, "guide@two"), new StringReader(""),
-				new StringWriter(), fixture.requests, respond);
+			try (FileChannel channel = fixture.openServerLock();
+				FileLock _ = channel.lock())
+			{
+				SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "test command", "codex", artifact,
+					List.of("--project", fixture.project.toString(), "--results", fixture.root.resolve("results").toString(),
+						"--artifact", candidate.toString(), "--install-cat", "--model", "model-a", "--effort", "effort-a",
+						"--plugin", first.toString(), TrialPluginInput.ID_OPTION, "guide@one", "--plugin", legacy.toString(),
+						"--plugin", last.toString(), TrialPluginInput.ID_OPTION, "guide@two"), new StringReader(""),
+					new StringWriter(), fixture.requests, respond);
+			}
 		}
 	}
 
@@ -1157,12 +1171,16 @@ public final class SessionRequestForwarderTest
 			};
 
 			StringWriter output = new StringWriter();
-			SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "test command", "harness-a", artifact,
-				List.of("--resume", SESSION_ID, "--results", results.toString(), "--model", "model-a", "--effort",
-					"effort-a"), new StringReader("""
-					{"type":"turn","prompt":"resume"}
-					{"type":"complete"}
-					"""), output, fixture.requests, pause);
+			try (FileChannel channel = fixture.openServerLock();
+				FileLock _ = channel.lock())
+			{
+				SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "test command", "harness-a", artifact,
+					List.of("--resume", SESSION_ID, "--results", results.toString(), "--model", "model-a", "--effort",
+						"effort-a"), new StringReader("""
+						{"type":"turn","prompt":"resume"}
+						{"type":"complete"}
+						"""), output, fixture.requests, pause);
+			}
 
 			requireThat(resume[0], "resumeSessionId").isEqualTo(SESSION_ID);
 			requireThat(requestHasProject[0], "requestHasProject").isFalse();
@@ -1791,6 +1809,106 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
+	 * Verifies that a launch whose session's request server ends before it publishes the response fails at its next
+	 * check, says to start the server again and launch again, and removes its request, which a later server would
+	 * otherwise run although the launch has failed.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void launchFailsWhenServerEnds() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			int[] pauses = {0};
+			IOException failure;
+			try (FileChannel channel = fixture.openServerLock();
+				FileLock server = channel.lock())
+			{
+				failure = expectThrows(IOException.class, () -> SessionRequestForwarder.forward(
+					SessionRequestForwarder.Route.SERVER, "harnessa", new String[]{"--project", fixture.project.toString(),
+						"--model", "model-a", "--effort", "effort-a"}, new StringReader(RECORDS), fixture.requests,
+					fixture.root.resolve("results"), () ->
+					{
+						pauses[0] += 1;
+						if (pauses[0] > 1)
+							throw new AssertionError("The launch kept waiting for the server that ended");
+						server.release();
+					}, OutputStream.nullOutputStream(), new PrintWriter(fixture.errors, true)));
+			}
+
+			requireThat(failure.getMessage(), "message").
+				contains("The request server ended while this request was waiting").contains("Start it again").
+				contains("launch again");
+			try (Stream<Path> files = Files.list(fixture.requests))
+			{
+				requireThat(files.map(file -> file.getFileName().toString()).toList(), "requests").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a response that the request server publishes just before it ends, while the launch copies the
+	 * session's transcript, is accepted.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void acceptsResponseOfEndedServer() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			int[] pauses = {0};
+			int status;
+			try (FileChannel channel = fixture.openServerLock();
+				FileLock server = channel.lock();
+				OutputStream transcript = new OutputStream()
+				{
+					@Override
+					public void write(int value) throws IOException
+					{
+						write(new byte[]{(byte) value}, 0, 1);
+					}
+
+					@Override
+					public void write(byte[] bytes, int offset, int length) throws IOException
+					{
+						if (!server.isValid())
+							return;
+						Path response = fixture.responseDirectory();
+						JsonMapper json = JsonMapper.builder().build();
+						json.writeValue(response.resolve("response.json").toFile(), json.createObjectNode().
+							put("status", "completed").put("reason", ""));
+						server.release();
+					}
+				})
+			{
+				status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "harnessa",
+					new String[]{"--project", fixture.project.toString(), "--model", "model-a", "--effort", "effort-a"},
+					new StringReader(RECORDS), fixture.requests, fixture.root.resolve("results"), () ->
+					{
+						pauses[0] += 1;
+						if (pauses[0] > 2)
+							throw new AssertionError("The response was published");
+						if (pauses[0] == 1)
+						{
+							Path response = Files.createDirectories(fixture.responseDirectory());
+							Files.writeString(response.resolve("transcript.jsonl"), Fixture.TRANSCRIPT);
+						}
+					}, transcript, new PrintWriter(fixture.errors, true));
+			}
+
+			requireThat(status, "status").withContext(fixture.errors, "errors").isEqualTo(0);
+		}
+	}
+
+	/**
 	 * A nested session's requests directory with a fake parent runner that answers the first request.
 	 */
 	private static final class Fixture
@@ -1877,26 +1995,42 @@ public final class SessionRequestForwarderTest
 		int forwardServed(String harness, String[] args, StringReader input, ByteArrayOutputStream output,
 			String outcome) throws IOException
 		{
-			int[] pauses = {0};
-			return SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, harness, args, input, requests,
-				root.resolve("results"), () ->
-				{
-					pauses[0] += 1;
-					Path response = responseDirectory();
-					if (pauses[0] == 1)
+			try (FileChannel channel = openServerLock();
+				FileLock _ = channel.lock())
+			{
+				int[] pauses = {0};
+				return SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, harness, args, input, requests,
+					root.resolve("results"), () ->
 					{
-						readRequest();
-						Files.createDirectories(response);
-						Files.writeString(response.resolve("transcript.jsonl"), TRANSCRIPT);
-						Files.writeString(response.resolve("runner.stderr"), runnerStderr);
-						JsonMapper json = JsonMapper.builder().build();
-						json.writeValue(response.resolve("response.json").toFile(), json.createObjectNode().
-							put("status", outcome).put("reason", "").
-							put("transcript", response.resolve("transcript.jsonl").toString()));
-					}
-					else if (pauses[0] > 3)
-						throw new AssertionError("The response was published");
-				}, output, new PrintWriter(errors, true));
+						pauses[0] += 1;
+						Path response = responseDirectory();
+						if (pauses[0] == 1)
+						{
+							readRequest();
+							Files.createDirectories(response);
+							Files.writeString(response.resolve("transcript.jsonl"), TRANSCRIPT);
+							Files.writeString(response.resolve("runner.stderr"), runnerStderr);
+							JsonMapper json = JsonMapper.builder().build();
+							json.writeValue(response.resolve("response.json").toFile(), json.createObjectNode().
+								put("status", outcome).put("reason", "").
+								put("transcript", response.resolve("transcript.jsonl").toString()));
+						}
+						else if (pauses[0] > 3)
+							throw new AssertionError("The response was published");
+					}, output, new PrintWriter(errors, true));
+			}
+		}
+
+	/**
+		 * Opens the file that a session's request server locks while it serves the session.
+		 *
+		 * @return the channel on which a fake server takes the lock
+		 * @throws IOException if the file cannot be opened
+		 */
+		FileChannel openServerLock() throws IOException
+		{
+			return FileChannel.open(root.resolve("session").resolve(RequestServer.LOCK_FILE), StandardOpenOption.CREATE,
+				StandardOpenOption.WRITE);
 		}
 
 	/**

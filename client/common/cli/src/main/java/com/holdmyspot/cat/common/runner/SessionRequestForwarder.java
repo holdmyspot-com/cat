@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner;
 
+import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -56,7 +57,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * runner keeps. A launch may name the options that only narrow the requested session or describe its own inputs:
  * further denied reads, the workspace files, the read-only evidence, the tool-output token limit and the instruction
  * files. The files and directories that it names travel inside the request, so each must be one that the session's
- * sandbox lets it read.
+ * sandbox lets it read. A wait for the session's request server ends with a failure once that server ends without
+ * having published the response, because no server answers the request after that.
  */
 public final class SessionRequestForwarder
 {
@@ -77,6 +79,11 @@ public final class SessionRequestForwarder
 		"--request-depth", "request_depth", "--max-concurrency", "max_concurrency", "--capacity-wait", "capacity_wait",
 		"--agent", "agent", AuthenticationOptions.HOME_OPTION, "home",
 		RunnerArguments.HARNESS_HOME_OPTION, RequestArchive.HARNESS_HOME);
+	/**
+	 * The coordinator through which this process's waits ask whether a request server holds its session's lock. No
+	 * waiting process holds that lock itself, so closing the channel that asked releases no lock of the process.
+	 */
+	private static final FileLocks SERVER_CHECKS = new FileLocks();
 
 	/**
 	 * The runner that serves a launch's request.
@@ -105,7 +112,43 @@ public final class SessionRequestForwarder
 				case SERVER -> RequestLimits.UNBOUNDED;
 			};
 		}
+
+		/**
+		 * Returns the check of whether the route's runner can still answer a request.
+		 *
+		 * @param requests the directory into which the request is written
+		 * @return the check
+		 */
+		private ServerCheck serverCheck(Path requests)
+		{
+			return switch (this)
+			{
+				// The nested session's runner lives as long as the nested session whose command waits
+				case RUN -> () -> true;
+				case SERVER ->
+				{
+					Path session = requests.toAbsolutePath().getParent();
+					yield () -> RequestServer.serves(session, SERVER_CHECKS);
+				}
+			};
+		}
 	}
+
+	/**
+	 * Tells whether the runner that serves a request can still answer it.
+	 */
+	@FunctionalInterface
+	interface ServerCheck
+	{
+		/**
+		 * Indicates whether the runner can still answer the request.
+		 *
+		 * @return {@code false} if the runner has ended
+		 * @throws IOException if the runner cannot be checked
+		 */
+		boolean isServed() throws IOException;
+	}
+
 	/**
 	 * Options that a launch may name more than once.
 	 */
@@ -173,8 +216,8 @@ public final class SessionRequestForwarder
 	 *                                  chosen by the parent runner, if {@code --input} and {@code --conversation} are
 	 *                                  both given, or if the launch names no {@code --model} or no {@code --effort}
 	 * @throws IOException              if the records are invalid, a file or directory that the launch names cannot be
-	 *                                  read, the request or response cannot be read or written, or the session's
-	 *                                  nested session cannot be copied
+	 *                                  read, the request or response cannot be read or written, the request server ends
+	 *                                  before it publishes the response, or the session's nested session cannot be copied
 	 */
 	public static int forward(Route route, String harness, String[] args, Reader input, Path requests,
 		Path defaultResultsFolder, Pause pause, OutputStream output, PrintWriter errors) throws IOException
@@ -211,8 +254,8 @@ public final class SessionRequestForwarder
 	 *                                  chosen by the parent runner, if {@code --input} and {@code --conversation} are
 	 *                                  both given, or if the launch names no {@code --model} or no {@code --effort}
 	 * @throws IOException              if the records are invalid, a file or directory that the launch names cannot be
-	 *                                  read, the request or response cannot be read or written, or the session's
-	 *                                  nested session cannot be copied
+	 *                                  read, the request or response cannot be read or written, the request server ends
+	 *                                  before it publishes the response, or the session's nested session cannot be copied
 	 */
 	public static int forward(Route route, String harness, String[] args, Reader input, Path requests,
 		Path defaultResultsFolder, InstantSource clock, ResultsCopy.Mover mover, Pause pause, OutputStream output,
@@ -255,8 +298,8 @@ public final class SessionRequestForwarder
 			{
 				RequestArchive.pack(json, requests.toAbsolutePath().resolve(id + RequestArchive.EXTENSION), request,
 					prompts, RequestArchive.NULL_DEVICE, route.limits());
-				response = awaitTranscript(json, responses(requests, id), clock, pause, output, launch.transcript(),
-					Function.identity(), (answer, records) -> incomplete.set(collect(route, harness, launch,
+				response = awaitTranscript(json, requests, id, route.serverCheck(requests), clock, pause, output,
+					launch.transcript(), Function.identity(), (answer, records) -> incomplete.set(collect(route, harness, launch,
 						defaultResultsFolder, requests, id, answer, clock, mover, records, errors)));
 			}
 		}
@@ -264,8 +307,8 @@ public final class SessionRequestForwarder
 		{
 			// The conversation ends after the launch has what it keeps, so the asking session that reads its last line
 			// finds the copy of its nested session in place
-			response = converse(json, request, requests, id, launch.conversation(), RequestArchive.NULL_DEVICE,
-				route.limits(), clock, pause, output, launch.transcript(),
+			response = converse(json, request, requests, id, route.serverCheck(requests), launch.conversation(),
+				RequestArchive.NULL_DEVICE, route.limits(), clock, pause, output, launch.transcript(),
 				(answer, records) -> incomplete.set(collect(route, harness, launch, defaultResultsFolder, requests, id,
 					answer, clock, mover, records, errors)));
 		}
@@ -631,7 +674,7 @@ public final class SessionRequestForwarder
 					pause.pause();
 				};
 			}
-			response = await(json, responses, clock, sending, copy);
+			response = await(json, requests, id, route.serverCheck(requests), clock, sending, copy);
 			// The nested session's copy replaces the copies of the turns, which the copy of the nested session would
 			// otherwise collide with
 			copy.deleteTurnCopies();
@@ -1131,26 +1174,28 @@ public final class SessionRequestForwarder
 	 * followed to its response, and follows {@code afterResponse}, so that what that action leaves behind is in place
 	 * when the asking session reads it, and what that action writes as records reaches the conversation before it.
 	 *
-	 * @param json       the manifest mapper
-	 * @param request    the request's manifest, without its records
-	 * @param requests   the nested session's requests directory
-	 * @param id         the request identifier
-	 * @param folder     the conversation's folder
-	 * @param nullDevice the null device, which a sandbox mounts over each file that the session may not read
-	 * @param limits     the bounds that the request's archive must stay within
-	 * @param clock      measures how long the response stays unreadable
-	 * @param pause      paces checks for progress
-	 * @param output     receives the transcript when {@code transcript} is null
-	 * @param transcript the file that receives the transcript, or null
+	 * @param json          the manifest mapper
+	 * @param request       the request's manifest, without its records
+	 * @param requests      the nested session's requests directory
+	 * @param id            the request identifier
+	 * @param server        tells whether the runner that serves the request can still answer it
+	 * @param folder        the conversation's folder
+	 * @param nullDevice    the null device, which a sandbox mounts over each file that the session may not read
+	 * @param limits        the bounds that the request's archive must stay within
+	 * @param clock         measures how long the response stays unreadable
+	 * @param pause         paces checks for progress
+	 * @param output        receives the transcript when {@code transcript} is null
+	 * @param transcript    the file that receives the transcript, or null
 	 * @param afterResponse acts on the response before the conversation's last line is written
 	 * @return the response
 	 * @throws IllegalArgumentException if {@code folder} is not a new or empty folder
-	 * @throws IOException              if the request cannot be published, a record cannot be sent, the wait fails, or
+	 * @throws IOException              if the request cannot be published, a record cannot be sent, the wait fails,
+	 *                                  {@code server} reports an end before the response is published, or
 	 *                                  {@code afterResponse} fails
 	 */
-	static JsonNode converse(JsonMapper json, ObjectNode request, Path requests, String id, Path folder,
-		Path nullDevice, RequestLimits limits, InstantSource clock, Pause pause, OutputStream output, Path transcript,
-		ResponseAction afterResponse) throws IOException
+	static JsonNode converse(JsonMapper json, ObjectNode request, Path requests, String id, ServerCheck server,
+		Path folder, Path nullDevice, RequestLimits limits, InstantSource clock, Pause pause, OutputStream output,
+		Path transcript, ResponseAction afterResponse) throws IOException
 	{
 		try (Conversation messages = Conversation.open(folder);
 		     StreamedRequest.Sender sender = new StreamedRequest.Sender(requests.toAbsolutePath(), id))
@@ -1171,7 +1216,7 @@ public final class SessionRequestForwarder
 				AtomicReference<String> responseStatus = new AtomicReference<>(status);
 				try
 				{
-					return awaitTranscript(json, responses(requests, id), clock, sending, output, transcript,
+					return awaitTranscript(json, requests, id, server, clock, sending, output, transcript,
 						messages::childOutput, (response, records) ->
 						{
 							responseStatus.set(response.path("status").asString(responseStatus.get()));
@@ -1211,7 +1256,9 @@ public final class SessionRequestForwarder
 	 * publishes its response, then follows {@code afterResponse} while the transcript's stream is still open.
 	 *
 	 * @param json          the response mapper
-	 * @param directory     the request's response directory
+	 * @param requests      the directory into which the request is written
+	 * @param id            the request identifier
+	 * @param server        tells whether the runner that serves the request can still answer it
 	 * @param clock         measures how long the response stays unreadable
 	 * @param pause         paces checks for progress
 	 * @param output        receives the transcript when {@code transcript} is null
@@ -1219,20 +1266,20 @@ public final class SessionRequestForwarder
 	 * @param wrap          wraps the transcript's stream, so that a conversation also receives the records
 	 * @param afterResponse acts on the response, writing its records after the transcript's
 	 * @return the response
-	 * @throws IOException if the transcript or response cannot be read, the output cannot be written, or
-	 *                     {@code afterResponse} fails
+	 * @throws IOException if the transcript or response cannot be read, the output cannot be written, the runner ends
+	 *                     before it publishes the response, or {@code afterResponse} fails
 	 */
-	private static JsonNode awaitTranscript(JsonMapper json, Path directory, InstantSource clock, Pause pause,
-		OutputStream output, Path transcript, Function<OutputStream, OutputStream> wrap, ResponseAction afterResponse)
-		throws IOException
+	private static JsonNode awaitTranscript(JsonMapper json, Path requests, String id, ServerCheck server,
+		InstantSource clock, Pause pause, OutputStream output, Path transcript,
+		Function<OutputStream, OutputStream> wrap, ResponseAction afterResponse) throws IOException
 	{
 		if (transcript == null)
-			return awaitAndAct(json, directory, clock, pause, wrap.apply(output), afterResponse);
+			return awaitAndAct(json, requests, id, server, clock, pause, wrap.apply(output), afterResponse);
 		Path parent = transcript.toAbsolutePath().getParent();
 		Files.createDirectories(parent);
 		try (OutputStream file = Files.newOutputStream(transcript))
 		{
-			return awaitAndAct(json, directory, clock, pause, wrap.apply(file), afterResponse);
+			return awaitAndAct(json, requests, id, server, clock, pause, wrap.apply(file), afterResponse);
 		}
 	}
 
@@ -1241,19 +1288,21 @@ public final class SessionRequestForwarder
 	 * response.
 	 *
 	 * @param json          the response mapper
-	 * @param directory     the request's response directory
+	 * @param requests      the directory into which the request is written
+	 * @param id            the request identifier
+	 * @param server        tells whether the runner that serves the request can still answer it
 	 * @param clock         measures how long the response stays unreadable
 	 * @param pause         paces checks for progress
 	 * @param records       receives the transcript, then the records of {@code afterResponse}
 	 * @param afterResponse acts on the response
 	 * @return the response
-	 * @throws IOException if the transcript or response cannot be read, the output cannot be written, or
-	 *                     {@code afterResponse} fails
+	 * @throws IOException if the transcript or response cannot be read, the output cannot be written, the runner ends
+	 *                     before it publishes the response, or {@code afterResponse} fails
 	 */
-	private static JsonNode awaitAndAct(JsonMapper json, Path directory, InstantSource clock, Pause pause,
-		OutputStream records, ResponseAction afterResponse) throws IOException
+	private static JsonNode awaitAndAct(JsonMapper json, Path requests, String id, ServerCheck server,
+		InstantSource clock, Pause pause, OutputStream records, ResponseAction afterResponse) throws IOException
 	{
-		JsonNode response = await(json, directory, clock, pause, records);
+		JsonNode response = await(json, requests, id, server, clock, pause, records);
 		afterResponse.accept(response, records);
 		return response;
 	}
@@ -1305,23 +1354,30 @@ public final class SessionRequestForwarder
 	 * Copies the requested session's transcript as it grows, until the parent runner publishes its response.
 	 *
 	 * @param json      the response mapper
-	 * @param directory the request's response directory
+	 * @param requests  the directory into which the request is written
+	 * @param id        the request identifier
+	 * @param server    tells whether the runner that serves the request can still answer it
 	 * @param clock     measures how long the response stays unreadable
 	 * @param pause     paces checks for progress
 	 * @param output    receives the transcript
 	 * @return the response
 	 * @throws IOException if the transcript cannot be read, the response stays unreadable for
-	 *                     {@link #UNREADABLE_RESPONSE_WAIT}, or the output cannot be written
+	 *                     {@link #UNREADABLE_RESPONSE_WAIT}, the runner ends before it publishes the response, or the
+	 *                     output cannot be written
 	 */
-	private static JsonNode await(JsonMapper json, Path directory, InstantSource clock, Pause pause,
-		OutputStream output) throws IOException
+	private static JsonNode await(JsonMapper json, Path requests, String id, ServerCheck server, InstantSource clock,
+		Pause pause, OutputStream output) throws IOException
 	{
+		Path directory = responses(requests, id);
 		Path transcript = directory.resolve("transcript.jsonl");
 		Path response = directory.resolve("response.json");
 		long copied = 0;
 		Instant unreadableSince = null;
 		while (true)
 		{
+			// Asked before the response is looked for: a runner that has ended publishes nothing more, so a response that
+			// is missing now stays missing, and one that the runner published before it ended is found
+			boolean served = server.isServed();
 			// The parent publishes the response after the session's last record, so a final copy after it appears
 			// returns the whole transcript.
 			boolean ended = Files.isRegularFile(response);
@@ -1354,8 +1410,26 @@ public final class SessionRequestForwarder
 						throw e;
 				}
 			}
+			else if (!served)
+				throw serverEnded(requests, id);
 			pause.pause();
 		}
+	}
+
+	/**
+	 * Withdraws a request that its ended request server has not answered, and returns the failure to report. A request
+	 * that the server had not taken would otherwise be run by the next server, although its requester has failed.
+	 *
+	 * @param requests the directory into which the request was written
+	 * @param id       the request identifier
+	 * @return the failure
+	 * @throws IOException if the request cannot be removed
+	 */
+	static IOException serverEnded(Path requests, String id) throws IOException
+	{
+		Files.deleteIfExists(requests.toAbsolutePath().resolve(id + RequestArchive.EXTENSION));
+		return new IOException("The request server ended while this request was waiting for its response. Start it " +
+			"again in the background, as a command of its own, then launch again.");
 	}
 
 	/**

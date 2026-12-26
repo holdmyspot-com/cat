@@ -450,11 +450,25 @@ public final class RequestServer
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(scope, "scope").isNotNull();
-		Path file = session.directory().resolve(LOCK_FILE);
+		return serves(session.directory(), scope.fileLocks());
+	}
+
+	/**
+	 * Indicates whether a request server serves a session, as {@link #serves(SessionDirectory, ToolScope)} does for the
+	 * session's directory.
+	 *
+	 * @param session the path of the session's CAT session directory
+	 * @param locks   the lock coordinator that takes the lock
+	 * @return {@code true} if a request server holds the session's lock
+	 * @throws IOException if the lock file cannot be opened
+	 */
+	static boolean serves(Path session, FileLocks locks) throws IOException
+	{
+		Path file = session.resolve(LOCK_FILE);
 		Optional<ExclusiveFileLock> lock;
 		try
 		{
-			lock = tryLock(file, scope, path -> FileChannel.open(path, StandardOpenOption.WRITE,
+			lock = tryLock(file, locks, path -> FileChannel.open(path, StandardOpenOption.WRITE,
 				LinkOption.NOFOLLOW_LINKS));
 		}
 		catch (NoSuchFileException _)
@@ -925,7 +939,7 @@ public final class RequestServer
 		long attempts = LOCK_WAIT.toMillis() / LOCK_RETRY.toMillis();
 		for (long attempt = 0; attempt < attempts; ++attempt)
 		{
-			Optional<ExclusiveFileLock> lock = tryLock(file, tools, RequestServer::openLock);
+			Optional<ExclusiveFileLock> lock = tryLock(file, tools.fileLocks(), RequestServer::openLock);
 			if (lock.isPresent())
 				return lock;
 			pause.pause();
@@ -937,17 +951,17 @@ public final class RequestServer
 	 * Tries once to take the server's lock.
 	 *
 	 * @param file   the lock file
-	 * @param tools  the scope whose lock coordinator takes the lock
+	 * @param locks  the lock coordinator that takes the lock
 	 * @param opener opens the lock file
 	 * @return the lock, or empty if a process, this one included, holds it
 	 * @throws IOException if the lock file cannot be opened
 	 */
-	private static Optional<ExclusiveFileLock> tryLock(Path file, ToolScope tools, LockFileOpener opener)
+	private static Optional<ExclusiveFileLock> tryLock(Path file, FileLocks locks, LockFileOpener opener)
 		throws IOException
 	{
 		try
 		{
-			return tools.fileLocks().tryLock(file, opener);
+			return locks.tryLock(file, opener);
 		}
 		catch (OverlappingFileLockException _)
 		{

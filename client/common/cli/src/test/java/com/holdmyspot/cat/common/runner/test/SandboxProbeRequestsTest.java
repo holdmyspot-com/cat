@@ -22,9 +22,12 @@ import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -269,11 +272,15 @@ public final class SandboxProbeRequestsTest
 			List<String> arguments = new ArrayList<>(List.of("--project", project.toString(), "--model", "haiku",
 				"--effort", "low"));
 			arguments.addAll(List.of(extra));
-			int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "claude",
-				arguments.toArray(String[]::new), new StringReader(RECORDS), requests,
-				Files.createDirectories(root.resolve("results")), refusing(probes), new ByteArrayOutputStream(),
-				new PrintWriter(new StringWriter(), true));
-			requireThat(status, "status").isNotEqualTo(0);
+			try (FileChannel channel = openServerLock();
+			     FileLock _ = channel.lock())
+			{
+				int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "claude",
+					arguments.toArray(String[]::new), new StringReader(RECORDS), requests,
+					Files.createDirectories(root.resolve("results")), refusing(probes), new ByteArrayOutputStream(),
+					new PrintWriter(new StringWriter(), true));
+				requireThat(status, "status").isNotEqualTo(0);
+			}
 		}
 
 		/**
@@ -285,7 +292,8 @@ public final class SandboxProbeRequestsTest
 		void trial(List<Probe> probes) throws IOException
 		{
 			Path artifact = Files.createDirectories(root.resolve("artifact"));
-			try
+			try (FileChannel channel = openServerLock();
+			     FileLock _ = channel.lock())
 			{
 				SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "The prompt optimizer", "claude",
 					artifact, List.of("--project", project.toString(), "--results",
@@ -335,6 +343,18 @@ public final class SandboxProbeRequestsTest
 				json.writeValue(response.resolve("response.json").toFile(), json.createObjectNode().
 					put("status", "refused").put("reason", "The fixture refuses every request"));
 			};
+		}
+
+		/**
+		 * Opens the file that a session's request server locks while it serves the session.
+		 *
+		 * @return the channel on which a fake server takes the lock
+		 * @throws IOException if the file cannot be opened
+		 */
+		private FileChannel openServerLock() throws IOException
+		{
+			return FileChannel.open(directory.resolve(RequestServer.LOCK_FILE), StandardOpenOption.CREATE,
+				StandardOpenOption.WRITE);
 		}
 
 		/**

@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.MainJvmScope;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.Waiting;
@@ -287,7 +288,8 @@ public final class SessionRequestCli
 	 *   request server serves the session
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if options are incomplete, unknown, repeated, or invalid
-	 * @throws IOException              if no harness session runs the command, or request I/O fails
+	 * @throws IOException              if no harness session runs the command, request I/O fails, or the request server
+	 *                                  ends before it publishes the response that the command waits for
 	 */
 	public static int executeServed(String[] args, Path plugin, InstalledCopies installed,
 		RequestServer.SessionScope scopes, Clock clock, Pause pause, PrintWriter output, PrintWriter errors)
@@ -310,8 +312,10 @@ public final class SessionRequestCli
 				errors.println(RequestServer.missingServer(plugin, installed));
 				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 			}
-			return execute(args, requests.get(), RequestArchive.NULL_DEVICE, RequestLimits.UNBOUNDED, clock, pause,
-				output, "\"" + plugin.resolve(PluginDirectory.BIN).resolve("request-session") + "\"");
+			SessionDirectory session = tools.sessionDirectory().get();
+			return execute(args, requests.get(), RequestArchive.NULL_DEVICE, RequestLimits.UNBOUNDED,
+				() -> RequestServer.serves(session, tools), clock, pause, output,
+				"\"" + plugin.resolve(PluginDirectory.BIN).resolve("request-session") + "\"");
 		}
 	}
 
@@ -440,7 +444,8 @@ public final class SessionRequestCli
 			launcher = "& $env:" + SessionRequestAccess.LAUNCHER_VARIABLE;
 		else
 			launcher = "\"$" + SessionRequestAccess.LAUNCHER_VARIABLE + "\"";
-		return execute(args, requests, nullDevice, limits, clock, pause, output, launcher);
+		// The nested session's runner lives as long as the nested session whose command waits
+		return execute(args, requests, nullDevice, limits, () -> true, clock, pause, output, launcher);
 	}
 
 	/**
@@ -450,17 +455,19 @@ public final class SessionRequestCli
 	 * @param requests   the directory into which the request is written
 	 * @param nullDevice the null device, which a sandbox mounts over each file that the session may not read
 	 * @param limits     the bounds that the request's archive must stay within
+	 * @param server     tells whether the runner that serves the request can still answer it
 	 * @param clock      measures the wait bound
 	 * @param pause      paces response checks
 	 * @param output     receives response paths or timeout instructions
 	 * @param launcher   the command, in the session's shell, that runs the request launcher again
 	 * @return 0 for completed, 2 for refused, 1 for another response status, or 3 after the wait bound
 	 * @throws IllegalArgumentException if options are incomplete, unknown, repeated, or invalid
-	 * @throws IOException              if request I/O fails or a pause is cut short or the request exceeds
-	 *                                  {@code limits}
+	 * @throws IOException              if request I/O fails, a pause is cut short, the request exceeds
+	 *                                  {@code limits}, or the runner ends before it publishes the response
 	 */
-	private static int execute(String[] args, Path requests, Path nullDevice, RequestLimits limits, Clock clock,
-		Pause pause, PrintWriter output, String launcher) throws IOException
+	private static int execute(String[] args, Path requests, Path nullDevice, RequestLimits limits,
+		SessionRequestForwarder.ServerCheck server, Clock clock, Pause pause, PrintWriter output, String launcher)
+		throws IOException
 	{
 		requireThat(args, "args").isNotNull();
 		requireThat(requests, "requests").isDirectory();
@@ -562,8 +569,8 @@ public final class SessionRequestCli
 				request.path("effort").asString(""));
 			id = UUID.randomUUID().toString();
 			stampProbe(request, requests, id, limits, json);
-			JsonNode result = SessionRequestForwarder.converse(json, request, requests, id, conversation, nullDevice,
-				limits, clock, pause, OutputStream.nullOutputStream(), null, (_, _) ->
+			JsonNode result = SessionRequestForwarder.converse(json, request, requests, id, server, conversation,
+				nullDevice, limits, clock, pause, OutputStream.nullOutputStream(), null, (_, _) ->
 				{
 				});
 			output.println(responseFile(requests, id));
@@ -601,6 +608,9 @@ public final class SessionRequestCli
 		Instant deadline = clock.instant().plus(wait);
 		while (true)
 		{
+			// Asked before the response is looked for, so that a response that the runner published before it ended is
+			// found
+			boolean served = server.isServed();
 			String readFailure = "";
 			if (Files.exists(response))
 			{
@@ -619,6 +629,8 @@ public final class SessionRequestCli
 					readFailure = e.getMessage().replaceAll("\\s*\\R\\s*", " ");
 				}
 			}
+			else if (!served)
+				throw SessionRequestForwarder.serverEnded(requests, id);
 			if (!clock.instant().isBefore(deadline))
 			{
 				output.println("id=" + id);

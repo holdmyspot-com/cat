@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner.test;
 
 import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.InstalledCopies;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -126,6 +127,101 @@ public final class SessionRequestCliServedTest
 	}
 
 	/**
+	 * Verifies that a request whose session's request server ends before it publishes the response fails at its next
+	 * check, says to start the server again and launch again, and removes the request, which a later server would
+	 * otherwise run although the command has failed.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void requestFailsWhenServerEnds() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup);
+			Path plugin = Files.createDirectory(project.resolveSibling("plugin"));
+			Path prompt = Files.writeString(project.resolveSibling("prompt"), "prompt bytes");
+
+			IOException failure = endServerWhileWaiting(project, plugin, submission(project, prompt));
+
+			requireThat(failure.getMessage(), "message").
+				contains("The request server ended while this request was waiting").contains("launch again");
+			try (Stream<Path> files = Files.list(sessionDirectory(project).resolve(RequestServer.REQUESTS)))
+			{
+				requireThat(files.map(file -> file.getFileName().toString()).toList(), "requests").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a conversation whose session's request server ends fails as a request does, and writes its ended
+	 * line, so that the session that reads its replies learns that no further turn ends.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void conversationFailsWhenServerEnds() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup);
+			Path plugin = Files.createDirectory(project.resolveSibling("plugin"));
+			Path conversation = project.resolveSibling("conversation");
+
+			IOException failure = endServerWhileWaiting(project, plugin, new String[]{"--harness", "harness-a",
+				"--project", project.toString(), "--conversation", conversation.toString(), "--model", "model-a",
+				"--effort", "effort-a"});
+
+			requireThat(failure.getMessage(), "message").
+				contains("The request server ended while this request was waiting");
+			requireThat(Files.readAllLines(conversation.resolve("from-child.jsonl")), "records").
+				contains("{\"ended\":\"failed\"}");
+		}
+	}
+
+	/**
+	 * Verifies that a response that the request server published before it ended is accepted.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void acceptsResponseOfEndedServer() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup);
+			Path plugin = Files.createDirectory(project.resolveSibling("plugin"));
+			Path prompt = Files.writeString(project.resolveSibling("prompt"), "prompt bytes");
+			Path session = Files.createDirectories(sessionDirectory(project));
+			Path requests = Files.createDirectory(session.resolve(RequestServer.REQUESTS));
+			Path responses = Files.createDirectory(session.resolve("responses"));
+			int status;
+			try (FileChannel channel = FileChannel.open(session.resolve(RequestServer.LOCK_FILE),
+				StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+				FileLock server = channel.lock())
+			{
+				status = SessionRequestCli.executeServed(submission(project, prompt), plugin, () -> List.of(plugin),
+					scopes(project), new ManualClock(Instant.EPOCH), () ->
+					{
+						String id;
+						try (Stream<Path> files = Files.list(requests))
+						{
+							id = files.findFirst().orElseThrow().getFileName().toString().replace(".tar", "");
+						}
+						Path response = Files.createDirectory(responses.resolve(id));
+						Files.writeString(response.resolve("response.json"), "{\"status\":\"completed\"}");
+						server.release();
+					}, new PrintWriter(new StringWriter(), true), new PrintWriter(new StringWriter(), true));
+			}
+
+			requireThat(status, "status").isEqualTo(0);
+		}
+	}
+
+	/**
 	 * Verifies that a copy of CAT that is not the installed plugin, which finds no request server, is told to start the
 	 * installed plugin's request server, because only the installed plugin's has the sandbox exception.
 	 *
@@ -238,6 +334,37 @@ public final class SessionRequestCliServedTest
 			}, new PrintWriter(new StringWriter(), true), new PrintWriter(errors, true));
 		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 		return errors.toString();
+	}
+
+	/**
+	 * Runs a request while a request server serves the session, and ends the server the first time that the command
+	 * waits for the response.
+	 *
+	 * @param project   the session's project
+	 * @param plugin    the folder of the plugin that holds the command
+	 * @param arguments the command's options
+	 * @return the command's failure
+	 * @throws IOException if fixture I/O fails
+	 */
+	private static IOException endServerWhileWaiting(Path project, Path plugin, String[] arguments) throws IOException
+	{
+		Path session = Files.createDirectories(sessionDirectory(project));
+		Files.createDirectory(session.resolve(RequestServer.REQUESTS));
+		Files.createDirectory(session.resolve("responses"));
+		int[] pauses = {0};
+		try (FileChannel channel = FileChannel.open(session.resolve(RequestServer.LOCK_FILE),
+			StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+			FileLock server = channel.lock())
+		{
+			return expectThrows(IOException.class, () -> SessionRequestCli.executeServed(arguments, plugin,
+				() -> List.of(plugin), scopes(project), new ManualClock(Instant.EPOCH), () ->
+				{
+					pauses[0] += 1;
+					if (pauses[0] > 1)
+						throw new AssertionError("The command kept waiting for the server that ended");
+					server.release();
+				}, new PrintWriter(new StringWriter(), true), new PrintWriter(new StringWriter(), true)));
+		}
 	}
 
 	/**

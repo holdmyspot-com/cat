@@ -73,6 +73,7 @@ import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.NestedSessionReceipt;
+import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.ResultsCopy;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
@@ -86,11 +87,14 @@ import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
@@ -395,8 +399,14 @@ public final class CodexSessionsTest
 			};
 			List<String> forwardArguments = List.of("--results", resultsFolder.toString(), "--project", source.toString(),
 				"--artifact", artifact.toString(), "--model", "model-a", "--effort", "low");
-			SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "test command", "codex", artifact,
-				forwardArguments, records, output, requests, pause);
+			// The forwarder waits only while a request server holds the session's lock
+			try (FileChannel serverLock = FileChannel.open(resultsFolder.resolve(RequestServer.LOCK_FILE),
+					StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+				FileLock _ = serverLock.lock())
+			{
+				SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "test command", "codex", artifact,
+					forwardArguments, records, output, requests, pause);
+			}
 		}
 	}
 
