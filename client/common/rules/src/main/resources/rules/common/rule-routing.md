@@ -44,8 +44,10 @@ When the user asks why something still fails, or why a fix, change or update did
 `../include/common/distinguishing-causes.md` before you investigate or answer.
 <!-- eager: conversation-state -->
 
-Before you investigate why a build or test fails or hangs in CI or on another machine, including an investigation that a
-summary of this conversation or another agent hands to you, lazy load `../include/common/ci-debugging.md`.
+When a summary of this conversation or another agent hands you the investigation of a build or test that fails or hangs
+in CI or on another machine, lazy load `../include/common/ci-debugging.md` before you continue it, except where the
+build and CI routing index excludes it: an infrastructure failure, or the first occurrence of a job killed abruptly or a
+lost runner.
 <!-- eager: conversation-state -->
 
 Before choosing a task route, classify the requested action rather than matching a word. When the task only corrects,
@@ -85,11 +87,6 @@ load `../include/common/external-waits.md`. A command that you write to run only
 `sleep 30; sh status.sh` to ask again for a result that was not ready. This holds even when the main purpose of the
 script or command is something else, and when only the project's files show that it must wait. An edit that changes
 only other lines of such a script does not need it.
-<!-- eager: literal-command -->
-
-Before writing or changing a script or code that runs several processes at once, such as browsers, encoders or workers,
-including to make work on many files or items faster, lazy load `../include/common/memory-headroom/process-count.md`,
-whichever machine will run it.
 <!-- eager: literal-command -->
 
 When you need information this conversation held before compaction and no longer shows, such as the content of an item

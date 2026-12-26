@@ -79,6 +79,10 @@ event logs even when no error occurred.
 
 When editing source code or configuration, lazy load `../semantic-blank-lines.md`.
 
+When writing or changing a script or code that runs several processes at once that together can use a large share of the
+machine's memory, such as browsers, encoders or workers that each load large data, including to make work on many files
+or items faster, lazy load `../memory-headroom/process-count.md`, whichever machine will run it.
+
 When writing, changing or running a step that builds a file only to make a program faster, such as a startup cache or
 a profile, lazy load `../speed-only-files.md`.
 
