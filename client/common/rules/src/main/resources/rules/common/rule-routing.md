@@ -40,6 +40,13 @@ agents: ["main", "subagents"]
 
 ## Guidance
 
+When a request or a message tells you that an agent other than you, such as a subagent or an agent that the user
+started, has finished work, or gives you its report, patch, commits or branch, and you are to accept, integrate or
+continue from that work, lazy load `../include/common/delegation/acceptance.md` as your next action, before you run any
+command or open any file, even one that only shows you the state of the project. A task that only reviews or researches
+that work does not meet this condition.
+<!-- eager: conversation-state -->
+
 When the user reports that you or another agent ignored or misapplied a rule or instruction, or asks why that happened,
 lazy load `../include/common/failure-prevention.md` before you explain it, read a record of it or propose a fix.
 <!-- eager: conversation-state -->
@@ -232,12 +239,6 @@ project or start the first run. Before sending information to another agent, whe
 that another agent wrote and that is too large to read in one tool output, before designing, updating, or executing a
 workflow that delivers data to another step, program, or model, or before defining the format of a structured input that
 a model reads or of a structured output that a model writes, lazy load `../include/common/agent-handoffs.md`.
-<!-- eager: conversation-state -->
-
-When a request or a message tells you that an agent other than you, such as a subagent or an agent that the user
-started, has finished work, or gives you its report, patch, commits or branch, and you are to accept, integrate or
-continue from that work, lazy load `../include/common/delegation/acceptance.md` before you open that report or run any
-command on that work. A task that only reviews or researches that work does not meet this condition.
 <!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
