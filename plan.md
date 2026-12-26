@@ -9836,7 +9836,15 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** the two counts in `EvaluatorSelection`, derived from the selection record so that they survive a resumed command, and their tests.
 - **Tier and dependencies:** `executor-high`; follows the answer to question 1, which changes the same code.
 - **Exit:** the Maven command of WI-442 exits 0; then gate 1 of §9 passes.
-- **Status:** not started; the user ruled on 2026-12-25 that a real mismatch ends the attempt as failed.
+- **Status:** implemented 2026-12-25; both replacement series are counted together, and the recheck decision is recorded for resume.
+
+### WI-444 — A resumed evaluator selection repeats no paid session after a joined mismatch
+
+- **Problem:** when the resumed cache already holds the trial that a real mismatch joined to the tuning trials, the replayed attempt adds it again under a new id, which changes the rewrite request and buys extra sessions (979 against 972 in a temporary test). The limits on validation attempts and on repairs per entry are also counted in memory, so a resumed command starts them again (read in the code, not reproduced).
+- **Scope:** `EvaluatorSelection` and its tests; design.md §6.4 already requires that a resumed command repeats no recorded session.
+- **Tier and dependencies:** `executor-high`; follows WI-443.
+- **Exit:** the Maven command of WI-442 exits 0; then gate 1 of §9 passes.
+- **Status:** in progress.
 
 ### WI-442 — The trial failure classifier's harness holds its answer to a schema (D347)
 
