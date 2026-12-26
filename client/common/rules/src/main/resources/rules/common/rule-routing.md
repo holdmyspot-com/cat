@@ -40,6 +40,10 @@ When the user reports that you or another agent ignored or misapplied a rule or 
 lazy load `../include/common/failure-prevention.md` before you explain it, read a record of it or propose a fix.
 <!-- eager: conversation-state -->
 
+When the user asks why something still fails, or why a fix, change or update did not work or had no effect, lazy load
+`../include/common/distinguishing-causes.md` before you investigate or answer.
+<!-- eager: conversation-state -->
+
 Before choosing a task route, classify the requested action rather than matching a word. When the task only corrects,
 documents, renames, or repeats existing text while preserving its meaning, choose only routes that govern editing that
 text; do not read a subject-matter rule because the text contains its terminology. For example, correcting a term in a
