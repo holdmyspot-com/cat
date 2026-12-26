@@ -52,6 +52,7 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 	private final JsonResponse responses;
 	private final String prompt;
 	private final String resultSchema;
+	private final String answerSchema;
 
 	/**
 	 * Creates the classifier prompt.
@@ -70,7 +71,27 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 		this.classifierDirectory = classifierDirectory;
 		this.responses = new JsonResponse(json);
 		this.prompt = PromptTemplate.load(PROMPT_RESOURCE).text();
-		this.resultSchema = pretty(json.readTree(PromptTemplate.load(SCHEMA_RESOURCE).text()));
+		ObjectNode schema = (ObjectNode) json.readTree(PromptTemplate.load(SCHEMA_RESOURCE).text());
+		this.resultSchema = pretty(schema);
+		this.answerSchema = answerSchema(schema);
+	}
+
+	/**
+	 * Returns the JSON schema that the harness holds a classifier session's answer to, so that the model cannot finish
+	 * with an answer that {@link #classification} refuses for its form. It is the result schema that the prompt shows,
+	 * without its annotations and with the string type of the trial failure class spelled out, because the schema uses
+	 * only what both harnesses' model services accept for an answer's schema.
+	 *
+	 * @param resultSchema the packaged result schema, which this method edits into the answer's schema
+	 * @return the schema as compact JSON text
+	 */
+	private static String answerSchema(ObjectNode resultSchema)
+	{
+		resultSchema.remove(List.of("$schema", "title"));
+		ObjectNode properties = (ObjectNode) resultSchema.get("properties");
+		((ObjectNode) properties.get("trial_failure_class")).put("type", "string");
+		((ObjectNode) properties.get("rationale")).remove("description");
+		return resultSchema.toString();
 	}
 
 	/**
@@ -79,7 +100,7 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 	 * The prompt defines both trial failure classes and gives the result schema, then the evidence as data: the failure
 	 * record, the test case, every message of the reply and the built-in tool results as JSON, and the rendered trial
 	 * activity and file changes. The effects directory and the directory that holds the trial's transcript are
-	 * readable.
+	 * readable. The session's harness holds its answer to the result schema.
 	 */
 	@Override
 	public SessionRequest request(TrialProfile profile, DrawnTestCase testCase, SessionResult.Completed evidence,
@@ -196,7 +217,8 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 			readOnly.add(transcriptDirectory);
 		return new SessionRequest(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT, directory,
 			List.of(evidencePrompt.render(UnaryOperator.identity())), readOnly, TIME_LIMIT, profile).
-			withEvidencePrompt(evidencePrompt);
+			withEvidencePrompt(evidencePrompt).
+			withAnswerSchema(answerSchema);
 	}
 
 	/**
