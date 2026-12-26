@@ -235,10 +235,16 @@ public final class HarnessProgramTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(testDirectory("session-program-terminal-")).toRealPath();
-			Path recorded = program(root.resolve("recorded-tools/harness-a"));
-			Path other = program(root.resolve("other-tools/harness-a"));
+			// The search path holds a folder of this file system, which only the running platform's lookup can read: on
+			// Windows, a Linux lookup would split the path at the colon after its drive letter and find nothing
+			Platform platform = Platform.current();
+			String name = "harness-a";
+			if (platform.isWindows())
+				name += ".cmd";
+			Path recorded = program(root.resolve("recorded-tools").resolve(name));
+			Path other = program(root.resolve("other-tools").resolve(name));
 
-			Optional<String> warning = sessionWarning(root, recorded, List.of(), other.getParent());
+			Optional<String> warning = warning(platform, root, recorded, List.of(), other.getParent());
 
 			requireThat(warning.orElse(""), "warning").
 				contains("The first harness-a on the installer's PATH is " + other + ",");
@@ -302,9 +308,25 @@ public final class HarnessProgramTest
 	private static Optional<String> sessionWarning(Path root, Path recorded, List<ProcessDescription> ancestors,
 		Path folder)
 	{
+		return warning(Platform.LINUX_X64, root, recorded, ancestors, folder);
+	}
+
+	/**
+	 * Returns the warning of an install that recorded a program which it runs without a command prefix.
+	 *
+	 * @param platform  the platform that the installer runs on
+	 * @param root      the test directory
+	 * @param recorded  the recorded program
+	 * @param ancestors the processes that run the installer
+	 * @param folder    the folder that the search path names
+	 * @return the warning, or empty for none
+	 */
+	private static Optional<String> warning(Platform platform, Path root, Path recorded,
+		List<ProcessDescription> ancestors, Path folder)
+	{
 		return HarnessProgram.otherProgramWarning(new HarnessCommand(List.of(recorded.toString()), Map.of()),
-			Platform.LINUX_X64, root.resolve("policy.json"), new RecordingIntegration().warningOfOtherProgram(),
-			ancestors, Map.of("PATH", folder.toString()), new EntryCommand(Platform.LINUX_X64, Map.of(), null));
+			platform, root.resolve("policy.json"), new RecordingIntegration().warningOfOtherProgram(), ancestors,
+			Map.of("PATH", folder.toString()), new EntryCommand(platform, Map.of(), null));
 	}
 
 	/**
