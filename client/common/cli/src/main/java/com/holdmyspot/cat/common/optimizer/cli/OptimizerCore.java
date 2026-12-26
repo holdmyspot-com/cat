@@ -3958,9 +3958,10 @@ public final class OptimizerCore implements Core
 	}
 
 	@Override
-	public CommandResult approve(String campaign, PromptCertificationScope promptCertificationScope)
-		throws CommandRefusedException, IOException
+	public CommandResult approve(String campaign, String proposalId,
+		PromptCertificationScope promptCertificationScope) throws CommandRefusedException, IOException
 	{
+		requireThat(proposalId, "proposalId").isNotNull();
 		requireThat(promptCertificationScope, "promptCertificationScope").isNotNull();
 		return withCurrentDecision(campaign, () -> withCleanup(_ ->
 		{
@@ -3969,7 +3970,7 @@ public final class OptimizerCore implements Core
 			require(store, campaign, true);
 			try (CampaignLock lock = lock(campaign, () -> requireConfirmable(root, require(store, campaign, true))))
 			{
-				return confirmHeld(root, require(store, campaign, true), promptCertificationScope, lock);
+				return confirmHeld(root, require(store, campaign, true), proposalId, promptCertificationScope, lock);
 			}
 		}));
 	}
@@ -4076,18 +4077,40 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param root the project root
 	 * @param loaded the campaign
+	 * @param proposalId the ID of the proposal that the user reviewed
 	 * @param promptCertificationScope the prompt certification scope that the user confirmed
 	 * @param lock the campaign's write lock
 	 * @return the result
-	 * @throws CommandRefusedException if the campaign has no confirmable proposal or does not accept the confirmation
+	 * @throws CommandRefusedException if the campaign has no confirmable proposal, its proposal is not the one that
+	 *   {@code proposalId} names, or the campaign does not accept the confirmation
 	 * @throws IOException if the store or the workspace fails
 	 */
-	private CommandResult confirmHeld(Path root, Campaign loaded, PromptCertificationScope promptCertificationScope,
-		CampaignLock lock) throws CommandRefusedException, IOException
+	private CommandResult confirmHeld(Path root, Campaign loaded, String proposalId,
+		PromptCertificationScope promptCertificationScope, CampaignLock lock)
+		throws CommandRefusedException, IOException
 	{
 		ConfirmableProposal confirmable = requireConfirmable(root, loaded);
 		DerivedProposal derived = confirmable.derived();
 		ForkView fork = confirmable.fork();
+		// A revision after confirmation runs on the files that its presentation recorded beside the fork's
+		ForkView measured = fork;
+		if (loaded.isConfirmed())
+			measured = fork.including(participants(root, derived));
+		PluginCheck plugin = pluginCheck(root, loaded, measured);
+		// A presentation shows no stored pilot for a proposal whose trials cannot run a guard pilot
+		Map<String, PilotResult> pilots = Map.of();
+		if (canPilot(loaded, measured, derived, plugin))
+			pilots = pilotFile(loaded).read();
+		Proposal proposal = reviewedProposal(root, scope.store(), loaded, measured, derived, pilots, plugin);
+		// Another command can replace the proposal after the user reviewed it, and approving the replacement would
+		// start work that the user never saw
+		if (!proposal.id().equals(proposalId))
+		{
+			throw CommandRefusedException.stateConflict("The proposal of campaign " + loaded.header().id() +
+				" changed, so " + proposalId + " does not name it and nothing was approved. Run `start " +
+				PortablePaths.text(relativeTarget(loaded)) + "` to show the current proposal, and approve it only after " +
+				"the user reviews it.");
+		}
 		List<String> missingExamples = derived.contract().tests().stream().
 			flatMap(test -> AssertionChecks.missingExamples(test).stream()).toList();
 		if (!missingExamples.isEmpty())
@@ -4106,19 +4129,14 @@ public final class OptimizerCore implements Core
 			interrupted.initCause(e);
 			throw interrupted;
 		}
-		// A revision after confirmation runs on the files that its presentation recorded beside the fork's
-		if (loaded.isConfirmed())
-			fork = fork.including(participants(root, derived));
-		PluginCheck plugin = pluginCheck(root, loaded, fork);
-		Map<String, PilotResult> pilots = pilotFile(loaded).read();
-		Proposal proposal = proposal(root, loaded, fork, derived, pilots, plugin);
 		if (!proposal.isConfirmable(promptCertificationScope))
 			throw new CommandRefusedException(proposal.confirmationRefusal(promptCertificationScope));
 		SourceSelection selection = trialSelection(root, loaded, derived);
-		requireParticipantsHeld(root, fork, derived, selection);
-		requireFreshPilot(loaded, fork, derived, selection, plugin, pilots);
-		List<CampaignEvent> events = new ArrayList<>(moveOnto(loaded, fork));
-		events.addAll(confirmation(proposal, promptCertificationScope, reports(loaded), loaded, fork.workspace(), false));
+		requireParticipantsHeld(root, measured, derived, selection);
+		requireFreshPilot(loaded, measured, derived, selection, plugin, pilots);
+		List<CampaignEvent> events = new ArrayList<>(moveOnto(loaded, measured));
+		events.addAll(confirmation(proposal, promptCertificationScope, reports(loaded), loaded, measured.workspace(),
+			false));
 		return apply(root, loaded, events, lock);
 	}
 
@@ -5498,7 +5516,6 @@ public final class OptimizerCore implements Core
 			return report(root, campaign, null, unavailableNotice(campaign));
 		String id = campaign.header().id();
 		Optional<LintState> stored = store.readLintState(id);
-		LintState lint = null;
 		// A campaign stored before lint has no lint state: one that waits for its first contract lints now, and a
 		// confirmed one lints at its next test revision
 		if (stored.isPresent() || !campaign.isConfirmed())
@@ -5542,7 +5559,6 @@ public final class OptimizerCore implements Core
 					return report(root, campaign, null, unavailable.notice() + " " + unavailableNotice(campaign));
 				}
 			}
-			lint = store.readLintState(id).orElse(null);
 		}
 		List<String> selectionNotices = selectEvaluators(store, campaign, fork, derived, reports(campaign));
 		if (background && stopRequested())
@@ -5569,9 +5585,7 @@ public final class OptimizerCore implements Core
 		// The slice ended with trials to run, so the host agent repeats `start`, which runs them
 		if (GuardPilot.endedBySlice(pilots))
 			return pilotContinues(root, campaign, pilots);
-		Proposal proposal = proposal(root, campaign, fork, derived, pilots, plugin);
-		if (lint != null)
-			proposal = proposal.withLint(lint);
+		Proposal proposal = reviewedProposal(root, store, campaign, fork, derived, pilots, plugin);
 		String unfinished = null;
 		if (pilots.values().stream().anyMatch(pilot -> pilot.stopReason() != null))
 		{
@@ -5963,12 +5977,7 @@ public final class OptimizerCore implements Core
 		PluginCheck plugin, PilotSlice slice, Map<Harness, HarnessMetadata> harnesses)
 		throws IOException, InterruptedException
 	{
-		boolean hasIneligibleTrialEffect = derived.scopeConditions().stream().
-			anyMatch(condition -> condition.outcome() == Outcome.INELIGIBLE_TRIAL_EFFECT);
-		if (hasIneligibleTrialEffect)
-			return Map.of();
-		// Control trials cannot run without dependents that they cannot remove
-		if (!controlRefusals(campaign, fork, derived, plugin).isEmpty())
+		if (!canPilot(campaign, fork, derived, plugin))
 			return Map.of();
 		PilotFile file = pilotFile(campaign);
 		Overlay control = pilotControl(campaign, fork, derived);
@@ -5992,6 +6001,26 @@ public final class OptimizerCore implements Core
 		file.write(pilots);
 		recordPilotDisagreements(campaign, pilots);
 		return pilots;
+	}
+
+	/**
+	 * Indicates whether a proposal's trials can run a guard pilot: no scope condition identifies an ineligible trial
+	 * effect, and control trials can remove the dependents that the proposal lists.
+	 *
+	 * @param campaign the campaign
+	 * @param fork     the fork that holds the proposal's derived prompt sources
+	 * @param derived  the proposal
+	 * @param plugin   the check of the campaign's trial plugins
+	 * @return {@code true} if they can
+	 * @throws IOException if a file of the fork or of a plugin's base cannot be read
+	 */
+	private boolean canPilot(Campaign campaign, ForkView fork, DerivedProposal derived, PluginCheck plugin)
+		throws IOException
+	{
+		boolean hasIneligibleTrialEffect = derived.scopeConditions().stream().
+			anyMatch(condition -> condition.outcome() == Outcome.INELIGIBLE_TRIAL_EFFECT);
+		// Control trials cannot run without dependents that they cannot remove
+		return !hasIneligibleTrialEffect && controlRefusals(campaign, fork, derived, plugin).isEmpty();
 	}
 
 	/**
@@ -6215,6 +6244,30 @@ public final class OptimizerCore implements Core
 	private PilotFile pilotFile(Campaign campaign) throws IOException
 	{
 		return new PilotFile(heldOutDirectory(campaign.header().id()), scope.json(), scope.fileReplacer());
+	}
+
+	/**
+	 * Returns the proposal as the user reviews it, with its lint results and warnings. Presenting a proposal and
+	 * confirming it both build it here, so that both render the same text.
+	 *
+	 * @param root     the project root
+	 * @param store    the store
+	 * @param campaign the campaign
+	 * @param fork     the campaign's fork
+	 * @param derived  the proposal
+	 * @param pilots   the guard pilot of each prompt test that has one, by prompt test
+	 * @param plugin   the check of the campaign's trial plugins
+	 * @return the proposal
+	 * @throws IOException if the target's prompt certification record or the campaign's lint record cannot be read
+	 */
+	private Proposal reviewedProposal(Path root, CampaignStore store, Campaign campaign, ForkView fork,
+		DerivedProposal derived, Map<String, PilotResult> pilots, PluginCheck plugin) throws IOException
+	{
+		Proposal proposal = proposal(root, campaign, fork, derived, pilots, plugin);
+		Optional<LintState> lint = store.readLintState(campaign.header().id());
+		if (lint.isPresent())
+			return proposal.withLint(lint.get());
+		return proposal;
 	}
 
 	/**

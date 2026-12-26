@@ -742,7 +742,7 @@ public final class PromptOptimizerCliTest
 				String[] args = switch (preflight)
 				{
 					case BACKGROUND_READY -> new String[]{"continue", campaign, "--background"};
-					case APPROVE -> new String[]{"approve", campaign};
+					case APPROVE -> new String[]{"approve", campaign, "000000000000"};
 					default -> new String[]{"continue", campaign};
 				};
 				Map<String, String> before = contents(project);
@@ -803,7 +803,7 @@ public final class PromptOptimizerCliTest
 				String[] args = switch (preflight)
 				{
 					case BACKGROUND_READY -> new String[]{"continue", campaign, "--background"};
-					case APPROVE -> new String[]{"approve", campaign};
+					case APPROVE -> new String[]{"approve", campaign, "000000000000"};
 					default -> new String[]{"continue", campaign};
 				};
 				Map<String, String> before = contents(project);
@@ -836,7 +836,7 @@ public final class PromptOptimizerCliTest
 			{new String[]{"continue", "campaign-1"}, false},
 			{new String[]{"continue", "campaign-1", "--background"}, false},
 			{new String[]{"request-changes", "campaign-1", "feedback"}, false},
-			{new String[]{"approve", "campaign-1"}, false},
+			{new String[]{"approve", "campaign-1", "000000000000"}, false},
 			{new String[]{"decide", "campaign-1", "stop"}, false},
 			{new String[]{"decide", "campaign-1", "resolution_2"}, false}
 		};

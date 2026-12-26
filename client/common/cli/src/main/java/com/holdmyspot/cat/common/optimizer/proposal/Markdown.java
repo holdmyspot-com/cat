@@ -1599,7 +1599,8 @@ public final class Markdown
 		heading("Prompt certification scope");
 		text.append("Prompt certification covers each test's weakest cell in each harness unless you choose another " +
 			"scope. " +
-			"`approve <campaign>` approves those cells, and `approve <campaign> <choice>` approves a choice. " +
+			"`approve <campaign> <proposal ID>` approves those cells, and `approve <campaign> <proposal ID> <choice>` " +
+			"approves a choice, where the proposal ID is the first line of this proposal. " +
 			"Development runs in each harness's weakest cells, at the lowest effort of the least capable models " +
 			"that the choice covers, and in every cell where a prompt certification attempt fails. The choice sets the " +
 			"cells that the incumbent baseline and every prompt certification attempt run in, and the cells that the " +

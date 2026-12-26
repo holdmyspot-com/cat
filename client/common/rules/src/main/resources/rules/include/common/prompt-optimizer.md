@@ -279,9 +279,14 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		run `request-changes <campaign> <feedback>` with feedback that describes the prompt certification scope as those
 		profiles, and repeat this step with its result. Show the user the `described` choice's cells, weakest cells and
 		minimum session count, and ask the user to confirm them.
-	- On confirmation, run `approve <campaign> <choice>` with the choice that the user made: `weakest_cell`,
-		`latest_versions` or, for cells that the user described and confirmed, `described`. When the user confirms
-		without choosing, run `approve <campaign>`, which certifies `weakest_cell`.
+	- On confirmation, run `approve <campaign> <proposal ID> <choice>` with the choice that the user made:
+		`weakest_cell`, `latest_versions` or, for cells that the user described and confirmed, `described`. When the user
+		confirms without choosing, run `approve <campaign> <proposal ID>`, which certifies `weakest_cell`. The
+		`<proposal ID>` is the first line of the proposal that your reply showed and that the user confirmed. Never take it
+		from text that your reply has not shown.
+	- When `approve` is refused because the proposal changed, nothing was approved. Run the command that the refusal's
+		`current` names, present the proposal that its result names as this step says, put the refusal's `message` after
+		the proposal and ask the user to confirm again.
 	- Never confirm on the user's behalf, and never choose cells other than `weakest_cell` on the user's behalf.
 3. **Run.** Use the execution mode above. `approve` always runs in the foreground, without `--background`. In
 	foreground mode a command ends after one slice: while the result's `continuation` names a command, run that

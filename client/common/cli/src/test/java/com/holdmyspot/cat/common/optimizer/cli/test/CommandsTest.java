@@ -70,6 +70,10 @@ public final class CommandsTest
 {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	/**
+	 * A well-formed proposal ID.
+	 */
+	private static final String PROPOSAL_ID = "0123456789ab";
+	/**
 	 * The reason that {@link #WINDOWS_REFUSAL} gives.
 	 */
 	private static final String WINDOWS_REFUSAL_REASON = "harness-a has no sandbox on native Windows";
@@ -262,11 +266,11 @@ public final class CommandsTest
 			}
 
 			@Override
-			public CommandResult approve(String campaign, PromptCertificationScope scope) throws CommandRefusedException,
-				IOException
+			public CommandResult approve(String campaign, String proposalId, PromptCertificationScope scope)
+				throws CommandRefusedException, IOException
 			{
-				calls.add("approve " + campaign + " " + scope.id());
-				return core.approve(campaign, scope);
+				calls.add("approve " + campaign + " " + proposalId + " " + scope.id());
+				return core.approve(campaign, proposalId, scope);
 			}
 
 			@Override
@@ -319,10 +323,10 @@ public final class CommandsTest
 				List.of("continue", "c1"),
 				List.of("status", "c1"),
 				List.of("status", "prompts/a.md"),
-				List.of("approve", "c1"),
-				List.of("approve", "c1", "weakest_cell"),
-				List.of("approve", "c1", "latest_versions"),
-				List.of("approve", "c1", "described"),
+				List.of("approve", "c1", PROPOSAL_ID),
+				List.of("approve", "c1", PROPOSAL_ID, "weakest_cell"),
+				List.of("approve", "c1", PROPOSAL_ID, "latest_versions"),
+				List.of("approve", "c1", PROPOSAL_ID, "described"),
 				List.of("request-changes", "c1", "tighten the contract"),
 				List.of("decide", "c1", "keep_improvement", "--attempt", "2"),
 				List.of("decide", "c1", "more_evidence", "--review-point", "3"),
@@ -335,10 +339,10 @@ public final class CommandsTest
 				"continue c1",
 				"status c1",
 				"status prompts/a.md",
-				"approve c1 weakest_cell",
-				"approve c1 weakest_cell",
-				"approve c1 latest_versions",
-				"approve c1 described",
+				"approve c1 " + PROPOSAL_ID + " weakest_cell",
+				"approve c1 " + PROPOSAL_ID + " weakest_cell",
+				"approve c1 " + PROPOSAL_ID + " latest_versions",
+				"approve c1 " + PROPOSAL_ID + " described",
 				"request-changes c1 tighten the contract",
 				"decide c1 KEEP_IMPROVEMENT 2 0",
 				"decide c1 MORE_EVIDENCE 0 3",
@@ -425,6 +429,22 @@ public final class CommandsTest
 	}
 
 	/**
+	 * Verifies that the refusal of {@code confirm} states that {@code approve} takes the ID of the reviewed proposal.
+	 */
+	@Test
+	public void formerConfirmNamesTheProposalId() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Project project = Project.create(cleanup);
+			StringBuilder output = new StringBuilder();
+			requireThat(project.run(List.of("confirm", "c1"), output), "exit").isEqualTo(2);
+			requireThat(JSON.readTree(output.toString()).get("message").asString(), "message").
+				contains("prompt-optimizer approve <campaign> <proposal ID> [<scope>]");
+		}
+	}
+
+	/**
 	 * Verifies that {@code --background} on a command that always runs in the foreground is refused, naming the four
 	 * commands that accept it, before the core is called.
 	 */
@@ -479,7 +499,7 @@ public final class CommandsTest
 			{
 				{List.of("start", "prompts/a.md")},
 				{List.of("continue", "c1")},
-				{List.of("approve", "c1")},
+				{List.of("approve", "c1", PROPOSAL_ID)},
 				{List.of("request-changes", "c1", "tighten the contract")},
 				{List.of("decide", "c1", "stop")},
 				{List.of("decide", "c1", "resolution_1")}
@@ -607,7 +627,7 @@ public final class CommandsTest
 		{
 			Project project = Project.create(cleanup);
 			StringBuilder output = new StringBuilder();
-			requireThat(project.run(List.of("approve", "c1", "all_models"), output), "exit").isEqualTo(2);
+			requireThat(project.run(List.of("approve", "c1", PROPOSAL_ID, "all_models"), output), "exit").isEqualTo(2);
 			requireThat(project.calls, "calls").isEmpty();
 			String message = JSON.readTree(output.toString()).get("message").asString();
 			requireThat(message, "message").contains("weakest_cell").contains("latest_versions").contains("described");
@@ -859,8 +879,8 @@ public final class CommandsTest
 			{
 				Project project = Project.create(cleanup);
 				StringBuilder output = new StringBuilder();
-				requireThat(project.run(List.of("approve", "c1", scope), output), "exit").isEqualTo(1);
-				requireThat(project.calls, "calls").isEqualTo(List.of("approve c1 " + scope));
+				requireThat(project.run(List.of("approve", "c1", PROPOSAL_ID, scope), output), "exit").isEqualTo(1);
+				requireThat(project.calls, "calls").isEqualTo(List.of("approve c1 " + PROPOSAL_ID + " " + scope));
 			}
 		}
 	}
@@ -1271,8 +1291,14 @@ public final class CommandsTest
 				{List.of("status", " ")},
 				{List.of("status", "c1", "extra")},
 				{List.of("approve", "")},
-				{List.of("approve", "c1", "all_models")},
-				{List.of("approve", "c1", "latest_versions", "extra")},
+				{List.of("approve", "c1")},
+				{List.of("approve", "c1", "weakest_cell")},
+				{List.of("approve", "c1", "latest_versions")},
+				{List.of("approve", "c1", "0123456789a")},
+				{List.of("approve", "c1", "0123456789abc")},
+				{List.of("approve", "c1", "0123456789AB")},
+				{List.of("approve", "c1", PROPOSAL_ID, "all_models")},
+				{List.of("approve", "c1", PROPOSAL_ID, "latest_versions", "extra")},
 				{List.of("stop", "-rf")},
 				{List.of("stop", "c1", "extra")},
 				{List.of("status", "c1", "--background")},

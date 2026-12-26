@@ -200,17 +200,21 @@ public interface Core
 	CommandResult status(String subject) throws CommandRefusedException, IOException;
 
 	/**
-	 * Confirms the campaign's current proposal with a prompt certification scope.
+	 * Confirms the campaign's current proposal with a prompt certification scope, if it is the proposal that the user
+	 * reviewed.
 	 *
 	 * @param campaign the campaign's identifier
+	 * @param proposalId the ID on the first line of the proposal that the user reviewed
 	 * @param scope the prompt certification scope
 	 * @return the result
-	 * @throws NullPointerException if {@code scope} is null
+	 * @throws NullPointerException if {@code proposalId} or {@code scope} are null
 	 * @throws CommandRefusedException if the campaign does not exist, the other harness started it, another process
-	 *   runs it, it has no proposal to confirm, or the proposal cannot be confirmed with {@code scope}
+	 *   runs it, it has no proposal to confirm, {@code proposalId} does not name its current proposal, or the proposal
+	 *   cannot be confirmed with {@code scope}
 	 * @throws IOException if the store or the workspace fails
 	 */
-	CommandResult approve(String campaign, PromptCertificationScope scope) throws CommandRefusedException, IOException;
+	CommandResult approve(String campaign, String proposalId, PromptCertificationScope scope)
+		throws CommandRefusedException, IOException;
 
 	/**
 	 * Regenerates the proposal from the user's feedback. When the contract author does not derive a revised contract

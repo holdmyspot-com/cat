@@ -85,7 +85,7 @@ public final class EvaluatorSettingRefusalTest
 		requireThat(message, "message").contains("CAT does not evaluate an assertion that has no valid evaluator " +
 			"setting").
 			contains("`request-changes campaign-1 <feedback>`").contains("runs evaluator selection").
-			contains("`approve campaign-1`").contains("`stop campaign-1`").doesNotContain("confirmed again");
+			contains("`approve campaign-1 <proposal ID>`").contains("`stop campaign-1`").doesNotContain("confirmed again");
 	}
 
 	/**
@@ -103,7 +103,7 @@ public final class EvaluatorSettingRefusalTest
 
 		requireThat(message, "message").contains("no valid evaluator setting").
 			contains("The campaign's owner can run `request-changes campaign-1 <feedback>`").
-			contains("`approve campaign-1`").contains("`stop campaign-1`").
+			contains("`approve campaign-1 <proposal ID>`").contains("`stop campaign-1`").
 			contains("This session cannot run them. Resume claude session 1234 with `claude --resume 1234`.").
 			doesNotContain("Either run");
 	}

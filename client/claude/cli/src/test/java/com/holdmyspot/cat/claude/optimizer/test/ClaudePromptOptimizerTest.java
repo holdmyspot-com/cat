@@ -705,7 +705,7 @@ public final class ClaudePromptOptimizerTest
 	public static Object[][] sessionCommands()
 	{
 		return new Object[][]{{List.of("start", "prompts/a.md")}, {List.of("continue", CAMPAIGN)},
-			{List.of("approve", CAMPAIGN)}, {List.of("request-changes", CAMPAIGN, "feedback")}};
+			{List.of("approve", CAMPAIGN, "000000000000")}, {List.of("request-changes", CAMPAIGN, "feedback")}};
 	}
 
 	/**
@@ -767,7 +767,7 @@ public final class ClaudePromptOptimizerTest
 	public static Object[][] commandsOfNoHarness()
 	{
 		List<List<String>> commands = List.of(List.of("start", "prompts/a.md"), List.of("continue", CAMPAIGN),
-			List.of("status", CAMPAIGN), List.of("status"), List.of("approve", CAMPAIGN),
+			List.of("status", CAMPAIGN), List.of("status"), List.of("approve", CAMPAIGN, "000000000000"),
 			List.of("request-changes", CAMPAIGN, "feedback"), List.of("stop", CAMPAIGN));
 		List<Object[]> rows = new ArrayList<>();
 		for (Object[] environment : environmentsOfNoHarness())

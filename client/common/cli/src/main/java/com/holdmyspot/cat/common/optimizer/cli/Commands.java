@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
 import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTestInit;
+import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
 import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.Continuation;
@@ -95,12 +96,16 @@ public final class Commands
 	 */
 	private static final String INIT_FORM = "<context file> <test directory> [--link <workspace path> <target>]...";
 	/**
+	 * The form of the arguments of {@code approve}.
+	 */
+	private static final String APPROVE_FORM = "<campaign> <proposal ID> [<scope>]";
+	/**
 	 * The command that replaced each former command name. An agent or skill that learned a former name is refused and
 	 * told what to run instead.
 	 */
 	private static final Map<String, Replacement> FORMER_NAMES = Map.of(
 		"run", new Replacement("continue", "<campaign>"),
-		"confirm", new Replacement("approve", "<campaign> [<scope>]"),
+		"confirm", new Replacement("approve", APPROVE_FORM),
 		"revise", new Replacement("request-changes", "<campaign> <feedback>"),
 		"choose", new Replacement("decide", "<campaign> <choice>"),
 		"cancel", new Replacement("stop", "<campaign>"));
@@ -113,7 +118,7 @@ public final class Commands
 		  start %s [--background]
 		  continue <campaign> [--background]
 		  status <campaign | target>
-		  approve <campaign> [<%s>]
+		  approve <campaign> <proposal ID> [<%s>]
 		  request-changes <campaign> <feedback> [--background]
 		  decide <campaign> <choice> [--attempt N | --review-point N] [--background]
 		  stop <campaign>
@@ -337,14 +342,22 @@ public final class Commands
 	 */
 	private static Command approve(List<String> rest)
 	{
-		if (rest.size() == 1)
-			return new Command.Approve(campaign(rest.getFirst()), PromptCertificationScope.WEAKEST_CELL);
-		expect("approve", rest, 2, "<campaign> [<scope>]");
+		if (rest.size() != 2)
+			expect("approve", rest, 3, APPROVE_FORM);
 		String campaign = campaign(rest.getFirst());
-		PromptCertificationScope scope = PromptCertificationScope.fromId(rest.get(1)).orElseThrow(() ->
-			new InvalidCommandException("approve: unknown prompt certification scope '" + rest.get(1) + "'; choose " +
+		String proposalId = rest.get(1);
+		if (!Proposal.isId(proposalId))
+		{
+			throw new InvalidCommandException("approve: '" + proposalId + "' is not a proposal ID; pass the ID on the " +
+				"first line of the proposal that the user reviewed.");
+		}
+		if (rest.size() == 2)
+			return new Command.Approve(campaign, proposalId, PromptCertificationScope.WEAKEST_CELL);
+
+		PromptCertificationScope scope = PromptCertificationScope.fromId(rest.get(2)).orElseThrow(() ->
+			new InvalidCommandException("approve: unknown prompt certification scope '" + rest.get(2) + "'; choose " +
 				PromptCertificationScope.choices() + "."));
-		return new Command.Approve(campaign, scope);
+		return new Command.Approve(campaign, proposalId, scope);
 	}
 
 	/**
@@ -826,7 +839,7 @@ public final class Commands
 				start.evaluationHarnesses());
 			case Command.Continue continued -> core.continueCampaign(continued.campaign());
 			case Command.Status status -> core.status(status.subject());
-			case Command.Approve approve -> core.approve(approve.campaign(), approve.scope());
+			case Command.Approve approve -> core.approve(approve.campaign(), approve.proposalId(), approve.scope());
 			case Command.RequestChanges request -> core.requestChanges(request.campaign(), request.feedback());
 			case Command.Decide decide ->
 				core.decide(decide.campaign(), decide.choice(), decide.attempt(), decide.reviewPoint());

@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -1081,6 +1082,89 @@ public final class ProposalTest
 			contains("- Xhigh-tier evaluator in codex: codex-now/xhigh, which decides an assertion that has no valid " +
 				"cheaper evaluator setting\n").
 			doesNotContain("contract author, evaluator and prompt author sessions");
+	}
+
+	/**
+	 * Verifies that the first line of the rendered proposal is its ID, the first 12 hexadecimal digits of the SHA-256
+	 * of the contract's identity and the text below that line, and that showing an unchanged proposal again keeps it.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void firstLineIsTheProposalId() throws InvalidProposalException
+	{
+		Proposal proposal = proposal(noLinks());
+
+		String text = proposal.render();
+
+		String id = firstLine(text);
+		requireThat(id, "id").matches("[0-9a-f]{12}");
+		String identified = ContractIdentity.of(schema, proposal.contract()).hex() +
+			text.substring(text.indexOf('\n') + 1);
+		requireThat(id, "id").isEqualTo(Sha256.of(identified.getBytes(UTF_8)).hex().substring(0, 12));
+		requireThat(proposal(noLinks()).render(), "shownAgain").isEqualTo(text);
+	}
+
+	/**
+	 * Verifies that a proposal gets a new ID when a result or warning that its text shows changes while its contract
+	 * stays the same.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void proposalIdChangesWithShownWarning() throws InvalidProposalException
+	{
+		Proposal proposal = proposal(noLinks());
+		LintState lint = new LintState(Map.of("plain_list", List.of("scenario")), Map.of(), Map.of(), Map.of(), Map.of(),
+			Set.of(), LintRepair.start(), false, List.of(), List.of(), List.of(), List.of());
+
+		Proposal warned = proposal.withLint(lint);
+
+		requireThat(warned.contract(), "contract").isEqualTo(proposal.contract());
+		requireThat(firstLine(warned.render()), "warnedId").isNotEqualTo(firstLine(proposal.render()));
+	}
+
+	/**
+	 * Verifies that a proposal gets a new ID when its contract changes, even where the text below the ID does not.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void proposalIdChangesWithContract() throws InvalidProposalException
+	{
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			Set.of(), SALT);
+		Contract contract = derived.contract();
+		AssertionEvaluatorProfile profile = contract.evaluator();
+		// The proposal does not show the evaluator's prompt
+		Contract reworded = new Contract(contract.requirements(), contract.tests(), contract.profiles(),
+			new AssertionEvaluatorProfile(profile.profile(), profile.prompt() + "\nBe strict.", profile.rubric(),
+				profile.decisionRule(), profile.resultSchema(), profile.responsePrompt(), profile.agent()),
+			contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
+			contract.referencedFiles(), contract.evaluatorSettings());
+		DerivedProposal revised = new DerivedProposal(reworded, derived.derivedSources(), derived.scopeConditions(),
+			derived.conflicts(), derived.blockedEdits(), derived.observedSources(), derived.derivation(), derived.draft(),
+			derived.changes(), derived.exampleChecks(), derived.evaluatedReports(), derived.replaced(),
+			derived.authorConditions());
+
+		String before = proposal(noLinks()).render();
+		String after = Proposal.of(revised, new Builder().build(), noLinks(), CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
+
+		requireThat(after.substring(after.indexOf('\n')), "textBelowTheId").
+			isEqualTo(before.substring(before.indexOf('\n')));
+		requireThat(firstLine(after), "revisedId").isNotEqualTo(firstLine(before));
+	}
+
+	/**
+	 * Returns the first line of a proposal's text.
+	 *
+	 * @param text the text
+	 * @return the first line
+	 */
+	private static String firstLine(String text)
+	{
+		return text.substring(0, text.indexOf('\n'));
 	}
 
 	/**
@@ -5069,6 +5153,38 @@ public final class ProposalTest
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(proposal.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "confirmable").isFalse();
+	}
+
+	/**
+	 * Verifies that the confirmation refusal lists the symbolic links that block confirmation before the conflicting
+	 * requirements.
+	 *
+	 * @throws InvalidProposalException if the valid conflict is rejected
+	 */
+	@Test
+	public void refusalListsBlockingLinksBeforeConflicts() throws InvalidProposalException
+	{
+		// Requirement: R-C13
+		String output = changedDerivation(root ->
+		{
+			ObjectNode conflict = root.putArray("conflicts").addObject();
+			conflict.putArray("resolutions").add("Exempt explanations from brevity.").add("Drop brevity.");
+			conflict.put("recommended", 1);
+			conflict.put("reason", "Keeps brevity elsewhere.");
+			conflict.putArray("requirement_ids").add("r1").add("r2");
+			conflict.put("evidence", "CLAUDE.md: always be brief; always give a full explanation.");
+		});
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
+		FileInventory inventory = new FileInventory(Path.of("/project").toAbsolutePath(), Map.of(
+			Path.of("broken.md"), new FileEntry.SymbolicLink(Path.of("missing.md"))));
+		LinkReport links = LinkReport.of(inventory, new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory));
+		Proposal proposal = Proposal.of(derived, new Builder().build(), links, CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+
+		requireThat(proposal.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS), "refusal").isEqualTo(
+			"These symbolic links block confirmation until they are resolved: broken.md. Confirmation is refused " +
+				"because the proposal lists conflicting requirements: `r1` and `r2`. Run `request-changes` with " +
+				"feedback that resolves each conflict.");
 	}
 
 	/**

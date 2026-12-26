@@ -108,7 +108,8 @@ public final class EvaluatorSettingRefusal
 		return Optional.of("Campaign " + id + " cannot run, because " + count + " no valid evaluator setting: " +
 			String.join("; ", named) + ". CAT does not evaluate an assertion that has no valid evaluator setting. " +
 			offer + " `request-changes " + id + " <feedback>`, whose revision runs evaluator selection for each " +
-			"assertion that has no valid setting, and then `approve " + id + "`, which records the selection; or " +
+			"assertion that has no valid setting, and then `approve " + id + " <proposal ID>` with the ID on the " +
+			"revised proposal's first line, which records the selection; or " +
 			"`stop " + id + "` to end the campaign. After `stop`, `start` begins a new campaign only for another " +
 			"goal, other extra permissions or another set of harnesses.");
 	}

@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.proposal;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
@@ -22,6 +23,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
@@ -39,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.regex.Pattern;
 
 /**
  * The contract proposal that the user confirms or answers with feedback.
@@ -81,6 +84,27 @@ public final class Proposal
 	 * each vary the test's content.
 	 */
 	public static final int MINIMUM_OUTCOMES = 2;
+	/**
+	 * The number of hexadecimal digits in a proposal's ID.
+	 */
+	private static final int ID_DIGITS = 12;
+	/**
+	 * The form of a proposal's ID.
+	 */
+	private static final Pattern ID = Pattern.compile("[0-9a-f]{" + ID_DIGITS + "}");
+
+	/**
+	 * Indicates whether a text has the form of a proposal's ID.
+	 *
+	 * @param text the text
+	 * @return {@code true} if it is 12 lowercase hexadecimal digits
+	 * @throws NullPointerException if {@code text} is null
+	 */
+	public static boolean isId(String text)
+	{
+		return ID.matcher(text).matches();
+	}
+
 	private final DerivedProposal derived;
 	private final Contract contract;
 	private final ProposalSchema schema;
@@ -822,15 +846,50 @@ public final class Proposal
 	}
 
 	/**
-	 * Returns the proposal as Markdown, with every item listed.
+	 * Returns the proposal as Markdown, with every item listed, below a first line that holds its ID.
 	 *
 	 * @return the text
 	 */
 	public String render()
 	{
-		return new Markdown(derived, contract, links, controlFile, ceiling, previews, caps, incumbent, pilots,
+		String textBelowId = textBelowId();
+		return idOf(textBelowId) + "\n" + textBelowId;
+	}
+
+	/**
+	 * Returns the proposal's ID, by which an approval names the proposal that the user reviewed: the first 12
+	 * hexadecimal digits of the SHA-256 of the contract's identity and the text below the first line of
+	 * {@link #render()}. A change to the contract, or to any result or warning that the text shows, gives a new ID.
+	 *
+	 * @return the ID
+	 */
+	public String id()
+	{
+		return idOf(textBelowId());
+	}
+
+	/**
+	 * Returns the text that follows the line that holds the proposal's ID.
+	 *
+	 * @return the text, which starts with the blank line that separates it from the ID
+	 */
+	private String textBelowId()
+	{
+		return "\n" + new Markdown(derived, contract, links, controlFile, ceiling, previews, caps, incumbent, pilots,
 			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, blockedEdits, goal, lint,
 			selection, xhighEvaluators).render();
+	}
+
+	/**
+	 * Returns the ID of the proposal that shows a text.
+	 *
+	 * @param textBelowId the text below the line that holds the ID
+	 * @return the ID
+	 */
+	private String idOf(String textBelowId)
+	{
+		String identified = ContractIdentity.of(schema, contract).hex() + textBelowId;
+		return Sha256.of(identified.getBytes(UTF_8)).hex().substring(0, ID_DIGITS);
 	}
 
 	/**

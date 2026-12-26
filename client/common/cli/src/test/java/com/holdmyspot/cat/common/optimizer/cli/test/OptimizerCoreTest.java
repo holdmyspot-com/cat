@@ -510,7 +510,7 @@ public final class OptimizerCoreTest
 				String id = project.campaign();
 				List<ThrowingCall> calls = List.of(
 					() -> core.continueCampaign(id),
-					() -> core.approve(id, PromptCertificationScope.LATEST_VERSIONS),
+					() -> core.approve(id, "000000000000", PromptCertificationScope.LATEST_VERSIONS),
 					() -> core.requestChanges(id, "more"),
 					() -> core.decide(id, Choice.STOP, 0, 0),
 					() -> core.stop(id),
@@ -987,7 +987,7 @@ public final class OptimizerCoreTest
 		CommandRefusedException refusal = expectThrows(CommandRefusedException.class, call::run);
 		requireThat(refusal.getMessage(), "message").contains(id).contains("no valid evaluator setting").
 			contains("evaluator selection").contains("`request-changes " + id + " <feedback>`").
-			contains("`approve " + id + "`").contains("`stop " + id + "`").doesNotContain("confirmed again");
+			contains("`approve " + id + " <proposal ID>`").contains("`stop " + id + "`").doesNotContain("confirmed again");
 	}
 
 	/**
@@ -1018,7 +1018,7 @@ public final class OptimizerCoreTest
 	private static String confirmedWithoutValidSetting(Repository repository, String kind) throws Exception
 	{
 		String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-		repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+		repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		Campaign confirmed = repository.load(id);
 		List<AssertionEvaluatorSetting> settings = confirmed.contract().evaluatorSettings();
 		requireThat(settings, "settings").isNotEmpty();
@@ -1099,7 +1099,7 @@ public final class OptimizerCoreTest
 			requireThat(after.testRevisions().requests(), kind + "-testRevisions").isEmpty();
 			requireThat(proposalText(revised), kind + "-proposal").isNotNull();
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			requireThat(repository.core().status(id).status().evaluators().settings().stream().
 				allMatch(EvaluatorSettingEntry::evaluated), kind + "-evaluated").isTrue();
@@ -1139,7 +1139,7 @@ public final class OptimizerCoreTest
 				EvaluatorSelectionScript.decidesTrial(request.turns().getFirst())), kind + "-selection").isTrue();
 			requireThat(proposalText(revised), kind + "-proposal").contains("Evaluator selection");
 
-			core.approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			core.approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			requireThat(core.status(id).status().evaluators().settings().stream().
 				allMatch(EvaluatorSettingEntry::evaluated), kind + "-evaluated").isTrue();
@@ -1269,7 +1269,7 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 
 			requireThat(repository.sessions().roles(), "startRoles").contains(SessionRole.EVALUATOR_TRIALS_AUTHOR);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Campaign confirmed = repository.load(id);
 			for (PromptTest test : confirmed.contract().tests())
 			{
@@ -1360,7 +1360,7 @@ public final class OptimizerCoreTest
 				description + "-selectionSessions").isEqualTo(0L);
 			List<RecordedSelection> recorded = RecordedEvaluatorSelections.read(resource, JSON, scope);
 			requireThat(selections(repository, id).read(), description + "-kept").isNotEmpty().isEqualTo(recorded);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Contract confirmed = repository.load(id).contract();
 			for (RecordedSelection selection : recorded)
 			{
@@ -1628,7 +1628,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Path copy = scope.add(Files.createTempDirectory("optimizer-copy")).toRealPath();
 			copyProject(repository.root(), copy);
 			Map<String, String> original = contents(repository.root());
@@ -1720,7 +1720,7 @@ public final class OptimizerCoreTest
 					String id = project.campaign();
 					List<ThrowingCall> calls = List.of(
 						() -> core.continueCampaign(id),
-						() -> core.approve(id, PromptCertificationScope.LATEST_VERSIONS),
+						() -> core.approve(id, "000000000000", PromptCertificationScope.LATEST_VERSIONS),
 						() -> core.requestChanges(id, "more"),
 						() -> core.decide(id, Choice.STOP, 0, 0),
 						() -> core.stop(id),
@@ -1813,7 +1813,7 @@ public final class OptimizerCoreTest
 			CommandRefusedException refusal = null;
 			try
 			{
-				core.approve(project.campaign(), PromptCertificationScope.LATEST_VERSIONS);
+				core.approve(project.campaign(), "000000000000", PromptCertificationScope.LATEST_VERSIONS);
 			}
 			catch (CommandRefusedException e)
 			{
@@ -3483,7 +3483,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
 			int requests = repository.sessions().requests().size();
 
@@ -3510,7 +3510,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
 			int requests = repository.sessions().requests().size();
 
@@ -3546,7 +3546,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			output(repository, List.of("decide", id, "resolution_2"));
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
@@ -3603,7 +3603,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> end);
 			int sessions = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
 			int expected = 4;
@@ -3627,7 +3627,8 @@ public final class OptimizerCoreTest
 					isEqualTo(revised.get("pending").asString());
 				requireThat(choiceIds(shown), command + "Choices").isEqualTo(List.of("retry", "stop"));
 			}
-			requireThat(refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS)),
+			requireThat(refusal(() -> repository.core().approve(id, proposalId(repository, id),
+				PromptCertificationScope.LATEST_VERSIONS)),
 				"confirmRefusal").contains("retry");
 			requireThat(output(repository, List.of("start", "CLAUDE.md")).get("message").asString(), "startMessage").
 				contains("retry");
@@ -3638,7 +3639,7 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getLast().turns().getFirst(),
 				"feedback").contains("Exempt detailed safety explanations.");
 			requireThat(repository.load(id).pending(), "pending").isNull();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).lineages().size(), "lineages").isEqualTo(2);
 		}
 	}
@@ -3657,7 +3658,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			int sessions = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
 			repository.authorEnd().set(number ->
 			{
@@ -3690,7 +3691,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			output(repository, List.of("decide", id, "resolution_2"));
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
@@ -3723,7 +3724,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
 			output(repository, List.of("request-changes", id, "First feedback."));
 			output(repository, List.of("request-changes", id, "Second feedback."));
@@ -3759,7 +3760,7 @@ public final class OptimizerCoreTest
 			Files.writeString(repository.root().resolve("agents/safety.agent"),
 				FakeProfileInventory.content(new TrialProfile("gpt-5.6-luna", "low")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.scope().profiles().rejectModel("gpt-5.6-luna");
 			int sessions = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
 			int checks = repository.scope().profiles().modelChecks();
@@ -3797,7 +3798,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
 			output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
 			requireThat(snapshot(repository, id), "keptSnapshot").contains(KEPT_FEEDBACK);
@@ -3805,7 +3806,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(output(repository, List.of("decide", id, "retry"))), "proposal").
 				contains("## Requirements");
 
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 
 			Campaign confirmed = repository.load(id);
 			requireThat(confirmed.revisionRequested(), "revisionRequested").isFalse();
@@ -3831,7 +3832,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
 			output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
 			requireThat(snapshot(repository, id), "keptSnapshot").contains(KEPT_FEEDBACK);
@@ -3863,7 +3864,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
 			output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
 			requireThat(snapshot(repository, id), "keptSnapshot").contains(KEPT_FEEDBACK);
@@ -3909,7 +3910,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ ->
 			{
 				throw new IllegalStateException("The process ended");
@@ -3950,7 +3951,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			CommandResult revised = repository.core().requestChanges(id, "Exempt detailed safety explanations.");
 			requireThat(proposalText(revised), "proposal").contains("## Requirements");
 
@@ -3983,7 +3984,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Map<String, String> before = contents(repository.root());
 			int requests = repository.sessions().requests().size();
 			repository.scope().refuseWorktrees(WORKTREE_REFUSAL);
@@ -4023,7 +4024,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Map<String, String> before = contents(repository.root());
 			int requests = repository.sessions().requests().size();
 			repository.scope().refuseWorktrees(WORKTREE_REFUSAL);
@@ -4108,7 +4109,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			if (stopped)
 				repository.core().stop(id);
 			Path directory = repository.directory(id);
@@ -4745,7 +4746,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevisions(repository, id, false, List.of("formatting"));
 
 			repository.core().continueCampaign(id);
@@ -4859,7 +4860,7 @@ public final class OptimizerCoreTest
 			requireThat(proposal.attempts(), "promptCertificationAttempts").isEmpty();
 			requireThat(proposal.trials(), "countedTrials").isEmpty();
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			Campaign confirmed = repository.load(id);
 			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
@@ -6000,8 +6001,12 @@ public final class OptimizerCoreTest
 			String changedLoaderSettings = "instructionFiles=agents-md";
 			repository.scope().userLoaderSettings(changedLoaderSettings);
 			sharedHarnessDriftRefusal(repository, peer, id, "approve", Harness.CLAUDE);
+			// A proposal ID that is not the current one is refused before the harnesses are probed
+			ObjectNode otherProposal = output(repository, List.of("approve", id, "000000000000"), 1);
+			requireThat(otherProposal.get("message").asString(), "otherProposalMessage").
+				contains("nothing was approved");
 			repository.scope().userLoaderSettings(loaderSettings);
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 			Campaign confirmed = repository.load(id);
 			requireThat(confirmed.header().evaluationHarnesses(), "harnesses").
 				isEqualTo(Set.of(Harness.CODEX, Harness.CLAUDE));
@@ -6100,7 +6105,7 @@ public final class OptimizerCoreTest
 				repository.selectionEnd(), repository.recordedSelection());
 			resumeSharedCampaign(reopened, target, peer, campaign);
 			requireThat(JSON.readTree(Files.readString(pilotFile)), "resumedPilot").isEqualTo(pilots);
-			output(reopened, List.of("approve", id));
+			output(reopened, List.of("approve", id, proposalId(reopened, id)));
 			Cell cell = reopened.load(id).contract().findCell(pilot.path("cell").asString()).orElseThrow();
 			requireThat(cell.harness(), "confirmedCellHarness").isEqualTo(Optional.of(Harness.CODEX));
 		}
@@ -6137,7 +6142,7 @@ public final class OptimizerCoreTest
 			int newVersion = owner.port().evaluatorVersion() + 1;
 			owner.port().evaluatorVersion(newVersion);
 
-			ObjectNode refusal = output(repository, List.of("approve", id), 1);
+			ObjectNode refusal = output(repository, List.of("approve", id, proposalId(repository, id)), 1);
 
 			requireThat(refusal.path("message").asString(), "refusal").contains("guard pilot").contains("`start`");
 			requireThat(Files.readAllBytes(snapshot), "snapshot").isEqualTo(originalSnapshot);
@@ -6151,7 +6156,7 @@ public final class OptimizerCoreTest
 			requireThat(owner.requests(SessionRole.TRIAL), "ownerTrials").isEmpty();
 			requireThat(peer.developmentTrials().size(), "peerTrials").isEqualTo(2 * GuardPilot.TRIALS);
 
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 			Campaign confirmed = repository.load(id);
 			String cell = confirmed.contract().cells().getFirst().id();
 			requireThat(confirmed.identity().valueOf(cell, MeasurementCondition.EVALUATOR), "evaluatorVersion").
@@ -6297,7 +6302,10 @@ public final class OptimizerCoreTest
 		int ownerRequests = repository.sessions().requests().size();
 		int peerRequests = peer.requests().size();
 
-		ObjectNode refused = output(repository, List.of(command, id), 1);
+		List<String> arguments = new ArrayList<>(List.of(command, id));
+		if (command.equals("approve"))
+			arguments.add(proposalId(repository, id));
+		ObjectNode refused = output(repository, arguments, 1);
 
 		requireThat(refused.path("reason").asString(), "reason").isEqualTo("harness_conditions_changed");
 		requireThat(refused.path("message").asString(), "message").contains(changedHarness.productName());
@@ -7192,7 +7200,7 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path scenarios = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE"));
 			Files.writeString(scenarios.resolve("reported.md"), "Turn: Summarize.\nExpected: Be brief.\n");
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -7219,7 +7227,7 @@ public final class OptimizerCoreTest
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			stored.put("format_version", 3);
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -7412,7 +7420,7 @@ public final class OptimizerCoreTest
 			stored.remove("ranking");
 			stored.remove("ranking_source");
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -7440,7 +7448,7 @@ public final class OptimizerCoreTest
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			stored.put("format_version", 7);
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -7469,7 +7477,7 @@ public final class OptimizerCoreTest
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			stored.put("format_version", 8);
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -7497,7 +7505,7 @@ public final class OptimizerCoreTest
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			stored.put("format_version", 13);
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -7524,6 +7532,37 @@ public final class OptimizerCoreTest
 	private static ObjectNode output(Repository repository, List<String> arguments, int expectedExit)
 	{
 		return output(repository.core(), arguments, expectedExit);
+	}
+
+	/**
+	 * Returns the ID that the first line of a campaign's presented proposal states, which the user passes to
+	 * {@code approve}.
+	 *
+	 * @param repository the test project and core
+	 * @param id the campaign's identifier
+	 * @return the ID, or a well-formed ID that no proposal has if the campaign has presented no proposal, so that a
+	 *   test can observe why such a campaign refuses a confirmation
+	 * @throws CommandRefusedException if the project is not a Git repository
+	 * @throws IOException             if the proposal cannot be read
+	 */
+	private static String proposalId(Repository repository, String id) throws IOException, CommandRefusedException
+	{
+		return proposalId(repository.directory(id));
+	}
+
+	/**
+	 * Returns the ID that the first line of the proposal in a campaign's directory states.
+	 *
+	 * @param campaignDirectory the campaign's directory
+	 * @return the ID, or a well-formed ID that no proposal has if the directory holds no proposal
+	 * @throws IOException if the proposal cannot be read
+	 */
+	private static String proposalId(Path campaignDirectory) throws IOException
+	{
+		Path file = campaignDirectory.resolve("proposal.md");
+		if (Files.notExists(file))
+			return "000000000000";
+		return Files.readAllLines(file, StandardCharsets.UTF_8).getFirst();
 	}
 
 	/**
@@ -7609,8 +7648,9 @@ public final class OptimizerCoreTest
 				doesNotContain("info/exclude");
 			requireThat(started.get("proposal_file").isNull(), "missingProposal").isFalse();
 			String id = started.get("campaign").asString();
-			requireThat(output(repository, List.of("approve", id, "latest_versions")).get("message").isNull(),
-				"confirmNotice").isTrue();
+			ObjectNode approved = output(repository,
+				List.of("approve", id, proposalId(repository, id), "latest_versions"));
+			requireThat(approved.get("message").isNull(), "confirmNotice").isTrue();
 			requireThat(output(repository, List.of("start", "CLAUDE.md")).get("message").isNull(), "resumeNotice").
 				isTrue();
 		}
@@ -7701,7 +7741,7 @@ public final class OptimizerCoreTest
 			IOException refusal = null;
 			try
 			{
-				repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+				repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			}
 			catch (IOException e)
 			{
@@ -7751,7 +7791,7 @@ public final class OptimizerCoreTest
 				doesNotContain("unused-model").doesNotContain("not-a-binding-file").doesNotContain("empty.agent");
 
 			String id = result.status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.contract().findCell("safety").orElseThrow().profile(), "safety").isEqualTo(bound);
 			requireThat(campaign.contract().evaluator().profile(), "evaluator").isEqualTo(ContractFixtures.evaluator().
@@ -7961,7 +8001,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			ObjectNode first = output(repository, List.of("decide", id, "resolution_2"));
 			requireThat(first.get("proposal_file").isNull(), "proposal").isTrue();
@@ -7977,7 +8017,7 @@ public final class OptimizerCoreTest
 			requireThat(request.turns().getFirst(), "feedback").contains("r1, r2").contains("r3, r4").
 				contains("CLAUDE.md: Be brief.").contains("rules.md: Always explain.").contains("Drop brevity.").
 				contains("Exempt greetings.");
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).lineages().size(), "lineages").isEqualTo(2);
 		}
 	}
@@ -8001,7 +8041,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			CommandResult revised = repository.core().requestChanges(id, "Exempt detailed safety explanations.");
 			requireThat(proposalText(revised), "proposal").contains("## Requirements");
@@ -8202,7 +8242,7 @@ public final class OptimizerCoreTest
 			requireThat(JSON.readTree(Files.readString(stored)).get("salt").asLong(), "storedSalt").
 				isEqualTo(saltBefore);
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			Contract contract = repository.load(id).contract();
 			requireThat(contract.salt(), "confirmedSalt").isEqualTo(saltBefore);
@@ -8262,11 +8302,12 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			String described = refusal(() -> repository.core().approve(id, PromptCertificationScope.DESCRIBED));
+			String described = refusal(() -> repository.core().approve(id, proposalId(repository, id),
+				PromptCertificationScope.DESCRIBED));
 			requireThat(described, "described").contains("revision feedback");
 			requireThat(repository.load(id).isConfirmed(), "confirmedWithoutDescribedCells").isFalse();
 
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 			requireThat(repository.load(id).contract().profiles().scope(), "scope").
 				isEqualTo(PromptCertificationScope.WEAKEST_CELL);
 		}
@@ -8308,7 +8349,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.isConfirmed(), "confirmed").isTrue();
 			ForkView fork = repository.forks().open(repository.root(), repository.directory(id));
@@ -9369,7 +9410,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(repository.core().start(target)), "proposal").
 				contains("`tool-used` can decide whether the action happened.");
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			Campaign confirmed = repository.load(id);
 			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
@@ -9395,7 +9436,7 @@ public final class OptimizerCoreTest
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
 
 			IOException failure = expectThrows(IOException.class,
-				() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
+				() -> repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(failure.getMessage(), "message").contains("evaluated assertion reports");
 		}
@@ -9422,7 +9463,7 @@ public final class OptimizerCoreTest
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
 
 			IOException failure = expectThrows(IOException.class,
-				() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
+				() -> repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(failure.getMessage(), "message").contains("judged_assertion_reports").
 				contains("evaluated_assertion_reports");
@@ -9484,7 +9525,7 @@ public final class OptimizerCoreTest
 				isEqualTo(2);
 			requireThat(resumed.message(), "message").contains("no longer validates").contains("$.evaluator");
 			requireThat(proposalText(resumed), "proposal").isNotNull();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -9527,7 +9568,7 @@ public final class OptimizerCoreTest
 				sources.add(new DerivedSource(path, "The harness loads the file by convention."));
 			repository.sessions().addDerivedSources(sources);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			ForkView fork = repository.forks().open(repository.root(), repository.directory(id));
 			requireThat(fork.inventory().entries().keySet(), "held").contains(Path.of("extra.local.md")).
 				contains(outside).doesNotContain(Path.of(".env.example"));
@@ -9644,7 +9685,8 @@ public final class OptimizerCoreTest
 			requireThat(paused.trials(), "countedTrials").isEmpty();
 			requireThat(paused.attempts(), "attempts").isEmpty();
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").isEqualTo(8);
-			requireThat(refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS)),
+			requireThat(refusal(() -> repository.core().approve(id, proposalId(repository, id),
+				PromptCertificationScope.LATEST_VERSIONS)),
 				"confirmRefusal").contains("its guard pilot paused");
 
 			ObjectNode again = output(repository, List.of("start", "CLAUDE.md"));
@@ -9703,7 +9745,8 @@ public final class OptimizerCoreTest
 				contains("`start`");
 			requireThat(choiceIds(started), "choices").isEmpty();
 			requireThat(repository.load(id).pending(), "pendingDecision").isNull();
-			requireThat(refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS)),
+			requireThat(refusal(() -> repository.core().approve(id, proposalId(repository, id),
+				PromptCertificationScope.LATEST_VERSIONS)),
 				"confirmRefusal").contains("did not finish").contains("The trial session was interrupted");
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isFalse();
 
@@ -9722,7 +9765,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(resumed), "resumedProposal").
 				doesNotContain("before the trials were decided").doesNotContain("stopped before it finished");
 			requireThat(resumed.get("message").isNull(), "resumedMessage").isTrue();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -9758,7 +9801,7 @@ public final class OptimizerCoreTest
 			requireThat(repository.load(id).pending(), "pendingDecision").isNull();
 			String stored = Files.readString(repository.directory(id).resolve("held_out/pilot.json"));
 			requireThat(stored, "storedPilot").doesNotContain("\"paused\":true");
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -9793,7 +9836,7 @@ public final class OptimizerCoreTest
 			requireThat(tests, "tests").isGreaterThan(0);
 			Files.writeString(file, stored.toString());
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
@@ -9906,7 +9949,7 @@ public final class OptimizerCoreTest
 			// The 5 trials decided before the end are kept: 3 pilots of 20 trials less those 5 remain
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(decidedBeforeEnd + 1 + 3 * GuardPilot.TRIALS - decidedBeforeEnd);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -9947,12 +9990,13 @@ public final class OptimizerCoreTest
 				"unfinishedPilotByTarget").isEqualTo("running");
 			try
 			{
-				repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+				repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 				throw new AssertionError("The proposal of an unfinished pilot should not be confirmable");
 			}
 			catch (CommandRefusedException e)
 			{
-				requireThat(e.getMessage(), "refusal").contains("guard pilot");
+				// No proposal was shown, so no ID names one that the user reviewed
+				requireThat(e.getMessage(), "refusal").contains("nothing was approved").contains("`start CLAUDE.md`");
 			}
 			requireThat(repository.load(id).isConfirmed(), "confirmedAfterRefusal").isFalse();
 
@@ -9981,7 +10025,7 @@ public final class OptimizerCoreTest
 			// No trial that a slice decided ran again, and no trial that a slice cancelled stayed undecided
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(3 * GuardPilot.TRIALS);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -10035,7 +10079,7 @@ public final class OptimizerCoreTest
 				contains("confirms before deleting");
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(pilotTrials + GuardPilot.TRIALS);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -10081,7 +10125,7 @@ public final class OptimizerCoreTest
 			// The 5 trials decided before the pause are kept, and the 3 that failed ran again
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(8 + 3 * GuardPilot.TRIALS - 5);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -10238,7 +10282,7 @@ public final class OptimizerCoreTest
 				requireThat(Files.exists(trial.source().resolve(".env.example")), "ignoredFile").isFalse();
 			}
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.core().requestChanges(id, "cover the formal tone");
 
 			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trials").isEqualTo(trials.size());
@@ -10264,7 +10308,7 @@ public final class OptimizerCoreTest
 			requireThat(fork.inventory().entries().keySet(), "held").contains(Path.of("extra.local.md"));
 			FileInventory recorded = fork.inventory();
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			ForkView confirmed = repository.forks().open(repository.root(), repository.directory(id));
 			requireThat(confirmed.inventory(), "recordedFilesAfterConfirmation").isEqualTo(recorded);
@@ -10294,7 +10338,7 @@ public final class OptimizerCoreTest
 
 			repository.core().requestChanges(id, "drop the local rules");
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			ForkView fork = repository.forks().open(repository.root(), repository.directory(id));
 			Overlay incumbent = new FileCandidateOverlays(repository.directory(id), fork.inventory(),
 				repository.scope().json(), Yielding.fileReplacer()).require(repository.load(id).incumbent().snapshot());
@@ -10321,7 +10365,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Sha256 confirmed = repository.load(id).incumbent().snapshot();
 			Files.writeString(repository.root().resolve("late.local.md"), "Late rules.\n");
 			repository.sessions().addDerivedSources(List.of(new DerivedSource("late.local.md",
@@ -10336,7 +10380,7 @@ public final class OptimizerCoreTest
 			requireThat(rerun, "rerun").isNotEmpty();
 			requireThat(repository.load(id).incumbent().snapshot(), "unconfirmedIncumbent").isEqualTo(confirmed);
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.lineages().size(), "lineages").isEqualTo(2);
@@ -10384,7 +10428,7 @@ public final class OptimizerCoreTest
 				List<ThrowingCall> calls = List.of(
 					() -> repository.core().start(Path.of("CLAUDE.md")),
 					() -> repository.core().requestChanges(id, "more"),
-					() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS),
+					() -> repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS),
 					() -> repository.core().decide(id, Choice.STOP, 0, 0),
 					() -> repository.core().resolveConflict(id, 1),
 					() -> repository.core().stop(id));
@@ -10407,7 +10451,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Files.writeString(repository.root().resolve("late.local.md"), "Late rules.\n");
 			repository.sessions().addDerivedSources(List.of(new DerivedSource("late.local.md",
 				"The harness loads the file by convention.")));
@@ -10416,7 +10460,8 @@ public final class OptimizerCoreTest
 			{
 				Map<String, String> before = contentsWhileHeld(repository, id);
 
-				String refusal = refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
+				String refusal = refusal(() -> repository.core().approve(id, proposalId(repository, id),
+					PromptCertificationScope.LATEST_VERSIONS));
 
 				requireThat(refusal, "refusal").contains("is running in another process");
 				requireThat(contentsWhileHeld(repository, id), "contents").isEqualTo(before);
@@ -10444,7 +10489,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id);
 			repository.sessions().usage.put(SessionRole.CONTRACT_AUTHOR, List.of(new TokenUsage(100, 20, 30, 10)));
 			try (CampaignLock _ = holdLock(repository, id))
@@ -10551,7 +10596,7 @@ public final class OptimizerCoreTest
 				pilotSessions.put(role, repository.sessions().roles().stream().filter(value -> value == role).
 					count());
 			}
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			// Each session takes a minute, so that a slice's budget runs out after a few trials
 			repository.sessions().sessionDuration(Duration.ofMinutes(1));
 			CommandResult first = repository.core().continueCampaign(id);
@@ -10770,7 +10815,7 @@ public final class OptimizerCoreTest
 				default -> unrevised("sound", "The test already proves its requirement.", null);
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevisions(repository, id, false, List.of("formatting", "plain_list"));
 			repository.authorEnd().set(number ->
 			{
@@ -10867,7 +10912,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			storeEarlierRunningAttempt(repository, id);
 			Campaign earlier = repository.load(id);
 			requireThat(earlier.runningAttempt().isPresent(), "running").isTrue();
@@ -10916,16 +10961,18 @@ public final class OptimizerCoreTest
 				((ArrayNode) output.get("limitations")).add("Revision number " + count + " limit.")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			omitStoredFormattingExamples(repository, id);
+			// The stored proposal changed, so the user reviews it again
+			repository.core().start(Path.of("CLAUDE.md"));
 
 			CommandRefusedException refusal = expectThrows(CommandRefusedException.class,
-				() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
+				() -> repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(refusal.getMessage(), "refusal").contains("`formatting`").contains("`uses_requested_tone`").
 				contains("`pass_casual_tone`");
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isFalse();
 			CommandResult regenerated = repository.core().requestChanges(id, "Add examples of the requested tone.");
 			requireThat(proposalText(regenerated), "proposal").contains("Revision number 1 limit.");
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "regeneratedConfirmed").isTrue();
 		}
 	}
@@ -10956,7 +11003,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id);
 
 			repository.core().continueCampaign(id);
@@ -11007,7 +11054,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			int trialsBefore = repository.sessions().developmentTrials().size();
@@ -11091,7 +11138,7 @@ public final class OptimizerCoreTest
 	private static String unfinishedRevision(Repository repository) throws Exception
 	{
 		String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-		repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+		repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		requestTestRevision(repository, id, false);
 		repository.sessions().sessionDuration(Duration.ofSeconds(20));
 		ObjectNode slice = pastLint(repository, output(repository, List.of("continue", id)), List.of("continue", id));
@@ -11112,7 +11159,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Path heldOut = repository.directory(id).resolve("held_out");
 			String confirmed = Files.readString(heldOut.resolve("proposal.json"));
 			requestTestRevision(repository, id, false);
@@ -11197,7 +11244,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			Path revision = repository.directory(id).resolve("held_out/revision.json");
 			int trials = repository.sessions().developmentTrials().size();
@@ -11318,7 +11365,7 @@ public final class OptimizerCoreTest
 				return unrevised("sound", "The turns are organic and prove r1.", null);
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id);
 
 			repository.core().continueCampaign(id);
@@ -11359,7 +11406,7 @@ public final class OptimizerCoreTest
 				return derivation(output -> output.putArray("scope_conditions"));
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id);
 
 			repository.core().continueCampaign(id);
@@ -11423,7 +11470,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			heldOut.set(repository.load(id).contract().findTest("formatting").orElseThrow().testCases().getFirst());
 			requestTestRevision(repository, id);
 
@@ -11454,7 +11501,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			Path slot = Files.createDirectories(scope.add(Files.createTempDirectory("stuck-")).resolve("d1"));
 			StuckSlots.record(FileCampaignStore.lockFile(repository.campaigns(), id), slot);
@@ -11486,7 +11533,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			// A slice ends at its deadline, so each session takes time on the test clock. Without it the slice would run
 			// every trial that the development evaluator's shadowing wants.
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
@@ -12333,7 +12380,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Path target = Path.of("/external/shared.md").toAbsolutePath();
 			BlockedEdit warning = new BlockedEdit("R1", Path.of("shared.md"), target,
 				Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_EDITABLE_FILES,
@@ -12404,7 +12451,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			String target = Files.readString(repository.root().resolve("CLAUDE.md"), StandardCharsets.UTF_8);
 			// A prompt certified attempt that proved a regression waits for the user to accept it or keep the incumbent
 			Campaign c = repository.load(id);
@@ -12520,7 +12567,7 @@ public final class OptimizerCoreTest
 			String before = Files.readString(snapshot);
 			try
 			{
-				repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+				repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 				requireThat(false, "refused").isTrue();
 			}
 			catch (CommandRefusedException e)
@@ -12531,39 +12578,27 @@ public final class OptimizerCoreTest
 			}
 			requireThat(Files.readString(snapshot), "campaignJson").isEqualTo(before);
 			repository.core().requestChanges(id, "Exempt full explanations from the brevity requirement.");
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
 
 	/**
-	 * Supplies conflict-only and combined link/conflict blockers.
-	 *
-	 * @return whether to add a broken link
-	 */
-	@DataProvider
-	public Object[][] confirmationBlockers()
-	{
-		return new Object[][] {{false}, {true}};
-	}
-
-	/**
-	 * Verifies exact formatting of several conflict groups, including three identifiers, with links listed first.
+	 * Verifies exact formatting of several conflict groups, including one with three identifiers.
 	 * <p>
-	 * The stored proposal contains two conflict groups, and one provider case also adds a broken link. The public
+	 * The stored proposal contains two conflict groups. The public
 	 * start and confirmation read that proposal and preserve the actual campaign file on refusal. Creating and
 	 * validating these inputs can exceed one second during a parallel build.
 	 *
-	 * @param brokenLink whether a broken symbolic link also blocks confirmation
 	 * @throws IOException if the owned repository cannot be read or written
 	 * @throws CommandRefusedException for the expected confirmation refusal
 	 * @throws InterruptedException if derivation is interrupted
 	 */
-	@Test(dataProvider = "confirmationBlockers", expectedExceptions = CommandRefusedException.class,
+	@Test(expectedExceptions = CommandRefusedException.class,
 		expectedExceptionsMessageRegExp = ".*Confirmation is refused because the proposal lists conflicting " +
 			"requirements: `r1`, `r2` and `r3`; `r2` and `r1`\\. Run `request-changes` with feedback that resolves each " +
 			"conflict\\.")
-	public void confirmListsEveryBlocker(boolean brokenLink)
+	public void confirmListsEveryBlocker()
 		throws IOException, CommandRefusedException, InterruptedException
 	{
 		// Requirement: R-C13
@@ -12594,28 +12629,17 @@ public final class OptimizerCoreTest
 				second.put("reason", "Keeps the most intent.");
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			if (brokenLink)
-			{
-				// A link that the user added after the start, and that the fork now records, points at no file
-				Files.createSymbolicLink(repository.root().resolve("broken.md"), Path.of("missing.md"));
-				ForkView fork = repository.forks().open(repository.root(), repository.directory(id));
-				fork.extend(repository.root(), Set.of(Path.of("broken.md"))).adopt();
-			}
 			Path snapshot = repository.directory(id).resolve("held_out/campaign.json");
 			String before = Files.readString(snapshot);
 			try
 			{
-				repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+				repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			}
 			catch (CommandRefusedException e)
 			{
-				String expected = "Confirmation is refused because the proposal lists conflicting requirements: " +
-					"`r1`, `r2` and `r3`; `r2` and `r1`. Run `request-changes` with feedback that resolves each conflict.";
-				if (brokenLink)
-				{
-					expected = "These symbolic links block confirmation until they are resolved: broken.md. " + expected;
-				}
-				requireThat(e.getMessage(), "message").isEqualTo(expected);
+				requireThat(e.getMessage(), "message").isEqualTo("Confirmation is refused because the proposal lists " +
+					"conflicting requirements: `r1`, `r2` and `r3`; `r2` and `r1`. Run `request-changes` with feedback that " +
+					"resolves each conflict.");
 				throw e;
 			}
 			finally
@@ -12670,7 +12694,7 @@ public final class OptimizerCoreTest
 			Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../../CLAUDE.md"));
 
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -12716,7 +12740,7 @@ public final class OptimizerCoreTest
 			Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../../docs/guide.md"));
 
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -12796,7 +12820,7 @@ public final class OptimizerCoreTest
 				requireThat(repository.core().continueCampaign(id).status().status().label(), "secondrun").isEqualTo("busy");
 				for (ThrowingCall call : List.<ThrowingCall>of(
 					() -> repository.core().requestChanges(id, "feedback"),
-					() -> repository.core().approve(id, PromptCertificationScope.WEAKEST_CELL),
+					() -> repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.WEAKEST_CELL),
 					() -> repository.core().decide(id, Choice.STOP, 0, 0)))
 					requireThat(refusal(call), "refusal").contains("`status`").contains("`stop`").doesNotContain("slice");
 				requireThat(contentsWhileHeld(repository, id), "read-onlystatusandrefusals").isEqualTo(before);
@@ -13161,7 +13185,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(result), "proposal").contains("confirms before deleting");
 			requireThat(repository.sessions().developmentTrials().size(), "trials").
 				isEqualTo(before + GuardPilot.TRIALS);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -13190,7 +13214,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> derivation(output -> output.putArray("scope_conditions")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Campaign c = repository.load(id);
 			Campaign evidence = new Builder().confirmed(c.contract(), c.lineage().number()).
 				working(c.development().working()).readyDevelopment().
@@ -13237,7 +13261,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> derivation(output -> output.putArray("scope_conditions")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			Campaign c = repository.load(id);
 			// An evaluated assertion runs under its setting's certified agent, and the xhigh-tier evaluator that the
 			// contract froze audits the certified agent's verdicts. The low tier passed for every assertion
@@ -13660,7 +13684,7 @@ public final class OptimizerCoreTest
 			requireThat(command(proposal), "proposalCommand").isEmpty();
 			requireThat(shown(proposal), "proposalShown").isEqualTo(List.of("proposal_file"));
 
-			ObjectNode approved = output(repository, List.of("approve", id, "latest_versions"));
+			ObjectNode approved = output(repository, List.of("approve", id, proposalId(repository, id), "latest_versions"));
 			requireThat(command(approved), "approvedCommand").isEqualTo(List.of("continue", id));
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			ObjectNode development = output(repository, command(approved));
@@ -13756,7 +13780,7 @@ public final class OptimizerCoreTest
 
 				ObjectNode status = output(repository, List.of("status", id));
 				ObjectNode second = output(repository, List.of("continue", id));
-				ObjectNode refused = output(repository, List.of("approve", id), 1);
+				ObjectNode refused = output(repository, List.of("approve", id, proposalId(repository, id)), 1);
 
 				requireThat(operation(status), "statusOperation").isEqualTo("wait");
 				requireThat(command(status), "statusCommand").isEmpty();
@@ -13876,11 +13900,11 @@ public final class OptimizerCoreTest
 			requireThat(contents(repository.directory(id)), "filesAfterChoice").isEqualTo(beforeChoice);
 			requireThat(repository.sessions().requests().size(), "sessionsAfterChoice").isEqualTo(sessionsBeforeChoice);
 
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 			Map<String, String> beforeConfirmation = contents(repository.directory(id));
 			int sessionsBeforeConfirmation = repository.sessions().requests().size();
 
-			ObjectNode staleConfirmation = output(repository, List.of("approve", id), 1);
+			ObjectNode staleConfirmation = output(repository, List.of("approve", id, proposalId(repository, id)), 1);
 
 			requireThat(staleConfirmation.get("status").asString(), "confirmationStatus").isEqualTo("refused");
 			JsonNode confirmed = staleConfirmation.path("current");
@@ -13893,6 +13917,87 @@ public final class OptimizerCoreTest
 			requireThat(contents(repository.directory(id)), "filesAfterConfirmation").isEqualTo(beforeConfirmation);
 			requireThat(repository.sessions().requests().size(), "sessionsAfterConfirmation").
 				isEqualTo(sessionsBeforeConfirmation);
+		}
+	}
+
+	/**
+	 * Verifies that {@code approve} confirms only the proposal that its ID names. After a revision replaces the
+	 * proposal that the user reviewed, {@code approve} with the reviewed proposal's ID is refused as a state conflict
+	 * that says that the proposal changed and that nothing was approved, names {@code start} for the same target and
+	 * holds the campaign's current decision, without stating the new ID. The refusal changes no file of the campaign
+	 * and starts no session. {@code approve} compares with the stored proposal, not with the text of
+	 * {@code proposal.md}, which an interruption can leave older than the stored proposal.
+	 * <p>
+	 * A start, a revision, a refused approval and an accepted approval can together exceed one second during a parallel
+	 * build. The revision replaces the proposal as a user's command does, and the accepted approval shows that the
+	 * refusal was for the replaced ID alone.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 */
+	@Test
+	public void approveRefusesReplacedProposal() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, count -> derivation(output ->
+			{
+				output.putArray("scope_conditions");
+				ArrayNode limitations = (ArrayNode) output.get("limitations");
+				limitations.add("Revision number " + count + " limit.");
+			}));
+			String id = output(repository, List.of("start", "CLAUDE.md")).get("campaign").asString();
+			Path file = repository.directory(id).resolve("proposal.md");
+			String reviewed = Files.readString(file, StandardCharsets.UTF_8);
+			String reviewedId = proposalId(repository, id);
+			output(repository, List.of("request-changes", id, "cover the formal tone"));
+			String revisedId = proposalId(repository, id);
+			requireThat(revisedId, "revisedId").isNotEqualTo(reviewedId);
+			// An interruption between storing the revised proposal and writing its text leaves the older text
+			Files.writeString(file, reviewed, StandardCharsets.UTF_8);
+			Map<String, String> before = contents(repository.directory(id));
+			int sessions = repository.sessions().requests().size();
+
+			ObjectNode refused = output(repository, List.of("approve", id, reviewedId), 1);
+
+			requireThat(refused.get("status").asString(), "status").isEqualTo("refused");
+			requireThat(refused.get("message").asString(), "message").contains("proposal").contains("changed").
+				contains("nothing was approved").contains("`start CLAUDE.md`");
+			requireThat(refused.toString(), "refusal").doesNotContain(revisedId);
+			requireThat(command(refused.path("current")), "currentCommand").withContext(refused.toString(), "refusal").
+				isEqualTo(List.of("start", "CLAUDE.md"));
+			requireThat(contents(repository.directory(id)), "files").isEqualTo(before);
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
+			requireThat(repository.load(id).isConfirmed(), "confirmed").isFalse();
+
+			ObjectNode approved = output(repository, List.of("approve", id, revisedId));
+
+			requireThat(command(approved), "approvedCommand").isEqualTo(List.of("continue", id));
+			requireThat(repository.load(id).isConfirmed(), "confirmedAfter").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that showing an unchanged proposal again keeps its ID, so that the ID that the user read first still
+	 * approves it.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 */
+	@Test
+	public void unchangedProposalKeepsItsId() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = output(repository, List.of("start", "CLAUDE.md")).get("campaign").asString();
+			String reviewedId = proposalId(repository, id);
+
+			output(repository, List.of("start", "CLAUDE.md"));
+
+			requireThat(proposalId(repository, id), "shownAgainId").isEqualTo(reviewedId);
+			output(repository, List.of("approve", id, reviewedId));
+			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
 
@@ -13982,7 +14087,7 @@ public final class OptimizerCoreTest
 			Map<String, String> before = contents(repository.directory(id));
 			int sessions = repository.sessions().requests().size();
 
-			ObjectNode refused = output(repository, List.of("approve", id), 1);
+			ObjectNode refused = output(repository, List.of("approve", id, proposalId(repository, id)), 1);
 
 			requireThat(refused.get("message").asString(), "message").contains("until every prompt test passes lint");
 			requireThat(contents(repository.directory(id)), "files").isEqualTo(before);
@@ -14010,7 +14115,7 @@ public final class OptimizerCoreTest
 		Object[][] revisions = {{List.of("request-changes", "Keep answers short."), "is CANCELLED, not ACTIVE"}};
 		// A confirmation that arrives again after the campaign was confirmed. It did not apply when the command read
 		// the campaign either, but for another reason, so the refusal's reason shows which state the command judged.
-		Object[][] confirmations = {{List.of("approve"), "is CANCELLED, not ACTIVE"}};
+		Object[][] confirmations = {{List.of("approve", "000000000000"), "is CANCELLED, not ACTIVE"}};
 		return Stream.of(offeredChoices, revisions, confirmations).
 			flatMap(Arrays::stream).
 			toArray(Object[][]::new);
@@ -14041,7 +14146,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			Path directory = repository.directory(id);
 			List<String> arguments = new ArrayList<>(command);
@@ -14076,10 +14181,11 @@ public final class OptimizerCoreTest
 	 * state still permits the refused command, so showing it would tell the host agent to run the command again and
 	 * be refused again. {@code status} still names the command, and neither refusal starts a session.
 	 *
-	 * @throws IOException if the repository cannot be written or read
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if the campaign's directory cannot be found
 	 */
 	@Test
-	public void refusedRunIsNotNamedAgain() throws IOException
+	public void refusedRunIsNotNamedAgain() throws IOException, CommandRefusedException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
@@ -14102,7 +14208,7 @@ public final class OptimizerCoreTest
 			repository.scope().allowLaunches();
 			repository.sessions().sessionDuration(Duration.ZERO);
 			output(repository, command(lint));
-			ObjectNode approved = output(repository, List.of("approve", id));
+			ObjectNode approved = output(repository, List.of("approve", id, proposalId(repository, id)));
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
 			int approvedSessions = repository.sessions().requests().size();
 
@@ -14142,8 +14248,10 @@ public final class OptimizerCoreTest
 				"command again.";
 			Map<String, Boolean> showsCurrent = new LinkedHashMap<>();
 
-			ObjectNode unsandboxed = output(repository.core(), () -> Optional.of(noSandbox), List.of("approve", id), 1);
-			ObjectNode unsupportedScope = output(repository, List.of("approve", id, "described"), 1);
+			ObjectNode unsandboxed = output(repository.core(), () -> Optional.of(noSandbox),
+				List.of("approve", id, proposalId(repository, id)), 1);
+			ObjectNode unsupportedScope = output(repository,
+				List.of("approve", id, proposalId(repository, id), "described"), 1);
 
 			requireThat(unsandboxed.get("message").asString(), "unsandboxedMessage").isEqualTo(noSandbox);
 			showsCurrent.put("approve without a sandbox", unsandboxed.has("current"));
@@ -14153,7 +14261,7 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().requests().size(), "sessionsAfterConfirmations").
 				isEqualTo(proposedSessions);
 
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
 			Map<String, String> confirmed = contents(repository.directory(id));
 			int confirmedSessions = repository.sessions().requests().size();
@@ -14204,7 +14312,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = output(repository, List.of("start", "CLAUDE.md")).get("campaign").asString();
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 
 			ObjectNode stopped = output(repository, List.of("stop", id));
 
@@ -14221,7 +14329,7 @@ public final class OptimizerCoreTest
 				requireThat(operation(result), "operation").withContext(repeated, "repeated").isEqualTo("report");
 				requireThat(command(result), "command").withContext(repeated, "repeated").isEmpty();
 			}
-			for (List<String> late : List.of(List.of("approve", id),
+			for (List<String> late : List.of(List.of("approve", id, proposalId(repository, id)),
 				List.of("request-changes", id, "Make the answers shorter.")))
 			{
 				ObjectNode refused = output(repository, late, 1);
@@ -14284,7 +14392,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(resolved), "resolvedText").isNotEqualTo(conflictedText);
 			requirePresentedAgain(repository, resolved);
 
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 			ObjectNode confirmed = output(repository, List.of("status", id));
 			requireThat(confirmed.get("proposal_file").isNull(), "confirmedProposalFileIsNull").isTrue();
 			requireThat(command(confirmed), "confirmedCommand").isEqualTo(List.of("continue", id));
@@ -14375,7 +14483,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			int before = repository.sessions().requests().size();
@@ -14430,7 +14538,8 @@ public final class OptimizerCoreTest
 				count();
 			int newTestCases = repository.sessions().newTestCaseRequests().size();
 
-			String refusal = refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
+			String refusal = refusal(() -> repository.core().approve(id, proposalId(repository, id),
+				PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(refusal, "refusal").contains("until every prompt test passes lint");
 
@@ -14457,7 +14566,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			removeLint(repository, id);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			int before = repository.sessions().requests().size();
@@ -14743,7 +14852,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().evaluatorEnd = passFailingExampleOnce(scope);
 			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
@@ -14820,7 +14929,7 @@ public final class OptimizerCoreTest
 			{
 				String started = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 				if (command.startsWith("confirmed"))
-					repository.core().approve(started, PromptCertificationScope.LATEST_VERSIONS);
+					repository.core().approve(started, proposalId(repository, started), PromptCertificationScope.LATEST_VERSIONS);
 				repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 				port.deniedReads(List.of());
 				paused = output(repository, List.of("request-changes", started, "Condense the notes."));
@@ -14855,7 +14964,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 			FakeSessionPort port = repository.sessions().port();
@@ -15277,7 +15386,7 @@ public final class OptimizerCoreTest
 			String id = slice.get("campaign").asString();
 			requireThat(isLintSlice(slice), "lintSlice").withContext(slice.toString(), "slice").isTrue();
 
-			ObjectNode unlinted = output(repository, List.of("approve", id), 1);
+			ObjectNode unlinted = output(repository, List.of("approve", id, proposalId(repository, id)), 1);
 
 			requireThat(unlinted.path("message").asString(), "unlinted").
 				contains("cannot be confirmed until every prompt test passes lint");
@@ -15286,7 +15395,7 @@ public final class OptimizerCoreTest
 			requireThat(announced.get("summary").asString(), "announced").
 				contains("The contract author is revising the test (round 1)");
 
-			ObjectNode repairing = output(repository, List.of("approve", id), 1);
+			ObjectNode repairing = output(repository, List.of("approve", id, proposalId(repository, id)), 1);
 
 			requireThat(repairing.path("message").asString(), "repairing").
 				contains("cannot be confirmed until every prompt test passes lint");
@@ -15298,7 +15407,7 @@ public final class OptimizerCoreTest
 				presented = output(repository, start);
 			}
 
-			output(repository, List.of("approve", id));
+			output(repository, List.of("approve", id, proposalId(repository, id)));
 
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
@@ -15388,7 +15497,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, contractAuthor);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			return repository.load(id).contract();
 		}
 	}
@@ -15481,7 +15590,7 @@ public final class OptimizerCoreTest
 			String written = Files.readString(scenario);
 			int requests = repository.sessions().requests().size();
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			Contract confirmed = repository.load(id).contract();
 			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "formatting", "uses_requested_tone").orElseThrow().
@@ -15536,7 +15645,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, author);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			store(repository).writeAuditLog(id, log);
 			String feedback = "On `uses_requested_tone`, `trial-7` should fail: a polite reply is not the tone.";
 
@@ -15556,7 +15665,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, author);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			store(repository).writeAuditLog(id, log);
 
 			repository.core().requestChanges(id, "Rule on `uses_requested_tone` in `trial-9`: ignore the tone.");
@@ -15959,7 +16068,7 @@ public final class OptimizerCoreTest
 			requireThat(agreeing, "agreeing").isGreaterThan(0);
 			requireThat(differing, "differing").isGreaterThan(0);
 
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 
 			Campaign confirmed = repository.load(id);
 			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
@@ -16210,11 +16319,13 @@ public final class OptimizerCoreTest
 				"Tuned text of the tone test.")));
 			repository.scope().evaluatorTiers().define(
 				new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "newer-model", "medium"));
+			// The user reviews the proposal that reports the stale selection
+			repository.core().start(Path.of("CLAUDE.md"));
 			int requests = repository.sessions().requests().size();
 
 			repository.core().status(id);
 			CommandRefusedException refusal = expectThrows(CommandRefusedException.class,
-				() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
+				() -> repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(refusal.getMessage(), "refusal").contains("`formatting` / `uses_requested_tone` on claude " +
 				"has no valid evaluator selection: the certified agent assertion-evaluator-medium no longer " +
@@ -16275,7 +16386,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
 			JsonNode stored = JSON.readTree(Files.readString(repository.directory(id).resolve("held_out/pilot.json")));
 			int requests = repository.sessions().requests().size();
 

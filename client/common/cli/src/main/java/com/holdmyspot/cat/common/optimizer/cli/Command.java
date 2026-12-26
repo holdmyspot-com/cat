@@ -144,20 +144,23 @@ public sealed interface Command
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
 	 * @param campaign the campaign's identifier
+	 * @param proposalId the ID of the proposal that the user reviewed
 	 * @param scope the prompt certification scope
 	 */
-	record Approve(String campaign, PromptCertificationScope scope) implements Command
+	record Approve(String campaign, String proposalId, PromptCertificationScope scope) implements Command
 	{
 		/**
 		 * Creates the command.
 		 *
 		 * @param campaign the campaign's identifier
+		 * @param proposalId the ID of the proposal that the user reviewed
 		 * @param scope the prompt certification scope
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Approve
 		{
 			requireThat(campaign, "campaign").isNotNull();
+			requireThat(proposalId, "proposalId").isNotNull();
 			requireThat(scope, "scope").isNotNull();
 		}
 	}
