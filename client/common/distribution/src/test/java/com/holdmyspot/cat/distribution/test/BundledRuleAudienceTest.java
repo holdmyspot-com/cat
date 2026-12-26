@@ -1893,9 +1893,15 @@ public final class BundledRuleAudienceTest
 			String delegation = oneLine(Files.readString(include.resolve("delegation.md")));
 			requireThat(delegation, "delegation").
 				contains("only when its result resolves a named decision that selects or changes implementation work, " +
-					"or when it is the requirements review of an `executor-*` agent's commits that the acceptance " +
-					"guidance below requires.").
+					"or when it is the requirements review of an `executor-*` agent's commits that " +
+					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/acceptance.md` requires.").
+				contains("When a delegate reports completion, and before you accept, reject or integrate its result, " +
+					"lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/delegation/acceptance.md`.");
+			String acceptance = oneLine(Files.readString(include.resolve("delegation/acceptance.md")));
+			requireThat(acceptance, "acceptance").
 				contains("for an `executor-*` agent's commits, that decision includes the requirements review below.").
+				contains("Run each decisive check where it leaves your own branch unchanged").
+				contains("A requirements review that already returned its verdict on the same commits is that review").
 				contains("After the decisive checks of an `executor-*` agent's commits pass, and before you integrate " +
 					"them, have a `requirements-*` agent review them, unless the work item is purely mechanical: its " +
 					"contract gives every edit as exact text at an exact place, or every command to run as written.").
@@ -1913,7 +1919,7 @@ public final class BundledRuleAudienceTest
 					"purely mechanical, have a fresh requirements reviewer");
 
 			// Requirement: R-I101
-			requireThat(delegation, "delegation").
+			requireThat(acceptance, "acceptance").
 				contains("Decide each finding yourself, from the evidence it cites. Send each finding that you accept " +
 					"as follow-up work within its contract and allowlist,").
 				contains("When a finding shows that the task needed a decision that its contract did not settle, " +

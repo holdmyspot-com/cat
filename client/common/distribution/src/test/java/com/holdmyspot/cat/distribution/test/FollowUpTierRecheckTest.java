@@ -95,14 +95,6 @@ public final class FollowUpTierRecheckTest
 					"report that it needs, and the follow-up.").
 				contains("If the subagent can no longer receive a message, launch an agent of the tier that the " +
 					"questions give in the same way.").
-				contains("Send each finding that you accept as follow-up work within its contract and allowlist, as the " +
-					"follow-up paragraph above directs: answer the tier questions of `executor-*` agents again for the " +
-					"fix alone, and send it to the executor agent that wrote the commits when they select its tier.").
-				contains("When a finding shows that the task needed a decision that its contract did not settle, " +
-					"settle that decision first and answer the questions for the fix against the completed contract.").
-				contains("A finding that disputes the design itself, rather than how the commits follow it, is a " +
-					"design question: put it to the user, or, when another agent delegated the work to you, to that " +
-					"agent, and do not send it to the executor agent.").
 				contains("is follow-up work with the same allowlist: answer the tier questions of `executor-*` agents " +
 					"again for the repair alone and send it as the follow-up paragraph above directs; the finding " +
 					"alone is not an escalation to").
@@ -118,6 +110,18 @@ public final class FollowUpTierRecheckTest
 				doesNotContain("remains with that same delegate and allowlist");
 
 			Path delegationRules = include.resolve("delegation");
+			requireThat(oneLine(Files.readString(delegationRules.resolve("acceptance.md"))), harness + ".acceptance").
+				contains("Send each finding that you accept as follow-up work within its contract and allowlist, as " +
+					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation.md` directs for follow-up work: answer the " +
+					"tier questions of `executor-*` agents " +
+					"again for the fix alone, and send it to the executor agent that wrote the commits when they " +
+					"select its tier.").
+				contains("When a finding shows that the task needed a decision that its contract did not settle, " +
+					"settle that decision first and answer the questions for the fix against the completed contract.").
+				contains("A finding that disputes the design itself, rather than how the commits follow it, is a " +
+					"design question: put it to the user, or, when another agent delegated the work to you, to that " +
+					"agent, and do not send it to the executor agent.").
+				doesNotContain("Send each finding that you accept to the same executor agent");
 			String executor = oneLine(Files.readString(delegationRules.resolve("executor-tier-questions.md")));
 			requireThat(executor, harness + ".executor").
 				contains("Before you send follow-up work to an executor agent that did earlier work, such as a fix for a " +

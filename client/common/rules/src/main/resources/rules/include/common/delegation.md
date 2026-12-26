@@ -74,22 +74,6 @@
 	its own gate, with the parent deciding only the open questions the task names and accepting the result only at the
 	completed assignment, so delegated time goes to deliverable work rather than to approval stops or to reviews that
 	resolve no decision.
-<!-- A parent coordinating about 24 subagents spent about a quarter of a long run re-checking returned evidence, mostly
-     recomputing hashes that showed only that files were unaltered, while the claim that decided acceptance was one
-     result inside that evidence; one result was often checked by its delegate, a review subagent, and the parent. -->
-- Have a parent accept or reject a delegated result once, when the delegate reports completion, by confirming each
-	claimed outcome that the acceptance condition decides through the check that decides it, and reuse that decision
-	until an input it depended on changes, so acceptance time goes to the claims that decide it rather than to evidence
-	that decides nothing or to repeated checks of the same result.
-<!-- A user ruling (2026-12-02): a parent accepted an executor agent's commits from its report and a rerun of its gate
-     without reading the diff. A passing gate shows that the tests pass, not that they cover the work item's
-     requirements, and a reviewer that has not read the executor agent's report is not anchored on its account of the
-     change. -->
-- Before a parent integrates an `executor-*` agent's commits for a work item that is not purely mechanical, have a
-	fresh requirements reviewer check them against the work item and the requirements, decisions and design that it
-	cites. Commits whose tests pass but that miss or change a requirement are then fixed before integration, by the
-	executor agent that wrote them when the tier questions for `executor-*` agents select its tier for the fix and by a
-	new agent of the selected tier otherwise, and a dispute with the design itself reaches the user.
 - Start a delegate for a reported defect only when the defect is confirmed and its fix fits the project's documented
 	intent, so that no clone and long run is spent on a diagnosis that a read-only check finds sooner.
 - Leave a delegate's command logs, outputs and results retrievable after a failure, an interruption or a lost report,
@@ -112,8 +96,8 @@ machine-readable diagnostics. Do not leave an agent or human to reproduce those 
 
 Delegate bounded-review work to a cheaper model only when its acceptance check is materially cheaper, narrower, or more
 reliable than independently performing the delegated work. Give it explicit inputs, a bounded deliverable, and
-acceptance evidence. Treat its result as a candidate until the parent accepts it at the completed assignment, as the
-acceptance guidance below describes.
+acceptance evidence. Treat its result as a candidate until the parent accepts it at the completed assignment, as
+`delegation/acceptance.md` describes.
 
 When a delegated response must use a specific form, state that form in the task sent to the recipient. Name the
 recipient's injected response contract and required form when one exists; otherwise specify every required response
@@ -128,7 +112,7 @@ its subtasks would spend more time on that fixed cost than on their own work. Si
 production change with its own gate, or an investigation that resolves a named decision. Delegate a subtask whose only
 output is an assessment, inventory, or review, including a further review of a result that its delegate or the parent
 already checked, only when its result resolves a named decision that selects or changes implementation work, or when it
-is the requirements review of an `executor-*` agent's commits that the acceptance guidance below requires. When choosing
+is the requirements review of an `executor-*` agent's commits that `delegation/acceptance.md` requires. When choosing
 which work to delegate next while executing a plan, lazy load `implementation-planning.md`. Each subtask is one
 verification-closed behavior cluster: one coherent observable outcome whose production changes and focused tests end in
 its own exact gate. Paths that overlap do not make independently testable lifecycle, schema, or quality changes one
@@ -232,38 +216,8 @@ allowlist as authority and the verification commands only as observation: compil
 closure does not authorize the delegate to repair it. A diagnostic whose owning path is outside the allowlist is an
 out-of-scope dependency to report, not work to absorb.
 
-When a delegate reports completion, accept or reject its result once, at that point; for an `executor-*` agent's
-commits, that decision includes the requirements review below. For each claimed outcome that the acceptance condition
-decides, rerun or inspect the decisive check that the report names, and compare its result with the claim; do not search
-the delegate's other evidence for it. When the report names no decisive check for such an outcome, run the check that
-the acceptance condition specifies. Reject the result when a decisive check fails or contradicts the claim. Do not check
-the integrity or provenance of the returned files, for example by recomputing payload hashes, re-validating archive
-contents, or comparing source identities, unless the task names tampering, corruption in transit, or a stale input as a
-risk; that check then decides the outcome the risk threatens. Reuse an accepted result afterwards: a later review,
-integration, or status report does not check it again unless an input it depended on changed. When you copy evidence out
-of a delegate's clone, copy only the files that those checks read. Before you conclude that a delegate or a background
-run produced no result, read its evidence directory and then the agent's own transcript, and only then report the result
-as missing.
-
-After the decisive checks of an `executor-*` agent's commits pass, and before you integrate them, have a
-`requirements-*` agent review them, unless the work item is purely mechanical: its contract gives every edit as exact
-text at an exact place, or every command to run as written. Save the commits' combined diff to a file, because a
-reviewer may have no shell to run the version-control tool, and give the reviewer that file, that agent's worktree root,
-and a reading list of the task contract and of the work item, requirements, decisions and design sections that it cites.
-Do not give it that agent's report, so that its review does not start from its account of the change. Give it three
-criteria to check, and list them in its brief: that each of those is implemented, that their tests check what each one
-requires, and that no behavior changes that none of them asks for. Decide each finding yourself, from the evidence it
-cites. Send each finding that you accept as follow-up work within its contract and allowlist, as the follow-up paragraph
-above directs: answer the tier questions of `executor-*` agents again for the fix alone, and send it to the
-executor agent that wrote the commits when they select its tier. When a finding shows that the task needed a decision
-that its contract did not settle, settle that decision first and answer the questions for the fix against the completed
-contract. Rerun the decisive checks on the fix before you integrate it.
-A finding that disputes the design itself, rather than how the commits follow it, is a design question: put it to the
-user, or, when another agent delegated the work to you, to that agent, and do not send it to the executor agent. Dismiss
-a finding that the governing passages do not support, and state why when you report the result.
-
-After you integrate a delegate's commits, stop that delegate through the harness's stop operation. A delegate that
-reported its result and stays open looks active to the user and can refuse a later report.
+When a delegate reports completion, and before you accept, reject or integrate its result, lazy load
+`delegation/acceptance.md`.
 
 When a high-judgment reviewer prepares a task for an `executor-*` agent to carry out mechanically, require its returned
 plan amendment to make the task decision-free: exact API/schema and failure semantics, factory and registration points,

@@ -40,7 +40,8 @@ public final class RuleRoutingStructureTest
 		"include/common/construction-failure-cleanup.md", "include/common/contract-design.md",
 		"include/common/contract-retirement.md", "include/common/cost-estimates.md",
 		"include/common/credential-copies.md", "include/common/delegation.md",
-		"include/common/delegation/agent-types.md", "include/common/design-feasibility.md",
+		"include/common/delegation/acceptance.md", "include/common/delegation/agent-types.md",
+		"include/common/design-feasibility.md",
 		"include/common/design-quality.md", "include/common/diagnostic-runs.md",
 		"include/common/diagnostic-suppression.md", "include/common/distinguishing-causes.md",
 		"include/common/environment.md", "include/common/error-handling.md", "include/common/evidence-size.md",
@@ -121,7 +122,8 @@ public final class RuleRoutingStructureTest
 		"include/common/planning-references.md", "include/common/constants.md", "include/common/build-verification.md",
 		"include/common/sandbox-placeholders.md", "include/common/skill-interruption-reporting.md",
 		"include/common/agent-handoffs.md", "include/common/temporary-resources/agent-cleanup.md",
-		"include/common/background-commands.md", "include/common/expensive-verification-runs.md");
+		"include/common/background-commands.md", "include/common/expensive-verification-runs.md",
+		"include/common/delegation/acceptance.md");
 	/**
 	 * Qualifiers that belong to one route, so that a class entry must not repeat them.
 	 */

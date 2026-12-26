@@ -33,6 +33,8 @@ agents: ["main", "subagents"]
 	agent that learns of the wait only from the project's files, for a script with another main purpose, otherwise writes
 	its own loop. An edit that changes only other lines of such a script decides nothing about waiting and does not load
 	the rule.
+- Route the taking in of another agent's work to the acceptance guidance as soon as a request or a message reports that
+	work, because an agent that regards taking it in as a Git action reads no index that leads to the guidance.
 
 ## Guidance
 
@@ -225,6 +227,11 @@ project or start the first run. Before sending information to another agent, whe
 that another agent wrote and that is too large to read in one tool output, before designing, updating, or executing a
 workflow that delivers data to another step, program, or model, or before defining the format of a structured input that
 a model reads or of a structured output that a model writes, lazy load `../include/common/agent-handoffs.md`.
+<!-- eager: conversation-state -->
+
+When a request or a message tells you that an agent other than you, such as a subagent or an agent that the user
+started, has finished work that you are to take in or continue from, or gives you its report, patch, commits or branch,
+lazy load `../include/common/delegation/acceptance.md` before you open that report or run any command on that work.
 <!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you

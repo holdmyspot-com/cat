@@ -72,6 +72,7 @@ public final class CiRuleAdoptionTest
 	 * The bundled rule on safe work delegation, relative to the class path.
 	 */
 	private static final String DELEGATION = "rules/include/common/delegation.md";
+	private static final String DELEGATION_ACCEPTANCE = "rules/include/common/delegation/acceptance.md";
 	/**
 	 * The bundled rule on build workflow development, relative to the class path.
 	 */
@@ -377,7 +378,8 @@ public final class CiRuleAdoptionTest
 			contains("names a persistent evidence directory").
 			contains("as it works, so that its evidence survives a failure, an interruption or a lost report").
 			contains("never that directory or the logs in it").
-			contains("reports its result once, after all its work and cleanup are finished").
+			contains("reports its result once, after all its work and cleanup are finished");
+		requireThat(bundled(DELEGATION_ACCEPTANCE), DELEGATION_ACCEPTANCE).
 			contains("read its evidence directory and then the agent's own transcript");
 	}
 

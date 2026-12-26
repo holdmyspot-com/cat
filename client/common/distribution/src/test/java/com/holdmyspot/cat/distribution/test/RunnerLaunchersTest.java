@@ -674,7 +674,11 @@ public final class RunnerLaunchersTest
 			contains("Set a clone's `user.name` and `user.email` to the source repository's before the delegate " +
 				"commits").
 			contains("the identifier of that resource in its brief, and have it use only that identifier, never the " +
-				"newest resource that it finds").
+				"newest resource that it finds");
+		List<URL> acceptance = resources("rules/include/common/delegation/acceptance.md");
+		requireThat(acceptance, "acceptance").size().isEqualTo(1);
+		String acceptanceText = read(acceptance.getFirst()).replaceAll("\\s+", " ");
+		requireThat(acceptanceText, "delegationAcceptance").
 			contains("copy only the files that those checks read");
 	}
 
