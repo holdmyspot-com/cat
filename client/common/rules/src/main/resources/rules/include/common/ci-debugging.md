@@ -54,8 +54,9 @@ the cause and repair the responsible source; a passing local run does not establ
 
 If the local run does not reproduce the failure, or the local machine cannot run the failing platform, such as a
 Windows-only failure on a Linux machine, find a runner of the same kind whose session can retain its workspace.
-Before dispatching a diagnostic rerun that needs that worker, even when the command is unchanged, lazy load
-`./remote-runner-session.md` and arrange the session as it directs. Connect before the failing step starts. Reproduce
+As soon as you see that the failure does not reproduce locally, and before you change code or configuration to guess at
+its cause, dispatch a run or end your turn, lazy load `./remote-runner-session.md`. Arrange the session as it directs,
+even when the command is unchanged. Connect before the failing step starts. Reproduce
 the failure there, find its cause, and try each fix there before pushing it. Every push and hosted run costs minutes and API calls,
 so use the confirming run for a fix that already passed in the session. Do not substitute a similar local command for
 that session.

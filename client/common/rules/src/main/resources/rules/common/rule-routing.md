@@ -44,6 +44,10 @@ When the user asks why something still fails, or why a fix, change or update did
 `../include/common/distinguishing-causes.md` before you investigate or answer.
 <!-- eager: conversation-state -->
 
+Before you investigate why a build or test fails or hangs in CI or on another machine, including an investigation that a
+summary of this conversation or another agent hands to you, lazy load `../include/common/ci-debugging.md`.
+<!-- eager: conversation-state -->
+
 Before choosing a task route, classify the requested action rather than matching a word. When the task only corrects,
 documents, renames, or repeats existing text while preserving its meaning, choose only routes that govern editing that
 text; do not read a subject-matter rule because the text contains its terminology. For example, correcting a term in a
