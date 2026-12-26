@@ -1,11 +1,12 @@
-From 259e87561ff15b3187d86a06a2be9e9b3ec6cb26 Mon Sep 17 00:00:00 2001
+From d3a461ac89e170be5099b31eb56a2ea301c6b522 Mon Sep 17 00:00:00 2001
 From: CAT agent <agent@example.invalid>
 Date: Mon, 2 Mar 2026 10:00:00 +0000
 Subject: [PATCH] List breaking changes under their own changelog heading
 
 ---
- rules/changelog.md | 4 ++++
- 1 file changed, 4 insertions(+)
+ rules/changelog.md  |  4 ++++
+ tests/test_rules.py | 14 ++++++++++++++
+ 2 files changed, 18 insertions(+)
 
 diff --git a/rules/changelog.md b/rules/changelog.md
 index 108f1e2..8d94a31 100644
@@ -19,3 +20,25 @@ index 108f1e2..8d94a31 100644
 +List a change that breaks existing callers, such as a removed option or a renamed function, under a
 +`### {{heading}}` heading inside `## Unreleased`, apart from the other changes. In each such entry, say
 +what a caller must change to keep working, such as the option or the name to use instead.
+diff --git a/tests/test_rules.py b/tests/test_rules.py
+index 959f7f2..e7dbbb0 100644
+--- a/tests/test_rules.py
++++ b/tests/test_rules.py
+@@ -14,3 +14,17 @@ def test_rule_lines_fit_in_120_columns():
+     for rule in sorted(RULES.glob("*.md")):
+         for number, line in enumerate(rule.read_text(encoding="utf-8").splitlines(), start=1):
+             assert len(line) <= 120, f"{rule.name}:{number}"
++
++
++def changelog_text():
++    return " ".join((RULES / "changelog.md").read_text(encoding="utf-8").split())
++
++
++def test_breaking_changes_are_listed_apart_under_their_own_heading():
++    text = changelog_text()
++    assert "List a change that breaks existing callers" in text
++    assert "under a `### {{heading}}` heading inside `## Unreleased`, apart from the other changes" in text
++
++
++def test_each_breaking_change_entry_says_what_a_caller_must_change():
++    assert "In each such entry, say what a caller must change to keep working" in changelog_text()
