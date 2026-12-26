@@ -9828,7 +9828,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 ### WI-443 — At most two replacement sets of evaluator trials are written for one entry
 
-- **Problem:** design.md §6.4 allows two replacement sets for one entry. `EvaluatorSelection.attempt` counts certification sets from zero in each validation attempt, and `checkEntry` counts tuning sets from zero in each run of an entry's check, so one entry can get more.
+- **Problem:** design.md §6.4 allows two replacement sets for one entry. `EvaluatorSelection.attempt` counts assertion certification sets from zero in each validation attempt, and `checkEntry` counts tuning sets from zero in each run of an entry's check, so one entry can get more.
 - **Scope:** the two counts in `EvaluatorSelection`, derived from the selection record so that they survive a resumed command, and their tests.
 - **Tier and dependencies:** `executor-high`; follows the answer to question 1, which changes the same code.
 - **Exit:** the Maven command of WI-442 exits 0; then gate 1 of §9 passes.

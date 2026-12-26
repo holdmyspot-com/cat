@@ -1863,8 +1863,8 @@ optimizer never starts its sessions in place (user ruling, 2026-11-07). Its data
 		test's checks, flags and repair rounds, each test's latest lint record as `lint/<test id>.json`, and the test
 		cases that a new held-out set replaced;
 	- the verdict records of the campaign, for both parts ([§6.4](#64-assertion-evaluator));
-	- the evaluator selection record, and the analyses and repair records of refused verdicts on trials of assertion
-		certification and their replacements ([§6.4](#64-assertion-evaluator));
+	- the evaluator selection record, and the analyses and repair records of refused verdicts on trials of
+		assertion certification and their replacements ([§6.4](#64-assertion-evaluator));
 	- one record file per logical trial;
 - the base copy of each trial plugin ([§4.4](#44-trial-staging));
 - candidate overlays, and staged sources, which are caches: CAT deletes a staged source once its snapshot is no longer
