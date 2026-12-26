@@ -94,8 +94,9 @@ Answered by the user on 2026-12-25:
 
 - A real mismatch ends the attempt as failed, also when the repeated wording sensitivity check of the same set fails
 	(WI-443).
-- A slow but complete hook read gets one line in the proposal and the full record in `hooks.json`.
-- A hook read is slow after 1 s past the hook's exit and abandoned 30 s after CAT asks for the end (not measured).
+- A slow but complete hook read gets one line in the proposal and the full record in `hooks.json` (D348, WI-445).
+- A hook read is slow after 1 s past the hook's exit and abandoned 30 s after CAT asks for the end (not measured; D348,
+	WI-445).
 - The optimizer comparison drivers keep their exemption from the audit's whole-environment rule (WI-406).
 - `testing.md` gets no direct route (WI-424); try other wording.
 
@@ -1321,6 +1322,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I251 | (User ruling, 2026-12-25.) A Codex update of CAT runs the installer launcher without `run-part` and relies on no other script of the old version folder; the permission rule and the launchers that `status` requires match that command; a rules file in the earlier `run-part` form is still recognized as CAT's. After `installed` or `updated`, the agent stops development, runs and reads nothing in the old folder, and asks the user to quit and resume the session and to approve hooks if Codex asks. | D346 | WI-440 | U: `IntegrationTest.latestUpdateUsesFrozenScript` and `windowsUpdateUsesRecordedBindings` (changed), `latestUpdateRunsNoRunPart`, `updateLaunchersNameOnlyInstaller`, `earlierRunPartRulesStayOurs`. E: `cat-update/harness/codex_update_asks_quit_and_resume`, `codex_update_runs_nothing_from_old_folder` and `codex_up_to_date_asks_no_resume`, not run yet. |
 | R-I252 | (User ruling, 2026-12-25.) In an update that an agent runs, the Codex installer warns when the session's Codex, the nearest parent process named `codex` or `codex.exe`, differs from the recorded program, an npm program resolved to its native one first; the warning names both and says how to switch, and CAT does not switch. With no such process and `CODEX_THREAD_ID` set, it says that it cannot identify the session's Codex and does not use `PATH`. A terminal install keeps the `PATH` warning, and Claude Code is unchanged. | D346, D341, D202 | WI-441 | U: `HarnessProgramTest.otherSessionProgramWarns`, `sameSessionProgramGivesNoWarning`, `npmProgramIsResolvedBeforeComparison`, `unidentifiedSessionProgramDoesNotUsePath`, `terminalInstallComparesSearchPath`; `InstallCommandTest.agentUpdateKeepsRecordedProgram`; Claude installer `IntegrationTest.updateGivesNoSessionProgramWarning`. E: none. |
 | R-I253 | (Decided, 2026-12-25.) A trial failure classifier's request carries a schema of its answer, and the session's harness holds the model's final answer to it, through the same mechanism as the evaluator's (D317), in Claude Code and Codex. What CAT accepts, the up to three attempts and the blocking class after a third failure are unchanged. | D347 | WI-442 | U: tests that fail first show that the classifier's request carries the schema, that the schema admits each answer CAT accepts, and that the reader and the three-attempt outcome are unchanged. E: none. |
+| R-I254 | (User rulings, 2026-12-25.) In the startup hook comparison, a read of a hook's standard or error output is slow when it ends more than 1 second after CAT saw the hook end, and CAT abandons it 30 seconds after asking for the output to end; neither number is measured. Each slow read is recorded in `hooks.json` with its times and how it ended. A hook whose outputs were compared and that had a slow read gets one line in the proposal, however many of its reads were slow. A slow read changes neither the comparison nor which hooks could not be compared, and other readers of process output keep their limit. | D348 | WI-445 | U: `HookReadTest.slowOnlyAfterOneSecondPastExit`; `ProcessOutputTest.hookReadIsAbandonedThirtySecondsAfterRequest`, `recordsHowReadEnded`; `HookCheckTest.recordsSlowReadOfHeldOutput`, `asksBothStreamsToEndTogether`; `HookComparisonTest.slowReadLeavesComparisonUnchanged`, `uncomparedSlowReadIsRecordedAsUncompared`; `HookComparisonRequestTest.resultKeepsSlowReads`; `ProposalTest.listsSlowHookOnce`; `OptimizerCoreTest.slowHookReadIsShownAndRecorded`. E: none. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9843,6 +9845,47 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: direct_selection failed on both (fixture defect: the factory already uses reflection); configured_class passed on sonnet, haiku failed only rule selection.
+
+### WI-445 — A slow hook read is shown in the proposal and its times are recorded (D348)
+
+- **Problem:** when a hook's output ends long after the hook, the user sees only a slow `start`, and nothing records whether a process held the output, output came late or CAT's own reading was delayed. CAT also gives up about 0.5 s after asking for the end.
+- **Scope:** `ProcessOutput` (for `outlastingExit` alone: the 30 s limit, an injected time source and the times of a read), `HookCheck`, `HookComparison`, `HookReport`, `HookReportFile`, `HookComparisonResult`, `Markdown`, a new `HookRead` that holds one read's times and decides whether it was slow, and their tests; `design.md` (D348) and `plan.md`. Not the treatment of output that arrives after the hook's time limit (question 2 of "Questions that must be answered"), not recovery of lost output (the open point of WI-101), and not the limit of other readers of process output.
+- **Behavior:**
+  - CAT asks both outputs of a run to end at the same moment, so the 30 s count once for each run.
+  - CAT abandons a read only when the 30 s have passed and the existing 25 consecutive looks also found the reader in the same call, so that a pause of the whole JVM alone does not abandon it.
+  - A read that ends exactly 1 s after the exit is not slow. For a hook stopped at its time limit, the exit is when CAT saw the stopped hook end.
+  - What counts as output, and which hooks could not be compared, stay as they are.
+- **Proposal:** after the hooks that could not be compared: "Reading the output of these hooks ended more than 1 second after the hook did, which a process that the hook left running can explain. The campaign's `hooks.json` holds the times:", then one bullet for each hook. A hook that could not be compared keeps its present line alone.
+- **Record:** each report in `hooks.json` gains the array `slow_reads`, with one entry for each slow read of one output; an absent array reads as empty and `format_version` is unchanged. Times are whole milliseconds since the hook's start on a monotonic clock, and a time that never came is left out.
+  - `hook`: the hook's name, as in the other lists.
+  - `compared`: whether the hook's outputs were compared; `false` for a hook that could not be compared or that `start` refuses.
+  - `run`: `trial` or `session`.
+  - `stream`: `output` or `error`.
+  - `limit_ms`: the hook's time limit, which shows whether output came after it.
+  - `held_ms`: when CAT's reader took hold of the pipe; later than `exit_ms`, the reader started late and earlier output may be lost.
+  - `exit_ms`: when CAT saw the hook end, from which the 1 s counts.
+  - `last_output_ms`: when the last bytes were read, which tells late output from a silent process that held the pipe.
+  - `end_asked_ms`: when CAT asked for the output to end, from which the 30 s count.
+  - `end_ms`: when the read ended.
+  - `ended_by`: `closed` (every process closed the pipe), `drained` (CAT read what the pipe held after asking for the end) or `abandoned`.
+  - `waiting_for`, only for an abandoned read: `pipe` (the JDK's own reading at the exit held it), `output` (a read of a pipe with nothing to read) or `call` (any other call on the pipe).
+  - `reader_state`, only for an abandoned read on Linux: the state letter that the kernel gives for the reader's thread. `S` means that nothing woke it, `R` that it was ready but got no processor time, `D` that it waited for the disk or swap. It is left out when it cannot be read, and reading it never fails the comparison.
+  - The hook's output, its command line and the names of other processes are not recorded.
+- **Tests first:** the tests of R-I254. Add the new types and parameters with today's behavior first, so that each test fails on its assertion and not on compilation. Tests advance an injected time source and never wait 1 s or 30 s.
+  - `HookReadTest.slowOnlyAfterOneSecondPastExit`: exactly 1 s is not slow, and 1 ns more is.
+  - `ProcessOutputTest.hookReadIsAbandonedThirtySecondsAfterRequest`: a stuck read is still open just before 30 s and ended at 30 s.
+  - `ProcessOutputTest.recordsHowReadEnded`: `closed`, `drained`, and `abandoned` with `output` and with `pipe`.
+  - `HookCheckTest.recordsSlowReadOfHeldOutput`: a process holds the output for more than 1 s and closes it; one entry names the hook, run, stream and times.
+  - `HookCheckTest.asksBothStreamsToEndTogether`: both streams are stuck, and the run ends once 30 s have passed, not 60 s.
+  - `HookComparisonTest.slowReadLeavesComparisonUnchanged`: equal and differing outputs give the same result as without the slow read, and the read is recorded.
+  - `HookComparisonTest.uncomparedSlowReadIsRecordedAsUncompared`: the hook stays in the list that could not be compared, and its entry has `compared` `false`.
+  - `HookComparisonRequestTest.resultKeepsSlowReads`: the entries survive the reply of the other harness.
+  - `ProposalTest.listsSlowHookOnce`: a hook with several slow reads gets one line; a hook that could not be compared gets none here.
+  - `OptimizerCoreTest.slowHookReadIsShownAndRecorded`: `start` shows the line and writes the entry, also under a harness's name in a comparison of two harnesses.
+- **Tests that must keep passing:** a quick read adds no line and no entry; a `hooks.json` without `slow_reads` is still read; `ProcessOutputTest.endsAfterExitWhilePipeIsHeld` shows the unchanged limit of other readers. The tests that end by abandoning a hook's read move to the injected time source with their assertions unchanged: `ProcessOutputTest.endsOnRequestWhileRealEscapeeHoldsPipe`, `reportsOutputLeftBehindDrain` and `endsWhileDrainHeldStreamFirst`; `HookCheckTest.endsWhileEscapedProcessHoldsOutput`, `endsWhileDrainHoldsHookOutput`, `doesNotCompareOutputUnreadInOneRun`, `doesNotCompareOutputUnreadInBothRuns` and `endsAtLimitDespiteEscapedHolder`; `OptimizerCoreTest.proposalListsHookThatCouldNotBeCompared`.
+- **Tier and dependencies:** `executor-high`; none. It can start before question 2 is answered. That answer can change which late bytes are compared, the value of `compared`, whether a hook with late output gets this line or another one, the line's wording, and the tests of those cases. It does not change the two limits, the times or how they are stored.
+- **Exit:** the failing-first runs are kept; the Maven command of WI-442 exits 0; then gate 1 of §9 passes; and on an installed build on Linux, `start` in a project whose startup hook leaves a process that holds its output for 3 s, within the hook's time limit, shows the line once, and `hooks.json` holds an entry whose `ended_by` is `closed`.
+- **Status:** planned.
 
 ### WI-443 — At most two replacement sets of evaluator trials are written for one entry
 
