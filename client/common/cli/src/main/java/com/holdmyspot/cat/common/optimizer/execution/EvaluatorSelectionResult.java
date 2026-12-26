@@ -151,8 +151,9 @@ public record EvaluatorSelectionResult(List<EvaluatorTrial> trials, List<Harness
 	 * @param wordingSensitivityCheck what the wording sensitivity check decided for the attempt's 59 trials of assertion
 	 *   certification:
 	 *                   {@code FAILED} when the first set and each replacement set failed before the tier evaluated
-	 *                   them, so that it evaluated none of them, or when the last set failed again after the
-	 *                   replacement of a faulty trial changed it
+	 *                   them, so that it evaluated none of them, or when a set failed again after the replacement of a
+	 *                   faulty trial changed it, and either it was the last replacement set or it held a mismatch that
+	 *                   was not faulty
 	 * @param reason     {@value EvaluatorSelection#TOO_MANY_FAULTY_TRIALS} when a faulty evaluator-trial followed the
 	 *                   {@value EvaluatorSelection#MAXIMUM_FAULTY_TRIALS} trials of the attempt that were faulty and
 	 *                   replaced, which failed the attempt, otherwise {@code null}

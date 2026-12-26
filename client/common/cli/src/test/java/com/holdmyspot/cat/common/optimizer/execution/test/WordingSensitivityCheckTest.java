@@ -538,6 +538,106 @@ public final class WordingSensitivityCheckTest
 	}
 
 	/**
+	 * Verifies that a set of trials of assertion certification that holds a faulty trial and a wrong verdict on a trial
+	 * that is not faulty, and that fails the check after the faulty trial was replaced while replacement sets are left,
+	 * ends its validation attempt as failed: the mismatched trial joins the assertion tuning trials, the text is
+	 * rewritten against it, and the next attempt decides, not a replacement of the set.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void failedRecheckKeepsTheMismatch() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// Trial 105 is faulty, because both tiers read it against the expected verdict. The cheapest tier alone reads
+		// trial 106 wrongly, under the original text
+		SelectionScript script = new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			boolean cheapest = evaluation.model().equals(CLAUDE_LOW);
+			if (evaluation.trial() == 105 && (cheapest || evaluation.model().endsWith("xhigh")))
+				return SelectionFixture.opposite(expected);
+			if (evaluation.trial() == 106 && cheapest && evaluation.version() == 0)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).conditions(2).altering(evaluation ->
+		{
+			// On the first set, trial 105 is the only one that the second altered text moves
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			int trial = evaluation.trial();
+			boolean firstSet = trial >= 100 && trial < 200 && trial != 105;
+			if (evaluation.condition() == 2 && (firstSet || trial >= SelectionFixture.REPLACEMENT_BASE))
+				return expected;
+			return SelectionFixture.opposite(expected);
+		});
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		EvaluatorSelectionResult.HarnessSelection selection = only(result);
+		List<EvaluatorSelectionResult.Attempt> attempts = selection.validation().attempts();
+		requireThat(attempts.size(), "attempts").isEqualTo(2);
+		EvaluatorSelectionResult.Attempt failed = attempts.getFirst();
+		requireThat(failed.passed(), "firstPassed").isFalse();
+		requireThat(failed.wordingSensitivityCheck(), "firstCheck").isEqualTo(WordingSensitivityCheckResult.FAILED);
+		requireThat(failed.mismatches().stream().filter(mismatch -> !mismatch.faulty()).
+			map(mismatch -> mismatch.trial().id()).toList(), "realMismatches").isEqualTo(List.of("c1-t106"));
+		requireThat(result.cache().trials().stream().map(EvaluatorTrial::id).toList(), "tuningTrials").
+			contains("c1-t106");
+		requireThat(script.rewrites(), "rewrites").isEqualTo(1);
+		requireThat(attempts.getLast().passed(), "secondPassed").isTrue();
+		requireThat(assertionCertificationSets(script).size(), "sets").isEqualTo(2);
+		requireThat(selection.evaluator().model(), "evaluator").isEqualTo(CLAUDE_LOW);
+		requireThat(selection.reason(), "reason").isNull();
+		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "entryCheck").
+			isEqualTo(WordingSensitivityCheckResult.PASSED);
+	}
+
+	/**
+	 * Verifies that the third set of trials of assertion certification that fails the check after a faulty trial was
+	 * replaced leaves its entry failed, although it holds a wrong verdict on a trial that is not faulty: no rewrite and
+	 * no other set follows.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void thirdFailedRecheckFallsBack() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// On the third set, trial 305 is faulty and trial 306 is read wrongly by the cheapest tier alone
+		SelectionScript script = new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			boolean cheapest = evaluation.model().equals(CLAUDE_LOW);
+			if (evaluation.trial() == 305 && (cheapest || evaluation.model().endsWith("xhigh")))
+				return SelectionFixture.opposite(expected);
+			if (evaluation.trial() == 306 && cheapest && evaluation.version() == 0)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).conditions(2).altering(evaluation ->
+		{
+			// The first two sets fail, and trial 305 is the only one of the third that the second altered text moves
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			int trial = evaluation.trial();
+			boolean unmoved = trial >= 100 && trial < 400 && trial != 305;
+			if (evaluation.condition() == 2 && (unmoved || trial >= SelectionFixture.REPLACEMENT_BASE))
+				return expected;
+			return SelectionFixture.opposite(expected);
+		});
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		requireThat(assertionCertificationSets(script).size(), "sets").isEqualTo(3);
+		requireThat(script.rewrites(), "rewrites").isEqualTo(0);
+		EvaluatorSelectionResult.HarnessSelection selection = only(result);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.TRIALS_IGNORE_WORDING);
+		requireThat(selection.validation().attempts().size(), "attempts").isEqualTo(1);
+		requireThat(selection.validation().attempts().getFirst().mismatches().stream().
+			filter(mismatch -> !mismatch.faulty()).count(), "realMismatches").isEqualTo(1L);
+		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "entryCheck").
+			isEqualTo(WordingSensitivityCheckResult.FAILED);
+	}
+
+	/**
 	 * Returns the sessions that wrote a set of trials of assertion certification, in order.
 	 *
 	 * @param script the script

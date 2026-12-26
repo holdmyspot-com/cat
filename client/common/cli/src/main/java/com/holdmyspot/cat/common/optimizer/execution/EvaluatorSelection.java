@@ -92,14 +92,16 @@ import tools.jackson.databind.node.ObjectNode;
  * for each condition of the text, and the entry stores them. The harness's cheapest tier evaluates each evaluator trial
  * once under each altered text, and the set passes only if every altered text draws at least one verdict that differs
  * from an expected verdict. The check runs once on the entry's assertion tuning trials, when the tier agrees with all
- * of them and the entry's check has not run, and the entry stores the result, and it runs on each set of 59 assertion
+ * of them and the entry's check has not run, and the entry stores the result, and it runs on each set of 59 trials of
  * assertion certification before the tier evaluates the first of them. An entry whose check failed is not reused. A set
  * that fails the check is not used: a fresh session of the contract author writes a replacement set, and sees the
  * altered texts that drew no differing verdict and no verdict, and the check runs on the replacement. At most
  * {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets are written for an entry, so that the check runs at most three
  * times. A replacement of the assertion tuning trials replaces the shared set, and the tier is tuned to it again. When
  * the third set also fails, the entry keeps the failed result and the harness's xhigh-tier evaluator is its certified
- * evaluator, with the reason {@value #TRIALS_IGNORE_WORDING} and the text that the user wrote.
+ * evaluator, with the reason {@value #TRIALS_IGNORE_WORDING} and the text that the user wrote. A set of assertion
+ * certification that fails the check after the replacement of a faulty trial changed it keeps each mismatch that was
+ * not faulty: it fails the attempt as it does when the check passes.
  * <p>
  * After {@value #MAXIMUM_ATTEMPTS} failed attempts, and for a tier that does not agree with every assertion tuning
  * trial, the harness tries its next tier, {@code medium} and then {@code high}, with an entry of its own. When no tier
@@ -750,11 +752,11 @@ public final class EvaluatorSelection
 		if (used.check() == WordingSensitivityCheckResult.FAILED)
 			return TierOutcome.selected(trialsIgnoreWording(lane, member, attempts, uses));
 		remaining = validate(lane, member, members, tier, directory, attempts);
-		if (attempts.getLast().wordingSensitivityCheck() == WordingSensitivityCheckResult.FAILED)
+		CacheEntry validated = lane.entries.get(State.key(name, tier));
+		if (validated.check() == WordingSensitivityCheckResult.FAILED)
 		{
-			CacheEntry failed = lane.entries.get(State.key(name, tier));
 			uses.set(uses.size() - 1, new EvaluatorSelectionResult.CacheUse(tier, reused,
-				failed.firstRoundDisagreements(), failed.check()));
+				validated.firstRoundDisagreements(), validated.check()));
 			return TierOutcome.selected(trialsIgnoreWording(lane, member, attempts, uses));
 		}
 		if (attempts.getLast().passed())
@@ -834,7 +836,8 @@ public final class EvaluatorSelection
 		{
 			EvaluatorSelectionResult.Attempt attempt = attempt(lane, member, members, tier, directory);
 			attempts.add(attempt);
-			if (attempt.wordingSensitivityCheck() == WordingSensitivityCheckResult.FAILED || attempt.passed())
+			CacheEntry attempted = lane.entries.get(State.key(member.harness().name(), tier));
+			if (attempted.check() == WordingSensitivityCheckResult.FAILED || attempt.passed())
 				return List.of();
 			for (EvaluatorSelectionResult.Mismatch mismatch : attempt.mismatches())
 			{
@@ -927,6 +930,10 @@ public final class EvaluatorSelection
 				lane.keep();
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 			}
+			// Replacing the failed set would drop a mismatch that was not faulty, and the next set could then certify the
+			// tier despite it, so such a mismatch ends the attempt
+			if (mismatches.stream().anyMatch(mismatch -> !mismatch.faulty()))
+				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 		}
 	}
 
