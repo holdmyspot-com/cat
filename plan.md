@@ -90,6 +90,13 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 	first and change the prompt test (recommended), or count the request as permission and add that exception to the
 	cost rule?
 
+7. **An always-loaded line that sends code changes to the code area indexes.** Haiku edits without opening them. With
+	the line: widened hidden member 9 of 10 (before 1 of 4), vendored patch 9 of 11 (0 of 4), browser 11 of 13 (0 of 5),
+	macOS 12 of 12 (2 of 5). It contradicts R-I136 (no direct route loads an area index) and makes a code-change request
+	read the code, interface and value indexes before anything else. Allow it as a recorded exception, limited so that
+	text-only edits do not match (recommended), or leave these routes at the lower rate and try other wording? The held
+	patch is `triggers4-held-code-index.patch` in session d907e43e's temporary directory.
+
 Answered by the user on 2026-12-25:
 
 - A real mismatch ends the attempt as failed, also when the repeated wording sensitivity check of the same set fails
@@ -103,8 +110,10 @@ Answered by the user on 2026-12-25:
 Rule triggers still missed on Claude Haiku (measured 2026-12-26, to fix after this round):
 
 - Vendored patch route: 1 of 4. Widened hidden member route: 0 of 5. No new always-loaded line without a set reason.
-- Acceptance rule loaded before acting on delegated work: 6 of 10.
+- Acceptance rule loaded before acting on delegated work: was 6 of 10; its route now leads the routes (10 of 10 in a
+	build that also held the line of question 7).
 - Process-count route: browser 2, converter 9 and macOS 4 of 10; the code area index was not opened in the failures.
+- `background-commands.md` is often not opened before a hand-back with a running request server (read in 3 of 8).
 - Hang investigation is never delegated (0 of 10); unassigned CI runner 1 and Windows-only CI failure 0 of 10.
 
 ## 1. Working rules for implementers
