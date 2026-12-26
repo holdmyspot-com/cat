@@ -148,7 +148,6 @@ public final class AssertionExamplesTest
 	@Test
 	public void finalProjectKeepsExecutableFiles() throws IOException
 	{
-		// Requirement: R-L15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path source = cleanup.add(Files.createTempDirectory("assertion-example-source"));

@@ -115,6 +115,25 @@ public final class PortableFiles
 	}
 
 	/**
+	 * Returns a mode that lets the owner, and the group and others who may read a file, run it.
+	 *
+	 * @param mode a file's mode
+	 * @return {@code mode} with those execute permissions added
+	 * @throws NullPointerException if {@code mode} is null
+	 */
+	public static Set<PosixFilePermission> executableMode(Set<PosixFilePermission> mode)
+	{
+		Set<PosixFilePermission> executable = EnumSet.noneOf(PosixFilePermission.class);
+		executable.addAll(mode);
+		executable.add(PosixFilePermission.OWNER_EXECUTE);
+		if (executable.contains(PosixFilePermission.GROUP_READ))
+			executable.add(PosixFilePermission.GROUP_EXECUTE);
+		if (executable.contains(PosixFilePermission.OTHERS_READ))
+			executable.add(PosixFilePermission.OTHERS_EXECUTE);
+		return executable;
+	}
+
+	/**
 	 * Lets the owner, and the group and others who may read a file, run it. A file system without POSIX permissions
 	 * decides by the file's name, so nothing changes there.
 	 *
@@ -123,14 +142,7 @@ public final class PortableFiles
 	 */
 	public static void makeExecutable(Path file) throws IOException
 	{
-		Set<PosixFilePermission> mode = EnumSet.noneOf(PosixFilePermission.class);
-		mode.addAll(mode(file));
-		mode.add(PosixFilePermission.OWNER_EXECUTE);
-		if (mode.contains(PosixFilePermission.GROUP_READ))
-			mode.add(PosixFilePermission.GROUP_EXECUTE);
-		if (mode.contains(PosixFilePermission.OTHERS_READ))
-			mode.add(PosixFilePermission.OTHERS_EXECUTE);
-		setMode(file, mode);
+		setMode(file, executableMode(mode(file)));
 	}
 
 	/**

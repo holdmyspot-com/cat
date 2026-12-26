@@ -19,7 +19,7 @@ import java.util.Set;
  * @param expandedLinks      the symbolic links, relative to the base worktree, that the delivery replaces with a
  *                           directory that holds the files below them
  * @param deletedFiles       the paths relative to the base worktree of forked regular example files to delete
- * @param executableFiles    the files among {@code files} that are executable if the delivery creates them
+ * @param executableFiles    the files among {@code files} that are executable once delivered
  */
 public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set<Path> createdDirectories,
 	Set<Path> expandedLinks, Set<Path> deletedFiles, Set<Path> executableFiles)
@@ -40,7 +40,7 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 	 * @param expandedLinks      the symbolic links, relative to the base worktree, that the delivery replaces with a
 	 *                           directory that holds the files below them
 	 * @param deletedFiles       the paths relative to the base worktree of forked regular example files to delete
-	 * @param executableFiles    the files among {@code files} that are executable if the delivery creates them
+	 * @param executableFiles    the files among {@code files} that are executable once delivered
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a path or link target is absolute, a link lies at the path of a file, a
 	 *                                  created directory holds none of the files and links, or an expanded link lies

@@ -8,6 +8,7 @@ import static com.holdmyspot.cat.common.optimizer.inventory.test.Inventories.inv
 import static com.holdmyspot.cat.common.optimizer.inventory.test.Inventories.link;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Create;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Delete;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Edit;
@@ -23,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.TestFiles;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -206,31 +208,61 @@ public final class DeliveryPlanTest
 
 	/**
 	 * Verifies that an executable test file is created as executable, also where it replaces a link, and that a file that
-	 * the fork records keeps its mode.
+	 * the fork records gains the execute bits, also when its content is unchanged. A file system without POSIX
+	 * permissions records no execute bits, so a recorded file keeps its mode there.
 	 */
 	@Test
 	public void createsExecutableTestFiles()
 	{
-		// Requirement: R-W11
 		FileInventory fork = inventory(Map.of(
 			"t/w/linked", link("../../s/linked"),
-			"t/w/recorded", file("r")));
+			"t/w/program", file("p", EXECUTABLE),
+			"t/w/recorded", file("r"),
+			"t/w/unchanged", file("u")));
 		Map<Path, FileContent> files = Map.of(
 			Path.of("t/w/created"), content("C"),
 			Path.of("t/w/linked"), content("L"),
 			Path.of("t/w/notes.md"), content("N"),
-			Path.of("t/w/recorded"), content("R"));
-		TestFiles tests = new TestFiles(files, Map.of(), Set.of(), Set.of(), Set.of(),
-			Set.of(Path.of("t/w/created"), Path.of("t/w/linked"), Path.of("t/w/recorded")));
+			Path.of("t/w/program"), content("p"),
+			Path.of("t/w/recorded"), content("R"),
+			Path.of("t/w/unchanged"), content("u"));
+		TestFiles tests = new TestFiles(files, Map.of(), Set.of(), Set.of(), Set.of(), Set.of(Path.of("t/w/created"),
+			Path.of("t/w/linked"), Path.of("t/w/program"), Path.of("t/w/recorded"), Path.of("t/w/unchanged")));
 
 		DeliveryPlan plan = DeliveryPlan.of(Overlay.of(fork), fork, tests, Map.of());
 
 		requireThat(plan.conflicts(), "conflicts").isEmpty();
-		requireThat(plan.changes(), "changes").isEqualTo(List.of(
+		List<DeliveryChange> expected = new ArrayList<>(List.of(
 			new Create(0, Path.of("t/w/created"), content("C"), EXECUTABLE),
 			new Edit(1, Path.of("t/w/linked"), link("../../s/linked"), content("L"), EXECUTABLE),
-			new Create(2, Path.of("t/w/notes.md"), content("N"), READ_WRITE),
-			new Edit(3, Path.of("t/w/recorded"), file("r"), content("R"), READ_WRITE)));
+			new Create(2, Path.of("t/w/notes.md"), content("N"), READ_WRITE)));
+		if (PortableFiles.hasModes(fork.root()))
+		{
+			expected.add(new Edit(3, Path.of("t/w/recorded"), file("r"), content("R"), EXECUTABLE));
+			expected.add(new Edit(4, Path.of("t/w/unchanged"), file("u"), content("u"), EXECUTABLE));
+		}
+		else
+			expected.add(new Edit(3, Path.of("t/w/recorded"), file("r"), content("R"), READ_WRITE));
+		requireThat(plan.changes(), "changes").isEqualTo(expected);
+	}
+
+	/**
+	 * Verifies that an executable test file whose content the fork records, at a path that the candidate writes, leaves
+	 * the candidate's change alone instead of conflicting with it.
+	 */
+	@Test
+	public void candidateKeepsModeOfUnchangedTestFile()
+	{
+		FileInventory fork = inventory(Map.of("t/w/written", file("w")));
+		Overlay candidate = Overlay.of(fork).write(Path.of("t/w/written"), content("W"), READ_WRITE);
+		TestFiles tests = new TestFiles(Map.of(Path.of("t/w/written"), content("w")), Map.of(), Set.of(), Set.of(),
+			Set.of(), Set.of(Path.of("t/w/written")));
+
+		DeliveryPlan plan = DeliveryPlan.of(candidate, fork, tests, Map.of());
+
+		requireThat(plan.conflicts(), "conflicts").isEmpty();
+		requireThat(plan.changes(), "changes").isEqualTo(List.of(
+			new Edit(0, Path.of("t/w/written"), file("w"), content("W"), READ_WRITE)));
 	}
 
 	/**

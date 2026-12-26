@@ -1091,7 +1091,6 @@ public final class ProposalSchemaTest
 	@Test
 	public void storesRecordedExecutableFiles() throws InvalidProposalException
 	{
-		// Requirement: R-C21
 		ObjectNode proposal = (ObjectNode) json.readTree(ContractFixtures.resource("valid-proposal.json"));
 		proposal.remove(List.of("salt", "trial_profiles"));
 		for (JsonNode testNode : proposal.get("tests"))

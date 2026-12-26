@@ -217,7 +217,6 @@ public final class TestWorkspacesTest
 	@Test
 	public void keepsExecutableFiles() throws IOException, ScenarioFormatException
 	{
-		// Requirement: R-C21
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

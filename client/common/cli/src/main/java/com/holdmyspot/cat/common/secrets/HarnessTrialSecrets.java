@@ -5,7 +5,7 @@ import com.holdmyspot.cat.common.optimizer.cli.HarnessTrial;
 import java.lang.invoke.MethodHandles;
 
 /**
- * Gives tests the record with which {@link HarnessTrial} delivers a finished trial.
+ * Gives tests the records that {@link HarnessTrial} exchanges with the owner of a trial.
  */
 public final class HarnessTrialSecrets
 {

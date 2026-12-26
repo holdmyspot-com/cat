@@ -1136,6 +1136,47 @@ public final class DeliveryTest
 	}
 
 	/**
+	 * A recorded workspace file that the contract marks executable becomes executable, whether its content changed or
+	 * not. A file system without POSIX permissions records no execute bits, so delivery leaves the modes there.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test
+	public void recordedFixturesBecomeExecutable() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path workspace = EDITED_SCENARIO.resolveSibling(PromptTestFiles.WORKSPACE);
+			Path unchanged = workspace.resolve("unchanged.sh");
+			Path changed = workspace.resolve("changed.sh");
+			String script = "#!/bin/sh\n";
+			Fixture fixture = Fixture.create(template, cleanup).
+				recordFile(unchanged, script.getBytes(UTF_8)).
+				recordFile(changed, "old\n".getBytes(UTF_8)).
+				recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8));
+			Overlay candidate = fixture.candidate();
+			List<WorkspaceFile> workspaceFiles = List.of(
+				new WorkspaceFile("changed.sh", script, "", false, false, true),
+				new WorkspaceFile("unchanged.sh", script, "", false, false, true));
+			DeliveredTest test = withWorkspaceFiles(promptTest("release_notes", false), workspaceFiles);
+
+			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
+				Map.of(unchanged, content(script), changed, content("old\n"), EDITED_SCENARIO, content(RECORDED_SCENARIO))).
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of(test));
+
+			requireDelivered(result);
+			for (Path file : List.of(unchanged, changed))
+			{
+				Path delivered = fixture.resolve(file);
+				requireThat(read(delivered), "content").withContext(file, "file").isEqualTo(script);
+				requireThat(PortableFiles.isExecutable(delivered), "executable").withContext(file, "file").
+					isEqualTo(PortableFiles.hasModes(delivered));
+			}
+		}
+	}
+
+	/**
 	 * Returns a prompt test with other workspace files.
 	 *
 	 * @param test           the prompt test

@@ -387,10 +387,10 @@ public final class Delivery
 	 * {@value PromptTestFiles#WORKSPACE}. A test that delivery creates gets a new scenario titled with its identifier. A
 	 * test that edits a recorded scenario keeps that scenario's title and design goals; a recorded scenario that does not
 	 * follow the scenario format is replaced as a created one would be. A workspace file whose recorded file holds the
-	 * same bytes is not written, and recorded files that the test no longer names are kept.
+	 * same bytes is left as recorded, and recorded files that the test no longer names are kept.
 	 * <p>
-	 * A workspace file that delivery creates is executable if trials received it as executable. A recorded file keeps its
-	 * mode.
+	 * A workspace file that trials received as executable is executable once delivered, so a recorded file also gains
+	 * the execute bits, even if its bytes are unchanged.
 	 *
 	 * @param selected the delivered overlay, whose recorded files the edited scenarios start from
 	 * @param tests the prompt tests
@@ -523,8 +523,12 @@ public final class Delivery
 				if (recorded != null)
 				{
 					Optional<FileContent> before = workspace.readFile(selected, file);
-					if (before.isPresent() && Arrays.equals(before.get().bytes(), content))
+					// The plan decides whether an executable file that the candidate does not write needs its execute bits
+					if (before.isPresent() && Arrays.equals(before.get().bytes(), content) &&
+						(!workspaceFile.executable() || selected.entries().containsKey(file)))
+					{
 						continue;
+					}
 				}
 				files.put(file, new FileContent(content));
 				if (workspaceFile.executable())

@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
@@ -12,7 +13,9 @@ import com.holdmyspot.cat.common.optimizer.cli.HarnessMetadata;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessRuntime;
 import com.holdmyspot.cat.common.optimizer.cli.PeerTrialSessions;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
@@ -35,6 +38,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Identity;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder.Route;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
+import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -44,6 +48,7 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -166,6 +171,60 @@ public final class PeerTrialSessionsTest
 				JsonNode decision = json.readTree(messages.get(1));
 				requireThat(decision.path("type").asString(), "decisionType").isEqualTo("decision");
 				requireThat(decision.path("progress").path("ended_early").asBoolean(), "earlyDecision").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the workspace that the installed harness reads from the owner's start record holds an executable
+	 * file as executable and any other file as not executable. The file names have extensions that Windows runs or not,
+	 * because it decides by the name.
+	 *
+	 * @throws IOException          if the test's files or streams fail
+	 * @throws ExecutionException   if the harness exchange fails
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws TimeoutException     if the exchange does not end
+	 */
+	@Test
+	public void peerWorkspaceKeepsExecutableFiles()
+		throws IOException, ExecutionException, InterruptedException, TimeoutException
+	{
+		String failed = """
+			{"type":"result","session":{"type":"failed","reason":"not run","windows":[]}}
+			""";
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			PeerHarnessProcess peer = new PeerHarnessProcess(failed))
+		{
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "peer-files-")).toRealPath();
+			JsonMapper json = jvm.json();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+				Clock.systemUTC(), _ -> peer);
+			try (TestJvmScope scope = new TestJvmScope(jvm.temporaryDirectory(), executables))
+			{
+				PeerTrialSessions sessions = new PeerTrialSessions(scope, project.resolve("installed-claude"), metadata(),
+					Route.SERVER, project.resolve("owner/requests"), project, project.resolve("results"), List::of,
+					HarnessCapacity.unlimited(),
+					new RetainedNestedSessionClient(Optional::empty, scope.json(), Thread::yield));
+				TestWorkspace workspace = new TestWorkspace(Map.of(
+					"run.cmd", new WorkspaceFile("run.cmd", "echo run\n", "", false, false, true),
+					"notes.txt", new WorkspaceFile("notes.txt", "notes\n")), Map.of(), "reply", Optional.empty());
+				SessionRequest request = new SessionRequest(SessionRole.TRIAL, Part.DEVELOPMENT,
+					Files.createDirectory(project.resolve("staged")), List.of("first"), List.of(), Duration.ofSeconds(20),
+					new TrialProfile("model", "low"), workspace);
+
+				sessions.startTrial(request, UUID.randomUUID(), Optional.empty()).completion().toCompletableFuture().
+					get(10, TimeUnit.SECONDS);
+
+				JsonNode start = json.readTree(peer.received.toString(UTF_8).lines().findFirst().orElseThrow());
+				TestWorkspace received = (TestWorkspace) HarnessTrialSecrets.getHarnessTrialAccess().
+					startedRequest(json, start).files();
+				Path written = Files.createDirectory(project.resolve("written"));
+				received.write(written);
+				requireThat(PortableFiles.mode(written.resolve("run.cmd")), "program").
+					contains(PosixFilePermission.OWNER_EXECUTE);
+				requireThat(PortableFiles.mode(written.resolve("notes.txt")), "notes").
+					doesNotContain(PosixFilePermission.OWNER_EXECUTE);
 			}
 		}
 	}

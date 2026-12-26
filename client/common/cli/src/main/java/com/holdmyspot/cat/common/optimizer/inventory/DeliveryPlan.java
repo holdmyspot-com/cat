@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.inventory;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Create;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Delete;
@@ -47,9 +48,10 @@ import java.util.TreeSet;
  * <p>
  * A plan may delete test files and write test files and links. These changes are planned against the fork baseline
  * and applied after the candidate's changes. A test file with the same content as the fork, or a test link with the
- * same target, is left alone. A test link, or a test file where the fork records a link,
- * replaces the path itself rather than what it points to. A link that the tests expand is replaced with a directory
- * that holds the test files below it.
+ * same target, is left alone. An executable test file is the exception: where the fork records it without the execute
+ * bits and the candidate does not write it, the plan adds them. A test link, or a test file where the fork records a
+ * link, replaces the path itself rather than what it points to. A link that the tests expand is replaced with a
+ * directory that holds the test files below it.
  * <p>
  * A plan may also write other files that are not part of the candidate, such as a prompt certification record. Such a
  * file replaces whatever regular file the current state holds at its path, and conflicts only if the candidate also
@@ -120,7 +122,8 @@ public final class DeliveryPlan
 	/**
 	 * Plans the delivery of a candidate together with test files and other files that are not part of it. The test
 	 * files are planned against the fork baseline, as the candidate's files are: a file that the fork records with the
-	 * same content is left alone, and any other conflicts as a candidate's file would. A test link that the fork
+	 * same content is left alone, unless it is executable and lacks only its execute bits, and any other conflicts as a
+	 * candidate's file would. A test link that the fork
 	 * records with the same target is left alone. Any other test link, and a test file where the fork records a link,
 	 * replaces the path: it conflicts if its directory does not resolve to itself, the current state changed what the
 	 * fork recorded there, or the current structure collides with it. A link that the tests expand conflicts in the
@@ -155,12 +158,15 @@ public final class DeliveryPlan
 		Map<Path, FileContent> testFiles = new TreeMap<>();
 		for (Entry<Path, FileContent> entry : tests.files().entrySet())
 		{
-			Optional<FileEntry> recorded = fork.entry(entry.getKey());
-			if (!(recorded.orElse(null) instanceof RegularFile file &&
-				file.contentHash().equals(Sha256.of(entry.getValue().bytes()))))
+			Path target = entry.getKey();
+			if (fork.entry(target).orElse(null) instanceof RegularFile file &&
+				file.contentHash().equals(Sha256.of(entry.getValue().bytes())) &&
+				(overlay.containsKey(target) || recordedFileMode(file, tests.executableFiles().contains(target),
+					fork.root()).equals(file.permissions())))
 			{
-				testFiles.put(entry.getKey(), entry.getValue());
+				continue;
 			}
+			testFiles.put(target, entry.getValue());
 		}
 		Map<Path, Path> testLinks = new TreeMap<>();
 		for (Entry<Path, Path> entry : tests.links().entrySet())
@@ -244,10 +250,8 @@ public final class DeliveryPlan
 			}
 			for (Entry<Path, FileContent> entry : testFiles.entrySet())
 			{
-				Set<PosixFilePermission> permissions = NEW_FILE_PERMISSIONS;
-				if (tests.executableFiles().contains(entry.getKey()))
-					permissions = NEW_PROGRAM_PERMISSIONS;
-				changes.add(testFileOf(changes.size(), entry.getKey(), entry.getValue(), permissions, fork));
+				changes.add(testFileOf(changes.size(), entry.getKey(), entry.getValue(),
+					tests.executableFiles().contains(entry.getKey()), fork));
 			}
 			for (Entry<Path, Path> entry : testLinks.entrySet())
 				changes.add(new WriteLink(changes.size(), entry.getKey(), fork.entry(entry.getKey()), entry.getValue()));
@@ -325,26 +329,47 @@ public final class DeliveryPlan
 
 	/**
 	 * Returns the change that writes a test file: an edit of the regular file that the fork records at its path,
-	 * keeping that file's mode, the replacement of the symbolic link that the fork records there, or else the creation
-	 * of a new file.
+	 * keeping that file's mode, with the execute bits added if the test file is executable, the replacement of the
+	 * symbolic link that the fork records there, or else the creation of a new file.
 	 *
 	 * @param sequence the change's position in the plan
 	 * @param target the file's path
 	 * @param content the file's content
-	 * @param permissions the file's mode unless the fork records a regular file at its path
+	 * @param executable {@code true} if the file is executable
 	 * @param fork the files recorded at the fork
 	 * @return the change
 	 */
 	private static DeliveryChange testFileOf(int sequence, Path target, FileContent content,
-		Set<PosixFilePermission> permissions, FileInventory fork)
+		boolean executable, FileInventory fork)
 	{
+		Set<PosixFilePermission> permissions = NEW_FILE_PERMISSIONS;
+		if (executable)
+			permissions = NEW_PROGRAM_PERMISSIONS;
 		// A conflict-free plan holds nothing but the recorded regular file, or nothing, at the target
 		return switch (fork.entry(target).orElse(null))
 		{
-			case RegularFile before -> new Edit(sequence, target, before, content, before.permissions());
+			case RegularFile before -> new Edit(sequence, target, before, content,
+				recordedFileMode(before, executable, fork.root()));
 			case SymbolicLink before -> new Edit(sequence, target, before, content, permissions);
 			case null, default -> new Create(sequence, target, content, permissions);
 		};
+	}
+
+	/**
+	 * Returns the mode that a test file leaves on the regular file that the fork records at its path: the recorded
+	 * mode, with the execute bits added if the test file is executable. A file system without POSIX permissions records
+	 * no execute bits, so the recorded mode stays there.
+	 *
+	 * @param recorded the recorded file
+	 * @param executable {@code true} if the test file is executable
+	 * @param root the directory that the recorded file's inventory describes
+	 * @return the mode
+	 */
+	private static Set<PosixFilePermission> recordedFileMode(RegularFile recorded, boolean executable, Path root)
+	{
+		if (executable && PortableFiles.hasModes(root))
+			return PortableFiles.executableMode(recorded.permissions());
+		return recorded.permissions();
 	}
 
 	/**

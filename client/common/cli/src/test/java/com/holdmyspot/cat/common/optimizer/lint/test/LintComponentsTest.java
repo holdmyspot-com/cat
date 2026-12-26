@@ -247,7 +247,6 @@ public final class LintComponentsTest
 	@Test
 	public void executableFileChangesWorkspace()
 	{
-		// Requirement: R-I95
 		LintInputs base = baseline();
 		for (boolean binary : List.of(false, true))
 		{

@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
 import com.holdmyspot.cat.common.runner.RetainedTrialUnresumableException;
+import com.holdmyspot.cat.common.secrets.HarnessTrialAccess;
 import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 
 import java.io.BufferedReader;
@@ -24,6 +25,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -33,8 +35,20 @@ public final class HarnessTrial
 {
 	static
 	{
-		HarnessTrialSecrets.setHarnessTrialAccess((json, handle, result) ->
-			resultMessage(new PeerTrialProtocol(json), handle, result));
+		HarnessTrialSecrets.setHarnessTrialAccess(new HarnessTrialAccess()
+		{
+			@Override
+			public ObjectNode resultMessage(JsonMapper json, SessionHandle handle, SessionResult result)
+			{
+				return HarnessTrial.resultMessage(new PeerTrialProtocol(json), handle, result);
+			}
+
+			@Override
+			public SessionRequest startedRequest(JsonMapper json, JsonNode start) throws IOException
+			{
+				return new PeerTrialProtocol(json).start(start).request();
+			}
+		});
 	}
 
 	static final String COMMAND = "harness-trial";

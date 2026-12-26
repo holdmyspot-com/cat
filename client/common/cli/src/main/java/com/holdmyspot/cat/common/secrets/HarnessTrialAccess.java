@@ -2,15 +2,18 @@ package com.holdmyspot.cat.common.secrets;
 
 import com.holdmyspot.cat.common.optimizer.cli.HarnessTrial;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 
+import java.io.IOException;
+
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Exposes the record with which {@link HarnessTrial} delivers a finished trial to the owner.
+ * Exposes the records that {@link HarnessTrial} exchanges with the owner of a trial.
  */
-@FunctionalInterface
 public interface HarnessTrialAccess
 {
 	/**
@@ -24,4 +27,15 @@ public interface HarnessTrialAccess
 	 * @throws NullPointerException if any argument is null
 	 */
 	ObjectNode resultMessage(JsonMapper json, SessionHandle handle, SessionResult result);
+
+	/**
+	 * Reads the trial that the installed harness runs for an owner's start record.
+	 *
+	 * @param json  reads the record
+	 * @param start the owner's start record
+	 * @return the trial's request
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if the record does not describe a supported trial
+	 */
+	SessionRequest startedRequest(JsonMapper json, JsonNode start) throws IOException;
 }
