@@ -70,25 +70,7 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 
 ## Questions that must be answered to complete the plan
 
-1. **A README that names a model evaluator.** A Haiku session does not open `prompt-vs-cli.md` when only a README names a
-	model evaluator (three wordings failed); it still picks a program and calls no model. Keep the current routing text
-	(recommended), or try a broader trigger on any check request?
-2. **Late hook output on Windows** until the reading there is changed: compare the hook and say that late output may be
-	missing (recommended), list it as not compared, or hold the release.
-
-3. **Waits in scripts saved in a project.** Haiku writes its own loop there instead of CAT's `wait-until`, because the
-	plugin path changes at each update. Allow a saved script its own loop with a time limit (recommended), or keep
-	`wait-until`?
-
-4. **An existing wait without a time limit.** When asked for a narrow edit of a script step, Haiku keeps the step's
-	unbounded loop. Keep the edit narrow and say so in the reply (recommended), or add a time limit unasked?
-
-5. **A rerun after a selection stopped at its repair limit** (WI-444). Keep the same ending until an input changes
-	(recommended), or count the rerun as a new selection with two fresh repairs?
-
-6. **"Find out why it hangs on CI."** May the agent start a diagnostic run on a hosted runner without asking first? Ask
-	first and change the prompt test (recommended), or count the request as permission and add that exception to the
-	cost rule?
+No question is open.
 
 Answered by the user on 2026-12-25:
 
@@ -102,6 +84,20 @@ Answered by the user on 2026-12-25:
 
 Answered by the user on 2026-12-26:
 
+- A README that names a model evaluator: keep the current routing text as the target and reword the `prompt-vs-cli.md`
+	trigger until Haiku opens it; measure. Not implemented.
+- A hook whose output is still unfinished 30 s after CAT asks for its end fails the check, which then has to be
+	investigated; do not compare what arrived. CAT still waits the hook's time limit first (the declared one, otherwise
+	60 s). Not implemented.
+- A script saved in a project waits with `wait-until`; only the update of CAT avoids it. A script that an update broke
+	is recovered by reloading or restarting the harness, and the update repoints saved paths into the replaced plugin
+	folder. Not implemented.
+- A narrow edit of a step whose wait has no time limit stays narrow, and the reply says that the limit is missing.
+- A rerun after a selection stopped at its repair limit ends the same way until an input changes (WI-444).
+- For "find out why it hangs on CI", the agent asks before it starts a diagnostic run on a hosted runner; change the
+	prompt test to expect that. Not implemented.
+- A trigger for a kind of work that agents miss gets its own entry in the top-level routing file, which still sends the
+	agent to the area's list of rules.
 - Where Haiku edits without opening the area indexes, optimize the triggers until Haiku follows them; do not ask to
 	accept the lower rate. Keep R-I136: no direct route loads an area index.
 
