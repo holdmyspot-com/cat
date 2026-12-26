@@ -330,7 +330,7 @@ public final class DeliveryPlan
 	 * @param sequence the change's position in the plan
 	 * @param target the file's path
 	 * @param content the file's content
-	 * @param trialExecutable whether trials run the file executable, or {@code null} if they do not receive it
+	 * @param trialExecutable whether trials run the file executable, or {@code null} if delivery does not decide it
 	 * @param fork the files recorded at the fork
 	 * @return the change
 	 */
@@ -355,8 +355,8 @@ public final class DeliveryPlan
 	 * permissions records no execute bits, so the recorded mode stays there.
 	 *
 	 * @param recorded the recorded file
-	 * @param trialExecutable whether trials run the file executable, or {@code null} if they do not receive it, which
-	 *   keeps the recorded mode
+	 * @param trialExecutable whether trials run the file executable, or {@code null} if delivery does not decide it,
+	 *   which keeps the recorded mode
 	 * @param root the directory that the recorded file's inventory describes
 	 * @return the mode
 	 */

@@ -373,8 +373,8 @@ public final class Delivery
 	 * read it from, which may be the target of a link that leads outside {@value PromptTestFiles#WORKSPACE}.
 	 * <p>
 	 * Other prompt tests may read the file that such a link reaches, so a draft that changes a file that the fork
-	 * records there leaves that file alone. Instead, the link becomes a copy that holds the change, and a link to a
-	 * directory becomes a directory of copies of every workspace file below it.
+	 * records there, or whether trials run it executable, leaves that file alone. Instead, the link becomes a copy that
+	 * holds the change, and a link to a directory becomes a directory of copies of every workspace file below it.
 	 * <p>
 	 * Each test's lint record is written as {@value LintRecordFile#NAME} beside its scenario. A test without one gets
 	 * none, and a forked {@value LintRecordFile#NAME} of a recorded test is removed as stale.
@@ -390,8 +390,9 @@ public final class Delivery
 	 * follow the scenario format is replaced as a created one would be. A workspace file whose recorded file holds the
 	 * same bytes keeps that content, and recorded files that the test no longer names are kept.
 	 * <p>
-	 * A delivered workspace file has the execute bits exactly when trials run it executable, so a recorded file that
-	 * the candidate does not write gains or loses them, even if its bytes are unchanged.
+	 * A delivered workspace file has the execute bits when trials run it executable, so a recorded file that the
+	 * candidate does not write gains them, even if its bytes are unchanged. It loses them only if a draft's file is
+	 * not executable: a test without a draft states no file's executability, so a recorded file keeps its mode there.
 	 *
 	 * @param selected the delivered overlay, whose recorded files the edited scenarios start from
 	 * @param tests the prompt tests
@@ -462,7 +463,7 @@ public final class Delivery
 			if (testDraft.isPresent())
 			{
 				Draft draft = testDraft.get();
-				Set<Path> copied = copiedLinksOf(test.workspaceFiles(), draft.copiedLinks().keySet(), selected.fork());
+				Set<Path> copied = copiedLinksOf(test, draft, selected.fork());
 				for (WorkspaceFile workspaceFile : test.workspaceFiles())
 				{
 					Path path = Path.of(workspaceFile.path());
@@ -476,9 +477,13 @@ public final class Delivery
 					else
 					{
 						files.put(file, new FileContent(workspaceFile.bytes()));
-						// Tests may share a file, which stays executable if any of them runs it
-						trialExecutable.merge(file, TestWorkspace.runsExecutable(workspaceFile,
-							test.scenario().stubDirectory(), test.testCases()), Boolean::logicalOr);
+						// A recorded file that stays reached through a link already runs as recorded, so its mode stays. Tests
+						// may share a file, which stays executable if any of them runs it
+						if (file.startsWith(own) || !(selected.fork().entry(file).orElse(null) instanceof RegularFile))
+						{
+							trialExecutable.merge(file, TestWorkspace.runsExecutable(workspaceFile,
+								test.scenario().stubDirectory(), test.testCases()), Boolean::logicalOr);
+						}
 					}
 				}
 				for (Entry<String, String> link : draft.copiedLinks().entrySet())
@@ -532,14 +537,15 @@ public final class Delivery
 					// The plan decides the execute bits of a recorded regular file that the candidate does not write. A file
 					// reached through a link is left alone unless it is marked executable
 					if (before.isPresent() && Arrays.equals(before.get().bytes(), content) &&
-						(selected.entries().containsKey(file) || !workspaceFile.executable() &&
-						!(selected.fork().entry(file).orElse(null) instanceof RegularFile)))
+						(selected.entries().containsKey(file) || !executable ||
+						!workspaceFile.executable() && !(selected.fork().entry(file).orElse(null) instanceof RegularFile)))
 					{
 						continue;
 					}
 				}
 				files.put(file, new FileContent(content));
-				trialExecutable.merge(file, executable, Boolean::logicalOr);
+				if (executable)
+					trialExecutable.put(file, true);
 			}
 			String scenario = test.scenarioFile(recorded);
 			files.put(scenarioPath, new FileContent(scenario.getBytes(UTF_8)));
@@ -577,27 +583,30 @@ public final class Delivery
 	/**
 	 * Returns the links of a draft that delivery writes as copies: each link that leads outside
 	 * {@value PromptTestFiles#WORKSPACE} to a file, or to a directory holding a file, that the fork records with other
-	 * content than the draft's workspace file.
+	 * content than the draft's workspace file, or with execute bits that differ from how trials run that file.
 	 *
-	 * @param workspaceFiles the draft's workspace files
-	 * @param links the draft's copied links by their workspace-relative paths
+	 * @param test the prompt test
+	 * @param draft the test's draft
 	 * @param fork the files recorded at the fork
 	 * @return the links' paths, relative to the test's {@value PromptTestFiles#WORKSPACE} directory
 	 */
-	private static Set<Path> copiedLinksOf(List<WorkspaceFile> workspaceFiles, Set<String> links, FileInventory fork)
+	private static Set<Path> copiedLinksOf(DeliveredTest test, Draft draft, FileInventory fork)
 	{
 		Set<Path> copied = new HashSet<>();
-		for (WorkspaceFile workspaceFile : workspaceFiles)
+		boolean hasModes = PortableFiles.hasModes(fork.root());
+		for (WorkspaceFile workspaceFile : test.workspaceFiles())
 		{
 			if (workspaceFile.link() || workspaceFile.source().isEmpty())
 				continue;
 			if (!(fork.entry(Path.of(workspaceFile.source())).orElse(null) instanceof RegularFile recorded) ||
-				recorded.contentHash().equals(Sha256.of(workspaceFile.bytes())))
+				recorded.contentHash().equals(Sha256.of(workspaceFile.bytes())) && (!hasModes ||
+				recorded.permissions().contains(PosixFilePermission.OWNER_EXECUTE) ==
+					TestWorkspace.runsExecutable(workspaceFile, test.scenario().stubDirectory(), test.testCases())))
 			{
 				continue;
 			}
 			Path path = Path.of(workspaceFile.path());
-			for (String link : links)
+			for (String link : draft.copiedLinks().keySet())
 			{
 				if (path.startsWith(link))
 					copied.add(Path.of(link));

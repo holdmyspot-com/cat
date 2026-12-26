@@ -19,7 +19,7 @@ import java.util.Set;
  * @param expandedLinks      the symbolic links, relative to the base worktree, that the delivery replaces with a
  *                           directory that holds the files below them
  * @param deletedFiles       the paths relative to the base worktree of forked regular example files to delete
- * @param trialExecutable    for each file among {@code files} that trials receive in their workspace, whether they
+ * @param trialExecutable    for each file among {@code files} whose execute bits delivery decides, whether trials
  *                           run it executable, which it then is or is not once delivered; a file that it omits keeps
  *                           the execute bits that the fork records
  */
@@ -42,7 +42,7 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 	 * @param expandedLinks      the symbolic links, relative to the base worktree, that the delivery replaces with a
 	 *                           directory that holds the files below them
 	 * @param deletedFiles       the paths relative to the base worktree of forked regular example files to delete
-	 * @param trialExecutable    for each file among {@code files} that trials receive in their workspace, whether they
+	 * @param trialExecutable    for each file among {@code files} whose execute bits delivery decides, whether trials
 	 *                           run it executable
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a path or link target is absolute, a link lies at the path of a file, a

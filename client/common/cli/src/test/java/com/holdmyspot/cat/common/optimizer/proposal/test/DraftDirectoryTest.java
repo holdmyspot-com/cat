@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.proposal.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.ExamplesFile;
@@ -127,6 +128,29 @@ public final class DraftDirectoryTest
 				isEqualTo(VALUES);
 			requireThat(Files.readString(draft.resolve(".cat/tests/notes/old_case/scenario.md")), "loose").
 				isEqualTo(LOOSE);
+		}
+	}
+
+	/**
+	 * Verifies that a seeded draft keeps a recorded workspace file executable, so that the draft states the recorded
+	 * mode until the contract author changes it.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void seedingKeepsRecordedExecutableFiles() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path project = project(scope);
+			Path recorded = LONG_DOCUMENT.resolve("workspace/doc.md");
+			PortableFiles.makeExecutable(project.resolve(recorded));
+			Path draft = scope.add(Files.createTempDirectory("draft-"));
+
+			DraftDirectory.seed(JSON, scenarios(project), draft);
+
+			requireThat(PortableFiles.isExecutable(draft.resolve(recorded)), "executable").
+				isEqualTo(PortableFiles.hasModes(draft));
 		}
 	}
 

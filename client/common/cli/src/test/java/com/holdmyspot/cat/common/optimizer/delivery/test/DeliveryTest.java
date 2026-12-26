@@ -88,6 +88,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1177,14 +1178,14 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * A recorded workspace file that trials run without the execute bits loses them, whether its content changed or
-	 * not, and its other permissions stay. A stub program, which trials run executable, has them. A file system without
+	 * A test without a draft states no file's executability, so a recorded workspace file keeps its mode, whether its
+	 * content changed or not. A stub program, which trials run executable, has the execute bits. A file system without
 	 * POSIX permissions records no execute bits, so delivery leaves the modes there.
 	 *
 	 * @throws IOException if the fixture or delivery fails
 	 */
 	@Test
-	public void recordedFixturesHaveTrialExecuteBits() throws IOException
+	public void keepsRecordedModesWithoutDraft() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1225,15 +1226,10 @@ public final class DeliveryTest
 			{
 				Path delivered = fixture.resolve(file);
 				requireThat(read(delivered), "content").withContext(file, "file").isEqualTo(script);
-				if (hasModes)
-				{
-					requireThat(PortableFiles.mode(delivered), "mode").withContext(file, "file").
-						isEqualTo(PosixFilePermissions.fromString("rw-r-----"));
-				}
 			}
 			if (hasModes)
 			{
-				for (Path file : List.of(runStub, plainStub))
+				for (Path file : List.of(unchanged, changed, runStub, plainStub))
 				{
 					requireThat(PortableFiles.mode(fixture.resolve(file)), "mode").withContext(file, "file").
 						isEqualTo(PosixFilePermissions.fromString("rwxr-x---"));
@@ -1803,6 +1799,91 @@ public final class DeliveryTest
 			requireThat(Files.isSymbolicLink(logs), "logsIsLink").isFalse();
 			requireThat(read(logs.resolve("a.log")), "a").isEqualTo("a2\n");
 			requireThat(read(logs.resolve("b.log")), "b").isEqualTo("b1\n");
+		}
+	}
+
+	/**
+	 * A draft that changes only the execute bit of a file that a link outside its {@value PromptTestFiles#WORKSPACE}
+	 * reaches leaves the shared file's mode, and gives the workspace a copy with the draft's mode instead. A file system
+	 * without POSIX permissions records no execute bits, so the links stay there.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test
+	public void copiesSharedFilesWithChangedModes() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path shared = TESTS.resolve("shared");
+			Path workspace = EDITED_SCENARIO.resolveSibling(PromptTestFiles.WORKSPACE);
+			Path stopped = shared.resolve("stopped.sh");
+			Path started = shared.resolve("started.sh");
+			Path kept = shared.resolve("kept.sh");
+			Path tool = shared.resolve("tools/tool.sh");
+			String script = "#!/bin/sh\n";
+			Fixture fixture = Fixture.create(template, cleanup).
+				recordFile(stopped, script.getBytes(UTF_8)).
+				recordFile(started, script.getBytes(UTF_8)).
+				recordFile(kept, script.getBytes(UTF_8)).
+				recordFile(tool, script.getBytes(UTF_8));
+			for (Path file : List.of(stopped, tool))
+				PortableFiles.makeExecutable(fixture.resolve(file));
+			// Only the owner may run this one, although the group and others may read it
+			if (PortableFiles.hasModes(fixture.resolve(kept)))
+			{
+				Set<PosixFilePermission> ownerOnly = EnumSet.copyOf(PortableFiles.mode(fixture.resolve(kept)));
+				ownerOnly.add(PosixFilePermission.OWNER_EXECUTE);
+				PortableFiles.setMode(fixture.resolve(kept), ownerOnly);
+			}
+			fixture = fixture.
+				recordLink(workspace.resolve("stopped.sh"), "../../shared/stopped.sh").
+				recordLink(workspace.resolve("started.sh"), "../../shared/started.sh").
+				recordLink(workspace.resolve("kept.sh"), "../../shared/kept.sh").
+				recordLink(workspace.resolve("tools"), "../../shared/tools").
+				recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8));
+			List<Path> sharedFiles = List.of(stopped, started, kept, tool);
+			List<Set<PosixFilePermission>> modes = new ArrayList<>();
+			for (Path file : sharedFiles)
+				modes.add(PortableFiles.mode(fixture.resolve(file)));
+			List<WorkspaceFile> workspaceFiles = List.of(
+				new WorkspaceFile("stopped.sh", script, PortablePaths.text(stopped), false, false, false),
+				new WorkspaceFile("started.sh", script, PortablePaths.text(started), false, false, true),
+				new WorkspaceFile("kept.sh", script, PortablePaths.text(kept), false, false, true),
+				new WorkspaceFile("tools/tool.sh", script, PortablePaths.text(tool), false, false, false));
+			DeliveredTest test = promptTest("release_notes", false);
+			test = new DeliveredTest(test.id(), test.location(), test.scenario(), test.designGoals(), test.testCases(),
+				workspaceFiles, Optional.of(new PromptTest.Draft(EDITED_SCENARIO.getParent(), RECORDED_SCENARIO,
+					Map.of("stopped.sh", "../../shared/stopped.sh", "started.sh", "../../shared/started.sh", "kept.sh",
+						"../../shared/kept.sh", "tools", "../../shared/tools"),
+					Map.of(), Set.of())));
+			Overlay candidate = fixture.candidate();
+
+			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of(test));
+
+			requireDelivered(result);
+			for (int i = 0; i < sharedFiles.size(); ++i)
+			{
+				requireThat(PortableFiles.mode(fixture.resolve(sharedFiles.get(i))), "sharedMode").
+					withContext(sharedFiles.get(i), "file").isEqualTo(modes.get(i));
+			}
+			boolean hasModes = PortableFiles.hasModes(fixture.resolve(shared));
+			requireThat(Files.isSymbolicLink(fixture.resolve(workspace.resolve("kept.sh"))), "keptIsLink").isTrue();
+			for (String name : List.of("stopped.sh", "started.sh", "tools"))
+			{
+				requireThat(Files.isSymbolicLink(fixture.resolve(workspace.resolve(name))), "isLink").
+					withContext(name, "name").isEqualTo(!hasModes);
+			}
+			if (hasModes)
+			{
+				requireThat(PortableFiles.isExecutable(fixture.resolve(workspace.resolve("stopped.sh"))), "stopped").
+					isFalse();
+				requireThat(PortableFiles.isExecutable(fixture.resolve(workspace.resolve("started.sh"))), "started").
+					isTrue();
+				requireThat(PortableFiles.isExecutable(fixture.resolve(workspace.resolve("tools/tool.sh"))), "tool").
+					isFalse();
+			}
 		}
 	}
 
