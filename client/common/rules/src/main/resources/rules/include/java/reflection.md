@@ -23,12 +23,6 @@ In Java, reflection includes `Class.forName` and `ClassLoader.loadClass` used to
 `setAccessible` or `trySetAccessible`. An `opens` directive or `--add-opens` option that lets the project's own code
 reflect into another of its packages relaxes the platform's access control for that code.
 
-Do not use reflection or a `MethodHandles` lookup to reach a non-public member of one of the project's own classes, and
-do not add an `opens` directive or `--add-opens` option so that the project's code can, not even one that names only the
-project's test module. Reach the member as the rest of this rule directs for its package: widen it only in an internal
-package, and in a published one, which includes a package that `exports … to` a third-party module, keep its visibility
-and use a SharedSecrets façade.
-
 In Java, the module system that makes a package internal or published is `module-info.java`. A package is internal when
 the module's `module-info.java` does not export it, or exports it with `exports … to` only to modules that the project
 owns, such as the module's own test module. A package that is exported to every module, or with `exports … to` a
