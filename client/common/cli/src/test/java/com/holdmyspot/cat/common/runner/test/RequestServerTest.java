@@ -2214,8 +2214,8 @@ public final class RequestServerTest
 	 * that a command that waits for it again ends, and removes the archives that the ended server left, which a later
 	 * scan would take again. The answer names neither the results copy nor the session transcripts, which the ended
 	 * server may have left half made, but names the response folder that keeps their files, so that the requester leaves
-	 * it in place. The answer for a request without them names no such folder. A response that the ended server
-	 * published stays as it was.
+	 * it in place. It names the folder of a request with only a copy of a completed turn too. The answer for a request
+	 * without any of them names no such folder. A response that the ended server published stays as it was.
 	 *
 	 * @throws IOException          if the fixture cannot be created or a request cannot be served
 	 * @throws InterruptedException if the test is interrupted
@@ -2235,6 +2235,10 @@ public final class RequestServerTest
 				resolve("first-result.txt"), "half");
 			Path partialTranscripts = Files.writeString(Files.createDirectory(
 				unansweredDirectory.resolve("session-transcripts")).resolve("first.jsonl"), "half");
+			String turnsOnly = UUID.randomUUID().toString();
+			Path turnsOnlyDirectory = Files.createDirectory(responses.resolve(turnsOnly));
+			Path turnEvidence = Files.writeString(Files.createDirectory(turnsOnlyDirectory.resolve("turn-copy")).
+				resolve("marker"), "turn");
 			String untouched = UUID.randomUUID().toString();
 			Path untouchedDirectory = Files.createDirectory(responses.resolve(untouched));
 			String answered = UUID.randomUUID().toString();
@@ -2260,6 +2264,11 @@ public final class RequestServerTest
 				requireThat(response.path("partial_results").asBoolean(false), "holdsPartialResults").isTrue();
 				requireThat(response.path("reason").asString(), "reason").
 					contains("Partial results remain in " + unansweredDirectory);
+				JsonNode turns = fixture.json.readTree(turnsOnlyDirectory.resolve("response.json").toFile());
+				requireThat(turns.path("partial_results").asBoolean(false), "holdsTurnCopy").isTrue();
+				requireThat(turns.path("reason").asString(), "turnsReason").
+					contains("Partial results remain in " + turnsOnlyDirectory);
+				requireThat(Files.readString(turnEvidence), "turnEvidence").isEqualTo("turn");
 				JsonNode withoutResults = fixture.json.readTree(untouchedDirectory.resolve("response.json").toFile());
 				requireThat(withoutResults.has("partial_results"), "namesPartialResults").isFalse();
 				requireThat(withoutResults.path("reason").asString(), "reasonWithoutResults").

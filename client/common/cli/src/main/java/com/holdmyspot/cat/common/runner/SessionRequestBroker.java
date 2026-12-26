@@ -108,8 +108,9 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	static final String RESULTS_COPY_PROGRESS_FIELD = "results_copy_progress";
 	/**
-	 * The response's field that is {@code true} when the response directory holds a results copy or session transcripts
-	 * that may be half made, and absent otherwise. A requester leaves such a directory in place.
+	 * The response's field that is {@code true} when the response directory holds a results copy, session transcripts or
+	 * a turn copy of a request that an ended broker took, any of which may be half made, and absent otherwise. A
+	 * requester leaves such a directory in place.
 	 */
 	static final String PARTIAL_RESULTS_FIELD = "partial_results";
 	/**
@@ -310,8 +311,8 @@ public final class SessionRequestBroker implements Closeable
 	private final Set<String> handingOn = new HashSet<>();
 	/**
 	 * The requests that an ended broker of the session took, a request server's or an interrupted nested session's,
-	 * guarded by this instance's monitor. It may have left their results copies and session transcripts half made, so
-	 * their responses name neither as results.
+	 * guarded by this instance's monitor. It may have left their results copies, session transcripts and turn copies half
+	 * made, so their responses name none of them as results.
 	 */
 	private final Set<String> takenByEndedBroker = new HashSet<>();
 	/**
@@ -2321,7 +2322,8 @@ public final class SessionRequestBroker implements Closeable
 		}
 		boolean hasTranscripts = Files.isDirectory(directory.resolve("session-transcripts"));
 		boolean hasResults = Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS);
-		if (isTakenByEndedBroker && (hasTranscripts || hasResults))
+		boolean hasTurnCopy = Files.isDirectory(directory.resolve(TURN_COPY), LinkOption.NOFOLLOW_LINKS);
+		if (isTakenByEndedBroker && (hasTranscripts || hasResults || hasTurnCopy))
 		{
 			response.put("reason", reason + "\nPartial results remain in " + directory).
 				put(PARTIAL_RESULTS_FIELD, true);
@@ -2365,8 +2367,8 @@ public final class SessionRequestBroker implements Closeable
 	 * the requests resumes its harness session: those requests were interrupted with the nested session, and the sessions
 	 * that they started keep their retained slots for the resumed session to resume. An answer names neither a results
 	 * copy nor session transcripts as results, since they may be half made; for a request whose response directory holds
-	 * either, it sets {@link #PARTIAL_RESULTS_FIELD} and names that directory in the reason. Call it before {@link
-	 * #start(HeartbeatTicker)}.
+	 * one of them or a turn copy, it sets {@link #PARTIAL_RESULTS_FIELD} and names that directory in the reason. Call it
+	 * before {@link #start(HeartbeatTicker)}.
 	 *
 	 * @throws IOException if the responses cannot be listed or a response cannot be published
 	 */
@@ -2380,9 +2382,9 @@ public final class SessionRequestBroker implements Closeable
 	 * Answers as failed each request that an ended request server of the session took and did not answer, saying that
 	 * the server ended and to launch again, and removes each archive that it took and did not remove, which a scan would
 	 * take again once the requester removes the response directory. An answer names neither a results copy nor session
-	 * transcripts as results, since they may be half made; for a request whose response directory holds either, it sets
-	 * {@link #PARTIAL_RESULTS_FIELD} and names that directory in the reason. Call it before the first {@link #scan()},
-	 * while no other broker serves the session's requests.
+	 * transcripts as results, since they may be half made; for a request whose response directory holds one of them or a
+	 * turn copy, it sets {@link #PARTIAL_RESULTS_FIELD} and names that directory in the reason. Call it before the first
+	 * {@link #scan()}, while no other broker serves the session's requests.
 	 *
 	 * @throws IOException if the responses cannot be listed, an archive cannot be removed or a response cannot be
 	 *                     published

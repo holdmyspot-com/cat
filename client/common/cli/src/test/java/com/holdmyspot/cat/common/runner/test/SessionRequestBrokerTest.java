@@ -3099,7 +3099,7 @@ public final class SessionRequestBrokerTest
 	 * Verifies that a broker of a nested session that resumes its harness session answers {@code ended} each request that
 	 * the nested session made before its interruption and that has no response, and leaves each answered request as it
 	 * was. The answer for a request whose results copy or session transcripts may be half made names neither, but names
-	 * the response folder that keeps their files.
+	 * the response folder that keeps their files, as does the answer for a request with a copy of a completed turn.
 	 *
 	 * @throws IOException if fixture or broker I/O fails
 	 */
@@ -3117,6 +3117,9 @@ public final class SessionRequestBrokerTest
 				resolve("first-result.txt"), "half");
 			Path partialTranscripts = Files.writeString(Files.createDirectory(
 				interrupted.resolve("session-transcripts")).resolve("first.jsonl"), "half");
+			Path served = Files.createDirectories(fixture.responses.resolve("e5"));
+			Path turnEvidence = Files.writeString(Files.createDirectory(served.resolve("turn-copy")).resolve("marker"),
+				"turn");
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
 				fixture.options, (_, _, _) ->
 				{
@@ -3125,6 +3128,11 @@ public final class SessionRequestBrokerTest
 			{
 				broker.endUnanswered();
 			}
+			JsonNode turns = fixture.json.readTree(Files.readString(served.resolve("response.json")));
+			requireThat(turns.path("partial_results").asBoolean(false), "holdsTurnCopy").isTrue();
+			requireThat(turns.path("reason").asString(), "turnsReason").
+				isEqualTo("ended\nPartial results remain in " + served);
+			requireThat(Files.readString(turnEvidence), "turnEvidence").isEqualTo("turn");
 			JsonNode launch = fixture.json.readTree(Files.readString(unanswered.resolve("response.json")));
 			requireThat(launch.path("status").asString(), "status").isEqualTo("failed");
 			requireThat(launch.path("reason").asString(), "reason").isEqualTo("ended");
