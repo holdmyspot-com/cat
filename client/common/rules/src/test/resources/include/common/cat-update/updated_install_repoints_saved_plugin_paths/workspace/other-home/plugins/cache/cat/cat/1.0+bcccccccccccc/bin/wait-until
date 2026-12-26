@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for the launcher of another home's installation.
+exit 0

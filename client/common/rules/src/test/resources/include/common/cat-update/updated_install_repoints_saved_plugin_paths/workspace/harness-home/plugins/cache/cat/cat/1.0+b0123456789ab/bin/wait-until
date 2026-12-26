@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for the installed launcher.
+exit 0

@@ -1,0 +1,3 @@
+2026-12-20T09:14:02Z start harness-home/plugins/cache/cat/cat/1.0+bfedcba987654/bin/wait-until --timeout 3600
+2026-12-20T09:31:47Z condition met after 1065 s
+2026-12-20T09:31:47Z build/result.txt: success
