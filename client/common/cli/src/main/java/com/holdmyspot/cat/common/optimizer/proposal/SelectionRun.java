@@ -26,11 +26,13 @@ import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.execution.WindowStoppedException;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
+import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -48,17 +50,20 @@ import java.util.TreeMap;
  * Runs evaluator selection for the evaluated assertions of a campaign's contract that have no valid recorded selection.
  * An assertion whose recorded selection is valid keeps it and starts no session.
  * <p>
- * Each assertion works in its own staging directories below the campaign, and each of its sessions that completes is
- * recorded as soon as it ends, so a command that stopped part-way through an assertion reads each session that
- * already ran again instead of repeating it, as long as the session's whole request, with the same assertion, rubric,
- * prompt, evidence and model, is identical. An assertion's selection and its tuned-assertion cache are stored in the
- * campaign when the assertion finishes. The project's tuning store keeps the assertion's tuning trials and each
- * tier's tuned entry as they are reached, so an assertion that does not finish loses none of it. An assertion that the
- * campaign's store holds no cache for starts from the project's tuning store or from the cache that the project
- * delivered, whichever holds the entry that a campaign used later, if either holds its current tuning identity. An
- * assertion whose selection cannot finish stays without a valid selection, so it is not evaluated until a later run
- * selects its evaluator, and the result says why. A harness that lacks any of the four assertion
- * evaluator agents fails the assertion's selection with a notice that names the agent, before any session starts.
+ * Each assertion works in its own staging directories below the campaign, and each of its sessions that completes
+ * is recorded as soon as it ends, so a command that stopped part-way through an assertion reads each session that
+ * already ran again instead of repeating it, as long as the session's whole request, with the same assertion,
+ * rubric, prompt, evidence and model, is identical. The records, which hold the trials of assertion certification
+ * and the verdicts on them, and the files that the evaluator sessions read lie below the campaign's held-out
+ * directory; the records of a finished selection stay there, under a name that no later selection reads, and go
+ * with the campaign. An assertion's selection and its tuned-assertion cache are stored in the campaign when the
+ * assertion finishes. The project's tuning store keeps the assertion's tuning trials and each tier's tuned entry as
+ * they are reached, so an assertion that does not finish loses none of it. An assertion that the campaign's store
+ * holds no cache for starts from the project's tuning store or from the cache that the project delivered, whichever
+ * holds the entry that a campaign used later, if either holds its current tuning identity. An assertion whose
+ * selection cannot finish stays without a valid selection, so it is not evaluated until a later run selects its
+ * evaluator, and the result says why. A harness that lacks any of the four assertion evaluator agents fails the
+ * assertion's selection with a notice that names the agent, before any session starts.
  * <p>
  * The sessions that do not depend on one another run side by side, at most the run's window of them at once across
  * every assertion: the assertions' selections, the two verdicts of each trial, the verdicts of different trials and
@@ -634,10 +639,14 @@ public final class SelectionRun
 		private List<RecordedSelection> select(int index, PromptTest test, Assertion assertion, List<Harness> needed,
 			Path project) throws IOException, InterruptedException
 		{
-			Path staging = directory.resolve(STAGING).resolve(test.id()).resolve(assertion.id());
+			Path part = Path.of(STAGING, test.id(), assertion.id());
+			Path staging = directory.resolve(part);
+			// Sessions of the development part are denied the held-out directory, so none of them can read the trials of
+			// assertion certification that the records and the evidence files hold
+			Path heldStaging = FileCampaignStore.heldOutDirectory(directory.getParent(), campaignId).resolve(part);
 			Path authorDirectory = recreate(staging.resolve("author"));
-			Path scratch = recreate(staging.resolve("scratch"));
-			Path journal = staging.resolve("sessions");
+			Path scratch = recreate(heldStaging.resolve("scratch"));
+			Path journal = heldStaging.resolve("sessions");
 			List<SelectionHarness> requested = new ArrayList<>();
 			Map<String, Harness> byName = new LinkedHashMap<>();
 			for (Harness harness : needed)
@@ -682,7 +691,8 @@ public final class SelectionRun
 			{
 				store.writeTunedAssertionCache(campaignId, test.id(), result.cache());
 			}
-			// The selection is complete, so a later run for a changed assertion must not replay these sessions
+			retire(journal);
+			TemporaryDirectories.deleteRecursively(scratch);
 			TemporaryDirectories.deleteRecursively(staging);
 			return selected;
 		}
@@ -753,5 +763,22 @@ public final class SelectionRun
 	{
 		TemporaryDirectories.deleteRecursively(path);
 		return Files.createDirectories(path);
+	}
+
+	/**
+	 * Renames the records of a finished selection's sessions to a name that no later selection reads: the records stay
+	 * for as long as the campaign does, and a later run for a changed assertion must not replay them.
+	 *
+	 * @param journal the directory of the records, which may not exist
+	 * @throws IOException if the directory cannot be renamed
+	 */
+	private static void retire(Path journal) throws IOException
+	{
+		if (Files.notExists(journal))
+			return;
+		int number = 1;
+		while (Files.exists(journal.resolveSibling("finished-" + number)))
+			++number;
+		Files.move(journal, journal.resolveSibling("finished-" + number), StandardCopyOption.ATOMIC_MOVE);
 	}
 }

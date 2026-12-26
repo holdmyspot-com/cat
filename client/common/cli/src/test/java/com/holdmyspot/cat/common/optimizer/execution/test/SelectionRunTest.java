@@ -2,13 +2,25 @@ package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
+import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
+import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
+import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Header;
+import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
+import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
+import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
+import com.holdmyspot.cat.common.optimizer.cli.test.GitlessForks;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
 import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
+import com.holdmyspot.cat.common.optimizer.execution.Cleanup;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
@@ -62,6 +74,15 @@ public final class SelectionRunTest
 	 * A final message of the contract author that holds no trials, which CAT refuses.
 	 */
 	private static final String REFUSED_TRIALS = "The trials are not ready.";
+	/**
+	 * The intent of a trial of the first set of assertion certification, whose trials the script numbers from 100.
+	 */
+	private static final Pattern CERTIFICATION_TRIAL = Pattern.compile("Intent number 1\\d\\d\\.");
+	/**
+	 * What the record of an assertion evaluator's session holds: the field of its answer that lists the verdicts, quoted
+	 * inside the record's JSON.
+	 */
+	private static final String RECORDED_VERDICTS = "\\\"assertions\\\"";
 	/**
 	 * How long a session that waits for another assertion's step waits before the test fails.
 	 */
@@ -455,6 +476,101 @@ public final class SelectionRunTest
 			requireThat(second.selections().size(), "failedSelections").isEqualTo(1);
 			requireThat(certificationIds(stored(failed)), "failedIds").isEqualTo(List.of("c1-t105"));
 			requireThat(seen, "failedWatched").isEqualTo(Set.of("c1-t105"));
+		}
+	}
+
+	/**
+	 * After a selection finishes, the campaign's held-out directory still holds the trials of assertion certification and
+	 * the verdict of every evaluator session, and no file of the campaign outside it holds either.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void finishedSelectionKeepsCertification() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = agreeing();
+			Rig rig = new Rig(root, script, CAMPAIGN);
+
+			SelectionRun.Result result = rig.run(script);
+
+			requireThat(result.selections().size(), "selections").isEqualTo(1);
+			requireHeldOut(rig, script);
+		}
+	}
+
+	/**
+	 * A selection that stops among the verdicts on the trials of assertion certification keeps the trials and the
+	 * verdicts in the campaign's held-out directory only, and the run that follows repeats no session that completed.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void unfinishedSelectionKeepsCertification() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Requirement: R-L28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = agreeing();
+			Rig rig = new Rig(root, script, CAMPAIGN);
+
+			SelectionRun.Result first = rig.run(failing(script, request -> request.role() == SessionRole.EVALUATOR &&
+				request.turns().getFirst().contains("Reply number 150 ")));
+
+			requireThat(first.selections(), "selections").isEmpty();
+			requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authoredBefore").isEqualTo(2);
+			requireHeldOut(rig, script);
+
+			SelectionRun.Result second = rig.run(script);
+
+			requireThat(second.selections().size(), "secondSelections").isEqualTo(1);
+			requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authoredAfter").isEqualTo(2);
+			// A session that ran again would have replaced its record, leaving fewer records than sessions
+			requireHeldOut(rig, script);
+		}
+	}
+
+	/**
+	 * Removing a campaign's files, as happens after a prompt certified delivery, removes the trials of assertion
+	 * certification and the verdicts on them.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void cleanupRemovesCertification() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Requirement: R-I13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run")).toRealPath();
+			SelectionScript script = agreeing();
+			Rig rig = new Rig(root, script, CAMPAIGN);
+			rig.run(script);
+			requireHeldOut(rig, script);
+			Campaign campaign = new Builder().outcome(Outcome.PROMPT_CERTIFIED).
+				delivery(new DeliveryRequest(new Candidate(2, Builder.snapshot("candidate-2")), 1,
+					Outcome.PROMPT_CERTIFIED)).
+				header(new Header(CAMPAIGN, rig.project, rig.project.resolve("CLAUDE.md"), Harness.CLAUDE,
+					Lifecycle.FINISHED)).
+				build();
+			Cleanup removing = new Cleanup(new FileLocks(), rig.project, rig.directory.getParent(),
+				new GitlessForks(Set.of(), Yielding.fileReplacer()), List.of(), fixture.json, Yielding.fileReplacer());
+
+			Cleanup.Removal removal = removing.end(campaign, new DeliveryResult.Delivered(Outcome.PROMPT_CERTIFIED,
+				new Applicability(Applicability.Status.CURRENT, false, List.of()), List.of(), List.of(), List.of(), ""));
+
+			requireThat(removal, "removal").isEqualTo(new Cleanup.Removal.Removed());
+			requireThat(holding(root, CERTIFICATION_TRIAL.asPredicate()), "trialsLeft").isEmpty();
+			requireThat(holding(root, text -> text.contains(RECORDED_VERDICTS)), "verdictsLeft").isEmpty();
 		}
 	}
 
@@ -1129,6 +1245,50 @@ public final class SelectionRunTest
 				return new SessionResult.Failed("The provider is unavailable.", List.of());
 			return script.run(request);
 		};
+	}
+
+	/**
+	 * Requires the campaign's held-out directory to hold the trials of assertion certification and a record of the
+	 * verdicts of each evaluator session that ran, and no file of the campaign outside it to hold either.
+	 *
+	 * @param rig    the campaign
+	 * @param script the sessions that ran
+	 * @throws IOException if the campaign's directory cannot be read
+	 */
+	private static void requireHeldOut(Rig rig, SelectionScript script) throws IOException
+	{
+		Path heldOut = FileCampaignStore.heldOutDirectory(rig.directory.getParent(), rig.campaign);
+		List<Path> trials = holding(rig.directory, CERTIFICATION_TRIAL.asPredicate());
+		requireThat(trials, "filesWithCertificationTrials").isNotEmpty();
+		requireThat(trials.stream().filter(file -> !file.startsWith(heldOut)).toList(), "trialsOutsideHeldOut").
+			isEmpty();
+		List<Path> verdicts = holding(rig.directory, text -> text.contains(RECORDED_VERDICTS));
+		long evaluated = script.everything.stream().filter(request -> request.role() == SessionRole.EVALUATOR).count();
+		requireThat((long) verdicts.size(), "filesWithVerdicts").isEqualTo(evaluated);
+		requireThat(verdicts.stream().filter(file -> !file.startsWith(heldOut)).toList(), "verdictsOutsideHeldOut").
+			isEmpty();
+	}
+
+	/**
+	 * Returns the files below a folder whose content a condition accepts.
+	 *
+	 * @param folder  the folder
+	 * @param content the condition
+	 * @return the files
+	 * @throws IOException if a file cannot be read
+	 */
+	private static List<Path> holding(Path folder, Predicate<String> content) throws IOException
+	{
+		List<Path> found = new ArrayList<>();
+		try (Stream<Path> files = Files.walk(folder))
+		{
+			for (Path file : files.filter(Files::isRegularFile).sorted().toList())
+			{
+				if (content.test(Files.readString(file)))
+					found.add(file);
+			}
+		}
+		return found;
 	}
 
 	/**
