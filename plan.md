@@ -87,11 +87,6 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 6. **Optimizer comparison drivers (WI-406):** confirm their exemption from the audit's whole-environment rule.
 7. **A direct route for `testing.md` (WI-424):** it raised reading from 4 to 9 of 10 sessions but needs a fifth reason or
 	an exception to D266.
-8. **Going back to an earlier release after the Codex update change (WI-440).** An earlier installer does not recognize
-	the new rules file `rules/cat-installer.rules` in the Codex home. It refuses with "CAT did not write <file>; move it
-	out of the rules directory and rerun this command."
-	- A (recommended): accept it; the user moves the file and runs the command again.
-	- B: find a form of the rules that earlier installers also recognize, which keeps a rule for `run-part`.
 
 ## 1. Working rules for implementers
 
@@ -9846,6 +9841,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the unit tests of R-I251, failing before the change.
 - **Tier and dependencies:** `executor-high`; none.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl codex/installer,common/installer,codex/rules,common/rules,common/distribution -am verify` exits 0; then gate 1 of §9 passes; the scenarios run on a live model and their transcripts are read; and on an installed build that holds this change, updated to another such build: Codex runs the new command without a prompt and outside its sandbox, the installer's result is shown whole, what Codex shows for the old PostToolUse hook is recorded, no Codex background server of the old session survives a quit and resume, and the resumed session's guidance names the new version folder.
+- **Ruled (user, 2026-12-25):** an installer from before this change may refuse the new rules file on a rollback, with its "CAT did not write" message; this is accepted, and no earlier form of the rules is written for it.
 - **Status:** planned.
 
 ### WI-435 — `approve` names the proposal that the user reviewed (D344)
