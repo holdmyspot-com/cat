@@ -120,6 +120,11 @@ while the index remains available. Check which guidance arrives, in what order a
 index the reader never reaches cannot deliver the rule. A second route to guidance already available need not cause
 another read.
 
+Word a trigger from what the agent has in front of it when the rule is needed, such as the user's request, not a later
+step it first has to recognize. Name the action the read must come before, such as "before you run any command or open
+any file". Give a kind of work that agents often miss its own entry in the top-level routing file, rather than a
+sub-item of another entry. That entry still sends the agent to the area's list of rules, which names the specific rule.
+
 Make the coverage of prompt files mutually exclusive. Inventory the other prompt files whose triggers can fire in a
 situation where a trigger of the added or changed file fires, and compare the decision each file governs there. Files
 that govern different decisions may share a situation, provided each file's trigger or Design Goals say which decision
