@@ -65,11 +65,6 @@ public final class DeliveryPlan
 	 * The mode of a file that the plan writes beside the candidate where none exists.
 	 */
 	private static final Set<PosixFilePermission> NEW_FILE_PERMISSIONS = PosixFilePermissions.fromString("rw-r--r--");
-	/**
-	 * The mode of an executable test file that the plan writes where no file exists.
-	 */
-	private static final Set<PosixFilePermission> NEW_PROGRAM_PERMISSIONS =
-		PosixFilePermissions.fromString("rwxr-xr-x");
 	private final List<DeliveryConflict> conflicts;
 	private final List<DeliveryChange> changes;
 	private final List<Path> baseOnlyChanges;
@@ -342,9 +337,7 @@ public final class DeliveryPlan
 	private static DeliveryChange testFileOf(int sequence, Path target, FileContent content,
 		boolean executable, FileInventory fork)
 	{
-		Set<PosixFilePermission> permissions = NEW_FILE_PERMISSIONS;
-		if (executable)
-			permissions = NEW_PROGRAM_PERMISSIONS;
+		Set<PosixFilePermission> permissions = PortableFiles.newFileMode(fork.root().resolve(target), executable);
 		// A conflict-free plan holds nothing but the recorded regular file, or nothing, at the target
 		return switch (fork.entry(target).orElse(null))
 		{

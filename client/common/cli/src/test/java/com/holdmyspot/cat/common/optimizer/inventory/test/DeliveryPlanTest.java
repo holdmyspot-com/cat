@@ -9,6 +9,7 @@ import static com.holdmyspot.cat.common.optimizer.inventory.test.Inventories.lin
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.PortableFiles;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Create;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Delete;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Edit;
@@ -23,7 +24,12 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.TestFiles;
 
+import java.io.IOException;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -209,7 +215,7 @@ public final class DeliveryPlanTest
 	/**
 	 * Verifies that an executable test file is created as executable, also where it replaces a link, and that a file that
 	 * the fork records gains the execute bits, also when its content is unchanged. A file system without POSIX
-	 * permissions records no execute bits, so a recorded file keeps its mode there.
+	 * permissions records no execute bits, so no file whose name Windows does not run is executable there.
 	 */
 	@Test
 	public void createsExecutableTestFiles()
@@ -232,18 +238,53 @@ public final class DeliveryPlanTest
 		DeliveryPlan plan = DeliveryPlan.of(Overlay.of(fork), fork, tests, Map.of());
 
 		requireThat(plan.conflicts(), "conflicts").isEmpty();
+		boolean hasModes = PortableFiles.hasModes(fork.root());
+		Set<PosixFilePermission> program = EXECUTABLE;
+		if (!hasModes)
+			program = READ_WRITE;
 		List<DeliveryChange> expected = new ArrayList<>(List.of(
-			new Create(0, Path.of("t/w/created"), content("C"), EXECUTABLE),
-			new Edit(1, Path.of("t/w/linked"), link("../../s/linked"), content("L"), EXECUTABLE),
-			new Create(2, Path.of("t/w/notes.md"), content("N"), READ_WRITE)));
-		if (PortableFiles.hasModes(fork.root()))
-		{
-			expected.add(new Edit(3, Path.of("t/w/recorded"), file("r"), content("R"), EXECUTABLE));
+			new Create(0, Path.of("t/w/created"), content("C"), program),
+			new Edit(1, Path.of("t/w/linked"), link("../../s/linked"), content("L"), program),
+			new Create(2, Path.of("t/w/notes.md"), content("N"), READ_WRITE),
+			new Edit(3, Path.of("t/w/recorded"), file("r"), content("R"), program)));
+		if (hasModes)
 			expected.add(new Edit(4, Path.of("t/w/unchanged"), file("u"), content("u"), EXECUTABLE));
-		}
-		else
-			expected.add(new Edit(3, Path.of("t/w/recorded"), file("r"), content("R"), READ_WRITE));
 		requireThat(plan.changes(), "changes").isEqualTo(expected);
+	}
+
+	/**
+	 * Verifies that on a file system without POSIX permissions, here a ZIP file system, each new test file is planned
+	 * with the mode that reading it back reports, which its name decides, so that delivery can verify what it wrote.
+	 *
+	 * @throws IOException if the file system cannot be used
+	 */
+	@Test
+	public void newFilesHaveReportedModes() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FileSystem zip = FileSystems.newFileSystem(cleanup.add(Files.createTempDirectory("delivery-plan-")).
+				resolve("project.zip"), Map.of("create", "true")))
+		{
+			Path root = Files.createDirectory(zip.getPath("/project"));
+			Path script = zip.getPath("build.sh");
+			Path program = zip.getPath("run.cmd");
+			Path plainProgram = zip.getPath("plain.bat");
+			FileInventory fork = new FileInventory(root, Map.of());
+			TestFiles tests = new TestFiles(Map.of(script, content("S"), program, content("C"), plainProgram, content("B")),
+				Map.of(), Set.of(), Set.of(), Set.of(), Set.of(script, program));
+
+			DeliveryPlan plan = DeliveryPlan.of(Overlay.of(fork), fork, tests, Map.of());
+
+			requireThat(plan.changes().size(), "changes").isEqualTo(3);
+			for (DeliveryChange change : plan.changes())
+			{
+				Create create = (Create) change;
+				Path file = Files.write(root.resolve(create.target()), create.content().bytes());
+				PortableFiles.setMode(file, create.permissions());
+				requireThat(create.permissions(), "planned").withContext(create.target(), "target").
+					isEqualTo(PortableFiles.mode(file));
+			}
+		}
 	}
 
 	/**

@@ -64,11 +64,42 @@ public final class PortableFiles
 		{
 			// Fail on a missing file, as reading POSIX permissions does
 			file.getFileSystem().provider().checkAccess(file);
-			if (isProgram(file))
-				return PROGRAM_MODE;
-			return DEFAULT_MODE;
+			return modeByName(file);
 		}
 		return view.readAttributes().permissions();
+	}
+
+	/**
+	 * Returns the mode to create a file with, which is the mode that {@link #mode(Path)} reports once the file exists
+	 * and has been given it.
+	 *
+	 * @param file       the file, which need not exist
+	 * @param executable {@code true} if the file is meant to be executable
+	 * @return {@code rwxr-xr-x} for an executable file and {@code rw-r--r--} for any other; if the file system has no
+	 *   POSIX permissions, the file's name decides instead, as it does for {@link #mode(Path)}
+	 * @throws NullPointerException if {@code file} is null
+	 */
+	public static Set<PosixFilePermission> newFileMode(Path file, boolean executable)
+	{
+		if (!hasModes(file))
+			return modeByName(file);
+		if (executable)
+			return PROGRAM_MODE;
+		return DEFAULT_MODE;
+	}
+
+	/**
+	 * Returns the mode of a file on a file system without POSIX permissions.
+	 *
+	 * @param file a file
+	 * @return {@code rwxr-xr-x} if the file's extension is one that Windows runs by default, and otherwise
+	 *   {@code rw-r--r--}
+	 */
+	private static Set<PosixFilePermission> modeByName(Path file)
+	{
+		if (isProgram(file))
+			return PROGRAM_MODE;
+		return DEFAULT_MODE;
 	}
 
 	/**
