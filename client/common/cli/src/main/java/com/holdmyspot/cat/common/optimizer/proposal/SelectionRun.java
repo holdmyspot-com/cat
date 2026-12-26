@@ -73,7 +73,8 @@ import java.util.TreeMap;
  * <p>
  * CAT asks an assertion evaluator whose verdict it refuses once more. When it refuses the second verdict as well, or
  * refuses many verdicts on one tuned text, an analyst looks for the cause and CAT keeps the analysis in the campaign's
- * {@code refusal-analyses} directory. A cause in the assertion's tuned text is repaired by the contract author and
+ * {@code refusal-analyses} directory, or in that directory below the held-out directory when the analysis holds a
+ * trial of assertion certification. A cause in the assertion's tuned text is repaired by the contract author and
  * checked before the selection goes on.
  * <p>
  * When the selection of one assertion cannot finish because the provider or the request server refused or ended one of
@@ -642,8 +643,9 @@ public final class SelectionRun
 			Path part = Path.of(STAGING, test.id(), assertion.id());
 			Path staging = directory.resolve(part);
 			// Sessions of the development part are denied the held-out directory, so none of them can read the trials of
-			// assertion certification that the records and the evidence files hold
-			Path heldStaging = FileCampaignStore.heldOutDirectory(directory.getParent(), campaignId).resolve(part);
+			// assertion certification that the records, the evidence files and the analyses of refused verdicts hold
+			Path heldOut = FileCampaignStore.heldOutDirectory(directory.getParent(), campaignId);
+			Path heldStaging = heldOut.resolve(part);
 			Path authorDirectory = recreate(staging.resolve("author"));
 			Path scratch = recreate(heldStaging.resolve("scratch"));
 			Path journal = heldStaging.resolve("sessions");
@@ -671,7 +673,7 @@ public final class SelectionRun
 			}
 			if (stored.isEmpty())
 				stored = earlierTuning(index, test, evaluated);
-			Path analyses = directory.resolve(ANALYSES).resolve(test.id()).resolve(assertion.id());
+			Path analysed = Path.of(ANALYSES, test.id(), assertion.id());
 			EvaluatorSelectionResult result = selection.select(test, evaluated, project, authorDirectory, scratch,
 				stored, cache ->
 				{
@@ -679,7 +681,7 @@ public final class SelectionRun
 					{
 						tuningStore.write(test.id(), cache);
 					}
-				}, analyses);
+				}, directory.resolve(analysed), heldOut.resolve(analysed));
 			String identity = SelectionPlan.identity(contract, test, assertion);
 			List<RecordedSelection> selected = new ArrayList<>();
 			for (HarnessSelection harnessSelection : result.harnesses())

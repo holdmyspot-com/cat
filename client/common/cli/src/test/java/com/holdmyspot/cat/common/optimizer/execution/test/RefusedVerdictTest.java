@@ -484,6 +484,6 @@ public final class RefusedVerdictTest
 			script, List.of(fixture.harness("claude", fixture.tiers, evaluators, work.root())), fixture.clock, window);
 		return selection.select(fixture.test, fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.RESPONSE),
 			work.project(), work.author(), work.scratch(), Optional.empty(), TunedAssertionCacheSink.discarding(),
-			work.analyses());
+			work.analyses(), work.analyses());
 	}
 }

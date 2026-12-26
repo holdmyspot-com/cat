@@ -79,6 +79,11 @@ public final class SelectionRunTest
 	 */
 	private static final Pattern CERTIFICATION_TRIAL = Pattern.compile("Intent number 1\\d\\d\\.");
 	/**
+	 * The id, the intent or the prompt of the trial number 150, which a session of assertion certification writes.
+	 */
+	private static final Pattern CERTIFICATION_CONTENT =
+		Pattern.compile("c1-t150|Reply number 150 |Intent number 150\\.");
+	/**
 	 * What the record of an assertion evaluator's session holds: the field of its answer that lists the verdicts, quoted
 	 * inside the record's JSON.
 	 */
@@ -1004,6 +1009,125 @@ public final class SelectionRunTest
 				contains("`" + tests.getFirst().id() + "`").contains("stopped").
 				doesNotContain(second + " could not finish");
 		}
+	}
+
+	/**
+	 * The analysis of a refused verdict on a trial of assertion certification is kept in the campaign's held-out
+	 * directory, and no other file and no message of the run holds the trial's id or prompt, while the cause that
+	 * stops the selection names the analysis file where it is.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void certificationAnalysisIsHeldOut() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Requirement: R-I213
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = refusingCertification().
+				analyzing((_, _) -> analysisQuotingCertification("evaluator_prompt"));
+			Rig rig = new Rig(root, script, CAMPAIGN);
+
+			SelectionRun.Result result = rig.run(script);
+
+			Path analysis = heldOutAnalyses(rig).resolve("refusal-analysis-claude-1.json");
+			requireThat(analysis, "analysis").isRegularFile();
+			requireThat(result.unfinished().getFirst().cause(), "cause").contains(analysis.toString()).
+				contains("evaluator_prompt");
+			String messages = result.unfinished().getFirst().cause() + result.summary() + result.notices();
+			requireThat(CERTIFICATION_CONTENT.matcher(messages).find(), "messagesHoldTheTrial").isFalse();
+			requireOnlyHeldOut(rig, root);
+		}
+	}
+
+	/**
+	 * The repair that follows an analysis of a refused verdict on a trial of assertion certification is kept next to
+	 * the analysis in the campaign's held-out directory.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void certificationRepairIsHeldOut() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Requirement: R-I214
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = refusingCertification().
+				analyzing((_, _) -> analysisQuotingCertification("tuned_text"));
+			Rig rig = new Rig(root, script, CAMPAIGN);
+
+			SelectionRun.Result result = rig.run(script);
+
+			requireThat(result.selections().size(), "selections").isEqualTo(1);
+			requireThat(heldOutAnalyses(rig).resolve("refusal-analysis-claude-1-repair.json"), "repair").
+				isRegularFile();
+			requireOnlyHeldOut(rig, root);
+		}
+	}
+
+	/**
+	 * Returns sessions whose evaluators agree with every trial, except that CAT refuses each verdict that they give
+	 * on one trial of assertion certification under the text that the user wrote.
+	 *
+	 * @return the sessions
+	 */
+	private SelectionScript refusingCertification()
+	{
+		return new SelectionScript(fixture, evaluation ->
+		{
+			if (evaluation.trial() == 150 && evaluation.version() == 0)
+				return SelectionScript.REFUSED;
+			return SelectionFixture.expectedOf(evaluation.trial());
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+	}
+
+	/**
+	 * Returns the final message of a refusal analyst whose cause quotes the refused trial of assertion certification.
+	 *
+	 * @param location the place of the cause, as the analysis names it
+	 * @return the message
+	 */
+	private String analysisQuotingCertification(String location)
+	{
+		return fixture.json.writeValueAsString(fixture.json.createObjectNode().
+			put("cause_location", location).
+			put("cause", "The trial c1-t150 holds 'Reply number 150 ', which names another identifier.").
+			put("evidence", "The refused answer's item has the id 'explain_briefly'.").
+			put("candidate_text", "Show the assertion's identifier alone."));
+	}
+
+	/**
+	 * Returns the directory that holds the analyses of refused verdicts on trials of assertion certification.
+	 *
+	 * @param rig the campaign
+	 * @return the directory
+	 */
+	private Path heldOutAnalyses(Rig rig)
+	{
+		return FileCampaignStore.heldOutDirectory(rig.directory.getParent(), rig.campaign).
+			resolve("refusal-analyses").resolve(fixture.test.id()).resolve(SelectionFixture.ASSERTION_ID);
+	}
+
+	/**
+	 * Requires every file that holds the id or the prompt of the refused trial of assertion certification to be in the
+	 * campaign's held-out directory.
+	 *
+	 * @param rig  the campaign
+	 * @param root the directory that holds the campaign, the project and the project's tuning store
+	 * @throws IOException if a file cannot be read
+	 */
+	private static void requireOnlyHeldOut(Rig rig, Path root) throws IOException
+	{
+		Path heldOut = FileCampaignStore.heldOutDirectory(rig.directory.getParent(), rig.campaign);
+		List<Path> files = holding(root, CERTIFICATION_CONTENT.asPredicate());
+		requireThat(files, "filesWithTheTrial").isNotEmpty();
+		requireThat(files.stream().filter(file -> !file.startsWith(heldOut)).toList(), "outsideHeldOut").isEmpty();
 	}
 
 	/**

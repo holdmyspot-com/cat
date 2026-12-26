@@ -114,7 +114,8 @@ import tools.jackson.databind.node.ObjectNode;
  * harness gave for one text, and at least {@value #RATE_PERCENT}% of them, were refused. A cause in the tuned text of
  * the tier's entry is repaired, at most {@value #MAXIMUM_REPAIRS} times for an entry, and the tier starts again from
  * the repaired text once {@value #PRE_CHECK_SESSIONS} evaluator sessions answered it without a refusal. Any other
- * cause stops the selection.
+ * cause stops the selection. An analysis that holds a trial of assertion certification is kept apart from the others,
+ * and the message that stops the selection after it repeats nothing that could hold the trial.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
@@ -177,6 +178,10 @@ public final class EvaluatorSelection
 	private static final int SESSIONS_PER_TRIAL = 2;
 	private static final int MAXIMUM_REPLACEMENT_SESSIONS = 3;
 	private static final String ANALYSES = "refusal-analyses";
+	/**
+	 * The id that {@link #named} gives a trial of assertion certification.
+	 */
+	private static final Pattern CERTIFICATION_ID = Pattern.compile("c\\d+-.*", Pattern.DOTALL);
 	private static final String SECOND_REFUSAL = "second_refusal";
 	private static final String REFUSAL_RATE = "refusal_rate";
 	private static final String PRE_CHECK = "pre_check";
@@ -298,7 +303,8 @@ public final class EvaluatorSelection
 		throws IOException, InterruptedException
 	{
 		requireThat(scratch, "scratch").isNotNull();
-		return select(test, assertion, project, authorDirectory, scratch, stored, sink, scratch.resolve(ANALYSES));
+		Path analyses = scratch.resolve(ANALYSES);
+		return select(test, assertion, project, authorDirectory, scratch, stored, sink, analyses, analyses);
 	}
 
 	/**
@@ -325,6 +331,8 @@ public final class EvaluatorSelection
 	 * @param sink            receives the cache each time it changes
 	 * @param analyses        the directory that receives the analysis of each refused verdict and the repair that
 	 *                        followed it; it is created when the first analysis is kept
+	 * @param heldOutAnalyses the directory that receives them instead when a refused verdict is on a trial of assertion
+	 *                        certification, which no session that shapes a candidate may read
 	 * @return the assertion tuning trials that remain, each harness's certified evaluator, the text that it reads and the
 	 *   cache entries that it used, and the cache to store
 	 * @throws NullPointerException    if any argument is null
@@ -337,7 +345,7 @@ public final class EvaluatorSelection
 	 */
 	public EvaluatorSelectionResult select(PromptTest test, EvaluatedAssertion assertion, Path project,
 		Path authorDirectory, Path scratch, Optional<TunedAssertionCache> stored, TunedAssertionCacheSink sink,
-		Path analyses) throws IOException, InterruptedException
+		Path analyses, Path heldOutAnalyses) throws IOException, InterruptedException
 	{
 		requireThat(test, "test").isNotNull();
 		requireThat(assertion, "assertion").isNotNull();
@@ -347,6 +355,7 @@ public final class EvaluatorSelection
 		requireThat(stored, "stored").isNotNull();
 		requireThat(sink, "sink").isNotNull();
 		requireThat(analyses, "analyses").isNotNull();
+		requireThat(heldOutAnalyses, "heldOutAnalyses").isNotNull();
 		List<Member> members = new ArrayList<>(harnesses.size());
 		for (SelectionHarness harness : harnesses)
 			members.add(new Member(harness, new AssertionExampleEvidence(json, harness.protocol()), resolveTiers(harness)));
@@ -355,7 +364,7 @@ public final class EvaluatorSelection
 			throw new IOException("The prompt test '" + test.id() + "' has no development test case");
 		String id = assertion.assertion().id();
 		TuningIdentity identity = TuningIdentity.of(test, assertion, cases);
-		State state = new State(test, cases, project, scratch, assertion, identity, sink, analyses);
+		State state = new State(test, cases, project, scratch, assertion, identity, sink, analyses, heldOutAnalyses);
 		if (stored.isPresent() && stored.get().assertionId().equals(id) && stored.get().identity().equals(identity))
 		{
 			requireStoredTurns(test, stored.get());
@@ -1747,7 +1756,11 @@ public final class EvaluatorSelection
 		{
 			Refusal first = pending.refusals.getFirst();
 			String harness = first.asking().member().harness().name();
-			Path file = lane.analyses.resolve("refusal-analysis-" + harness + "-" + lane.nextAnalysis(harness) + ".json");
+			boolean isHeldOut = holdsCertificationTrial(pending);
+			Path folder = lane.analyses;
+			if (isHeldOut)
+				folder = lane.heldOutAnalyses;
+			Path file = folder.resolve("refusal-analysis-" + harness + "-" + lane.nextAnalysis(harness) + ".json");
 			ObjectNode kept = analysisRecord(pending);
 			SessionResult.Completed analyst = analysisSession(lane, pending, directory);
 			RefusalAnalysisProtocol.RefusalAnalysis analysis;
@@ -1759,12 +1772,12 @@ public final class EvaluatorSelection
 			{
 				kept.put("outcome", "analysis_failed").put("error", e.getMessage());
 				write(file, kept);
-				throw halt(stop(file, pending, "CAT refused the analysis of " + answers(pending) + ": " + e.getMessage(),
-					"the selection stops"));
+				throw halt(stop(file, pending, "CAT refused the analysis of " + answers(pending) + detail(isHeldOut,
+					e.getMessage()), "the selection stops"));
 			}
 			kept.set("analysis", analysis.toJson(json));
 			String finding = "the analysis of " + answers(pending) + " places their cause at " +
-				EnumNames.lowerCase(analysis.location()) + ": " + analysis.cause();
+				EnumNames.lowerCase(analysis.location()) + detail(isHeldOut, analysis.cause());
 			String text = first.asking().evaluated().assertion().statement();
 			String outcome = null;
 			String action = null;
@@ -1803,8 +1816,8 @@ public final class EvaluatorSelection
 			{
 				kept.put("outcome", "repair_failed").put("error", e.getMessage());
 				write(file, kept);
-				throw halt(stop(file, pending, finding, "CAT refused the repaired text, so the selection stops: " +
-					e.getMessage()));
+				throw halt(stop(file, pending, finding, "CAT refused the repaired text, so the selection stops" +
+					detail(isHeldOut, e.getMessage())));
 			}
 			lane.repairs.merge(key, 1, Integer::sum);
 			kept.put("outcome", "repaired");
@@ -1825,6 +1838,34 @@ public final class EvaluatorSelection
 				return repair.assertionText();
 			pending = check.get();
 		}
+	}
+
+	/**
+	 * Indicates whether any refused answer is on a trial of assertion certification, including one that joined the
+	 * assertion tuning trials after its mismatch.
+	 *
+	 * @param refused the refused answers
+	 * @return {@code true} if one of them is
+	 */
+	private static boolean holdsCertificationTrial(RefusedVerdictsException refused)
+	{
+		return refused.refusals.stream().anyMatch(refusal ->
+			CERTIFICATION_ID.matcher(refusal.asking().trial().id()).matches());
+	}
+
+	/**
+	 * Returns a detail for the message that stops the selection, which leaves held-out content out: the callers keep
+	 * that message where sessions that shape a candidate may read it.
+	 *
+	 * @param isHeldOut whether the detail may hold a trial of assertion certification
+	 * @param detail    the detail
+	 * @return the detail after a colon, or nothing
+	 */
+	private static String detail(boolean isHeldOut, String detail)
+	{
+		if (isHeldOut)
+			return "";
+		return ": " + detail;
 	}
 
 	/**
@@ -1976,9 +2017,16 @@ public final class EvaluatorSelection
 	private static RefusedSessionException stop(Path file, RefusedVerdictsException refused, String finding,
 		String action)
 	{
+		// The refusal's own message names the trial, so it is repeated only for a trial that is not held out
+		String last = " The last refused answer: " + refused.getMessage();
+		if (holdsCertificationTrial(refused))
+		{
+			last = refused.refusals.getLast().record().map(record -> " The last refused answer is recorded in " + record +
+				".").orElse("");
+		}
 		// The file's name comes first, so that a summary that shortens the message still names it
 		return new RefusedSessionException(file.getFileName() + ": " + finding + "; " + action + ". The analysis is " +
-			"in " + file + ". The last refused answer: " + refused.getMessage());
+			"in " + file + "." + last);
 	}
 
 	/**
@@ -2152,6 +2200,7 @@ public final class EvaluatorSelection
 		private final Map<String, RecordedTrial> recorded;
 		private final Map<String, Path> changedProjects;
 		private final Path analyses;
+		private final Path heldOutAnalyses;
 		private final Map<String, Integer> analysisNumbers;
 		private final Map<String, Tally> tallies = new LinkedHashMap<>();
 		private final Map<String, Integer> repairs = new HashMap<>();
@@ -2174,9 +2223,10 @@ public final class EvaluatorSelection
 		 * @param identity  the assertion's tuning identity
 		 * @param sink      receives the cache each time it changes
 		 * @param analyses  the directory that receives the analyses of refused answers
+		 * @param heldOutAnalyses the directory that receives those of answers on trials of assertion certification
 		 */
 		State(PromptTest test, List<TestCase> cases, Path project, Path scratch, EvaluatedAssertion declared,
-			TuningIdentity identity, TunedAssertionCacheSink sink, Path analyses)
+			TuningIdentity identity, TunedAssertionCacheSink sink, Path analyses, Path heldOutAnalyses)
 		{
 			this.test = test;
 			this.cases = cases;
@@ -2191,6 +2241,7 @@ public final class EvaluatorSelection
 			this.recorded = new HashMap<>();
 			this.changedProjects = new HashMap<>();
 			this.analyses = analyses;
+			this.heldOutAnalyses = heldOutAnalyses;
 			this.analysisNumbers = new HashMap<>();
 			this.text = declared.assertion().statement();
 		}
@@ -2215,6 +2266,7 @@ public final class EvaluatorSelection
 			this.recorded = other.recorded;
 			this.changedProjects = other.changedProjects;
 			this.analyses = other.analyses;
+			this.heldOutAnalyses = other.heldOutAnalyses;
 			this.analysisNumbers = other.analysisNumbers;
 			this.text = other.declared.assertion().statement();
 		}
