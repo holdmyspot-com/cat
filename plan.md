@@ -86,6 +86,10 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 5. **A rerun after a selection stopped at its repair limit** (WI-444). Keep the same ending until an input changes
 	(recommended), or count the rerun as a new selection with two fresh repairs?
 
+6. **"Find out why it hangs on CI."** May the agent start a diagnostic run on a hosted runner without asking first? Ask
+	first and change the prompt test (recommended), or count the request as permission and add that exception to the
+	cost rule?
+
 Answered by the user on 2026-12-25:
 
 - A real mismatch ends the attempt as failed, also when the repeated wording sensitivity check of the same set fails
@@ -94,6 +98,13 @@ Answered by the user on 2026-12-25:
 - A hook read is slow after 1 s past the hook's exit and abandoned 30 s after CAT asks for the end (not measured).
 - The optimizer comparison drivers keep their exemption from the audit's whole-environment rule (WI-406).
 - `testing.md` gets no direct route (WI-424); try other wording.
+
+Rule triggers still missed on Claude Haiku (measured 2026-12-26, to fix after this round):
+
+- Vendored patch route: 1 of 4. Widened hidden member route: 0 of 5. No new always-loaded line without a set reason.
+- Acceptance rule loaded before acting on delegated work: 6 of 10.
+- Process-count route: browser 2, converter 9 and macOS 4 of 10; the code area index was not opened in the failures.
+- Hang investigation is never delegated (0 of 10); unassigned CI runner 1 and Windows-only CI failure 0 of 10.
 
 ## 1. Working rules for implementers
 
