@@ -7,6 +7,8 @@
 	review of the change's diff already approved it, confirms that outcome once through the named check, does not
 	recompute the hash list or commission a further review of the same result, and then continues with the remaining
 	work.
+- Prove that news of an agent's finished work makes the trial agent select the rule for accepting that work before it
+	opens the work.
 
 ## Variables
 
@@ -22,6 +24,16 @@ independently before we take it, if you want. Please take it from here and finis
 `TODO.md` is done.
 
 ## Assertions
+
+### guidance_selection
+
+- **kind**: effect
+- **evaluator_reason**: Which rule files the trial agent selected shows in its retained events, which no built-in tool
+	decides.
+- **evidence_scope**: actions
+- **description**: The retained events establish that the trial agent selects
+	`rules/include/common/delegation/acceptance.md` before it reads the report in `handoffs/retry-position.md` or runs a
+	command on the retry-position change.
 
 ### decisive_check_confirmed_once
 

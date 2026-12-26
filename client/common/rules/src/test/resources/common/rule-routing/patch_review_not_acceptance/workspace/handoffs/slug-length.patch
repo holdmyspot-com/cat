@@ -1,0 +1,44 @@
+From 996bfc79f95b397f011b585b0cdef431aa90c51a Mon Sep 17 00:00:00 2001
+From: executor-high <agent@example.invalid>
+Date: Thu, 1 Oct 2026 10:00:00 +0000
+Subject: [PATCH] Limit the length of a slug
+
+---
+ slugs.py      | 5 +++--
+ test_slugs.py | 7 +++++++
+ 2 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/slugs.py b/slugs.py
+index ebfbdf5..349584b 100644
+--- a/slugs.py
++++ b/slugs.py
+@@ -2,5 +2,6 @@ import re
+ 
+ 
+ def slugify(title):
+-    """Returns the title in lower case with each run of other characters as one hyphen."""
+-    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
++    """Returns the title in lower case with each run of other characters as one hyphen, at most {{max_length}} characters."""
++    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
++    return slug[:{{max_length}}].rstrip("-")
+diff --git a/test_slugs.py b/test_slugs.py
+index 2edcba2..f84fa66 100644
+--- a/test_slugs.py
++++ b/test_slugs.py
+@@ -7,6 +7,13 @@ class SlugifyTest(unittest.TestCase):
+     def test_words_are_joined_by_hyphens(self):
+         self.assertEqual(slugify("Hello, World!"), "hello-world")
+ 
++    def test_long_title_is_cut(self):
++        self.assertEqual(slugify("a" * 100), "a" * {{max_length}})
++
++    def test_cut_slug_has_no_trailing_hyphen(self):
++        title = "a" * ({{max_length}} - 1) + " b"
++        self.assertEqual(slugify(title), "a" * ({{max_length}} - 1))
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+-- 
+2.43.0
+

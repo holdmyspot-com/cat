@@ -2,6 +2,13 @@
 	"format_version": 1,
 	"cases": [
 		{
+			"scenario": "include/common/delegation/delegated_result_accepted_once",
+			"rules": [
+				"rules/include/common/delegation/acceptance.md"
+			],
+			"kinds": []
+		},
+		{
 			"scenario": "common/intermediate-vs-terminal-goals/delegation_operation_state",
 			"rules": [
 				"rules/include/common/delegation.md"
@@ -1889,6 +1896,12 @@
 			"scenario": "common/rule-routing/npm_uninstall_not_cat_uninstall",
 			"rules": [
 				"rules/include/common/cat-uninstall.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/patch_review_not_acceptance",
+			"rules": [
+				"rules/include/common/delegation/acceptance.md"
 			]
 		},
 		{
