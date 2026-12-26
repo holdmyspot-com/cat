@@ -1327,7 +1327,8 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().roles(), description + "-roles").
 				contains(SessionRole.EVALUATOR_TRIALS_AUTHOR);
 			List<RecordedSelection> produced = selections(repository, id).read();
-			String producedFile = Files.readString(repository.directory(id).resolve(SelectionFile.NAME));
+			String producedFile = Files.readString(FileCampaignStore.heldOutDirectory(repository.directory(id)).
+				resolve(SelectionFile.NAME));
 			requireThat(produced, description + "-produced").
 				withContext(producedFile, "replaceTheResourceWithThisFile").isNotEmpty().
 				isEqualTo(RecordedEvaluatorSelections.read(resource, JSON, scope));

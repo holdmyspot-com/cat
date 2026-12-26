@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Ca
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Change;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Rewrite;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
+import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -30,7 +31,12 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The file in a campaign's directory that holds what evaluator selection decided for each evaluated assertion.
+ * The file in a campaign's held-out directory that holds what evaluator selection decided for each evaluated
+ * assertion. It holds the mismatches on trials of assertion certification, which no session that shapes a candidate may
+ * read.
+ * <p>
+ * An earlier version stored the file in the campaign's directory itself. Reading or writing the record leaves it in the
+ * held-out directory only.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe. The command that holds the campaign's lock is its only user.
  */
@@ -63,6 +69,10 @@ public final class SelectionFile
 	 */
 	private static final String EARLIER_FAULTY_KIND = "VOID";
 	private final Path file;
+	/**
+	 * Where an earlier version stored the file.
+	 */
+	private final Path earlierFile;
 	private final JsonMapper json;
 	private final FileReplacer replacer;
 
@@ -79,7 +89,8 @@ public final class SelectionFile
 		requireThat(directory, "directory").isNotNull();
 		requireThat(json, "json").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
-		this.file = directory.resolve(NAME);
+		this.file = FileCampaignStore.heldOutDirectory(directory).resolve(NAME);
+		this.earlierFile = directory.resolve(NAME);
 		this.json = json;
 		this.replacer = replacer;
 	}
@@ -104,6 +115,7 @@ public final class SelectionFile
 		Files.writeString(temporary, json.writerWithDefaultPrettyPrinter().writeValueAsString(root),
 			StandardCharsets.UTF_8);
 		replacer.replace(temporary, file);
+		Files.deleteIfExists(earlierFile);
 	}
 
 	/**
@@ -220,6 +232,12 @@ public final class SelectionFile
 	 */
 	public List<RecordedSelection> read() throws IOException
 	{
+		// The file of an earlier version is the newer one if both exist: a write removes it after storing its own
+		if (Files.exists(earlierFile))
+		{
+			Files.createDirectories(file.getParent());
+			replacer.replace(earlierFile, file);
+		}
 		if (!Files.exists(file))
 			return List.of();
 		try

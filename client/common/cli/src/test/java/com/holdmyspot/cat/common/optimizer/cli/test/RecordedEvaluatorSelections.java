@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
+import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -71,7 +72,7 @@ final class RecordedEvaluatorSelections
 		requireThat(output, "output").isNotNull();
 		requireThat(campaign, "campaign").isNotNull();
 		requireThat(json, "json").isNotNull();
-		Path file = campaign.resolve(SelectionFile.NAME);
+		Path file = FileCampaignStore.heldOutDirectory(campaign).resolve(SelectionFile.NAME);
 		if (Files.exists(file))
 			return false;
 		Set<String> tests = new HashSet<>();
@@ -93,6 +94,7 @@ final class RecordedEvaluatorSelections
 				recorded.add(selection.path("test_id").asString());
 			if (recorded.equals(tests))
 			{
+				Files.createDirectories(file.getParent());
 				Files.writeString(file, text, UTF_8);
 				return true;
 			}
@@ -135,7 +137,8 @@ final class RecordedEvaluatorSelections
 		requireThat(json, "json").isNotNull();
 		requireThat(cleanup, "cleanup").isNotNull();
 		Path directory = cleanup.add(Files.createTempDirectory("recorded-selection"));
-		Files.writeString(directory.resolve(SelectionFile.NAME), text(resource), UTF_8);
+		Path file = Files.createDirectory(FileCampaignStore.heldOutDirectory(directory)).resolve(SelectionFile.NAME);
+		Files.writeString(file, text(resource), UTF_8);
 		return new SelectionFile(directory, json, Yielding.fileReplacer()).read();
 	}
 }

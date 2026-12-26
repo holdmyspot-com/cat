@@ -8,9 +8,12 @@ import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.SelectionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedValidation;
@@ -30,6 +33,22 @@ import java.util.List;
  */
 public final class SelectionFileTest
 {
+	/**
+	 * A record as an earlier version wrote it, with a mismatch on a trial of assertion certification.
+	 */
+	private static final String EARLIER_RECORD = """
+		{"format_version": 1, "selections": [{
+			"harness": "claude", "test_id": "summaries", "assertion_id": "names_tone", "identity": "0f1e",
+			"original_text": "Name the tone.", "agent": "assertion-evaluator-medium", "model": "sonnet",
+			"effort": "medium", "tuned_text": "Name the tone first.", "rewrites": [], "changes": [], "cache_uses": [],
+			"pilot_disagreements": [],
+			"validation": {"trial_count": 59, "weaker_check": false, "attempts": [{
+				"agent": "assertion-evaluator-medium", "model": "sonnet", "effort": "medium",
+				"wording_sensitivity_check": "PASSED", "trial_count": 59,
+				"mismatches": [{"trial_id": "c1-t105", "class": "short_input", "kind": "CLEAR_PASS", "expected": "PASS",
+					"verdict": "FAIL", "cross_check": ["FAIL", "FAIL"], "faulty": true, "replacement_id": "c1-t10001"}]}]}}]}
+		""";
+
 	/**
 	 * Creates the test.
 	 */
@@ -62,6 +81,42 @@ public final class SelectionFileTest
 
 			requireThat(new SelectionFile(directory, JsonMapper.builder().build(), Yielding.fileReplacer()).read(),
 				"read").isEqualTo(stored);
+		}
+	}
+
+	/**
+	 * A record that an earlier version stored in the campaign's directory itself loads with everything that it holds,
+	 * and moves to the campaign's held-out directory, where its mismatches on trials of assertion certification belong.
+	 *
+	 * @throws IOException if the file cannot be written or read
+	 */
+	@Test
+	public void earlierRecordMovesBelowHeldOut() throws IOException
+	{
+		// Requirement: R-L27
+		// Requirement: R-L28
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "selection"));
+			Path earlier = directory.resolve(SelectionFile.NAME);
+			Files.writeString(earlier, EARLIER_RECORD, StandardCharsets.UTF_8);
+			SelectionFile file = new SelectionFile(directory, JsonMapper.builder().build(), Yielding.fileReplacer());
+
+			List<RecordedSelection> read = file.read();
+
+			AssertionEvaluatorTierResolution medium = new AssertionEvaluatorTierResolution(
+				"assertion-evaluator-medium", "sonnet", "medium");
+			requireThat(read, "read").isEqualTo(List.of(new RecordedSelection(Harness.CLAUDE, "summaries",
+				"names_tone", "0f1e", "Name the tone.", medium, null, "Name the tone first.", List.of(), List.of(),
+				List.of(), List.of(), new RecordedValidation(59, false, List.of(new RecordedValidation.Attempt(medium,
+					WordingSensitivityCheckResult.PASSED, 59, List.of(new RecordedValidation.Mismatch("c1-t105",
+						"short_input", EvaluatorTrial.Kind.CLEAR_PASS, Verdict.PASS, Verdict.FAIL,
+						List.of(Verdict.FAIL, Verdict.FAIL), true, "c1-t10001")), null))))));
+			requireThat(Files.exists(earlier), "earlierFileLeft").isFalse();
+			requireThat(Files.readString(directory.resolve("held_out").resolve(SelectionFile.NAME)), "moved").
+				isEqualTo(EARLIER_RECORD);
+			requireThat(file.read(), "readAgain").isEqualTo(read);
 		}
 	}
 

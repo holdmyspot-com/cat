@@ -242,7 +242,20 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	 */
 	public static Path heldOutDirectory(Path campaigns, String campaignId)
 	{
-		return directory(campaigns, campaignId).resolve(HELD_OUT);
+		return heldOutDirectory(directory(campaigns, campaignId));
+	}
+
+	/**
+	 * Returns the directory that holds a campaign's held-out content.
+	 *
+	 * @param campaignDirectory the directory that holds the campaign's files
+	 * @return the campaign's {@code held_out} directory
+	 * @throws NullPointerException if {@code campaignDirectory} is null
+	 */
+	public static Path heldOutDirectory(Path campaignDirectory)
+	{
+		requireThat(campaignDirectory, "campaignDirectory").isNotNull();
+		return campaignDirectory.resolve(HELD_OUT);
 	}
 
 	/**

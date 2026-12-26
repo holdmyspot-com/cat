@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
+import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -135,7 +136,7 @@ public final class EarlierEvaluatorSelectionNamesTest
 				SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 4),
 				SelectionFixtures.fellBack(contract, "states_the_tone", current, Harness.CLAUDE));
 			file.write(stored);
-			Path path = directory.resolve(SelectionFile.NAME);
+			Path path = FileCampaignStore.heldOutDirectory(directory).resolve(SelectionFile.NAME);
 			String currentText = Files.readString(path, UTF_8);
 			requireThat(currentText, "current").contains("\"wording_sensitivity_check\"").
 				contains("\"faulty\"").contains("\"" + current + "\"").doesNotContain("\"altered_check\"").
@@ -144,7 +145,7 @@ public final class EarlierEvaluatorSelectionNamesTest
 			requireThat(currentText, "current").contains("\"FAULTY\"");
 			requireThat(earlierText, "earlier").contains("\"VOID\"").doesNotContain("\"FAULTY\"");
 
-			Files.writeString(path, earlierText, UTF_8);
+			Files.writeString(directory.resolve(SelectionFile.NAME), earlierText, UTF_8);
 
 			requireThat(file.read(), "read").isEqualTo(stored);
 			file.write(file.read());
@@ -170,12 +171,13 @@ public final class EarlierEvaluatorSelectionNamesTest
 			Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
 			List<RecordedSelection> stored = List.of(SelectionFixtures.capped(contract, SelectionFixtures.ASSERTION_ID));
 			file.write(stored);
-			Path path = directory.resolve(SelectionFile.NAME);
+			Path path = FileCampaignStore.heldOutDirectory(directory).resolve(SelectionFile.NAME);
 			String currentText = Files.readString(path, UTF_8);
 			requireThat(currentText, "current").contains("\"too_many_faulty_trials\"").
 				doesNotContain("\"void_trial_cap\"");
 
-			Files.writeString(path, earlierNames(currentText, "too_many_faulty_trials", "void_trial_cap"), UTF_8);
+			Files.writeString(directory.resolve(SelectionFile.NAME),
+				earlierNames(currentText, "too_many_faulty_trials", "void_trial_cap"), UTF_8);
 
 			requireThat(file.read(), "read").isEqualTo(stored);
 			file.write(file.read());

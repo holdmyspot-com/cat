@@ -253,7 +253,7 @@ public final class SelectionRunTest
 			Rig rig = new Rig(Files.createDirectory(root.resolve("campaign")), script, CAMPAIGN);
 			rig.run(script, DeliveredCalibration.none());
 			int authored = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size();
-			Files.delete(rig.directory.resolve(SelectionFile.NAME));
+			Files.delete(FileCampaignStore.heldOutDirectory(rig.directory).resolve(SelectionFile.NAME));
 			Path project = Files.createDirectory(root.resolve("delivered"));
 			Path folder = Files.createDirectories(project.resolve("prompts").resolve(
 				TunedAssertionCacheFiles.FOLDER).resolve(SelectionFixture.ASSERTION_ID));
@@ -554,6 +554,40 @@ public final class SelectionRunTest
 			requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authoredAfter").isEqualTo(2);
 			// A session that ran again would have replaced its record, leaving fewer records than sessions
 			requireHeldOut(rig, script);
+		}
+	}
+
+	/**
+	 * The record of what selection decided keeps each mismatch on a trial of assertion certification, with its trial,
+	 * class, kind and verdicts, in the campaign's held-out directory only, both while another assertion's selection is
+	 * unfinished and after every selection finished.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void certificationMismatchesAreHeldOut() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Requirement: R-L28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = mistakingCertificationTrials();
+			List<PromptTest> tests = assertionTests();
+			Rig rig = new Rig(root, script, tests, 1);
+
+			SelectionRun.Result first = rig.run(failing(script, request ->
+				request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR && laneOf(tests, request) == tests.getLast()));
+
+			requireThat(first.unfinished().stream().map(SelectionRun.Unfinished::testId).toList(), "unfinished").
+				isEqualTo(List.of(tests.getLast().id()));
+			requireMismatchesHeldOut(rig, root, first.selections(), 2);
+
+			SelectionRun.Result second = rig.run(script);
+
+			requireThat(second.unfinished(), "secondUnfinished").isEmpty();
+			requireMismatchesHeldOut(rig, root, second.selections(), 3);
 		}
 	}
 
@@ -1214,6 +1248,50 @@ public final class SelectionRunTest
 				return SelectionScript.REFUSED;
 			return SelectionFixture.expectedOf(evaluation.trial());
 		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+	}
+
+	/**
+	 * Returns a script whose evaluators give the wrong verdict, under the text that the user wrote, on the trial number
+	 * 50 of each set of assertion certification, whose numbers start at a multiple of 100. Each is a mismatch.
+	 *
+	 * @return the script
+	 */
+	private SelectionScript mistakingCertificationTrials()
+	{
+		return new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.trial() >= 100 && evaluation.trial() % 100 == 50 && evaluation.version() == 0)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+	}
+
+	/**
+	 * Requires the campaign's record to hold the mismatches of each selection, and every file that holds the detail of
+	 * a mismatch to be in the campaign's held-out directory.
+	 *
+	 * @param rig        the campaign
+	 * @param root       the directory that holds the campaign, the project and the project's tuning store
+	 * @param selections the selections that finished
+	 * @param count      how many selections must have finished
+	 * @throws IOException if a file cannot be read
+	 */
+	private void requireMismatchesHeldOut(Rig rig, Path root, List<RecordedSelection> selections, int count)
+		throws IOException
+	{
+		requireThat(selections.size(), "selections").isEqualTo(count);
+		for (RecordedSelection selection : selections)
+		{
+			requireThat(selection.validation().attempts().stream().flatMap(attempt -> attempt.mismatches().stream()).
+				toList(), "mismatches").isNotEmpty();
+		}
+		requireThat(new SelectionFile(rig.directory, fixture.json, Yielding.fileReplacer()).read(), "stored").
+			isEqualTo(selections);
+		Path heldOut = FileCampaignStore.heldOutDirectory(rig.directory.getParent(), rig.campaign);
+		List<Path> files = holding(root, text -> text.contains("\"cross_check\""));
+		requireThat(files, "filesWithMismatches").isNotEmpty();
+		requireThat(files.stream().filter(file -> !file.startsWith(heldOut)).toList(), "outsideHeldOut").isEmpty();
 	}
 
 	/**
