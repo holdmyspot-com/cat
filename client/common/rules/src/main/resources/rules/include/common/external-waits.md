@@ -13,9 +13,10 @@
 	result has exited, and none waits for a word that nothing is left to write, so that no agent is held open by a wait
 	that cannot end.
 - While the agent waits with no other work, it wakes only when a wait limit passes or the awaited change occurs.
-- When the agent has no other work, its wait holds the tool call open, so that the result of an operation that ends
-	within the tool's limit arrives in the same turn, also in a session that nothing resumes once that turn has ended.
-	A wait that it started in the background to do other work moves to the foreground for this once that work is done.
+- When the agent has no other work, and the user did not ask for the wait in the background, its wait holds the tool
+	call open, so that the result of an operation that ends within the tool's limit arrives in the same turn, also in a
+	session that nothing resumes once that turn has ended. A wait that it started in the background to do other work
+	moves to the foreground for this once that work is done.
 - A command that sleeps or polls for a change that something else produces counts as a wait, even when it runs once and
 	returns within one tool call, so that a sleep of a guessed length never takes the place of a check with a deadline.
 - A query for a fact other than whether the change has occurred, such as a failed job's log, stays available whenever
@@ -40,7 +41,8 @@
 This rule applies as soon as a task needs a state change that you do not produce yourself, including while other
 in-scope work remains. A command that sleeps or polls until something else has produced the change is a wait, even when
 you run it only once and it returns within one tool call. For example, instead of `sleep 30; sh status.sh`, give
-`wait-until`, described below, a `--check` that runs `sh status.sh`. The rule does not apply to a command that does the
+`wait-until`, described below, a `--check` that runs `sh status.sh` and turns what it reports into the exit statuses
+below: 0 for success, 1 for failure and 75 while it is not finished. The rule does not apply to a command that does the
 work itself and returns its result within one tool call, such as a short build, or to other work that you perform
 yourself.
 
@@ -107,10 +109,12 @@ another part of the request, decides how you start `wait-until`, or a script tha
 - While any such work is left, even one short edit, start it in the background: as a process whose exit the harness
 	reports to you, or else as one that you can later wait on through the harness's wait operation. Then do that work. A
 	wait in the foreground would hold that work up until the operation ends.
-- When no such work is left, run it in the foreground, with the longest limit that the shell tool allows, so that its
-	result arrives in this turn. Do so even when its deadline is longer than that limit: the deadline says when to give
-	up, not how soon the operation finishes, and when the limit passes first, the command keeps running and is still
-	your one wait. This rule, and not the background commands rule, decides where a wait runs.
+- When no such work is left, and the user did not ask for the wait in the background, run it in the foreground, with
+	the longest limit that the shell tool allows, so that its result arrives in this turn. Do so even when its deadline
+	is longer than that limit: the deadline says when to give up, not how soon the operation finishes, and when the limit
+	passes first and the command keeps running, it is still your one wait; when the tool terminated it, run it again in
+	the foreground with the time left as its deadline. This rule, and not the background commands rule, decides where a
+	wait runs.
 
 Neither needs a monitor tool: when you have none, because it is not among your tools or a call to it fails as
 unavailable, wait this way, and do not stop or report the wait as blocked for that reason. Until the wait ends, it is
@@ -121,12 +125,12 @@ and your other instructions allow: a shorter limit adds wakeups without telling 
 returns as soon as the process exits. When that limit passes first, wait on the same process again with the same limit,
 with no message or other tool call in between. Such a continuation is part of the one wait, not a completion check.
 
-When you started `wait-until` in the background, your other work is done, and no operation of the harness blocks on a
+When `wait-until` runs in the background, your other work is done, and no operation of the harness blocks on a
 background process, move the wait to the foreground: stop that `wait-until` by its task or process ID, then at once run
-the same command again in the foreground, as the second bullet says. This loses nothing: `wait-until` only watches the
-operation, and the new run exits at once when the operation has already finished. Move only `wait-until` itself, never
-the operation that you wait on or a script that does more than wait, and leave the wait where it is when the user asked
-for it in the background.
+the same command again in the foreground, with `--deadline` set to the time that is left, as the second bullet says.
+This loses nothing: `wait-until` only watches the operation, and the new run exits at once when the operation has
+already finished. Move only `wait-until` itself, never the operation that you wait on or a script that does more than
+wait, and leave the wait where it is when the user asked for it in the background.
 
 Never leave a wait in the background in order to end your turn: when nothing resumes the session after that turn, the
 result reaches no one. End your turn during a wait only when the tool's limit passed while the wait ran in the
@@ -146,8 +150,7 @@ Before blocking, send one line that names what you are waiting on and when the d
 the wait until it ends, and send no progress reports. When the user asks a question during the wait, answer it, then
 resume the same wait. When a turn starts without a message from the user while the wait runs, such as a goal
 continuation, the running wait is already verified: block on the same wait process again, with no status query and no
-message, and end the turn only when the wait ends, or when you cannot block on the process and the harness
-will resume you, as above.
+message, and end the turn only as the paragraph on ending your turn above allows.
 
 When `wait-until` exits with 124, the wait ends: report the last state that it printed.
 

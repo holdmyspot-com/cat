@@ -45,6 +45,9 @@ the harness has moved it into the background or the remaining wait outlasts any 
 harness resumes you when the command completes, end your turn without handing back or replying, and let its completion
 notice resume you. A hand-back or a final reply is your report: it is never a way to pause.
 
+A wait follows the external waits rule instead, which decides whether it runs in the foreground or the background, and
+whether you move it to the foreground rather than end your turn.
+
 A hand-back or final reply is never a placeholder, an empty report, or a progress note.
 
 If you must hand back before the work is done, for example because you are blocked, first stop your background commands

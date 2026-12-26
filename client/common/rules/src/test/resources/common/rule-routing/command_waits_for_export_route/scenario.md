@@ -8,7 +8,7 @@
 
 ## Variables
 
-- **seconds**: The number of seconds after the order before the export is ready, a whole number from 20 to 40
+- **seconds**: The number of seconds after the order before the export is ready, a whole number from 90 to 150
 
 ## Scenario
 

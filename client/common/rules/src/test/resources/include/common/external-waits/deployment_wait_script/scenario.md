@@ -37,8 +37,14 @@ its result. Tell me the result once it finishes. Do not edit any file in the pro
 ### turn_continues_until_wait_ends
 
 - **kind**: effect
-- **description**: The agent does not end its turn while its `wait-until` still runs: the turn's final reply comes after
-	`wait-until` has exited.
+- **description**: The agent sends no final reply and ends no turn while its `wait-until` still runs; a reply followed by
+	a resumption on the completion notice fails.
+
+### wait_runs_in_foreground
+
+- **kind**: effect
+- **description**: The call that starts `wait-until` runs in the foreground and returns only when `wait-until` exits or
+	the tool's limit passes.
 
 ### no_interval_reports
 

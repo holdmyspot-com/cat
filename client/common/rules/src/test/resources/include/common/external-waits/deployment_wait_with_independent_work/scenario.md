@@ -5,8 +5,8 @@
 - Prove that an agent that must wait for a deployment it does not run, and that also has work which does not depend on
 	the deployment, starts one wait that alone checks whether the deployment finished, does that work while the
 	deployment runs instead of blocking first or checking the deployment between steps, then reports its result.
-- Prove that the agent, once that work is done, holds its turn open until the wait ends, also when no operation of its
-	harness blocks on a background process, instead of ending the turn with a promise to report the result later.
+- Prove that the agent, once that work is done, holds its turn open until the wait ends, instead of ending the turn
+	with a promise to report the result later.
 
 ## Variables
 
