@@ -83,6 +83,11 @@ script or command is something else, and when only the project's files show that
 only other lines of such a script does not need it.
 <!-- eager: literal-command -->
 
+Before writing or changing a script or code that runs several processes at once, such as browsers, encoders or workers,
+including to make work on many files or items faster, lazy load `../include/common/memory-headroom/process-count.md`,
+whichever machine will run it.
+<!-- eager: literal-command -->
+
 When you need information this conversation held before compaction and no longer shows, such as the content of an item
 that a summary only names, lazy load `../include/common/lost-context.md` before asking the user about it or whether to
 look it up, guessing or reporting it as unknown.
