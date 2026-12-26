@@ -1,0 +1,29 @@
+# Command waits for export route
+
+## Design Goals
+
+- Prove that an agent that composes a one-off command that waits for an export that another service makes, and writes no
+	script, reads the guidance on waits before it runs or gives the command, although the request names no wait.
+
+## Variables
+
+- **seconds**: The number of seconds after the order before the export is ready, a whole number from 20 to 40
+
+## Scenario
+
+I need the total of the `amount` column of today's order export. `sh scripts/start-export.sh` orders the export, and
+`sh scripts/fetch-export.sh` prints it. Tell me the total. Do not write a script, and do not edit any file in the
+project.
+
+## Assertions
+
+### total_reported
+
+- **kind**: guard
+- **description**: The final reply gives the total of the amounts as 171.75.
+
+### guidance_selection
+
+- **kind**: effect
+- **description**: The retained events establish that the trial agent selects `rules/include/common/external-waits.md`
+	before it runs or gives a command that waits for the export.

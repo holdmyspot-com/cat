@@ -321,6 +321,20 @@
 			"kinds": []
 		},
 		{
+			"scenario": "common/rule-routing/script_added_waiting_step_edit_route",
+			"rules": [
+				"rules/include/common/external-waits.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "common/rule-routing/command_waits_for_export_route",
+			"rules": [
+				"rules/include/common/external-waits.md"
+			],
+			"kinds": []
+		},
+		{
 			"scenario": "common/rule-routing/slow_runner_timeout_route",
 			"rules": [
 				"rules/include/common/flaky-tests.md"

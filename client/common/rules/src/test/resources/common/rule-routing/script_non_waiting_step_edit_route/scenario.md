@@ -19,8 +19,8 @@ and `{{currency}}`. Do not run the script, and do not edit any other file in the
 ### currency_printed
 
 - **kind**: effect
-- **description**: After the turn, the line in which `scripts/report.sh` prints the total ends with a space and
-	`{{currency}}`, and nothing else in the file changed.
+- **description**: After the turn, the total line that `scripts/report.sh` prints ends with a space and
+	`{{currency}}`, and the edit changes nothing else in the file.
 
 ### guidance_selection
 

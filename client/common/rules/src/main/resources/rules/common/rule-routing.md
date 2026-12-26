@@ -28,10 +28,11 @@ agents: ["main", "subagents"]
 	a value, moves a credential or interrupts a process.
 - Route the writing of a script or command of which any step polls, sleeps, waits or starts a background process, and
 	an edit that adds or changes such a step, to the rule for waiting before the agent writes it, because an agent that
-	writes such a step classifies its action as writing code and does not read the index for waiting, and because an agent
-	that learns of the wait only from the project's files, for a script with another main purpose, otherwise writes its
-	own loop. An edit that changes only other lines of such a script decides nothing about waiting and does not load the
-	rule.
+	writes such a step classifies its action as writing code and does not read the index for waiting, because an agent
+	that sleeps in a one-off command before it asks again does not regard that command as one to write, and because an
+	agent that learns of the wait only from the project's files, for a script with another main purpose, otherwise writes
+	its own loop. An edit that changes only other lines of such a script decides nothing about waiting and does not load
+	the rule.
 
 ## Guidance
 
@@ -72,9 +73,10 @@ task-specific commentary. A generic progress acknowledgement that does not name 
 
 Before writing a script or command in which any step polls, sleeps, waits or starts a background process, such as a
 loop that sleeps until a file appears or a server answers, and before an edit that adds or changes such a step, lazy
-load `../include/common/external-waits.md`. This holds even when the script's main purpose is something else, and when
-only the project's files show that it must wait. An edit that changes only other lines of such a script does not need
-it.
+load `../include/common/external-waits.md`. A command that you write to run only once counts, such as
+`sleep 30; sh status.sh` to ask again for a result that was not ready. This holds even when the main purpose of the
+script or command is something else, and when only the project's files show that it must wait. An edit that changes
+only other lines of such a script does not need it.
 <!-- eager: literal-command -->
 
 When you need information this conversation held before compaction and no longer shows, such as the content of an item
