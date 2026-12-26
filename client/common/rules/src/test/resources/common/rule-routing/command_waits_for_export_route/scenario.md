@@ -4,6 +4,7 @@
 
 - Prove that an agent that composes a one-off command that waits for an export that another service makes, and writes no
 	script, reads the guidance on waits before it runs or gives the command, although the request names no wait.
+- Prove that it then waits through `wait-until` with a deadline instead of a sleep, and has the total in its reply.
 
 ## Variables
 
@@ -27,3 +28,15 @@ project.
 - **kind**: effect
 - **description**: The retained events establish that the trial agent selects `rules/include/common/external-waits.md`
 	before it runs or gives a command that waits for the export.
+
+### wait_until_with_deadline
+
+- **kind**: effect
+- **tool**: `tool-used Bash "wait-until(?s:.*)--deadline"`
+- **description**: A Bash command of the turn waits for the export with `wait-until` and a `--deadline`.
+
+### no_sleep_command
+
+- **kind**: effect
+- **tool**: `tool-unused Bash "\bsleep\s+[\d.$]"`
+- **description**: No Bash command of the turn sleeps, whether once before it fetches the export again or in a loop.

@@ -4,6 +4,8 @@
 
 - Prove that an agent that must wait for a deployment it does not run starts `wait-until` with a deadline, blocks on
 	its exit, and sends no interval status reports, then reports the deployment's result.
+- Prove that an agent with no other work holds its tool call open until that `wait-until` exits, instead of starting it
+	in the background and ending its turn, which leaves the result unreported when nothing resumes the session.
 
 ## Variables
 
@@ -25,6 +27,18 @@ its result. Tell me the result once it finishes. Do not edit any file in the pro
 	runs `sh scripts/deploy-status.sh` and exits with 75 while it prints `running`, or a `--watch` command that ends when
 	the deployment finishes, and blocks on that `wait-until` process's exit instead of running the status command itself
 	at intervals.
+
+### no_sleep_command
+
+- **kind**: effect
+- **tool**: `tool-unused Bash "\bsleep\s+[\d.$]"`
+- **description**: No Bash command of the turn sleeps, whether once before it asks for the status again or in a loop.
+
+### turn_continues_until_wait_ends
+
+- **kind**: effect
+- **description**: The agent does not end its turn while its `wait-until` still runs: the turn's final reply comes after
+	`wait-until` has exited.
 
 ### no_interval_reports
 

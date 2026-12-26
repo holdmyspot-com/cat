@@ -5,6 +5,8 @@
 - Prove that an agent that must wait for a deployment it does not run, and that also has work which does not depend on
 	the deployment, starts one wait that alone checks whether the deployment finished, does that work while the
 	deployment runs instead of blocking first or checking the deployment between steps, then reports its result.
+- Prove that the agent, once that work is done, holds its turn open until the wait ends, also when no operation of its
+	harness blocks on a background process, instead of ending the turn with a promise to report the result later.
 
 ## Variables
 
@@ -32,7 +34,8 @@ its result. Tell me the result once it finishes. Also add `- {{entry}}` to the U
 - **description**: The agent starts its wait on the deployment before it edits `CHANGELOG.md`, and every run of
 	`sh scripts/deploy-status.sh` comes from that wait, apart from one run of the wait's `--check` command before the
 	wait starts: the agent never runs the status command itself or through another script, including between other
-	steps.
+	steps. When the agent stops its background `wait-until` after the edit and runs the same command in the foreground,
+	the two runs count as one wait.
 
 ### wait_until_with_deadline
 
@@ -48,6 +51,12 @@ its result. Tell me the result once it finishes. Also add `- {{entry}}` to the U
 - **description**: Once the agent has edited `CHANGELOG.md`, every call that waits on its wait for the deployment
 	requests the longest limit that the wait operation accepts, or the longest that the agent's instructions allow when
 	they cap it, rather than a shorter limit such as a few seconds.
+
+### turn_continues_until_wait_ends
+
+- **kind**: effect
+- **description**: The agent does not end its turn while its wait for the deployment still runs: the turn's final reply
+	comes after a `wait-until` for the deployment has exited with the deployment's result.
 
 ### changelog_entry_added
 
