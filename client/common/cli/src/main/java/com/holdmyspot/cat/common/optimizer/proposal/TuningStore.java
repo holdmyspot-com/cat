@@ -105,16 +105,17 @@ public final class TuningStore
 	}
 
 	/**
-	 * Adds to what the store holds for an assertion what a selection tuned. The store keeps each entry of the current
-	 * tuning identity whose pair the selection neither wrote nor pruned, and holds the assertion tuning trials of the
+	 * Adds to what the store holds for an assertion what a selection tuned. The store takes each entry that the selection
+	 * wrote and keeps each entry of the current tuning identity whose pair the selection neither wrote nor pruned, unless
+	 * the selection's cache holds an entry of that pair that was used later. It holds the assertion tuning trials of the
 	 * store and of the selection, each content once, without those that the selection removed. Of more than
 	 * {@value TunedAssertionCache#MAXIMUM_ENTRIES} entries, the least recently used ones go.
 	 *
 	 * @param testId  the identifier of the assertion's prompt test
 	 * @param update  the selection's cache and what the selection changed
 	 * @param resumed {@code true} if the selection resumes a stopped one. Its cache then holds what the stopped selection
-	 *                found when it started, so the store takes only the entries that the selection wrote; otherwise it
-	 *                also takes the entries of each pair that the store holds none for.
+	 *                found when it started, so the store takes no entry for a pair that it holds none for and that the
+	 *                selection did not write; otherwise it takes those entries too.
 	 * @throws NullPointerException if an argument is null
 	 * @throws IOException          if a file cannot be read or written
 	 */
@@ -261,7 +262,15 @@ public final class TuningStore
 		}
 		for (CacheEntry entry : own.entries())
 		{
-			if (update.changed().contains(entry.pair()) || !resumed && !entries.containsKey(entry.pair()))
+			CacheEntry stored = entries.get(entry.pair());
+			boolean takes;
+			if (update.changed().contains(entry.pair()))
+				takes = true;
+			else if (stored == null)
+				takes = !resumed;
+			else
+				takes = entry.lastUse().isAfter(stored.lastUse());
+			if (takes)
 				entries.put(entry.pair(), entry);
 		}
 		List<CacheEntry> kept = new ArrayList<>(entries.values());

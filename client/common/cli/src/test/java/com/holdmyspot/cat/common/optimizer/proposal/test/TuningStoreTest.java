@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheSink;
 import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.proposal.TuningStore;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -115,6 +116,44 @@ public final class TuningStoreTest
 	}
 
 	/**
+	 * Returns whether a selection resumes a stopped one.
+	 *
+	 * @return both answers
+	 */
+	@DataProvider
+	public Object[][] resumedOrNot()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Of an entry that a selection did not write and the store's entry of the same pair, the store holds the one that was
+	 * used later.
+	 *
+	 * @param resumed whether the selection resumes a stopped one
+	 * @throws IOException if a directory cannot be used
+	 */
+	@Test(dataProvider = "resumedOrNot")
+	public void unwrittenEntryUsedLaterWins(boolean resumed) throws IOException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TuningStore store = store(cleanup);
+			List<EvaluatorTrial> trials = List.of(trial("t1", "shared"));
+			store.write(TEST_ID, update(trials, List.of(entry("low", List.of("t1"), 5), entry("medium", List.of("t1"), 5)),
+				Set.of(pair("low"), pair("medium")), List.of()), false);
+
+			store.write(TEST_ID, update(trials, List.of(entry("low", List.of("t1"), 9), entry("medium", List.of("t1"), 1)),
+				Set.of(), List.of()), resumed);
+
+			TunedAssertionCache held = store.read(TEST_ID, ASSERTION_ID).orElseThrow();
+			requireThat(lastUse(held, "low"), "laterLastUse").isEqualTo(Instant.ofEpochSecond(9));
+			requireThat(lastUse(held, "medium"), "earlierLastUse").isEqualTo(Instant.ofEpochSecond(5));
+		}
+	}
+
+	/**
 	 * Returns a store in a new directory.
 	 *
 	 * @param cleanup removes the directory
@@ -179,6 +218,19 @@ public final class TuningStoreTest
 	private static CacheEntry.Pair pair(String model)
 	{
 		return new CacheEntry.Pair("claude", model, "high");
+	}
+
+	/**
+	 * Returns when the entry of a model was last used.
+	 *
+	 * @param cache the cache that holds the entry
+	 * @param model the model
+	 * @return the time
+	 */
+	private static Instant lastUse(TunedAssertionCache cache, String model)
+	{
+		return cache.entries().stream().filter(entry -> entry.model().equals(model)).findFirst().orElseThrow().
+			lastUse();
 	}
 
 	/**
