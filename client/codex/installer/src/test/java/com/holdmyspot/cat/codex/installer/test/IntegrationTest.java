@@ -754,7 +754,7 @@ public final class IntegrationTest
 	}
 
 	/**
-	 * The permission file names the complete latest-update shell script, rather than an arbitrary run-part body.
+	 * The permission file names the complete latest-update command, which runs the installer launcher itself.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -772,15 +772,90 @@ public final class IntegrationTest
 				{
 				});
 			String content = Files.readString(home.resolve("rules/cat-installer.rules"));
-			String script = """
-				PATH=/usr/bin:/bin '%s' <<'EOF'
-				'%s' install --harness codex --json
-				EOF""".formatted(launcher.resolveSibling("run-part"), launcher);
+			String script = "PATH=/usr/bin:/bin '" + launcher + "' install --harness codex --json";
 			requireThat(decisions(content, List.of("/bin/bash", "-lc", script)), "latestUpdate").
 				isEqualTo(List.of("allow"));
 			requireThat(decisions(content, List.of("/bin/bash", "-lc", script.replace("--json", "v1.2 --json"))),
 				"namedVersion").isEmpty();
 			requireThat(decisions(content, List.of(launcher.resolveSibling("run-part").toString())), "wrapper").isEmpty();
+		}
+	}
+
+	/**
+	 * Neither the latest-update command nor any rule of the permission file names {@code run-part}, which is in the
+	 * version folder that the update deletes.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void latestUpdateRunsNoRunPart() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path launcher = installer(home, VERSION);
+			Map<String, String> environment = permissionEnvironment(home);
+			for (boolean windows : List.of(false, true))
+			{
+				requireThat(InstallerRules.latestUpdateCommand(environment, launcher, windows), "script").
+					doesNotContain("run-part");
+				requireThat(InstallerRules.render(environment, launcher, windows), "rules").doesNotContain("run-part");
+			}
+		}
+	}
+
+	/**
+	 * The latest-update command needs no launcher of the version folder but the installer's.
+	 *
+	 * @throws IOException if the test directory cannot be resolved
+	 */
+	@Test
+	public void updateLaunchersNameOnlyInstaller() throws IOException
+	{
+		Path launcher = installer(testRoot().toAbsolutePath().normalize(), VERSION);
+		requireThat(provider().updateLaunchers(launcher), "launchers").isEqualTo(List.of(launcher));
+	}
+
+	/**
+	 * A rules file whose update rules run the command through {@code run-part}, as an earlier installer wrote it, is
+	 * still CAT's, so that the installer may replace it, and is described as letting the installer install. The same
+	 * file with another change is not CAT's.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void earlierRunPartRulesStayOurs() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path launcher = installer(home, VERSION);
+			Map<String, String> environment = permissionEnvironment(home);
+			for (boolean windows : List.of(false, true))
+			{
+				String earlier = runPartRules(environment, launcher, windows);
+				requireThat(earlier, "earlier").contains("run-part");
+				requireThat(InstallerRules.isWrittenByCat(earlier, windows), "ownership").isTrue();
+				requireThat(InstallerRules.isForLauncher(earlier, launcher, windows), "forLauncher").isTrue();
+				String modified = earlier.replace("--json", "v1.2 --json");
+				requireThat(InstallerRules.isWrittenByCat(modified, windows), "modifiedOwnership").isFalse();
+				requireThat(InstallerRules.isForLauncher(modified, launcher, windows), "modifiedForLauncher").isFalse();
+			}
+
+			boolean windows = Platform.current().isWindows();
+			String earlier = runPartRules(environment, launcher, windows);
+			List<EntryGroup> groups = provider().describeEntries(
+				Map.of("rules/cat-installer.rules#", List.of(earlier)), launcher);
+			requireThat(groups.stream().filter(group -> group.effect() == EntryEffect.RUNS_WITHOUT_ASKING).
+				flatMap(group -> group.items().stream()).toList(), "runsWithoutAsking").contains("installer install");
+
+			Path file = home.resolve("rules/cat-installer.rules");
+			write(file, earlier);
+			provider().installPermissions(environment, home, launcher, replacer(), entries ->
+			{
+			});
+			requireThat(Files.readString(file), "replaced").isEqualTo(InstallerRules.render(environment, launcher,
+				windows));
 		}
 	}
 
@@ -866,7 +941,8 @@ public final class IntegrationTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path launcher = installer(home, VERSION);
-			String content = InstallerRules.render(permissionEnvironment(home), launcher, true);
+			// The installer that wrote this form ran the update through run-part
+			String content = runPartRules(permissionEnvironment(home), launcher, true);
 			String rule = "prefix_rule(pattern=[" +
 				MAPPER.writeValueAsString(launcher.resolveSibling("request-server.cmd").toString()) +
 				"], decision=\"allow\")\n";
@@ -883,7 +959,8 @@ public final class IntegrationTest
 			requireThat(InstallerRules.isWrittenByCat(earlier + "prefix_rule(pattern=[\"rm\"], decision=\"allow\")\n",
 				true), "modifiedOwnership").isFalse();
 			requireThat(InstallerRules.isForLauncher(earlier, launcher, true), "earlierIsCurrent").isFalse();
-			requireThat(InstallerRules.isForLauncher(content, launcher, true), "currentIsCurrent").isTrue();
+			requireThat(InstallerRules.isForLauncher(InstallerRules.render(permissionEnvironment(home), launcher, true),
+				launcher, true), "currentIsCurrent").isTrue();
 		}
 	}
 
@@ -937,7 +1014,9 @@ public final class IntegrationTest
 			requireThat(script, "script").contains("$env:SystemRoot = '" + environment.get("SystemRoot") + "'").
 				contains("$env:PATH = '" + environment.get("PATH") + "'").
 				contains("$env:NoDefaultCurrentDirectoryInExePath = '1'").
-				endsWith("\nexit $LASTEXITCODE;\n};\nexit 1;\n");
+				endsWith("\n$env:NoDefaultCurrentDirectoryInExePath = '1'\n& '" + powershell +
+					"' -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '" + launcher +
+					"' install --harness codex --json\nexit $LASTEXITCODE;\n};\nexit 1;\n");
 			requireThat(decisions(content, List.of(powershell, "-NoProfile", "-Command", script)), "systemShell").
 				isEqualTo(List.of("allow"));
 			requireThat(decisions(content, List.of("powershell.exe", "-NoProfile", "-Command", script)), "basename").
@@ -1485,6 +1564,62 @@ public final class IntegrationTest
 			prefix_rule(pattern=[%s], decision="allow")
 			""".formatted(MAPPER.writeValueAsString(launcher.resolveSibling("request-server").toString()),
 				MAPPER.writeValueAsString(launcher.resolveSibling("prompt-optimizer").toString()));
+	}
+
+	/**
+	 * Returns the rules file that an earlier CAT wrote for a launcher when its latest-update command ran through
+	 * {@code run-part}: today's rules with that command in the shell rules.
+	 *
+	 * @param environment the recorded harness environment
+	 * @param launcher    the installer launcher
+	 * @param windows     {@code true} for the Windows form
+	 * @return the file content
+	 */
+	private static String runPartRules(Map<String, String> environment, Path launcher, boolean windows)
+	{
+		return InstallerRules.render(environment, launcher, windows).replace(
+			MAPPER.writeValueAsString(InstallerRules.latestUpdateCommand(environment, launcher, windows)),
+			MAPPER.writeValueAsString(runPartCommand(environment, launcher, windows)));
+	}
+
+	/**
+	 * Returns the latest-update command that ran the installer through {@code run-part}.
+	 *
+	 * @param environment the recorded harness environment
+	 * @param launcher    the installer launcher
+	 * @param windows     {@code true} for the PowerShell command
+	 * @return the command
+	 */
+	private static String runPartCommand(Map<String, String> environment, Path launcher, boolean windows)
+	{
+		if (!windows)
+		{
+			return """
+				PATH=/usr/bin:/bin '%s' <<'EOF'
+				'%s' install --harness codex --json
+				EOF""".formatted(launcher.resolveSibling("run-part"), launcher);
+		}
+		Path systemRoot = Path.of(environment.get("SystemRoot"));
+		return """
+			& {
+			trap { exit 1 }
+			$ErrorActionPreference = 'Stop'
+			$env:SystemRoot = '%1$s'
+			$env:ComSpec = '%2$s'
+			$env:PATH = '%3$s'
+			$env:PATHEXT = '%4$s'
+			$env:NoDefaultCurrentDirectoryInExePath = '1'
+			$OutputEncoding = [Text.UTF8Encoding]::new()
+			@'
+			& '%5$s' -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '%6$s' install --harness codex --json
+			'@ | & '%7$s'
+			exit $LASTEXITCODE;
+			};
+			exit 1;
+			""".formatted(systemRoot, systemRoot.resolve("System32").resolve("cmd.exe"), environment.get("PATH"),
+				environment.getOrDefault("PATHEXT", ".EXE;.CMD"),
+				systemRoot.resolve("System32").resolve("WindowsPowerShell/v1.0/powershell.exe"), launcher,
+				launcher.resolveSibling("run-part.cmd"));
 	}
 
 	/**

@@ -103,7 +103,8 @@ Before step 1, lazy load `./cat-update/harness.md`, which names this harness's i
 		When `previous_version` equals `version`, no other release was installed: tell the user that the install repaired
 		the active release by adding the settings entries that the harness's configuration lacked.
 	- After `installed` or `updated`, in Codex follow the post-install handoff in the session's CAT Environment
-		guidance. In Claude Code, tell the user that the release takes effect once they restart or resume the session.
+		guidance. The install may have deleted the CAT plugin folder that this session started with, so run and read
+		nothing in it. In Claude Code, tell the user that the release takes effect once they restart or resume the session.
 	- `up_to_date`: tell the user that the active CAT release, which `version` names, is already the release they asked
 		for, so no other release was installed.
 	- `refused` with a `consent_command` field: the operation needs a change to the harness's settings that only the

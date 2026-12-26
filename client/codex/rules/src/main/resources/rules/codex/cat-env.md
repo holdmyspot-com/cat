@@ -27,25 +27,15 @@ environment.
 
 When CAT's installer reports `installed` or `updated` for the Codex installation used by this conversation, give the
 user the installed `version` and stop development. If a goal is active, pause it when the user has authorized that
-change and the harness exposes the operation. Otherwise ask the user to pause it. End the turn with these instructions
-for the user:
+change and the harness exposes the operation. Otherwise ask the user to pause it. End the turn by asking the user to
+quit Codex, resume this conversation, and approve CAT's hooks if Codex asks. Until the user has done so, do not continue
+development, even on automatic goal continuation.
 
-1. In the current Codex conversation, open `/hooks` and review and approve any changed CAT hooks you trust.
-2. Once those hooks are approved, run `/compact` in the same conversation. When it finishes, ask Codex to verify the
-	CAT update. The next turn runs the CAT `SessionStart` hook when
-	Codex has loaded it and the user has approved it.
-3. If Codex blocks a changed CAT hook that `/hooks` still shows as trusted, or the client cannot complete compaction,
-	exit and relaunch Codex in the same project, review the CAT hooks in the startup prompt, and resume the conversation.
-	Then ask Codex to verify the update.
+The install may have deleted the plugin directory named above, so after that result run and read nothing in it. If the
+user asks for another installer operation before they resume, run the installer launcher in the folder beside that
+directory whose name is the installed `version`.
 
-On the verification turn, use the installer's status to identify the active release. Compare it with the retained
-installer result when the earlier tool call captured one. Check that CAT delivered fresh session guidance naming the
-active release's plugin directory and read the session rules it points to before continuing development or resuming
-a paused goal. A successful
-install, hook approval, or compaction alone does not establish that the session rules were refreshed. If the fresh
-guidance is missing or still names the previous release, keep development paused even on automatic goal continuation.
-Offer the restart procedure if the user tried compaction. If they already restarted, report the missing or stale
-guidance and stop. A status check or an `up_to_date` result does not trigger this handoff.
+A status check or an `up_to_date` result does not trigger this handoff.
 
 `CAT_PROJECT_ROOT` is `<!-- cat:project-root -->`, this session's project directory. Wherever a rule or skill writes
 `${CAT_PROJECT_ROOT}`, write that directory in its place; never expand `${CAT_PROJECT_ROOT}` from the environment.

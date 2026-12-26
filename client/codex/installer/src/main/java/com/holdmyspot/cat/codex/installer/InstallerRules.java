@@ -15,10 +15,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Writes and recognizes the CAT-owned Codex execution-policy file. Latest updates require the complete installer
- * script through run-part and a trusted outer shell. Bare installer status is allowed. No rule names uninstall, which
- * the user runs from a terminal outside Codex. The request server beside the installer may also run outside the
- * sandbox, and on POSIX the prompt optimizer beside it too.
+ * Writes and recognizes the CAT-owned Codex execution-policy file. Latest updates require the complete command that
+ * runs the installer launcher, run by a trusted outer shell. The command runs no other script of the version folder,
+ * which the update deletes. Bare installer status is allowed. No rule names uninstall, which the user runs from a
+ * terminal outside Codex. The request server beside the installer may also run outside the sandbox, and on POSIX the
+ * prompt optimizer beside it too.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -99,7 +100,8 @@ public final class InstallerRules
 	 */
 	public static String render(Map<String, String> environment, Path launcher, boolean windows)
 	{
-		return render(environment, launcher, windows, siblings(windows), false);
+		return render(environment, launcher, windows, latestUpdateCommand(environment, launcher, windows),
+			siblings(windows), false);
 	}
 
 	/**
@@ -108,6 +110,7 @@ public final class InstallerRules
 	 * @param environment the environment recorded when the harness program was bound
 	 * @param launcher    the absolute, normalized path of the installer launcher in the active version folder
 	 * @param windows     {@code true} to name the launcher script through PowerShell, as Windows runs it
+	 * @param script      the latest-update command that the shell rules name
 	 * @param siblings    the file names of the launchers beside {@code launcher} that a rule lets run
 	 * @param uninstall   {@code true} to add the rule that asks the user before the uninstall, as earlier installers
 	 *                    wrote it
@@ -116,10 +119,9 @@ public final class InstallerRules
 	 * @throws IllegalArgumentException if a path is relative, not normalized or contains a line break, or a required
 	 *                                  recorded Windows binding is missing or invalid
 	 */
-	private static String render(Map<String, String> environment, Path launcher, boolean windows,
+	private static String render(Map<String, String> environment, Path launcher, boolean windows, String script,
 		List<String> siblings, boolean uninstall)
 	{
-		String script = latestUpdateCommand(environment, launcher, windows);
 		List<String> command = launcherCommand(launcher, windows);
 		StringBuilder content = new StringBuilder(HEADER.length() + BINDINGS_PREFIX.length() + 2).
 			append(HEADER).append('\n');
@@ -152,16 +154,70 @@ public final class InstallerRules
 		requireThat(environment, "environment").isNotNull();
 		String installer = literal(launcher.toString(), windows);
 		if (!windows)
+			return "PATH=/usr/bin:/bin " + installer + " install --harness codex --json";
+		return windowsScript(environment, windowsInstall(environment, installer));
+	}
+
+	/**
+	 * Returns the latest-update command that earlier installers wrote, which ran the installer through the
+	 * {@code run-part} launcher beside it, so that their rules files are still recognized as CAT's.
+	 *
+	 * @param environment the environment recorded when the harness program was bound
+	 * @param launcher    the absolute, normalized installer launcher
+	 * @param windows     true for PowerShell, false for a POSIX shell
+	 * @return the complete script
+	 * @throws IllegalArgumentException if a path or recorded value contains a line break, or a required recorded
+	 *                                  Windows binding is missing or invalid
+	 */
+	private static String runPartUpdateCommand(Map<String, String> environment, Path launcher, boolean windows)
+	{
+		String installer = literal(launcher.toString(), windows);
+		if (!windows)
 		{
 			return """
 				PATH=/usr/bin:/bin %s <<'EOF'
 				%s install --harness codex --json
 				EOF""".formatted(literal(launcher.resolveSibling("run-part").toString(), false), installer);
 		}
+		return windowsScript(environment, """
+			$OutputEncoding = [Text.UTF8Encoding]::new()
+			@'
+			%s
+			'@ | & %s""".formatted(windowsInstall(environment, installer),
+				literal(launcher.resolveSibling("run-part.cmd").toString(), true)));
+	}
+
+	/**
+	 * Returns the PowerShell statement that runs the installer's latest update through the recorded system's
+	 * PowerShell.
+	 *
+	 * @param environment the recorded harness environment
+	 * @param installer   the quoted installer launcher
+	 * @return the statement
+	 * @throws IllegalArgumentException if a required recorded Windows binding is missing or invalid
+	 */
+	private static String windowsInstall(Map<String, String> environment, String installer)
+	{
+		Path powershell = Path.of(bindings(environment, true).get("SystemRoot")).
+			resolve("System32/WindowsPowerShell/v1.0/powershell.exe");
+		return "& " + literal(powershell.toString(), true) +
+			" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + installer +
+			" install --harness codex --json";
+	}
+
+	/**
+	 * Returns the PowerShell script that runs statements in the recorded environment and exits with the status of the
+	 * last program that they run.
+	 *
+	 * @param environment the recorded harness environment
+	 * @param statements  the statements to run
+	 * @return the script, ending with a line feed
+	 * @throws IllegalArgumentException if a required recorded Windows binding is missing or invalid
+	 */
+	private static String windowsScript(Map<String, String> environment, String statements)
+	{
 		Map<String, String> recorded = bindings(environment, true);
 		Path systemRoot = Path.of(recorded.get("SystemRoot"));
-		Path system = systemRoot.resolve("System32");
-		Path powershell = system.resolve("WindowsPowerShell/v1.0/powershell.exe");
 		return """
 			& {
 			trap { exit 1 }
@@ -171,17 +227,13 @@ public final class InstallerRules
 			$env:PATH = %s
 			$env:PATHEXT = %s
 			$env:NoDefaultCurrentDirectoryInExePath = '1'
-			$OutputEncoding = [Text.UTF8Encoding]::new()
-			@'
-			& %s -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %s install --harness codex --json
-			'@ | & %s
+			%s
 			exit $LASTEXITCODE;
 			};
 			exit 1;
 			""".formatted(literal(systemRoot.toString(), true),
-				literal(system.resolve("cmd.exe").toString(), true), literal(recorded.get("PATH"), true),
-				literal(recorded.get("PATHEXT"), true), literal(powershell.toString(), true), installer,
-				literal(launcher.resolveSibling("run-part.cmd").toString(), true));
+				literal(systemRoot.resolve("System32").resolve("cmd.exe").toString(), true),
+				literal(recorded.get("PATH"), true), literal(recorded.get("PATHEXT"), true), statements);
 	}
 
 	/**
@@ -214,7 +266,7 @@ public final class InstallerRules
 	}
 
 	/**
-	 * Quotes one value literally and rejects line breaks that could terminate a fixed input block.
+	 * Quotes one value literally and rejects line breaks, which could end the command or the input block that holds it.
 	 *
 	 * @param value   the path or recorded environment value
 	 * @param windows true for PowerShell quoting
@@ -311,9 +363,13 @@ public final class InstallerRules
 		if (hasBindings)
 		{
 			Map<String, String> environment = readBindings(content);
-			String script = latestUpdateCommand(environment, launcher, windows);
-			for (List<String> shell : shells(environment, windows))
-				allowed.put(ruleLine(shell, List.of(script), ALLOW), "installer install");
+			List<String> scripts = List.of(latestUpdateCommand(environment, launcher, windows),
+				runPartUpdateCommand(environment, launcher, windows));
+			for (String script : scripts)
+			{
+				for (List<String> shell : shells(environment, windows))
+					allowed.put(ruleLine(shell, List.of(script), ALLOW), "installer install");
+			}
 		}
 		allowed.put(ruleLine(command, List.of("status"), ALLOW), "installer status");
 		for (String sibling : siblings(windows))
@@ -394,10 +450,10 @@ public final class InstallerRules
 
 	/**
 	 * Reports whether a file's content is exactly what {@link #render} writes for the launcher that its first rule
-	 * names, what an earlier installer wrote with the rule that asks before the uninstall, what an earlier installer
-	 * wrote with the runner launchers' rules instead of the request server's, or what CAT's installer wrote before it
-	 * added either or, on Windows, before it added the request server's launcher, so that the installer may replace
-	 * the file.
+	 * names, what an earlier installer wrote with a latest-update command that ran through {@code run-part} or with the
+	 * rule that asks before the uninstall, what an earlier installer wrote with the runner launchers' rules instead of
+	 * the request server's, or what CAT's installer wrote before it added either or, on Windows, before it added the
+	 * request server's launcher, so that the installer may replace the file.
 	 *
 	 * @param content the file's content
 	 * @param windows {@code true} if the file names the launcher through PowerShell
@@ -415,7 +471,8 @@ public final class InstallerRules
 
 	/**
 	 * Checks the complete current rendering for a particular launcher, including its recorded shell bindings, or the
-	 * rendering that an earlier installer prepared with the rule that asks before the uninstall.
+	 * rendering that an earlier installer prepared with a latest-update command that ran through {@code run-part} or
+	 * with the rule that asks before the uninstall.
 	 *
 	 * @param content  the candidate rules
 	 * @param launcher the expected launcher
@@ -426,13 +483,7 @@ public final class InstallerRules
 	{
 		try
 		{
-			Map<String, String> environment = readBindings(content);
-			for (boolean uninstall : List.of(false, true))
-			{
-				if (content.equals(render(environment, launcher, windows, siblings(windows), uninstall)))
-					return true;
-			}
-			return false;
+			return isUpdateRender(content, readBindings(content), launcher, windows);
 		}
 		catch (IllegalArgumentException _)
 		{
@@ -441,12 +492,40 @@ public final class InstallerRules
 	}
 
 	/**
+	 * Reports whether a file's content is the complete permission file with a latest-update rule that this or an
+	 * earlier installer wrote for one launcher.
+	 *
+	 * @param content     the candidate file content
+	 * @param environment the bindings that the content records
+	 * @param launcher    the launcher that the rules must name
+	 * @param windows     true for Windows rules
+	 * @return true when the entire file equals a rendering with the current latest-update command or the one that ran
+	 * 	through {@code run-part}, with or without the rule that earlier installers wrote to ask before the uninstall
+	 * @throws IllegalArgumentException if a path or recorded value cannot be part of a latest-update command
+	 */
+	private static boolean isUpdateRender(String content, Map<String, String> environment, Path launcher,
+		boolean windows)
+	{
+		List<String> scripts = List.of(latestUpdateCommand(environment, launcher, windows),
+			runPartUpdateCommand(environment, launcher, windows));
+		for (String script : scripts)
+		{
+			for (boolean uninstall : List.of(false, true))
+			{
+				if (content.equals(render(environment, launcher, windows, script, siblings(windows), uninstall)))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Recognizes current ownership only by regenerating and comparing the complete permission file.
 	 *
 	 * @param content the candidate file content
 	 * @param windows true for Windows launcher paths
-	 * @return true when the entire file equals the current rendering, with or without the rule that earlier installers
-	 * 	wrote to ask before the uninstall
+	 * @return true when the entire file equals the current rendering or one of the earlier renderings with a
+	 * 	latest-update rule
 	 */
 	private static boolean isCurrentRender(String content, boolean windows)
 	{
@@ -466,11 +545,10 @@ public final class InstallerRules
 			if (!pattern.isArray() || !pattern.path(index).isString())
 				return false;
 			Path launcher = Path.of(pattern.path(index).stringValue());
-			// Earlier installers wrote the Windows file without the request server's rule, and every earlier file with
-			// the rule that asks before the uninstall
-			return content.equals(render(environment, launcher, windows, siblings(windows), false)) ||
-				content.equals(render(environment, launcher, windows, siblings(windows), true)) ||
-				windows && content.equals(render(environment, launcher, true, List.of(), true));
+			// Earlier installers wrote the Windows file without the request server's rule, with the command that ran
+			// through run-part and with the rule that asks before the uninstall
+			return isUpdateRender(content, environment, launcher, windows) || windows && content.equals(
+				render(environment, launcher, true, runPartUpdateCommand(environment, launcher, true), List.of(), true));
 		}
 		catch (JacksonException | IllegalArgumentException _)
 		{

@@ -844,15 +844,6 @@ public final class CodexIntegration implements HarnessIntegration
 		return InstallerRules.latestUpdateCommand(environment, installer, isWindows());
 	}
 
-	@Override
-	public List<Path> updateLaunchers(Path installer)
-	{
-		String wrapper = "run-part";
-		if (isWindows())
-			wrapper = "run-part.cmd";
-		return List.of(installer, installer.resolveSibling(wrapper));
-	}
-
 	/**
 	 * Asks for permission to select a profile of CAT's when {@code config.toml} selects {@code :workspace} or
 	 * {@code :read-only}, which are built into Codex, and install stops without it. When {@code config.toml} selects no

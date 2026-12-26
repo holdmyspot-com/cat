@@ -55,8 +55,10 @@ import java.util.function.Function;
  * install that registers a version and hands it to a copy of the newer installer outside every folder that the
  * harness manages, which runs every step.
  * Every install that succeeds, including one that finds the harness up to date, then deletes the version folders
- * other than the active version's, the one that it replaced and the running installer's. Nothing in the version folder
- * that the running installer belongs to is moved, replaced or deleted, and the policy is never written.
+ * other than the active version's; the one that it replaced is not kept. The running installer's version folder stays,
+ * unless the harness would run it instead of the active version's, and then it is deleted once the installer no longer
+ * needs its own files. The harness may delete that folder itself while it registers another version, as Codex does.
+ * The policy is never written.
  */
 public final class UpdateEngine
 {

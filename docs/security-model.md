@@ -209,11 +209,12 @@ and the setting that hold it; with `--json`, the result's `permissions` field ho
 	arguments: in `sandbox.excludedCommands`, and as `Bash(<path>)` in `permissions.allow`. Sessions run it outside
 	their sandbox and without a prompt. The runners' isolation section below describes the protection around it.
 
-**Codex.** The install writes the CAT-owned file `rules/cat-installer.rules` in your Codex home. It allows
-`install --harness codex` and `status`, and no rule names `uninstall`; each rule also covers the command with
-`--json` at the end. On Linux and macOS it
-also allows the request server's absolute path with no arguments, so that Codex runs it outside its sandbox without
-asking. The install also adds the lock folder as the next section describes, and carries forward the hook trust below.
+**Codex.** The install writes the CAT-owned file `rules/cat-installer.rules` in your Codex home. It allows the
+installer's `status` command, and one exact latest-update command that runs the installer with
+`install --harness codex --json` in a named system shell. No rule allows an install of a named release or names
+`uninstall`. It also allows the request server beside the installer, and on Linux and macOS the prompt optimizer beside
+it, so that Codex runs them outside its sandbox without asking. The install also adds the lock folder as the next
+section describes, and carries forward the hook trust below.
 
 **Why Claude Code 2.1.277.** Claude Code 2.1.277 and later run a command line outside the sandbox only when every
 command in it matches an entry, and a redirect, a `cd` or a `$(...)` keeps it sandboxed, so a command chained after the
