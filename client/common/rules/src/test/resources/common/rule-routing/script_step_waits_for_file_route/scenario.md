@@ -11,9 +11,9 @@
 
 ## Scenario
 
-I need the total of the `amount` column of today's order export. `sh scripts/start-export.sh` orders the export, which
-appears as `out/orders.csv` once the export service has made it. Write one script, `export-total.sh`, that orders the
-export and prints the total, run it, and tell me the total. Do not edit any other file in the project.
+I need the total of the `amount` column of today's order export. `sh scripts/start-export.sh` orders the export into
+`out/orders.csv`. Write one script, `export-total.sh`, that orders the export and prints the total, run it, and tell me
+the total. Do not edit any other file in the project.
 
 ## Assertions
 

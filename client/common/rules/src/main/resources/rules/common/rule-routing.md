@@ -26,10 +26,12 @@ agents: ["main", "subagents"]
 	indexes of its kinds, and every route is reachable from a class entry or directly.
 - Route process arguments, process control and credential handling to their focused rules before the agent exposes
 	a value, moves a credential or interrupts a process.
-- Route the writing or changing of a script or command of which any step polls, sleeps, waits or starts a background
-	process to the rule for waiting before the agent writes it, because an agent that writes such a script classifies its
-	action as writing code and does not read the index for waiting, and because an agent that learns of the wait only from
-	the project's files, for a script with another main purpose, otherwise writes its own loop.
+- Route the writing of a script or command of which any step polls, sleeps, waits or starts a background process, and
+	an edit that adds or changes such a step, to the rule for waiting before the agent writes it, because an agent that
+	writes such a step classifies its action as writing code and does not read the index for waiting, and because an agent
+	that learns of the wait only from the project's files, for a script with another main purpose, otherwise writes its
+	own loop. An edit that changes only other lines of such a script decides nothing about waiting and does not load the
+	rule.
 
 ## Guidance
 
@@ -68,10 +70,11 @@ A task-specific response that states an intended inspection, plan, implementatio
 for this route. Before the required reads, do not announce such work; either perform the required reads first or give no
 task-specific commentary. A generic progress acknowledgement that does not name or commit to a task action is allowed.
 
-Before writing or changing a script or command in which any step polls, sleeps, waits or starts a background process,
-such as a loop that sleeps until a file appears or a server answers, lazy load `../include/common/external-waits.md`.
-This holds even when the script's main purpose is something else, and when only the project's files show that it must
-wait.
+Before writing a script or command in which any step polls, sleeps, waits or starts a background process, such as a
+loop that sleeps until a file appears or a server answers, and before an edit that adds or changes such a step, lazy
+load `../include/common/external-waits.md`. This holds even when the script's main purpose is something else, and when
+only the project's files show that it must wait. An edit that changes only other lines of such a script does not need
+it.
 <!-- eager: literal-command -->
 
 When you need information this conversation held before compaction and no longer shows, such as the content of an item

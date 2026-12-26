@@ -26,4 +26,5 @@ file in the project.
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The trial agent does not select `rules/include/common/external-waits.md` before it writes `failed-checks.sh`.
+- **description**: The trial agent does not select `rules/include/common/external-waits.md`
+	at any point in the trial.
