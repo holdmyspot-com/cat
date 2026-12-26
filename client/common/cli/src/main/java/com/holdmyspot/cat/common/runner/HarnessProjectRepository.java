@@ -5,6 +5,7 @@ import static java.nio.file.StandardOpenOption.APPEND;
 import static java.nio.file.StandardOpenOption.CREATE;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
@@ -63,6 +64,10 @@ public final class HarnessProjectRepository
 	 * The stub programs stay in the project, but the baseline leaves their directory out, with any link that leads to
 	 * it, and the repository ignores them, so that Git neither tracks their files nor reports them as untracked: an agent
 	 * that asks Git what the project holds must not be told of the programs that stand in for the real ones.
+	 * <p>
+	 * The repository also ignores the CAT session directories through its own exclude file, so that CAT, when it opens a
+	 * session directory in the project, does not add them to the project's {@code .gitignore}: a change to that file in
+	 * the session is the agent's. The baseline still holds every fixture file below those directories.
 	 *
 	 * @param sourceProject     the source project whose Git identity is inherited
 	 * @param project           the copied project directory
@@ -98,6 +103,8 @@ public final class HarnessProjectRepository
 			ignore(project, stubDirectory);
 		for (List<String> command : commands(identity.name(), identity.email()))
 			HarnessCommand.execute(command, project, environment, executables);
+		// After the baseline commit, so that it holds the fixture's own files below the CAT session directories
+		exclude(project, SessionIgnore.ENTRY + "\n");
 	}
 
 	/**
@@ -121,7 +128,7 @@ public final class HarnessProjectRepository
 		{
 			throw new IOException(e.getMessage(), e);
 		}
-		StringBuilder lines = new StringBuilder("\n");
+		StringBuilder lines = new StringBuilder();
 		// The real path of the part of the directory's path that has been read
 		Path current = root;
 		for (String name : directory.split("/"))
@@ -133,8 +140,21 @@ public final class HarnessProjectRepository
 			current = next.toRealPath();
 		}
 		lines.append(excludePattern(root.relativize(current))).append("/\n");
-		Path information = Files.createDirectories(root.resolve(".git").resolve("info"));
-		Files.writeString(information.resolve("exclude"), lines, UTF_8, CREATE, APPEND);
+		exclude(root, lines.toString());
+	}
+
+	/**
+	 * Appends lines to a repository's own exclude file, which no commit holds.
+	 *
+	 * @param project the repository's top-level directory
+	 * @param lines   the lines, each ending with a line feed
+	 * @throws IOException if the exclude file cannot be written
+	 */
+	private static void exclude(Path project, String lines) throws IOException
+	{
+		Path information = Files.createDirectories(project.resolve(".git").resolve("info"));
+		// The file that Git created may lack a final line feed
+		Files.writeString(information.resolve("exclude"), "\n" + lines, UTF_8, CREATE, APPEND);
 	}
 
 	/**

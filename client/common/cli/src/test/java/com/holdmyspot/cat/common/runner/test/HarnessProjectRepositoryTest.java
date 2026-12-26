@@ -3,11 +3,16 @@ package com.holdmyspot.cat.common.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
+import com.holdmyspot.cat.common.optimizer.contract.TrialRecord;
+import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
 import com.holdmyspot.cat.common.runner.HarnessProjectRepository.Identity;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -206,6 +211,40 @@ public final class HarnessProjectRepositoryTest
 				isEqualTo(List.of("file.txt", "sub/tools[1]/bin/tool", "tools1/bin/tool", "tools[1]/binary"));
 			requireThat(GitWorkTrees.status(project), "status").isEmpty();
 			requireThat(Files.readString(project.resolve("tools[1]/bin/tool")), "stub").isEqualTo("tool\n");
+		}
+	}
+
+	/**
+	 * Verifies that CAT, which opens its session directory in an initialized project, finds that directory ignored and so
+	 * adds no {@code .gitignore}, while the {@code .gitignore} that an agent writes there counts as the agent's change.
+	 * The baseline commit still holds the fixture's own file below the session directories.
+	 *
+	 * @throws IOException if the fixture cannot be created or initialization fails
+	 */
+	@Test
+	public void catAddsNoIgnoreFile() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-ignore-"));
+			Path initial = Files.createDirectories(root.resolve("initial"));
+			Path sessionFolder = root.resolve("session");
+			Path project = Files.createDirectories(sessionFolder.resolve("project"));
+			String recorded = SessionDirectory.ROOT + "/recorded/notes.md";
+			Files.createDirectories(project.resolve(recorded).getParent());
+			Files.writeString(project.resolve(recorded), "notes\n", UTF_8);
+			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+			HarnessProjectRepository.initialize(GitWorkTrees.notIgnoring(root.resolve("source")), project, sessionFolder,
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
+			TrialRecord trial = RecordedTrial.of(List.of(), new SessionEvidence(List.of()), initial, project);
+
+			requireThat(SessionIgnore.ensure(project), "notice").isEmpty();
+			requireThat(trial.changedPaths(), "changedByCat").isEmpty();
+			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of(recorded));
+
+			Files.writeString(project.resolve(SessionIgnore.FILE_NAME), SessionIgnore.BLOCK, UTF_8);
+			requireThat(trial.changedPaths(), "changedByAgent").isEqualTo(List.of(SessionIgnore.FILE_NAME));
 		}
 	}
 
