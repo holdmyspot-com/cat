@@ -329,12 +329,16 @@ whose condition holds. Writing text for the user is not a kind: its routes are a
 	them for a one-line change too, and also when you might end up asking a question instead of editing. They only name
 	rules: once you have seen the project's files, read every rule whose condition in them holds before you edit a file
 	or ask that question.
-- When creating, editing, moving or removing a file, use every index that matches its path and purpose. When
-	designing, recommending, reviewing or auditing, even without an edit, use the file kinds below for the artifacts
-	involved. For a proposed interface, component or feature, use the interface index even before a file exists.
+- When a request asks you to write, rewrite, change or review a prompt or rule file, such as a file in a `rules`
+	folder, a routing entry, a skill, an agent definition or a command: read
+	`../include/common/rule-routing/prompts.md` before you run any command or open any file of the project for it,
+	also when you might only give the new text or ask a question. When creating, editing, moving or removing a file,
+	use every index that matches its path and purpose. When designing, recommending, reviewing or auditing, even
+	without an edit, use the file kinds below for the artifacts involved. For a proposed interface, component or
+	feature, use the interface index even before a file exists.
 	- a test or fixture: `../include/common/rule-routing/tests.md`, besides the indexes for source code when it is code;
 	- a build or CI file: `../include/common/rule-routing/builds.md`, besides the indexes for configuration;
-	- a prompt or rule file that CAT ships, code that supplies or removes prompt instructions or their prerequisites,
+	- a prompt or rule file, code that supplies or removes prompt instructions or their prerequisites,
 		a tool enforcing a workflow requirement, or an artifact with declared goals or contracts:
 		`../include/common/rule-routing/prompts.md`;
 	- a document, a source or documentation comment, command help text or release notes, a plan or design document
