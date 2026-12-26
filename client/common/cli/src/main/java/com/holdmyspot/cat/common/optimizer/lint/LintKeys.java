@@ -105,15 +105,19 @@ public final class LintKeys
 	 */
 	static void encode(DigestEncoder encoder, String path, WorkspaceFile file)
 	{
-		if (file.binary())
-		{
-			encoder.text(path).text("binary").digest(Sha256.of(file.bytes()));
-			return;
-		}
 		String kind = "file";
 		if (file.link())
 			kind = "link";
-		encoder.text(path).text(kind).text(file.content());
+		else if (file.binary())
+			kind = "binary";
+		// Any other file keeps the digest that it had before a file could be executable
+		if (file.executable())
+			kind = "executable " + kind;
+		encoder.text(path).text(kind);
+		if (file.binary())
+			encoder.digest(Sha256.of(file.bytes()));
+		else
+			encoder.text(file.content());
 	}
 
 	/**

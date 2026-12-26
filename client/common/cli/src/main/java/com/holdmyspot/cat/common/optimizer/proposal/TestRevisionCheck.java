@@ -1065,8 +1065,7 @@ final class TestRevisionCheck
 			WorkspaceFile workspaceFile;
 			try
 			{
-				workspaceFile = WorkspaceFile.copied(path, Files.readAllBytes(draft.resolve(fixture.toString())),
-					PortablePaths.text(fixture));
+				workspaceFile = WorkspaceFile.copied(path, draft.resolve(fixture.toString()), PortablePaths.text(fixture));
 			}
 			catch (IllegalArgumentException e)
 			{
@@ -1085,11 +1084,7 @@ final class TestRevisionCheck
 			else
 				workspaceFiles = test.putArray(ProposalSchema.RECORDED_WORKSPACE_FILES);
 			ObjectNode node = workspaceFiles.objectNode();
-			node.put("path", workspaceFile.path());
-			node.put("content", workspaceFile.content());
-			node.put("source", workspaceFile.source());
-			if (workspaceFile.binary())
-				node.put(ProposalSchema.BINARY, true);
+			ProposalSchema.write(workspaceFile, node);
 			// The workspace files stay sorted by path, as reading the test's directory lists them
 			int position = 0;
 			while (position < workspaceFiles.size() &&

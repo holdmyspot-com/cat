@@ -453,7 +453,8 @@ final class PeerTrialProtocol
 				throw new IOException("Expected a workspace-relative harness trial path");
 			WorkspaceFile file = json.treeToValue(entries.path(key), WorkspaceFile.class);
 			// Validate the resolved path, which may differ from the file's template.
-			files.put(key, new WorkspaceFile(key, file.content(), file.source(), file.link(), file.binary()));
+			files.put(key, new WorkspaceFile(key, file.content(), file.source(), file.link(), file.binary(),
+				file.executable()));
 		}
 		Optional<String> stubDirectory = Optional.empty();
 		if (node.has("stub_directory"))

@@ -4,6 +4,11 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.PortableFiles;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.Deque;
@@ -13,17 +18,20 @@ import java.util.List;
  * A file or link that a prompt test places in each trial's workspace: a text file that the contract author wrote, or
  * a file or link of a recorded scenario that the test cites, which CAT copies from the scenario's file.
  *
- * @param path    the path relative to the workspace root, with {@code /} separators, which may contain {@code {{name}}}
- *                placeholders
- * @param content the UTF-8 content of a text file, the bytes of a file that is not text in Base64, or the target of a
- *                link relative to the link's directory with {@code /} separators; a text file's content and a link's
- *                target may contain {@code {{name}}} placeholders
- * @param source  the recorded file or link that CAT copied the content from, relative to the project when it lies
- *                inside it, or empty if the contract author wrote the workspace file
- * @param link    {@code true} if the workspace file is a link to another entry of the workspace
- * @param binary  {@code true} if the workspace file is a file that is not UTF-8 text, which trials receive unchanged
+ * @param path       the path relative to the workspace root, with {@code /} separators, which may contain
+ *                   {@code {{name}}} placeholders
+ * @param content    the UTF-8 content of a text file, the bytes of a file that is not text in Base64, or the target
+ *                   of a link relative to the link's directory with {@code /} separators; a text file's content and a
+ *                   link's target may contain {@code {{name}}} placeholders
+ * @param source     the recorded file or link that CAT copied the content from, relative to the project when it lies
+ *                   inside it, or empty if the contract author wrote the workspace file
+ * @param link       {@code true} if the workspace file is a link to another entry of the workspace
+ * @param binary     {@code true} if the workspace file is a file that is not UTF-8 text, which trials receive unchanged
+ * @param executable {@code true} if the workspace file is an executable file, which stays executable in a trial's
+ *                   workspace
  */
-public record WorkspaceFile(String path, String content, String source, boolean link, boolean binary)
+public record WorkspaceFile(String path, String content, String source, boolean link, boolean binary,
+	boolean executable)
 {
 	/**
 	 * Creates a workspace file that the contract author wrote.
@@ -56,7 +64,7 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 */
 	public WorkspaceFile(String path, String content, String source)
 	{
-		this(path, content, source, false, false);
+		this(path, content, source, false);
 	}
 
 	/**
@@ -78,7 +86,7 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 */
 	public WorkspaceFile(String path, String content, String source, boolean link)
 	{
-		this(path, content, source, link, false);
+		this(path, content, source, link, false, false);
 	}
 
 	/**
@@ -97,50 +105,55 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	public static WorkspaceFile binary(String path, byte[] bytes, String source)
 	{
 		requireThat(bytes, "bytes").isNotNull();
-		return new WorkspaceFile(path, Base64.getEncoder().encodeToString(bytes), source, false, true);
+		return new WorkspaceFile(path, Base64.getEncoder().encodeToString(bytes), source, false, true, false);
 	}
 
 	/**
 	 * Returns a workspace file copied from a file: a text file if its content is UTF-8 text, as reading a prompt
 	 * test's {@value PromptTestFiles#WORKSPACE} directory takes it, and otherwise a file that trials receive unchanged.
+	 * It is executable if {@code file} is.
 	 *
 	 * @param path   the path relative to the workspace root, with {@code /} separators
-	 * @param bytes  the file's content
-	 * @param source the file that CAT copied the content from
+	 * @param file   the file, which is not a link
+	 * @param source the file that CAT copied the content from, as the contract names it
 	 * @return the workspace file
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
 	 *                                  has an empty, {@code .} or {@code ..} segment, or lies in the workspace's
 	 *                                  {@code .git} directory
+	 * @throws IOException              if {@code file} cannot be read
 	 */
-	public static WorkspaceFile copied(String path, byte[] bytes, String source)
+	public static WorkspaceFile copied(String path, Path file, String source) throws IOException
 	{
-		requireThat(bytes, "bytes").isNotNull();
+		requireThat(file, "file").isNotNull();
+		byte[] bytes = Files.readAllBytes(file);
+		boolean executable = PortableFiles.isExecutable(file);
 		String text = PromptTestFiles.utf8(bytes);
 		if (text == null)
-			return binary(path, bytes, source);
-		return new WorkspaceFile(path, text, source);
+			return new WorkspaceFile(path, Base64.getEncoder().encodeToString(bytes), source, false, true, executable);
+		return new WorkspaceFile(path, text, source, false, false, executable);
 	}
 
 	/**
 	 * Creates a workspace file or link.
 	 *
-	 * @param path    the path relative to the workspace root, with {@code /} separators, which may contain
-	 *                {@code {{name}}} placeholders
-	 * @param content the UTF-8 content of a text file, the bytes of a file that is not text in Base64, or the target of
-	 *                a link relative to the link's directory with {@code /} separators; a text file's content and a
-	 *                link's target may contain {@code {{name}}} placeholders
-	 * @param source  the recorded file or link that CAT copied the content from, relative to the project when it lies
-	 *                inside it, or empty if the contract author wrote the workspace file
-	 * @param link    {@code true} if the workspace file is a link to another entry of the workspace
-	 * @param binary  {@code true} if the workspace file is a file that is not UTF-8 text
+	 * @param path       the path relative to the workspace root, with {@code /} separators, which may contain
+	 *                   {@code {{name}}} placeholders
+	 * @param content    the UTF-8 content of a text file, the bytes of a file that is not text in Base64, or the target
+	 *                   of a link relative to the link's directory with {@code /} separators; a text file's content and a
+	 *                   link's target may contain {@code {{name}}} placeholders
+	 * @param source     the recorded file or link that CAT copied the content from, relative to the project when it lies
+	 *                   inside it, or empty if the contract author wrote the workspace file
+	 * @param link       {@code true} if the workspace file is a link to another entry of the workspace
+	 * @param binary     {@code true} if the workspace file is a file that is not UTF-8 text
+	 * @param executable {@code true} if the workspace file is an executable file
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
 	 *                                  has an empty, {@code .} or {@code ..} segment, or lies in the workspace's
 	 *                                  {@code .git} directory, or a link's target contains {@code \}, has an empty
 	 *                                  or {@code .} segment, or does not name an entry of the workspace outside its
-	 *                                  {@code .git} directory, or the workspace file is both a link and not text,
-	 *                                  or the content of a file that is not text is not Base64
+	 *                                  {@code .git} directory, or the workspace file is both a link and not text
+	 *                                  or executable, or the content of a file that is not text is not Base64
 	 */
 	public WorkspaceFile
 	{
@@ -167,6 +180,8 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 		}
 		if (link)
 			requireLinkTarget(path, content);
+		if (link && executable)
+			throw new IllegalArgumentException("The workspace link '" + path + "' cannot also be an executable file");
 		if (binary)
 		{
 			if (link)

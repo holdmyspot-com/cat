@@ -1083,6 +1083,36 @@ public final class ProposalSchemaTest
 	}
 
 	/**
+	 * Verifies that the stored contract keeps an executable recorded workspace file, text or not, as executable and reads
+	 * it back.
+	 *
+	 * @throws InvalidProposalException if the proposal is rejected
+	 */
+	@Test
+	public void storesRecordedExecutableFiles() throws InvalidProposalException
+	{
+		// Requirement: R-C21
+		ObjectNode proposal = (ObjectNode) json.readTree(ContractFixtures.resource("valid-proposal.json"));
+		proposal.remove(List.of("salt", "trial_profiles"));
+		for (JsonNode testNode : proposal.get("tests"))
+			((ObjectNode) testNode).remove("committed_test_cases");
+		String directory = ".cat/tests/CLAUDE/formatting/workspace/";
+		WorkspaceFile script = new WorkspaceFile("mvnw", "#!/bin/sh\n", directory + "mvnw", false, false, true);
+		WorkspaceFile program = new WorkspaceFile("tool", "AP8=", directory + "tool", false, true, true);
+		Map<String, List<WorkspaceFile>> recordedByTest = Map.of("formatting", List.of(script, program));
+
+		Contract contract = schema().parse(json.writeValueAsString(proposal), ContractFixtures::profiles,
+			ContractFixtures.SALT, new SplittableRandom(3), Map.of(), recordedByTest);
+
+		JsonNode stored = json.readTree(schema().toJson(contract));
+		requireThat(stored.get("tests").get(0).get("recorded_workspace_files").get(0), "script").isEqualTo(
+			json.createObjectNode().put("path", script.path()).put("content", script.content()).
+				put("source", script.source()).put("executable", true));
+		Contract reread = schema().parse(schema().toJson(contract));
+		requireThat(reread.tests().getFirst().workspaceFiles(), "reread").isEqualTo(List.of(script, program));
+	}
+
+	/**
 	 * Verifies that CAT adds to a prompt test the workspace files of the recorded scenarios that it cites, before the
 	 * workspace files that the contract author wrote, that the stored contract keeps each with the file that CAT copied
 	 * it from, and that the contract author can neither write them nor write another workspace file at one's path.

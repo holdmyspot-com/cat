@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.contract.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
@@ -23,6 +24,7 @@ import org.testng.annotations.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -134,6 +136,33 @@ public final class AssertionExamplesTest
 			requireThat(BuiltInTool.parse("tool-used Read").decide(rendered, Map.of()).passed(), "toolUsed").isTrue();
 			requireThat(rendered.tools().getFirst().input(), "toolInput").isEqualTo("River");
 			requireThat(rendered.received(), "received").containsExactly(List.of("read River"));
+		}
+	}
+
+	/**
+	 * Verifies that a file of an example's final project that is executable in the staged initial project is executable
+	 * there too, because an example's files carry no mode, so a file that the example repeats unchanged is unchanged.
+	 *
+	 * @throws IOException if the example cannot be prepared or read
+	 */
+	@Test
+	public void finalProjectKeepsExecutableFiles() throws IOException
+	{
+		// Requirement: R-L15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path source = cleanup.add(Files.createTempDirectory("assertion-example-source"));
+			Path scratch = cleanup.add(Files.createTempDirectory("assertion-example-record"));
+			TestCase testCase = testCase("River", "same_day");
+			Path initial = stageWorkspace(source, testCase);
+			for (String file : List.of("base.txt", "River.txt"))
+				PortableFiles.setMode(initial.resolve(file), PosixFilePermissions.fromString("rwxr-xr-x"));
+			Path base = Files.writeString(source.resolve("base.txt"), "Base project");
+			Path river = Files.writeString(source.resolve("river.txt"), "Updated {{label}}");
+			TrialRecord rendered = AssertionExamples.render(JsonMapper.builder().build(), 3, testCase,
+				Map.of("project/{{label}}.txt", river, "project/base.txt", base), Set.of("project"), initial, scratch);
+
+			requireThat(rendered.changedPaths(), "changes").isEqualTo(List.of("River.txt"));
 		}
 	}
 

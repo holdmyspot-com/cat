@@ -241,6 +241,24 @@ public final class LintComponentsTest
 	}
 
 	/**
+	 * Verifies that a workspace file that becomes executable, text or not, changes the workspace component, because
+	 * trials receive it as executable.
+	 */
+	@Test
+	public void executableFileChangesWorkspace()
+	{
+		// Requirement: R-I95
+		LintInputs base = baseline();
+		for (boolean binary : List.of(false, true))
+		{
+			WorkspaceFile file = new WorkspaceFile("mvnw", "AP8=", "mvnw", false, binary, false);
+			WorkspaceFile executable = new WorkspaceFile("mvnw", "AP8=", "mvnw", false, binary, true);
+			requireThat(changed(withWorkspaceFile(base, file), withWorkspaceFile(base, executable)), "changed").
+				withContext(binary, "binary").isEqualTo(List.of("workspace"));
+		}
+	}
+
+	/**
 	 * Returns inputs with one more workspace file.
 	 *
 	 * @param inputs the inputs

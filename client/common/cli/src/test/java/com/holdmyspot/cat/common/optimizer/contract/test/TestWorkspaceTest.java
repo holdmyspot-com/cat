@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.contract.test;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
@@ -196,6 +197,17 @@ public final class TestWorkspaceTest
 				requireThat(e.getMessage(), "message").contains(target);
 			}
 		}
+	}
+
+	/**
+	 * Verifies that a link fixture cannot be executable, because only the file that it leads to has a mode.
+	 */
+	@Test
+	public void refusesExecutableLink()
+	{
+		IllegalArgumentException refused = expectThrows(IllegalArgumentException.class,
+			() -> new WorkspaceFile("latest", "run.sh", "", true, false, true));
+		requireThat(refused.getMessage(), "message").contains("latest").contains("executable");
 	}
 
 	/**

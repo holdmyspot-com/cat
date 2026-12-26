@@ -63,6 +63,11 @@ public final class DeliveryPlan
 	 * The mode of a file that the plan writes beside the candidate where none exists.
 	 */
 	private static final Set<PosixFilePermission> NEW_FILE_PERMISSIONS = PosixFilePermissions.fromString("rw-r--r--");
+	/**
+	 * The mode of an executable test file that the plan writes where no file exists.
+	 */
+	private static final Set<PosixFilePermission> NEW_PROGRAM_PERMISSIONS =
+		PosixFilePermissions.fromString("rwxr-xr-x");
 	private final List<DeliveryConflict> conflicts;
 	private final List<DeliveryChange> changes;
 	private final List<Path> baseOnlyChanges;
@@ -238,7 +243,12 @@ public final class DeliveryPlan
 				changes.add(new ReplaceLinkWithDirectory(changes.size(), link, before));
 			}
 			for (Entry<Path, FileContent> entry : testFiles.entrySet())
-				changes.add(testFileOf(changes.size(), entry.getKey(), entry.getValue(), fork));
+			{
+				Set<PosixFilePermission> permissions = NEW_FILE_PERMISSIONS;
+				if (tests.executableFiles().contains(entry.getKey()))
+					permissions = NEW_PROGRAM_PERMISSIONS;
+				changes.add(testFileOf(changes.size(), entry.getKey(), entry.getValue(), permissions, fork));
+			}
 			for (Entry<Path, Path> entry : testLinks.entrySet())
 				changes.add(new WriteLink(changes.size(), entry.getKey(), fork.entry(entry.getKey()), entry.getValue()));
 			for (Entry<Path, FileContent> entry : additions.entrySet())
@@ -321,17 +331,19 @@ public final class DeliveryPlan
 	 * @param sequence the change's position in the plan
 	 * @param target the file's path
 	 * @param content the file's content
+	 * @param permissions the file's mode unless the fork records a regular file at its path
 	 * @param fork the files recorded at the fork
 	 * @return the change
 	 */
-	private static DeliveryChange testFileOf(int sequence, Path target, FileContent content, FileInventory fork)
+	private static DeliveryChange testFileOf(int sequence, Path target, FileContent content,
+		Set<PosixFilePermission> permissions, FileInventory fork)
 	{
 		// A conflict-free plan holds nothing but the recorded regular file, or nothing, at the target
 		return switch (fork.entry(target).orElse(null))
 		{
 			case RegularFile before -> new Edit(sequence, target, before, content, before.permissions());
-			case SymbolicLink before -> new Edit(sequence, target, before, content, NEW_FILE_PERMISSIONS);
-			case null, default -> new Create(sequence, target, content, NEW_FILE_PERMISSIONS);
+			case SymbolicLink before -> new Edit(sequence, target, before, content, permissions);
+			case null, default -> new Create(sequence, target, content, permissions);
 		};
 	}
 

@@ -19,9 +19,10 @@ import java.util.Set;
  * @param expandedLinks      the symbolic links, relative to the base worktree, that the delivery replaces with a
  *                           directory that holds the files below them
  * @param deletedFiles       the paths relative to the base worktree of forked regular example files to delete
+ * @param executableFiles    the files among {@code files} that are executable if the delivery creates them
  */
 public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set<Path> createdDirectories,
-	Set<Path> expandedLinks, Set<Path> deletedFiles)
+	Set<Path> expandedLinks, Set<Path> deletedFiles, Set<Path> executableFiles)
 {
 	/**
 	 * No test files.
@@ -39,11 +40,13 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 	 * @param expandedLinks      the symbolic links, relative to the base worktree, that the delivery replaces with a
 	 *                           directory that holds the files below them
 	 * @param deletedFiles       the paths relative to the base worktree of forked regular example files to delete
+	 * @param executableFiles    the files among {@code files} that are executable if the delivery creates them
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a path or link target is absolute, a link lies at the path of a file, a
 	 *                                  created directory holds none of the files and links, or an expanded link lies
 	 *                                  at the path of a file or link or holds none of the files, or a deletion path
-	 *                                  is empty, unnormalized or outside the worktree
+	 *                                  is empty, unnormalized or outside the worktree, or an executable file is not
+	 *                                  one of the files
 	 */
 	public TestFiles
 	{
@@ -52,6 +55,9 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 		createdDirectories = Set.copyOf(createdDirectories);
 		expandedLinks = Set.copyOf(expandedLinks);
 		deletedFiles = Set.copyOf(deletedFiles);
+		executableFiles = Set.copyOf(executableFiles);
+		for (Path path : executableFiles)
+			requireThat(files.containsKey(path), "files.containsKey(path)").withContext(path, "path").isTrue();
 		for (Path path : deletedFiles)
 		{
 			FileInventory.requireInventoryPath(path, "deletedFiles");
@@ -104,7 +110,7 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 	public TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set<Path> createdDirectories,
 		Set<Path> expandedLinks)
 	{
-		this(files, links, createdDirectories, expandedLinks, Set.of());
+		this(files, links, createdDirectories, expandedLinks, Set.of(), Set.of());
 	}
 
 	/**

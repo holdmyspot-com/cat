@@ -611,7 +611,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 
 	/**
 	 * Returns one of this prompt test's workspace files as a contract holds it: a link with its target, a text file
-	 * with its content, or a file that is not text with its bytes.
+	 * with its content, or a file that is not text with its bytes, each file with whether it is executable.
 	 *
 	 * @param workspaceFile one of this prompt test's workspace files
 	 * @param source        the file that the workspace file is copied from, as the contract names it
@@ -627,9 +627,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		Path file = source(workspaceFile);
 		if (workspaceFile.link().isPresent())
 			return new WorkspaceFile(workspaceFile.path(), workspaceFile.link().get(), source, true);
-		if (workspaceFile.text())
-			return new WorkspaceFile(workspaceFile.path(), Files.readString(file, StandardCharsets.UTF_8), source);
-		return WorkspaceFile.binary(workspaceFile.path(), Files.readAllBytes(file), source);
+		return WorkspaceFile.copied(workspaceFile.path(), file, source);
 	}
 
 	/**

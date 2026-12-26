@@ -11,13 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermission;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * The test workspace of one trial: the files that the trial's workspace receives on top of its staged source, each
@@ -136,27 +133,10 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 				Files.write(target, file.bytes(), StandardOpenOption.CREATE_NEW);
 			else
 				TestWorkspaces.writeText(file.content(), target, values, expectedOutcome);
-			if (stubDirectory.isPresent() && !file.link() && entry.getKey().startsWith(stubDirectory.get() + "/"))
-				makeRunnable(target);
+			boolean stub = stubDirectory.isPresent() && !file.link() &&
+				entry.getKey().startsWith(stubDirectory.get() + "/");
+			if (stub || file.executable())
+				PortableFiles.makeExecutable(target);
 		}
-	}
-
-	/**
-	 * Lets the owner, group and others who may read a stub program run it. A file system without POSIX permissions
-	 * decides by the file's name, so nothing changes there.
-	 *
-	 * @param program the stub program
-	 * @throws IOException if the file's mode cannot be read or set
-	 */
-	private static void makeRunnable(Path program) throws IOException
-	{
-		Set<PosixFilePermission> mode = EnumSet.noneOf(PosixFilePermission.class);
-		mode.addAll(PortableFiles.mode(program));
-		mode.add(PosixFilePermission.OWNER_EXECUTE);
-		if (mode.contains(PosixFilePermission.GROUP_READ))
-			mode.add(PosixFilePermission.GROUP_EXECUTE);
-		if (mode.contains(PosixFilePermission.OTHERS_READ))
-			mode.add(PosixFilePermission.OTHERS_EXECUTE);
-		PortableFiles.setMode(program, mode);
 	}
 }

@@ -102,6 +102,38 @@ public final class PortableFiles
 	}
 
 	/**
+	 * Indicates whether a file's file system records that its owner may run it, without following symbolic links.
+	 *
+	 * @param file a file
+	 * @return {@code true} if the owner may run it; never on a file system without POSIX permissions, which decides by
+	 *   the file's name
+	 * @throws IOException if the file's mode cannot be read
+	 */
+	public static boolean isExecutable(Path file) throws IOException
+	{
+		return hasModes(file) && mode(file).contains(PosixFilePermission.OWNER_EXECUTE);
+	}
+
+	/**
+	 * Lets the owner, and the group and others who may read a file, run it. A file system without POSIX permissions
+	 * decides by the file's name, so nothing changes there.
+	 *
+	 * @param file a file
+	 * @throws IOException if the file's mode cannot be read or set
+	 */
+	public static void makeExecutable(Path file) throws IOException
+	{
+		Set<PosixFilePermission> mode = EnumSet.noneOf(PosixFilePermission.class);
+		mode.addAll(mode(file));
+		mode.add(PosixFilePermission.OWNER_EXECUTE);
+		if (mode.contains(PosixFilePermission.GROUP_READ))
+			mode.add(PosixFilePermission.GROUP_EXECUTE);
+		if (mode.contains(PosixFilePermission.OTHERS_READ))
+			mode.add(PosixFilePermission.OTHERS_EXECUTE);
+		setMode(file, mode);
+	}
+
+	/**
 	 * Makes a file or directory read-only, without following symbolic links: no one may write a read-only file, and no
 	 * one may add, remove or rename an entry of a read-only directory. Where the file system has no POSIX permissions,
 	 * as on Windows, this sets a file's read-only attribute and does nothing to a directory.

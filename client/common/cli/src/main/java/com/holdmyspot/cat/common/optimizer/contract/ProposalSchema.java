@@ -143,7 +143,12 @@ public final class ProposalSchema
 	 * holds its bytes in Base64. A text file or link lacks it, so a contract stored before files that are not text
 	 * reached trials reads as it did.
 	 */
-	public static final String BINARY = "binary";
+	private static final String BINARY = "binary";
+	/**
+	 * The property of a recorded workspace file that is {@code true} when the file is executable. Any other file, and a
+	 * link, lacks it, so a contract stored before trials received executable files reads as it did.
+	 */
+	private static final String EXECUTABLE = "executable";
 	/**
 	 * The property that holds the contract's salt, which CAT draws rather than the contract author.
 	 */
@@ -1179,14 +1184,7 @@ public final class ProposalSchema
 					recorded = node.putArray(RECORDED_WORKSPACE_FILES);
 				workspaceFileNode = recorded.addObject();
 			}
-			workspaceFileNode.put("path", workspaceFile.path());
-			workspaceFileNode.put("content", workspaceFile.content());
-			if (!workspaceFile.source().isEmpty())
-				workspaceFileNode.put("source", workspaceFile.source());
-			if (workspaceFile.link())
-				workspaceFileNode.put("link", true);
-			if (workspaceFile.binary())
-				workspaceFileNode.put(BINARY, true);
+			write(workspaceFile, workspaceFileNode);
 		}
 		ArrayNode variables = node.putArray("variables");
 		for (VariableDeclaration variable : test.variables())
@@ -1220,6 +1218,46 @@ public final class ProposalSchema
 				assertionNode.put(DECISION_RULE, assertion.decisionRule());
 			assertionNode.put("requirement_id", mapped.requirementId());
 		}
+	}
+
+	/**
+	 * Writes a workspace file as a stored contract holds it. A property that a file does not have is left out, so a
+	 * file without it keeps the identity that it had before the property existed.
+	 *
+	 * @param workspaceFile the workspace file
+	 * @param node          the object that receives its properties
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static void write(WorkspaceFile workspaceFile, ObjectNode node)
+	{
+		requireThat(workspaceFile, "workspaceFile").isNotNull();
+		requireThat(node, "node").isNotNull();
+		node.put("path", workspaceFile.path());
+		node.put("content", workspaceFile.content());
+		if (!workspaceFile.source().isEmpty())
+			node.put("source", workspaceFile.source());
+		if (workspaceFile.link())
+			node.put("link", true);
+		if (workspaceFile.binary())
+			node.put(BINARY, true);
+		if (workspaceFile.executable())
+			node.put(EXECUTABLE, true);
+	}
+
+	/**
+	 * Reads a recorded workspace file that {@link #write(WorkspaceFile, ObjectNode)} wrote.
+	 *
+	 * @param node the recorded workspace file, which satisfies the schema
+	 * @return the workspace file
+	 * @throws NullPointerException     if {@code node} is null
+	 * @throws IllegalArgumentException if {@link WorkspaceFile} rejects a value
+	 */
+	public static WorkspaceFile recordedWorkspaceFile(JsonNode node)
+	{
+		requireThat(node, "node").isNotNull();
+		return new WorkspaceFile(node.get("path").asString(), node.get("content").asString(),
+			node.get("source").asString(), node.path("link").asBoolean(false), node.path(BINARY).asBoolean(false),
+			node.path(EXECUTABLE).asBoolean(false));
 	}
 
 	/**
@@ -1688,9 +1726,7 @@ public final class ProposalSchema
 			if (recordedNode == null)
 				return new ArrayList<>(recorded.getOrDefault(node.get("id").asString(), List.of()));
 			return list(recordedNode, location + "." + RECORDED_WORKSPACE_FILES, (workspaceFileNode, at) ->
-				attempt(at, () -> new WorkspaceFile(text(workspaceFileNode, "path"), text(workspaceFileNode, "content"),
-					text(workspaceFileNode, "source"), workspaceFileNode.path("link").asBoolean(false),
-					workspaceFileNode.path(BINARY).asBoolean(false))));
+				attempt(at, () -> recordedWorkspaceFile(workspaceFileNode)));
 		}
 
 		/**

@@ -2,6 +2,8 @@ package com.holdmyspot.cat.common.optimizer.contract;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortableFiles;
+
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +33,7 @@ public final class TestWorkspaces
 	/**
 	 * Copies every workspace file to its path in a workspace, creating a workspace link as a link. Placeholders are
 	 * replaced in file names, in link targets and in the content of files that are valid UTF-8; other files are copied
-	 * unchanged. Nothing is written unless every workspace file can be.
+	 * unchanged. A copy of an executable file is executable. Nothing is written unless every workspace file can be.
 	 *
 	 * @param files     the prompt test's files
 	 * @param testCase  a valid test case of the prompt test
@@ -62,7 +64,11 @@ public final class TestWorkspaces
 				if (workspaceFile.link().isPresent())
 					writeLink(workspaceFile.link().get(), target, testCase.values(), testCase.expectedOutcome());
 				else if (workspaceFile.text())
+				{
 					writeText(Files.readString(source), target, testCase.values(), testCase.expectedOutcome());
+					if (PortableFiles.isExecutable(source))
+						PortableFiles.makeExecutable(target);
+				}
 				else
 					Files.copy(source, target);
 				created.add(target);

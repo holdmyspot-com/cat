@@ -4,13 +4,16 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspaces;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceCollisionException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
 import com.holdmyspot.cat.common.runner.ResultsCopy;
 import com.holdmyspot.cat.common.test.RootedPaths;
@@ -19,13 +22,17 @@ import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -196,6 +203,67 @@ public final class TestWorkspacesTest
 					""");
 				requireThat(Files.readAllBytes(workspace.resolve("logo.png")), "logo").isEqualTo(binary());
 			}
+		}
+	}
+
+	/**
+	 * Verifies that an executable workspace file, text or not, is executable in the workspace, whether it is copied from
+	 * the prompt test's directory or written from a contract that holds it, and that no other file is. The file names
+	 * have an extension that Windows runs, because it decides by the name.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test
+	public void keepsExecutableFiles() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-C21
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = promptTest(cleanup);
+			Path script = Files.writeString(directory.resolve("workspace/run.cmd"), "echo {{notes}}\n");
+			Path program = Files.write(directory.resolve("workspace/tool.cmd"), binary());
+			for (Path file : List.of(script, program))
+				PortableFiles.setMode(file, PosixFilePermissions.fromString("rwxr-xr-x"));
+			PromptTestFiles files = read(directory);
+			TestCase testCase = testCase("release-notes.md");
+			Path copied = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "copied"));
+			TestWorkspaces.copy(files, testCase, copied);
+
+			Map<String, WorkspaceFile> contractFiles = new LinkedHashMap<>();
+			for (Map.Entry<PromptTestFiles.WorkspaceEntry, String> target : files.targets(testCase).entrySet())
+				contractFiles.put(target.getValue(), files.contractFile(target.getKey(), "recorded"));
+			Path written = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "written"));
+			new TestWorkspace(contractFiles, testCase.values(), testCase.expectedOutcome(), Optional.empty()).
+				write(written);
+
+			for (Path workspace : List.of(copied, written))
+			{
+				requireThat(files(workspace).stream().filter(file -> isExecutable(workspace.resolve(file))).
+					collect(Collectors.toSet()), "executable").isEqualTo(Set.of("run.cmd", "tool.cmd"));
+				requireThat(Files.readString(workspace.resolve("run.cmd")), "script").isEqualTo("echo release-notes.md\n");
+				requireThat(Files.readAllBytes(workspace.resolve("tool.cmd")), "program").isEqualTo(binary());
+			}
+		}
+	}
+
+	/**
+	 * Indicates whether a file's owner may run it.
+	 *
+	 * @param file the file
+	 * @return {@code true} if the owner may run it
+	 * @throws UncheckedIOException if the file's mode cannot be read
+	 */
+	private static boolean isExecutable(Path file)
+	{
+		try
+		{
+			return PortableFiles.mode(file).contains(PosixFilePermission.OWNER_EXECUTE);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
 		}
 	}
 

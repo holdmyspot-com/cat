@@ -1152,6 +1152,7 @@ public final class DeliveryTest
 	 * A prompt test that the contract author wrote as files in its draft directory is delivered as the draft holds it:
 	 * at its directory there, keeping its declared assertions and example files and omitting the retired assertion.
 	 * Each workspace fixture stays at its file in the draft, even a new one a link reaches in a shared directory.
+	 * An executable fixture that delivery creates is executable.
 	 * Delivery edits a recorded test's directory, creates any other directory and deletes omitted regular example files
 	 * from the fork. It preserves a base-only example, a link, and a file outside the example tree.
 	 *
@@ -1189,6 +1190,8 @@ public final class DeliveryTest
 				PortablePaths.text(TESTS.resolve("shared/docs/{{file}}")));
 			WorkspaceFile own = new WorkspaceFile("AGENTS.md", "Reply in one sentence.\n",
 				PortablePaths.text(TESTS.resolve("release_dates/workspace/AGENTS.md")));
+			WorkspaceFile script = new WorkspaceFile("run-tests.sh", "#!/bin/sh\n",
+				PortablePaths.text(TESTS.resolve("release_dates/workspace/run-tests.sh")), false, false, true);
 			Contract fixtureContract = ContractFixtures.contract();
 			PromptTest first = fixtureContract.tests().getFirst();
 			PromptTest second = fixtureContract.tests().get(1);
@@ -1196,7 +1199,7 @@ public final class DeliveryTest
 			promptTests.set(0, withDraft(first, List.of(PortablePaths.text(EDITED_SCENARIO)), List.of(shared),
 				new PromptTest.Draft(EDITED_SCENARIO.getParent(), recordedDraft, Map.of(),
 					Map.of(repliesPath, content(revisedReplies)), Set.of())));
-			promptTests.set(1, withDraft(second, List.of(), List.of(own),
+			promptTests.set(1, withDraft(second, List.of(), List.of(own, script),
 				new PromptTest.Draft(TESTS.resolve("release_dates"), createdScenario, Map.of(),
 					Map.of(evidencePath, new FileContent(evidence)), Set.of())));
 			Contract contract = new Contract(fixtureContract.requirements(), promptTests, fixtureContract.profiles(),
@@ -1242,6 +1245,11 @@ public final class DeliveryTest
 			requireThat(Files.notExists(fixture.resolve(EDITED_SCENARIO.resolveSibling(PromptTestFiles.WORKSPACE))),
 				"noOwnCopy").isTrue();
 			requireThat(read(fixture.resolve(Path.of(own.source()))), "own").isEqualTo(own.content());
+			requireThat(PortableFiles.isExecutable(fixture.resolve(Path.of(own.source()))), "ownExecutable").isFalse();
+			Path deliveredScript = fixture.resolve(Path.of(script.source()));
+			requireThat(read(deliveredScript), "script").isEqualTo(script.content());
+			requireThat(PortableFiles.isExecutable(deliveredScript), "scriptExecutable").
+				isEqualTo(PortableFiles.hasModes(deliveredScript));
 			try (Reader in = Files.newBufferedReader(fixture.resolve(EDITED_SCENARIO.resolveSibling(ValuesFile.NAME)),
 				UTF_8))
 			{

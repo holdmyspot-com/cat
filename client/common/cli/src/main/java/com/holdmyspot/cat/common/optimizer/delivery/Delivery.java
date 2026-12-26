@@ -388,6 +388,9 @@ public final class Delivery
 	 * test that edits a recorded scenario keeps that scenario's title and design goals; a recorded scenario that does not
 	 * follow the scenario format is replaced as a created one would be. A workspace file whose recorded file holds the
 	 * same bytes is not written, and recorded files that the test no longer names are kept.
+	 * <p>
+	 * A workspace file that delivery creates is executable if trials received it as executable. A recorded file keeps its
+	 * mode.
 	 *
 	 * @param selected the delivered overlay, whose recorded files the edited scenarios start from
 	 * @param tests the prompt tests
@@ -401,6 +404,7 @@ public final class Delivery
 		Set<Path> createdDirectories = new LinkedHashSet<>();
 		Set<Path> expandedLinks = new HashSet<>();
 		Set<Path> deletedFiles = new HashSet<>();
+		Set<Path> executableFiles = new HashSet<>();
 		for (DeliveredTest test : tests)
 		{
 			Path directory = test.location().directory();
@@ -470,6 +474,8 @@ public final class Delivery
 						links.put(file, Path.of(workspaceFile.content()));
 					else
 						files.put(file, new FileContent(workspaceFile.bytes()));
+					if (workspaceFile.executable())
+						executableFiles.add(file);
 				}
 				for (Entry<String, String> link : draft.copiedLinks().entrySet())
 				{
@@ -521,11 +527,13 @@ public final class Delivery
 						continue;
 				}
 				files.put(file, new FileContent(content));
+				if (workspaceFile.executable())
+					executableFiles.add(file);
 			}
 			String scenario = test.scenarioFile(recorded);
 			files.put(scenarioPath, new FileContent(scenario.getBytes(UTF_8)));
 		}
-		return new TestFiles(files, links, createdDirectories, expandedLinks, deletedFiles);
+		return new TestFiles(files, links, createdDirectories, expandedLinks, deletedFiles, executableFiles);
 	}
 
 	/**

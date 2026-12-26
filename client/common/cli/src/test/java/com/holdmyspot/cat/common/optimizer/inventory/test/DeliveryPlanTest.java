@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryConflict.Kind;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryConflict;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryPlan;
+import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.TestFiles;
@@ -201,6 +202,35 @@ public final class DeliveryPlanTest
 			new Create(2, Path.of(".cat/tests/main/created/values.json"), content("V"), READ_WRITE),
 			new Edit(3, Path.of(".cat/tests/main/kept/scenario.md"), file("s", EXECUTABLE), content("S"), EXECUTABLE),
 			new Create(4, Path.of("record.json"), content("r"), READ_WRITE)));
+	}
+
+	/**
+	 * Verifies that an executable test file is created as executable, also where it replaces a link, and that a file that
+	 * the fork records keeps its mode.
+	 */
+	@Test
+	public void createsExecutableTestFiles()
+	{
+		// Requirement: R-W11
+		FileInventory fork = inventory(Map.of(
+			"t/w/linked", link("../../s/linked"),
+			"t/w/recorded", file("r")));
+		Map<Path, FileContent> files = Map.of(
+			Path.of("t/w/created"), content("C"),
+			Path.of("t/w/linked"), content("L"),
+			Path.of("t/w/notes.md"), content("N"),
+			Path.of("t/w/recorded"), content("R"));
+		TestFiles tests = new TestFiles(files, Map.of(), Set.of(), Set.of(), Set.of(),
+			Set.of(Path.of("t/w/created"), Path.of("t/w/linked"), Path.of("t/w/recorded")));
+
+		DeliveryPlan plan = DeliveryPlan.of(Overlay.of(fork), fork, tests, Map.of());
+
+		requireThat(plan.conflicts(), "conflicts").isEmpty();
+		requireThat(plan.changes(), "changes").isEqualTo(List.of(
+			new Create(0, Path.of("t/w/created"), content("C"), EXECUTABLE),
+			new Edit(1, Path.of("t/w/linked"), link("../../s/linked"), content("L"), EXECUTABLE),
+			new Create(2, Path.of("t/w/notes.md"), content("N"), READ_WRITE),
+			new Edit(3, Path.of("t/w/recorded"), file("r"), content("R"), READ_WRITE)));
 	}
 
 	/**

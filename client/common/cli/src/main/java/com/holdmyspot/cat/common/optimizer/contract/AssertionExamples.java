@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.contract;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 
@@ -91,12 +92,12 @@ public final class AssertionExamples
 		}
 		Path initial = defaultInitialProject;
 		if (exampleDirectories.contains("initial"))
-			initial = snapshot("initial", scratch, exampleFiles, exampleDirectories, testCase, textByName);
+			initial = snapshot("initial", null, scratch, exampleFiles, exampleDirectories, testCase, textByName);
 		else if (initial == null || !Files.isDirectory(initial, LinkOption.NOFOLLOW_LINKS))
 			throw new IOException("Missing staged initial project for assertion example: " + initial);
 		Path project = initial;
 		if (exampleDirectories.contains("project"))
-			project = snapshot("project", scratch, exampleFiles, exampleDirectories, testCase, textByName);
+			project = snapshot("project", initial, scratch, exampleFiles, exampleDirectories, testCase, textByName);
 		return new RecordedTrial(replies, activity, initial, project);
 	}
 
@@ -239,9 +240,12 @@ public final class AssertionExamples
 	}
 
 	/**
-	 * Writes an explicit project snapshot, creating its directories and substituting its file names and text.
+	 * Writes an explicit project snapshot, creating its directories and substituting its file names and text. An
+	 * example's files carry no mode, so a file is executable if the project before the first turn holds an executable
+	 * file at its path.
 	 *
 	 * @param name               the example's initial or final project directory name
+	 * @param before             the project before the first turn, or null if the snapshot is that project
 	 * @param scratch            the example's private scratch directory
 	 * @param exampleFiles       the example's regular files, keyed by example-relative path
 	 * @param exampleDirectories the example's directories, as example-relative paths
@@ -250,7 +254,7 @@ public final class AssertionExamples
 	 * @return the resulting project root
 	 * @throws IOException if a file cannot be rendered
 	 */
-	private static Path snapshot(String name, Path scratch, Map<String, Path> exampleFiles,
+	private static Path snapshot(String name, Path before, Path scratch, Map<String, Path> exampleFiles,
 		Set<String> exampleDirectories, TestCase testCase, Map<String, String> textByName) throws IOException
 	{
 		Path root = Files.createDirectory(scratch.resolve(name));
@@ -276,6 +280,11 @@ public final class AssertionExamples
 				else
 					TestWorkspaces.writeText(text, target, testCase.values(), testCase.expectedOutcome());
 			}
+			if (before == null)
+				continue;
+			Path earlier = before.resolve(root.relativize(target).toString());
+			if (Files.isRegularFile(earlier, LinkOption.NOFOLLOW_LINKS) && PortableFiles.isExecutable(earlier))
+				PortableFiles.makeExecutable(target);
 		}
 		return root;
 	}

@@ -1782,12 +1782,7 @@ public final class ProposalCheck
 			if (recordedWorkspaceFiles != null)
 			{
 				for (JsonNode workspaceFile : recordedWorkspaceFiles)
-				{
-					testWorkspaceFiles.add(new WorkspaceFile(workspaceFile.get("path").asString(),
-						workspaceFile.get("content").asString(), workspaceFile.get("source").asString(),
-						workspaceFile.path("link").asBoolean(false),
-						workspaceFile.path(ProposalSchema.BINARY).asBoolean(false)));
-				}
+					testWorkspaceFiles.add(ProposalSchema.recordedWorkspaceFile(workspaceFile));
 			}
 			if (!testWorkspaceFiles.isEmpty())
 				workspaceFiles.put(id, testWorkspaceFiles);

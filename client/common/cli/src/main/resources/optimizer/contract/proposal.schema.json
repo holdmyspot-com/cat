@@ -179,7 +179,8 @@
 								"content": {"description": "The file's UTF-8 content, the bytes of a file that is not text in Base64, or the link's target relative to the link's directory.", "type": "string"},
 								"source": {"description": "The recorded file or link that CAT copied the content from, relative to the project when it lies inside it.", "type": "string", "pattern": "\\S"},
 								"link": {"description": "true if the entry is a link to another entry of the workspace; absent for a file.", "type": "boolean"},
-								"binary": {"description": "true if the entry is a file that is not UTF-8 text, which trials receive unchanged; absent for a text file or a link.", "type": "boolean"}
+								"binary": {"description": "true if the entry is a file that is not UTF-8 text, which trials receive unchanged; absent for a text file or a link.", "type": "boolean"},
+								"executable": {"description": "true if the entry is a file that trials can run; absent for any other file or a link.", "type": "boolean"}
 							}
 						}
 					},
