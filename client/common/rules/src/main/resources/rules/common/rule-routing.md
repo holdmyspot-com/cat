@@ -235,10 +235,10 @@ workflow that delivers data to another step, program, or model, or before defini
 a model reads or of a structured output that a model writes, lazy load `../include/common/agent-handoffs.md`.
 <!-- eager: conversation-state -->
 
-When you are to accept, integrate or continue from work that an agent other than you did, such as a subagent or an agent
-that the user started, whether you learn of it from a request, a message, its report, its patch, its commits or its
-branch, lazy load `../include/common/delegation/acceptance.md` before you open that report or run any command on that
-work. A review or research task on that work is not taking it in.
+When a request or a message tells you that an agent other than you, such as a subagent or an agent that the user
+started, has finished work, or gives you its report, patch, commits or branch, and you are to accept, integrate or
+continue from that work, lazy load `../include/common/delegation/acceptance.md` before you open that report or run any
+command on that work. A task that only reviews or researches that work does not meet this condition.
 <!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
