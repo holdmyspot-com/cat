@@ -59,12 +59,16 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -112,6 +116,17 @@ public final class CodexRunner
 	 */
 	private static final String LOGIN_RULES = "cat-nested-login.rules";
 	private static final int MAXIMUM_COMMAND_OUTPUT_BYTES = 1_048_576;
+	/**
+	 * The longest name, without its suffix, of the files that keep a Codex command's output. A file system limits one
+	 * name to 255 bytes, and the nested session first writes each file under a temporary name that adds about 30 to
+	 * this one. A longer name is shortened.
+	 */
+	private static final int MAXIMUM_OUTPUT_NAME_LENGTH = 100;
+	/**
+	 * The hexadecimal digits of the digest of a command's arguments that a shortened name of an output file holds, which
+	 * keeps the few commands of one session apart.
+	 */
+	private static final int OUTPUT_NAME_DIGEST_LENGTH = 16;
 	/**
 	 * The most bytes of a nested session's configuration that a move from the earlier layout rewrites.
 	 */
@@ -2787,11 +2802,43 @@ public final class CodexRunner
 	{
 		List<String> command = new ArrayList<>(List.of(executable));
 		command.addAll(arguments);
-		String name = ("codex-" + String.join("-", arguments)).replaceAll("[^a-z0-9]+", "-").
-			replaceAll("^-|-$", "");
+		String name = outputName(arguments);
 		HarnessCommand.execute(command, worktree, environment, executables, manager, nestedSession, name);
 		return BoundedInput.readUtf8(nestedSession.directory().resolve("artifacts").resolve(name + ".stdout"),
 			MAXIMUM_COMMAND_OUTPUT_BYTES, "Codex output");
+	}
+
+	/**
+	 * Returns the name of the files that keep a Codex command's output: {@code codex} and the arguments, as lower-case
+	 * words joined by hyphens. A name that would be longer than {@value #MAXIMUM_OUTPUT_NAME_LENGTH} characters holds
+	 * a digest of the arguments and the end of those words instead, so that commands with different arguments keep
+	 * different files.
+	 *
+	 * @param arguments the command's arguments
+	 * @return the name, without a suffix
+	 */
+	private static String outputName(List<String> arguments)
+	{
+		String words = String.join("-", arguments).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+		String name = "codex-" + words;
+		if (name.length() <= MAXIMUM_OUTPUT_NAME_LENGTH)
+			return name;
+
+		byte[] joinedArguments = String.join("\0", arguments).getBytes(StandardCharsets.UTF_8);
+		String digest;
+		try
+		{
+			digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(joinedArguments)).
+				substring(0, OUTPUT_NAME_DIGEST_LENGTH);
+		}
+		catch (NoSuchAlgorithmException e)
+		{
+			throw new AssertionError("Every Java platform provides SHA-256", e);
+		}
+		String prefix = "codex-" + digest + "-";
+		// The end of a command line names its subcommand, after the settings that lead it
+		String end = words.substring(words.length() - (MAXIMUM_OUTPUT_NAME_LENGTH - prefix.length()));
+		return prefix + end.replaceFirst("^-", "");
 	}
 
 	/**

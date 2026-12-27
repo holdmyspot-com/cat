@@ -461,6 +461,42 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a sandboxed launch keeps the output of each Codex command that it runs in a file of its own although
+	 * the command's arguments, which hold the session's settings and their paths, are longer than a file's name may be.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void keepsOutputOfLongCommands() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			// A harness home's session takes its settings on the command line
+			launch.sandboxedInHarnessHome = true;
+			// The runner then also asks for Codex's version, and refuses the launch
+			launch.networkProxyRow = "network_proxy removed false";
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			String codex = launch.fakeCodex(true);
+
+			// A session that started is closed before the assertion fails
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(codex).close());
+
+			requireThat(refusal.getMessage(), "message").contains("Codex 0.1.0 no longer limits");
+			List<String> outputs = new ArrayList<>();
+			try (Stream<Path> files = Files.list(launch.results.resolve("codex").resolve(launch.slot).
+				resolve("artifacts")))
+			{
+				for (Path file : files.filter(file -> file.toString().endsWith(".stdout")).toList())
+					outputs.add(Files.readString(file));
+			}
+			requireThat(outputs, "outputs").containsExactly(List.of("codex-cli 0.1.0\n",
+				"network_proxy removed false\n"));
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
 	 * writes, and a marker for every directory and link.
 	 *
@@ -532,6 +568,10 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private List<ParentWrites> parentWrites = List.of();
 		/**
+		 * The row that the stand-in for the {@code codex} program lists for the feature that limits a session's network.
+		 */
+		private String networkProxyRow = "network_proxy stable true";
+		/**
 		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
 		 */
 		private String slot;
@@ -577,8 +617,8 @@ public final class CodexHarnessHomeLaunchTest
 
 		/**
 		 * Writes a stand-in for the {@code codex} program that records each of its runs, lists the feature that limits a
-		 * session's network, and otherwise records its arguments and its Codex home, answers the app-server handshake and
-		 * writes a rollout there as Codex does, and runs until its input closes.
+		 * session's network, prints a version, and otherwise records its arguments and its Codex home, answers the
+		 * app-server handshake and writes a rollout there as Codex does, and runs until its input closes.
 		 *
 		 * @param answers {@code true} if the stand-in answers the handshake, {@code false} if it ends at once
 		 * @return the program's path
@@ -588,7 +628,8 @@ public final class CodexHarnessHomeLaunchTest
 		{
 			StringBuilder script = new StringBuilder(512).append("#!/bin/sh\n").
 				append("echo \"$*\" >> '").append(runLog).append("'\n").
-				append("case \"$*\" in *'features list'*) echo 'network_proxy stable true'; exit;; esac\n").
+				append("case \"$*\" in *'features list'*) echo '").append(networkProxyRow).append("'; exit;; esac\n").
+				append("case \"$*\" in *'--version') echo 'codex-cli 0.1.0'; exit;; esac\n").
 				append("echo \"$CODEX_HOME\" > '").append(homeLog).append("'\n").
 				append("echo \"$PATH\" > '").append(pathLog).append("'\n").
 				append("echo \"$@\" > '").append(arguments).append("'\n");
