@@ -11279,6 +11279,8 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   (`NestedSessionManager` through `IgnoredProjectFiles.list`, and the nested session's worktree service in
   `SessionRequestBroker`); runners were not audited further. Unconfirmed: `ClaudeRunner` finds `claude` by name, and
   whether a Codex optimizer under a sandboxed parent reaches it outside the sandbox was not traced.
+- **Ruling (user, 2026-12-27):** the check that refuses a program the parent's commands can change applies to the
+  programs of every harness, `claude` included.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
 	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`; `NestedSessionLaunch`,
 	`SessionRequestBroker`, `RequestedRunner`, `RunnerInputFile` and the slot and response folders.
