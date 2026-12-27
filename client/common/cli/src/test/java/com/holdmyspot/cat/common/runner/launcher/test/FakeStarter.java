@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner.launcher.test;
 
 import com.holdmyspot.cat.common.fakes.test.FakeProcessLauncher;
 import com.holdmyspot.cat.common.runner.RequestedSessionStarter;
+import com.holdmyspot.cat.common.runner.contract.test.RequestedSessionStarterContract;
 import com.holdmyspot.cat.common.runner.contract.test.RequestedSessionStarterContract.StartedRunner;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -16,7 +17,8 @@ public final class FakeStarter implements RequestedSessionStarter
 	 * The identifier of the only harness whose runner the starter starts.
 	 */
 	public static final String HARNESS = "claude";
-	private final FakeProcessLauncher launcher = new FakeProcessLauncher();
+	private final FakeProcessLauncher launcher =
+		new FakeProcessLauncher(RequestedSessionStarterContract.RUNNER_STDERR);
 
 	/**
 	 * Creates a starter whose runners exit with status {@code 0}.
@@ -44,6 +46,6 @@ public final class FakeStarter implements RequestedSessionStarter
 	public List<StartedRunner> started()
 	{
 		return launcher.started().stream().map(builder -> new StartedRunner(HARNESS, List.copyOf(builder.command()),
-			builder.directory().toPath(), builder.redirectError().file().toPath())).toList();
+			builder.directory().toPath())).toList();
 	}
 }

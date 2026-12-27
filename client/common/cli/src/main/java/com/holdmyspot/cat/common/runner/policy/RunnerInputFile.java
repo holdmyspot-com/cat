@@ -4,10 +4,13 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.BoundedInput;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -57,16 +60,18 @@ public final class RunnerInputFile
 	}
 
 	/**
-	 * Writes a file for a runner and returns the options that pass it to the runner.
+	 * Creates a file for a runner and returns the options that pass it to the runner. The file is written only where
+	 * nothing exists at its path, as {@link PortableFiles#createNew(Path)} describes.
 	 *
 	 * @param option  the option that names the file
-	 * @param file    the file to write, whose directory exists
+	 * @param file    the file to create, whose directory exists
 	 * @param content the text to write, encoded as UTF-8
 	 * @return {@code option}, {@code file}, the {@link #digestOption(String) digest's option} and the SHA-256 digest of
 	 *         the written bytes
-	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code option} is blank
-	 * @throws IOException              if the file cannot be written
+	 * @throws NullPointerException       if any of the arguments are null
+	 * @throws IllegalArgumentException   if {@code option} is blank
+	 * @throws FileAlreadyExistsException if something, such as a symbolic link, exists at {@code file}
+	 * @throws IOException                if the file cannot be written
 	 */
 	public static List<String> write(String option, Path file, String content) throws IOException
 	{
@@ -75,7 +80,10 @@ public final class RunnerInputFile
 		requireThat(content, "content").isNotNull();
 
 		byte[] bytes = content.getBytes(UTF_8);
-		Files.write(file, bytes);
+		try (OutputStream output = PortableFiles.createNew(file))
+		{
+			output.write(bytes);
+		}
 		return List.of(option, file.toString(), digestOption(option), Sha256.of(bytes).hex());
 	}
 

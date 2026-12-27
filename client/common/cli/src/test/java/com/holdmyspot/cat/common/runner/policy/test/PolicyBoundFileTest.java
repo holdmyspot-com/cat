@@ -87,9 +87,11 @@ public final class PolicyBoundFileTest
 				List.of(), Set.of("model.example"), false).unsandboxed();
 			for (ChildPolicy policy : List.of(sandboxed, unsandboxed))
 			{
-				List<String> arguments = PolicyBoundFile.boundArguments(json, List.of(), root, policy);
+				// Each bound goes into its own directory, because a bound is written only where no file exists
+				Path directory = root.resolve("sandboxed-" + policy.sandboxed());
+				List<String> arguments = PolicyBoundFile.boundArguments(json, List.of(), directory, policy);
 
-				ChildPolicy read = read(root.resolve(PolicyBoundFile.FILE_NAME), arguments);
+				ChildPolicy read = read(directory.resolve(PolicyBoundFile.FILE_NAME), arguments);
 				requireThat(read, "read").isEqualTo(policy);
 				requireThat(read.sandboxed(), "sandboxed").isEqualTo(policy.sandboxed());
 			}

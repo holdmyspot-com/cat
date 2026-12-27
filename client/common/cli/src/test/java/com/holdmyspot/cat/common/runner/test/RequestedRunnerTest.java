@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -168,6 +169,104 @@ public final class RequestedRunnerTest
 
 			requireThat(refusal.reason(), "reason").startsWith("the session's sandbox lets its commands write " +
 				writable + ",");
+		}
+	}
+
+	/**
+	 * Returns the names of the files, in the runner's directory, that receive a runner's stdout and stderr.
+	 *
+	 * @return the name
+	 */
+	@DataProvider
+	public Object[][] logNames()
+	{
+		return new Object[][]{{"runner.stdout"}, {"runner.stderr"}};
+	}
+
+	/**
+	 * Verifies that a symbolic link at the name of one of the runner's logs is refused before the runner starts, and
+	 * that the link's target keeps its content. The fake process launcher stands for the operating system: it records
+	 * the command that would start the runner and starts nothing.
+	 *
+	 * @param log the log's name
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "logNames")
+	public void refusesLinkAtLogName(String log) throws IOException
+	{
+		AtomicReference<List<String>> command = new AtomicReference<>();
+		ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
+			new ManualClock(Instant.EPOCH), builder ->
+			{
+				command.set(builder.command());
+				throw new IOException("The fake launcher starts no process");
+			});
+		try (TestJvmScope build = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope(build.temporaryDirectory(), executables))
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-runner-"));
+			Path response = Files.createDirectory(root.resolve("response"));
+			Path target = Files.writeString(root.resolve("target"), "unchanged");
+			Path link = Files.createSymbolicLink(response.resolve(log), target);
+			RequestedRunner runner = RequestedRunner.resolved(jvm, "artifact=" + root + "\nrunner=" +
+				root.resolve("runner") + "\nsource=installed\n", List.of("serve"));
+			try
+			{
+				runner.start(List.of(), response, Map.of());
+				throw new AssertionError("The fake launcher started a process");
+			}
+			catch (FileAlreadyExistsException e)
+			{
+				requireThat(e.getFile(), "file").isEqualTo(link.toString());
+				requireThat(command.get(), "command").isNull();
+				requireThat(Files.readString(target), "target").isEqualTo("unchanged");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a runner's output reaches the log that CAT created for it even if a symbolic link takes the log's
+	 * name while the runner starts, so that the link's target keeps its content. The process launcher stands for the
+	 * requesting session, which moves the log aside and plants the link, and then for the operating system, which
+	 * starts the runner. The runner is the Java launcher, which writes its properties to stderr and its version to
+	 * stdout; both name the Java runtime environment.
+	 *
+	 * @param log the log's name
+	 * @throws IOException          if the fixture cannot be created or the runner cannot start
+	 * @throws InterruptedException if the wait for the runner is interrupted
+	 */
+	@Test(dataProvider = "logNames")
+	public void ignoresLinkPlantedDuringStart(String log) throws IOException, InterruptedException
+	{
+		try (TestJvmScope build = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(build.temporaryDirectory(), "requested-runner-"));
+			Path response = Files.createDirectory(root.resolve("response"));
+			Path target = Files.writeString(root.resolve("target"), "unchanged");
+			Path created = response.resolve(log);
+			Path moved = response.resolve("moved");
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
+				new ManualClock(Instant.EPOCH), builder ->
+				{
+					if (Files.exists(created))
+						Files.move(created, moved);
+					Files.createSymbolicLink(created, target);
+					return builder.start();
+				});
+			try (TestJvmScope jvm = new TestJvmScope(build.temporaryDirectory(), executables))
+			{
+				RequestedRunner runner = RequestedRunner.resolved(jvm, "artifact=" + root + "\nrunner=" +
+						Path.of(System.getProperty("java.home"), "bin/java") + "\nsource=installed\n",
+					List.of("-XshowSettings:properties", "--version"));
+				try (Process process = runner.start(List.of(), response, Map.of()))
+				{
+					requireThat(process.waitFor(), "status").isEqualTo(0);
+				}
+				requireThat(Files.readString(target), "target").isEqualTo("unchanged");
+				requireThat(Files.readString(moved), "log").contains("Runtime Environment");
+			}
 		}
 	}
 

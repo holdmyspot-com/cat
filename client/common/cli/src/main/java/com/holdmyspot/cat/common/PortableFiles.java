@@ -1,7 +1,13 @@
 package com.holdmyspot.cat.common;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.StandardOpenOption.CREATE_NEW;
+
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.channels.FileChannel;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -292,6 +298,34 @@ public final class PortableFiles
 		try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ))
 		{
 			channel.force(true);
+		}
+	}
+
+	/**
+	 * Creates a file and opens it for writing. An entry of any kind that exists at the file's path is refused, including
+	 * a symbolic link, whose target stays unchanged, so another process cannot redirect what the caller writes by
+	 * planting a link there. A symbolic link in place of a parent directory is followed.
+	 *
+	 * @param file the file to create, whose directory exists
+	 * @return the stream that writes the file, which the caller closes
+	 * @throws NullPointerException       if {@code file} is null
+	 * @throws FileAlreadyExistsException if something exists at {@code file}
+	 * @throws IOException                if the file cannot be created
+	 */
+	public static OutputStream createNew(Path file) throws IOException
+	{
+		requireThat(file, "file").isNotNull();
+		try
+		{
+			return Files.newOutputStream(file, CREATE_NEW);
+		}
+		catch (FileAlreadyExistsException e)
+		{
+			FileAlreadyExistsException refusal = new FileAlreadyExistsException(file.toString(), null,
+				"something already exists at this path, and CAT creates this file only where nothing exists, so that a " +
+					"symbolic link cannot redirect what CAT writes. Try again.");
+			refusal.initCause(e);
+			throw refusal;
 		}
 	}
 

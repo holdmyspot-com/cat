@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.fakes.test;
 
 import com.holdmyspot.cat.common.test.ProcessLifecycleContract;
+import java.io.IOException;
 
 /**
  * Checks {@link FakeProcessLauncher} against the lifecycle used by the actual executable-file adapter contract.
@@ -15,7 +16,7 @@ public final class FakeProcessLauncherContractTest extends ProcessLifecycleContr
 	}
 
 	@Override
-	protected Fixture start()
+	protected Fixture start() throws IOException
 	{
 		Process process = new FakeProcessLauncher().start(new ProcessBuilder("fixture-program"));
 		return new Fixture()

@@ -21,6 +21,12 @@ import org.testng.annotations.Test;
 public abstract class RequestedSessionStarterContract
 {
 	/**
+	 * The text that a starter's stand-in runner writes to its standard error, which the contract expects in the file
+	 * that receives the runner's standard error.
+	 */
+	public static final String RUNNER_STDERR = "standard error of the runner";
+
+	/**
 	 * Creates the contract.
 	 */
 	protected RequestedSessionStarterContract()
@@ -33,14 +39,14 @@ public abstract class RequestedSessionStarterContract
 	 * @param harness   the identifier of the harness whose runner started
 	 * @param options   the runner's options
 	 * @param directory the folder that the runner started in
-	 * @param stderr    the file that receives the runner's standard error
 	 */
-	public record StartedRunner(String harness, List<String> options, Path directory, Path stderr)
+	public record StartedRunner(String harness, List<String> options, Path directory)
 	{
 	}
 
 	/**
-	 * A starter under test, and the runners that it has started.
+	 * A starter under test, whose runners write {@link #RUNNER_STDERR} to their standard error, and the runners that it
+	 * has started.
 	 */
 	public interface Starts extends AutoCloseable
 	{
@@ -82,10 +88,11 @@ public abstract class RequestedSessionStarterContract
 	 * caller's folder, and with its standard error going to that folder's
 	 * {@value RequestedSessionStarter#ERROR_FILE}.
 	 *
-	 * @throws IOException if the starter fails
+	 * @throws IOException          if the starter fails
+	 * @throws InterruptedException if the wait for the runner's end is interrupted
 	 */
 	@Test
-	public void startsRequestedRunner() throws IOException
+	public void startsRequestedRunner() throws IOException, InterruptedException
 	{
 		// Requirement: R-I11
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
@@ -98,9 +105,15 @@ public abstract class RequestedSessionStarterContract
 
 			try (Process runner = starts.starter().start(harness(), options, directory))
 			{
-				requireThat(starts.started(), "started").isEqualTo(List.of(new StartedRunner(harness(), options,
-					directory, directory.resolve(RequestedSessionStarter.ERROR_FILE))));
+				// Closing the runner waits for its end without a time limit, so an assertion that fails while the
+				// runner runs would hang the test instead of failing it
 				runner.destroy();
+				runner.waitFor();
+
+				requireThat(starts.started(), "started").isEqualTo(List.of(new StartedRunner(harness(), options,
+					directory)));
+				requireThat(Files.readString(directory.resolve(RequestedSessionStarter.ERROR_FILE)), "stderr").
+					isEqualTo(RUNNER_STDERR);
 			}
 		}
 	}

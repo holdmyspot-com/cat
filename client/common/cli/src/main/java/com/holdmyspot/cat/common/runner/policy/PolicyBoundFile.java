@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.policy;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -148,8 +149,9 @@ public final class PolicyBoundFile
 	 * @param policy    the bounded session's policy, or {@code null} if the bounded session has not started yet
 	 * @return {@code arguments} followed by the options that {@link RunnerInputFile#write} returns for {@value #OPTION}
 	 *         and the bound's file, or {@code arguments} unchanged if {@code policy} is null
-	 * @throws NullPointerException if {@code json}, {@code arguments} or {@code directory} is null
-	 * @throws IOException          if the bound's file cannot be written
+	 * @throws NullPointerException       if {@code json}, {@code arguments} or {@code directory} is null
+	 * @throws FileAlreadyExistsException if something, such as a symbolic link, exists at the bound's file
+	 * @throws IOException                if the bound's file cannot be written
 	 */
 	public static List<String> boundArguments(JsonMapper json, List<String> arguments, Path directory,
 		ChildPolicy policy) throws IOException

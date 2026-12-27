@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -49,9 +50,10 @@ public final class CheckedProgramFile
 	 * @param program   the absolute path of the file that was checked, or {@code null} if nothing was checked
 	 * @return {@code arguments} followed by the options that {@link RunnerInputFile#write} returns for {@value #OPTION}
 	 *         and the file that holds {@code program}, or {@code arguments} unchanged if {@code program} is null
-	 * @throws NullPointerException     if {@code arguments} or {@code directory} are null
-	 * @throws IllegalArgumentException if {@code program} is relative
-	 * @throws IOException              if the file cannot be written
+	 * @throws NullPointerException       if {@code arguments} or {@code directory} are null
+	 * @throws IllegalArgumentException   if {@code program} is relative
+	 * @throws FileAlreadyExistsException if something, such as a symbolic link, exists at the file
+	 * @throws IOException                if the file cannot be written
 	 */
 	public static List<String> runnerArguments(List<String> arguments, Path directory, Path program) throws IOException
 	{

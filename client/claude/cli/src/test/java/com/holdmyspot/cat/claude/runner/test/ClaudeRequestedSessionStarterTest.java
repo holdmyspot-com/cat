@@ -109,6 +109,7 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 			Path sessionHome = Files.createDirectory(root.resolve("session-home"));
 			Path claudeFolder = Files.createDirectory(sessionHome.resolve(".claude"));
 			Path directory = Files.createDirectory(root.resolve("requested"));
+			Path nestedDirectory = Files.createDirectory(root.resolve("nested"));
 			Map<String, String> userEnvironment = new HashMap<>(Map.of("PATH", "", Platform.current().homeVariable(),
 				userHome.toString(), "CLAUDE_CONFIG_DIR", userConfiguration.toString(), "CLAUDECODE", "1",
 				"CLAUDE_SECURESTORAGE_CONFIG_DIR", root.resolve("other-store").toString()));
@@ -121,7 +122,7 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 				// environment, without the harness markers, as the request server's starter starts them
 				try (LauncherStarts nestedStarts = new LauncherStarts(requestedRunner);
 					Process nested = nestedStarts.starter().start(HARNESS_ID, List.of("--model", "model-a"),
-						directory))
+						nestedDirectory))
 				{
 					Map<String, String> nestedRunner = nestedStarts.environments().getFirst();
 					nested.destroy();
@@ -149,7 +150,7 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 	 */
 	private static final class LauncherStarts implements Starts
 	{
-		private final FakeProcessLauncher processes = new FakeProcessLauncher();
+		private final FakeProcessLauncher processes = new FakeProcessLauncher(RUNNER_STDERR);
 		private final TestJvmScope build = new TestJvmScope();
 		private final TestJvmScope jvm;
 		private final RequestedSessionStarter starter;
@@ -188,7 +189,7 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 				if (command.getFirst().equals(launcher.toString()))
 					harness = HARNESS_ID;
 				return new StartedRunner(harness, List.copyOf(command.subList(1, command.size())),
-					builder.directory().toPath(), builder.redirectError().file().toPath());
+					builder.directory().toPath());
 			}).toList();
 		}
 

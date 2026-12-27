@@ -63,6 +63,7 @@ public final class CodexRequestedSessionStarterTest extends RequestedSessionStar
 			TestJvmScope jvm = new TestJvmScope())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-runner-"));
+			Path nestedDirectory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "nested-runner-"));
 			Map<String, String> service = Map.of(CodexLoginService.SOCKET_VARIABLE,
 				directory.resolve("login/s").toString(), CodexLoginService.KEY_VARIABLE, "fixture-service-key");
 			Map<String, String> requestedRunner;
@@ -77,7 +78,7 @@ public final class CodexRequestedSessionStarterTest extends RequestedSessionStar
 			// environment, without the harness markers, as the request server's starter starts them
 			Map<String, String> nestedRunner;
 			try (LauncherStarts nestedStarts = new LauncherStarts(requestedRunner, Map.of());
-				Process nested = nestedStarts.starter().start(HARNESS_ID, List.of("--model", "model-a"), directory))
+				Process nested = nestedStarts.starter().start(HARNESS_ID, List.of("--model", "model-a"), nestedDirectory))
 			{
 				nestedRunner = nestedStarts.environments().getFirst();
 				nested.destroy();
@@ -99,7 +100,7 @@ public final class CodexRequestedSessionStarterTest extends RequestedSessionStar
 	 */
 	private static final class LauncherStarts implements Starts
 	{
-		private final FakeProcessLauncher processes = new FakeProcessLauncher();
+		private final FakeProcessLauncher processes = new FakeProcessLauncher(RUNNER_STDERR);
 		private final TestJvmScope build = new TestJvmScope();
 		private final TestJvmScope jvm;
 		private final RequestedSessionStarter starter;
@@ -147,7 +148,7 @@ public final class CodexRequestedSessionStarterTest extends RequestedSessionStar
 					options = 2;
 				}
 				return new StartedRunner(harness, List.copyOf(command.subList(options, command.size())),
-					builder.directory().toPath(), builder.redirectError().file().toPath());
+					builder.directory().toPath());
 			}).toList();
 		}
 

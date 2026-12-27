@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -24,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * Starts the runner launcher of a resolved artifact, which runs the artifact that holds it, and redirects its
+ * Starts the runner launcher of a resolved artifact, which runs the artifact that holds it, and writes its
  * diagnostics into the broker's private response directory.
  *
  * @param scope    the borrowed process scope, which the caller closes
@@ -407,13 +408,20 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 	}
 
 	/**
-	 * Starts the child runner with a host environment and file-backed diagnostics.
+	 * Starts the child runner with a host environment and file-backed diagnostics. The runner's stdout and stderr are
+	 * written to two new files in the response directory, so they are not read from the returned process, whose
+	 * {@code waitFor} methods return once the files hold the runner's output. This process writes the files, so they
+	 * stop growing if it ends.
 	 *
-	 * @param arguments runner options selected by the broker
-	 * @param directory the response directory
+	 * @param arguments   runner options selected by the broker
+	 * @param directory   the response directory
 	 * @param environment the host environment, never the session command environment
 	 * @return the child runner
-	 * @throws IOException if the runner cannot start
+	 * @throws NullPointerException       if {@code arguments}, {@code directory} or {@code environment} is null
+	 * @throws IllegalArgumentException   if {@code directory} is not a directory
+	 * @throws FileAlreadyExistsException if something, such as a symbolic link, exists at one of the two files, in
+	 *                                    which case the runner does not start
+	 * @throws IOException                if a file cannot be created or the runner cannot start
 	 */
 	public Process start(List<String> arguments, Path directory, Map<String, String> environment) throws IOException
 	{
@@ -424,11 +432,10 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 		command.add(launcher.toString());
 		command.addAll(prefix);
 		command.addAll(arguments);
-		ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile()).
-			redirectOutput(directory.resolve(OUTPUT_FILE).toFile()).
-			redirectError(directory.resolve(RequestedSessionStarter.ERROR_FILE).toFile());
+		ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile());
 		builder.environment().clear();
 		builder.environment().putAll(environment);
-		return scope.executableFiles().run(builder);
+		return LoggedProcess.start(scope.executableFiles(), builder, directory.resolve(OUTPUT_FILE),
+			directory.resolve(RequestedSessionStarter.ERROR_FILE));
 	}
 }
