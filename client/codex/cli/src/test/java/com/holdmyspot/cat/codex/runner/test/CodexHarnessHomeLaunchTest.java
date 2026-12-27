@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.codex.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.codex.runner.CodexAuthentication;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
@@ -18,8 +19,10 @@ import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -35,6 +38,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.testng.SkipException;
@@ -427,6 +431,36 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a launch is refused, with a {@link SessionRefusedException} that names the {@code bwrap} on the
+	 * launcher's {@code PATH}, before the runner runs Codex, when the limits that bound the launch say that the commands
+	 * of a session above it may write that program's folder.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesBubblewrapParentMayWrite() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			// Without a harness home, the runner also checks bwrap when it binds hooks, after it has run Codex
+			launch.sandboxedInHarnessHome = true;
+			launch.programs = Files.createDirectories(launch.root.resolve("programs"));
+			Path bubblewrap = Files.writeString(launch.programs.resolve("bwrap"), "#!/bin/sh\nexit 1\n");
+			Files.setPosixFilePermissions(bubblewrap, PosixFilePermissions.fromString("rwxr-xr-x"));
+			launch.parentWrites = List.of(new ParentWrites(List.of(launch.programs), List.of(), List.of(), Set.of()));
+			String codex = launch.fakeCodex(true);
+
+			// A session that started is closed before the assertion fails
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(codex).close());
+
+			requireThat(refusal.getMessage(), "message").contains("CAT will not run " + bubblewrap);
+			requireThat(Files.exists(launch.runLog), "codexRan").isFalse();
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
 	 * writes, and a marker for every directory and link.
 	 *
@@ -489,6 +523,14 @@ public final class CodexHarnessHomeLaunchTest
 		 * their own instead of the harness home.
 		 */
 		private boolean sandboxed;
+		/**
+		 * {@code true} to run the sandboxed sessions that start in the harness home instead.
+		 */
+		private boolean sandboxedInHarnessHome;
+		/**
+		 * What the commands of the sessions above the sessions that start may write.
+		 */
+		private List<ParentWrites> parentWrites = List.of();
 		/**
 		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
 		 */
@@ -593,13 +635,13 @@ public final class CodexHarnessHomeLaunchTest
 			if (slot != null)
 				manager = manager.withFixedSlotId(slot);
 			login = CodexAuthentication.ofHarnessHome(home).open(environment);
-			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), login.modelHosts(), false);
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), login.modelHosts(), false).
+				withParentWrites(parentWrites);
 			Path harnessHome = null;
 			if (!sandboxed)
-			{
 				bound = bound.unsandboxed();
+			if (!sandboxed || sandboxedInHarnessHome)
 				harnessHome = home;
-			}
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
 				start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
