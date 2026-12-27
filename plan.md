@@ -11242,8 +11242,17 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 		folder in the same request folder are unchecked for this.
 	2. A `codex` child that a Claude Code child starts is found by a `PATH` search and is not checked against what the
 		first parent's sandbox can write.
-	3. Most trust checks of `ParentPolicy` test only a path's resolved target, not the folders that hold the symbolic
-		links it passes through.
+	3. Some callers still decide trust from a resolved target alone, although `ParentPolicy`'s own checks now test the
+		folders that hold symbolic links (`afdcaa7d59`). Read from code, not tested:
+		- `CodexRunner.protectHookBindings` checks `wrapper.toRealPath()` but runs the wrapper as found on `PATH` (the most
+			direct gap).
+		- `CodexHookConfinement` (`Bubblewrap.launcher` and `codex`), `CodexSandbox.codex`, `CodexHookProcess.confine` and
+			`executable`, and `CodexRunner.pluginRoots` resolve a path before it is checked.
+		- `HarnessExecutable.resolve` derives npm's and shim launchers' program and package folders from resolved paths, so
+			the links between the launcher and the program go unchecked.
+		- `WorktreeService` (Git's `config` and `hooks`) and `HarnessHomeAccess` test targets with `mayWrite`, and
+			`requireTrustedTree` does not test the links inside the directory.
+		- Unconfirmed whether links matter: the probe folders of `ClaudePathCheck`, `CodexPathCheck` and `ChildBound`.
 	4. No test shows that a runner starts the checked `codex` file, or hands it on to a nested runner.
 	5. The macOS Keychain read starts the first `codex` on `PATH` unchecked, the optimizer's later Git starts search
 		`PATH` again, and hook revalidation checks the first `codex` on `PATH` instead of the file the runner started.
