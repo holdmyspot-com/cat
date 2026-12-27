@@ -1,10 +1,7 @@
 package com.holdmyspot.cat.claude.optimizer.test;
 
-import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.git.Git;
-import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
-import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
@@ -14,6 +11,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.concurrent.atomic.AtomicInteger;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.optimizer.ClaudeOptimizerCommandScope;
 import com.holdmyspot.cat.claude.optimizer.ClaudePromptOptimizer;
@@ -23,8 +21,10 @@ import com.holdmyspot.cat.claude.secrets.ClaudeOptimizerCommandScopeSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.cli.PromptOptimizerCli;
+import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import org.testng.annotations.DataProvider;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -32,13 +32,13 @@ import tools.jackson.databind.json.JsonMapper;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -202,48 +202,45 @@ public final class ClaudePromptOptimizerTest
 	}
 
 	/**
-	 * Verifies that a Claude Code harness trial that an owner of another harness starts creates the trial's repository
-	 * with the Git program that the owner checked, not the one that {@code PATH} names, since the owner starts the trial
-	 * outside its session's sandbox. The choice ends with the peer's command.
+	 * Verifies that a command that an owner of another harness starts runs the Git program that the owner checked, not
+	 * the one that {@code PATH} names, since the owner starts the command outside its session's sandbox. The command runs
+	 * Git, for example, to learn whether Git tracks an empty file that nobody may write, while it reads a plugin's
+	 * folder. The choice ends with the command.
 	 *
 	 * @throws IOException if a file cannot be written
 	 */
 	@Test
-	public void peerTrialStartsOwnersGit() throws IOException
+	public void peerCommandStartsOwnersGit() throws IOException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Setup setup = setup(scope);
-			Path git = Files.writeString(setup.home().resolve("checked-git"), "checked");
-			requireThat(git.toFile().setExecutable(true), "setExecutable").isTrue();
-			Path project = Files.createDirectory(setup.home().resolve("trial-project"));
+			Path checked = setup.home().resolve("checked").resolve("git");
+			Path base = Files.createDirectory(setup.home().resolve("plugin-base"));
+			PosixFileAttributeView view = Files.getFileAttributeView(Files.writeString(base.resolve("empty"), ""),
+				PosixFileAttributeView.class);
+			if (view == null)
+				throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
+			view.setPermissions(PosixFilePermissions.fromString("r--r--r--"));
 			Map<String, String> environment = new HashMap<>(Map.of("CLAUDE_CONFIG_DIR",
 				setup.home().resolve("claude-configuration").toString()));
 			// What the owner does when it starts the peer, after checking Git
-			try (Git.ProgramChoice _ = Git.useProgram(git))
+			try (Git.ProgramChoice _ = Git.useProgram(checked))
 			{
 				Git.passProgramTo(environment);
 			}
-			List<String> programs = new ArrayList<>();
-			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
-				Clock.systemUTC(), builder ->
-				{
-					programs.add(builder.command().getFirst());
-					return new SucceededGit();
-				});
 
 			try (ClaudeOptimizerCommandScope peer = ClaudeOptimizerCommandScopeSecrets.
 				getClaudeOptimizerCommandScopeAccess().newClaudeOptimizerCommandScope(environment, setup.home(),
 					setup.root(), setup.home().resolve("artifact"), Yielding.waiting()))
 			{
-				// The trial's record is refused after the scope has prepared the programs that a trial starts
+				// The trial's record is refused after the scope has prepared the programs that a command starts
 				HarnessTrialSecrets.getHarnessTrialAccess().run(peer,
 					new ByteArrayInputStream("{}\n".getBytes(StandardCharsets.UTF_8)), new ByteArrayOutputStream());
-				HarnessProjectRepository.initialize(setup.root(), project, setup.home().resolve("trial-session"),
-					Map.of("PATH", ""), executables, null);
+				IOException refused = expectThrows(IOException.class, () -> InventoryScanner.scan(base, Set.of()));
+				requireThat(refused.getMessage(), "message").contains(checked.toString());
 			}
 
-			requireThat(Set.copyOf(programs), "programs").isEqualTo(Set.of(git.toString()));
 			requireThat(Git.program(), "afterPeer").isEqualTo("git");
 		}
 	}
@@ -877,49 +874,6 @@ public final class ClaudePromptOptimizerTest
 			entries.remove("");
 			Collections.sort(entries);
 			return entries;
-		}
-	}
-
-	/**
-	 * A Git command that succeeds and prints one line, which stands for a configured identity value.
-	 */
-	private static final class SucceededGit extends Process
-	{
-		private final InputStream output = new ByteArrayInputStream("A User\n".getBytes(StandardCharsets.UTF_8));
-
-		@Override
-		public OutputStream getOutputStream()
-		{
-			return OutputStream.nullOutputStream();
-		}
-
-		@Override
-		public InputStream getInputStream()
-		{
-			return output;
-		}
-
-		@Override
-		public InputStream getErrorStream()
-		{
-			return InputStream.nullInputStream();
-		}
-
-		@Override
-		public int waitFor()
-		{
-			return 0;
-		}
-
-		@Override
-		public int exitValue()
-		{
-			return 0;
-		}
-
-		@Override
-		public void destroy()
-		{
 		}
 	}
 }

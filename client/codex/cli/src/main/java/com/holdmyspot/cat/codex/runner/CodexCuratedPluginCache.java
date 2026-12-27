@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.runner.HarnessCommand;
 import com.holdmyspot.cat.codex.secrets.CodexCuratedPluginCacheAccess.Cleanup;
 import com.holdmyspot.cat.codex.secrets.CodexCuratedPluginCacheSecrets;
@@ -134,6 +135,7 @@ public final class CodexCuratedPluginCache
 
 	/**
 	 * Returns the command that gives the child its own working tree and metadata over the parent's immutable objects.
+	 * It starts the Git program that {@link Git#program()} returns.
 	 *
 	 * @param parentRepository the parent's curated-plugin repository
 	 * @param childRepository the child's repository, which must not exist yet
@@ -141,19 +143,20 @@ public final class CodexCuratedPluginCache
 	 */
 	public static List<String> cloneCommand(Path parentRepository, Path childRepository)
 	{
-		return List.of("git", "clone", "--quiet", "--shared", "--no-checkout", parentRepository.toString(),
+		return List.of(Git.program(), "clone", "--quiet", "--shared", "--no-checkout", parentRepository.toString(),
 			childRepository.toString());
 	}
 
 	/**
-	 * Returns the command that checks out the parent's verified revision in the child's repository.
+	 * Returns the command that checks out the parent's verified revision in the child's repository. It starts the Git
+	 * program that {@link Git#program()} returns.
 	 *
 	 * @param revision the verified revision
 	 * @return the checkout command
 	 */
 	public static List<String> checkoutCommand(String revision)
 	{
-		return List.of("git", "checkout", "--quiet", "--detach", revision);
+		return List.of(Git.program(), "checkout", "--quiet", "--detach", revision);
 	}
 
 	/**

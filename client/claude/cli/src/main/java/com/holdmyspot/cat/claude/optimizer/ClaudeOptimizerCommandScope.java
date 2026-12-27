@@ -79,7 +79,7 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	private final Path home;
 	private SessionPort sessions;
 	/**
-	 * The choice of the Git program that the command's trial owner passed, which {@link #close()} ends.
+	 * The choice of the Git program that the owner that started the command passed, which {@link #close()} ends.
 	 */
 	private Git.ProgramChoice passedGit = () ->
 	{
@@ -169,9 +169,10 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	@Override
 	protected void validatePrograms()
 	{
-		// Claude Code runs the launcher inside the session's sandbox, which confines the programs that it starts. A trial's
-		// owner of another harness starts it outside the owner's sandbox instead, and passes the Git that it checked, since
-		// a folder on PATH that the owner's session may write could hold another one
+		// Claude Code runs the launcher inside the session's sandbox, which confines the programs that it starts. An owner
+		// of another harness starts a command outside the owner's sandbox instead, so it passes the Git that it checked:
+		// the command runs Git, for example to learn whether Git tracks an empty file that nobody may write, and a folder
+		// on PATH that the owner's session may write could hold another git
 		passedGit = Git.usePassedProgram(environment);
 	}
 

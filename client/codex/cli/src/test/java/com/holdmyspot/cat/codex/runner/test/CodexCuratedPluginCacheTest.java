@@ -12,6 +12,7 @@ import com.holdmyspot.cat.codex.secrets.CodexCuratedPluginCacheAccess;
 import com.holdmyspot.cat.codex.secrets.CodexCuratedPluginCacheAccess.Cleanup;
 import com.holdmyspot.cat.codex.secrets.CodexCuratedPluginCacheSecrets;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 
@@ -209,6 +210,38 @@ public final class CodexCuratedPluginCacheTest
 					isolatedHome.resolve(".tmp/plugins"), environment)));
 			requireThat(Files.readString(isolatedHome.resolve(".tmp/plugins.sha")), "childRevision").
 				isEqualTo(REVISION + System.lineSeparator());
+		}
+	}
+
+	/**
+	 * Verifies that seeding a child's cache starts the Git program that the calling thread chose, not the one that
+	 * {@code PATH} names, for both of its commands.
+	 *
+	 * @throws IOException if fixture setup or cache seeding fails
+	 */
+	@Test
+	public void seedsWithChosenGit() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = createFixtureRoot(jvm, cleanup);
+			Path parentHome = createVerifiedParent(root);
+			Path checked = root.resolve("checked").resolve("git");
+			List<String> programs = new ArrayList<>();
+			ExecutableFiles executables = controlledExecutables(builder ->
+			{
+				programs.add(builder.command().getFirst());
+				return new ExitedProcess(builder, 0, "", "");
+			});
+
+			try (Git.ProgramChoice _ = Git.useProgram(checked))
+			{
+				requireThat(CodexCuratedPluginCache.seed(parentHome, root.resolve("isolated"), Map.of("PATH", ""),
+					executables), "seeded").isTrue();
+			}
+
+			requireThat(programs, "programs").isEqualTo(List.of(checked.toString(), checked.toString()));
 		}
 	}
 

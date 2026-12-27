@@ -5,6 +5,7 @@ import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.IOException;
@@ -375,6 +376,8 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 	 * written to two new files in the response directory, so they are not read from the returned process, whose
 	 * {@code waitFor} methods return once the files hold the runner's output. This process writes the files, so they
 	 * stop growing if it ends.
+	 * <p>
+	 * The runner receives the Git program that the calling thread starts, as {@link Git#passProgramTo(Map)} passes it.
 	 *
 	 * @param arguments   runner options selected by the broker
 	 * @param directory   the response directory
@@ -398,6 +401,7 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 		ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile());
 		builder.environment().clear();
 		builder.environment().putAll(environment);
+		Git.passProgramTo(builder.environment());
 		return LoggedProcess.start(scope.executableFiles(), builder, directory.resolve(OUTPUT_FILE),
 			directory.resolve(RequestedSessionStarter.ERROR_FILE));
 	}

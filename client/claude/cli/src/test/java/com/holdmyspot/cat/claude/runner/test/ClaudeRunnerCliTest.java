@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
@@ -50,12 +51,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -261,6 +264,43 @@ public final class ClaudeRunnerCliTest
 		catch (IllegalStateException e)
 		{
 			requireThat(e.getMessage(), "message").isEqualTo("Capacity requested");
+		}
+	}
+
+	/**
+	 * Verifies that a runner starts the Git program that the process that started it passed, as a request server does
+	 * under a sandbox with the file that it checked, not the {@code git} that {@code PATH} names, and that the choice
+	 * ends with the launch.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void startsPassedGit() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			Path checked = root.resolve("checked/git");
+			Map<String, String> environment = new HashMap<>(sourceHome(root));
+			try (Git.ProgramChoice _ = Git.useProgram(checked))
+			{
+				Git.passProgramTo(environment);
+			}
+			String[] args = withDigests("--artifact", root.resolve("artifact").toString(), "--project",
+				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "sonnet",
+				"--effort", "low", "--policy-bound", policyBound(root).toString());
+			AtomicReference<String> program = new AtomicReference<>();
+
+			expectThrows(IllegalStateException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""),
+				new StringWriter(), environment, _ ->
+				{
+					program.set(Git.program());
+					throw new IllegalStateException("Capacity requested");
+				}));
+
+			requireThat(program.get(), "program").isEqualTo(checked.toString());
+			requireThat(Git.program(), "afterLaunch").isEqualTo("git");
 		}
 	}
 

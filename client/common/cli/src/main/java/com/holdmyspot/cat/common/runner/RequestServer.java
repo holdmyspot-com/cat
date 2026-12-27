@@ -795,7 +795,10 @@ public final class RequestServer
 	 * answers as failed each request that an ended request server of the session took and did not answer.
 	 * <p>
 	 * Under a sandbox, the server does not start when {@link Host#git()} refuses the Git program that it would run. It
-	 * then starts no Git program, leaves the project's files as they are, and says why, naming the program.
+	 * then starts no Git program, leaves the project's files as they are, and says why, naming the program. A server that
+	 * started runs {@link Host#git()} again for each launch and each worktree request: it refuses the request, saying
+	 * why, when the check refuses the program then, and otherwise starts the accepted program, or passes it to the
+	 * runner of the launch.
 	 *
 	 * @param args   the program's arguments, of which it takes none
 	 * @param host   what the plugin that holds the server gives it
@@ -1370,7 +1373,8 @@ public final class RequestServer
 		/**
 		 * Prepares a launch as {@link #prepare(LaunchRequest, Path)} does, with the sandbox probe of the command that
 		 * asks for the session deciding whether a sandbox confines the session that runs the server where the probe
-		 * counts.
+		 * counts. The runner that the prepared launch starts receives the Git program that the server's check of the
+		 * session's policy accepts.
 		 *
 		 * @param request       the request
 		 * @param probe         the outcome of the asking command's sandbox probe, or empty if the site takes none
@@ -1411,6 +1415,7 @@ public final class RequestServer
 				options.addAll(List.of("--request-depth", String.valueOf(request.requestDepth())));
 			options.addAll(request.authentication().arguments());
 			AtomicReference<Path> checkedProgram = new AtomicReference<>();
+			AtomicReference<Path> checkedGit = new AtomicReference<>();
 			ChildPolicy child = bound.bound(request.harness(), resultsFolder, request.deniedReads(),
 				request.extraPermissions(), askingThread, probe,
 				runnerNeeds(selected.start(), request.authentication(), request.harnessHome(), cleanup),
@@ -1419,6 +1424,7 @@ public final class RequestServer
 					if (!ownerHarness.equals(request.harness()))
 						selected.requireTrusted(policies);
 					selected.programCheck().requireTrusted(policies).ifPresent(checkedProgram::set);
+					git.requireTrusted(policies).ifPresent(checkedGit::set);
 				});
 			Path folder = Files.createTempDirectory(Files.createDirectories(resultsFolder), ".policy-bound-");
 			List<String> added = CheckedProgramFile.runnerArguments(
@@ -1428,7 +1434,10 @@ public final class RequestServer
 			{
 				List<String> arguments = new ArrayList<>(base);
 				arguments.addAll(added);
-				return selected.start().run(arguments, directory);
+				try (Git.ProgramChoice _ = useGit(checkedGit.get()))
+				{
+					return selected.start().run(arguments, directory);
+				}
 			};
 		}
 

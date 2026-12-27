@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -306,6 +307,52 @@ public final class RequestedRunnerTest
 			{
 				requireThat(command.get(), "command").isEqualTo(List.of(launcher.toString(), "serve", "--project",
 					"project", "--model", "model-b", "--effort", "effort-b"));
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a requested session's runner receives the Git program that the thread that starts it chose, and that
+	 * a thread that chose none passes none on, even if the environment that it gives names one. The fake process
+	 * launcher stands for the operating system: it records the environment of the runner and starts nothing.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void passesChosenGitToRunner() throws IOException
+	{
+		AtomicReference<Map<String, String>> received = new AtomicReference<>();
+		ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
+			new ManualClock(Instant.EPOCH), builder ->
+			{
+				received.set(Map.copyOf(builder.environment()));
+				throw new IOException("The fake launcher starts no process");
+			});
+		try (TestJvmScope build = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope(build.temporaryDirectory(), executables))
+		{
+			Path folder = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-runner-"));
+			Path artifact = folder.resolve("artifact");
+			RequestedRunner runner = RequestedRunner.resolved(jvm, "artifact=" + artifact + "\nrunner=" +
+				artifact.resolve("bin/harness-b-runner") + "\nsource=installed\n", List.of("serve"));
+			Path checked = folder.resolve("checked/git");
+			Path chosen = Files.createDirectory(folder.resolve("chosen"));
+			try (Git.ProgramChoice _ = Git.useProgram(checked))
+			{
+				expectThrows(IOException.class, () -> runner.start(List.of(), chosen, Map.of()));
+			}
+			Map<String, String> passed = received.get();
+			try (Git.ProgramChoice _ = Git.usePassedProgram(passed))
+			{
+				requireThat(Git.program(), "passed").isEqualTo(checked.toString());
+			}
+
+			Path unchosen = Files.createDirectory(folder.resolve("unchosen"));
+			expectThrows(IOException.class, () -> runner.start(List.of(), unchosen, passed));
+			try (Git.ProgramChoice _ = Git.usePassedProgram(received.get()))
+			{
+				requireThat(Git.program(), "unchosen").isEqualTo("git");
 			}
 		}
 	}

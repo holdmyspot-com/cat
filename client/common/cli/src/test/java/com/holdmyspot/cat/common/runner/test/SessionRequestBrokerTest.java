@@ -5293,6 +5293,46 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that the threads that serve a nested session's requests start the Git program that the thread that runs
+	 * the nested session's runner chose: the thread that carries out a worktree request, and the thread that runs a
+	 * requested session, which is the thread that copies the session's project and initializes its repository.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void requestThreadsStartChosenGit() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			TestRepositories.initialize(fixture.project, fixture.root.resolve("no-excludes"));
+			Path campaign = Files.createDirectories(fixture.project.resolve(".cat/sessions/s1/optimizer/c1"));
+			Path checked = fixture.root.resolve("checked").resolve("git");
+			AtomicReference<String> sessionProgram = new AtomicReference<>();
+			try (Git.ProgramChoice _ = Git.useProgram(checked);
+				SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+					fixture.options, (_, _, _) ->
+				{
+					sessionProgram.set(Git.program());
+					throw new IOException("The test starts no session");
+				}))
+			{
+				broker.start(_ -> () ->
+				{
+				});
+				WorktreeRegistrar client = fixture.worktreeClient(broker);
+
+				IOException refused = expectThrows(IOException.class, () -> client.add(fixture.project, campaign));
+				requireThat(refused.getMessage(), "message").contains(checked.toString());
+
+				fixture.request("first");
+				broker.scan();
+				fixture.await("first");
+				requireThat(sessionProgram.get(), "sessionProgram").isEqualTo(checked.toString());
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a nested session's runner refuses, having changed nothing, a worktree request whose campaign lies in
 	 * more than one CAT session directory of the nested session's project, and any worktree request of a nested session
 	 * that allows no session request.

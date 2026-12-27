@@ -3618,6 +3618,68 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server starts a requested session's runner with the Git program that its check of the session's
+	 * policy accepts, so that the runner receives it.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void startsRunnerWithCheckedGit() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path checked = fixture.root.resolve("checked/git");
+			fixture.gitCheck = _ -> Optional.of(checked);
+			var program = new AtomicReference<String>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				program.set(Git.program());
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+				child.set(process);
+				return process;
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest());
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(program.get(), "program").isEqualTo(checked.toString());
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a launch, with the reason and without starting a runner, once its check of the
+	 * session's policy refuses the Git program that it accepted when it started, such as after a folder on {@code PATH}
+	 * became writable by the session's commands.
+	 *
+	 * @throws IOException if the fixture cannot be created or a request cannot be served
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesLaunchOnGitThatBecameUntrusted() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			AtomicBoolean untrusted = new AtomicBoolean();
+			fixture.gitCheck = acceptsGitUntil(untrusted);
+			fixture.child = _ -> new ExitedProcess(new ProcessBuilder(), 1, "", "");
+			try (Fixture.Running server = fixture.startForRequest())
+			{
+				untrusted.set(true);
+				JsonNode response = server.request(fixture.manifest());
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("the Git program is writable");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server does not start when the session's commands may write the Git program that it would run: it
 	 * names the file, says that the session requests no child sessions, and neither creates the session directory nor
 	 * changes the project's {@code .gitignore}.
@@ -3686,6 +3748,23 @@ public final class RequestServerTest
 
 			requireThat(errors, "errors").contains(link.toString());
 		}
+	}
+
+	/**
+	 * Returns a check of the server's Git program that accepts it until a test marks it untrusted, as when a folder on
+	 * {@code PATH} becomes writable by the session's commands while the server runs.
+	 *
+	 * @param untrusted whether the check refuses the program
+	 * @return the check, which names no program while it accepts
+	 */
+	private static RequestedRunner.ProgramCheck acceptsGitUntil(AtomicBoolean untrusted)
+	{
+		return _ ->
+		{
+			if (untrusted.get())
+				throw new PolicyRefusal("the Git program is writable", "Remove the grant");
+			return Optional.empty();
+		};
 	}
 
 	/**

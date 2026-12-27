@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.Waiting;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
@@ -481,6 +482,9 @@ public final class ClaudeRunnerCli
 	 * The session takes its credential from the launch's source home, which the runner reads first, before it reads a
 	 * resumed nested session, takes a capacity slot or creates a nested session. The source files that hold a secret join
 	 * the launch's denied reads, so that neither the session nor any session that it requests may read them.
+	 * <p>
+	 * The runner starts the Git program that the process that started it passed with
+	 * {@link Git#passProgramTo(Map)}, or the {@code git} that {@code PATH} names if it passed none.
 	 *
 	 * @param process            the process scope, whose lock coordinator and waiting the bridge uses
 	 * @param args               bridge options
@@ -497,6 +501,7 @@ public final class ClaudeRunnerCli
 	 *                                 {@link ClaudeAuthentication#requireReadable}
 	 *                                 decides; or if the session's sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
+	 * @throws IllegalArgumentException  if the passed Git program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
 	 *                                 I/O fails
 	 */
@@ -509,7 +514,8 @@ public final class ClaudeRunnerCli
 		requireThat(environment, "environment").isNotNull();
 		requireThat(process, "process").isNotNull();
 		requireThat(capacityForMaximum, "capacityForMaximum").isNotNull();
-		try (ToolScope scope = ToolScope.forSession(environment, SessionHarness.installed(), process.waiting()))
+		try (Git.ProgramChoice _ = Git.usePassedProgram(environment);
+		     ToolScope scope = ToolScope.forSession(environment, SessionHarness.installed(), process.waiting()))
 		{
 			// The source home decides before anything else, so that a refused launch reads no nested session
 			Path plugin = HarnessRunnerOptions.artifactOption(args);

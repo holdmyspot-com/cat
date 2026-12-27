@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -17,14 +18,20 @@ import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
 import com.holdmyspot.cat.common.runner.HarnessProjectRepository.Identity;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -68,6 +75,39 @@ public final class HarnessProjectRepositoryTest
 		requireThat(ACCESS.identity(null, null), "none").isEqualTo(FIXTURE);
 		requireThat(ACCESS.identity("A User", null), "emailMissing").isEqualTo(FIXTURE);
 		requireThat(ACCESS.identity(null, "user@example.test"), "nameMissing").isEqualTo(FIXTURE);
+	}
+
+	/**
+	 * Verifies that each command that creates a copied project's repository starts the Git program that the calling
+	 * thread chose, not the one that {@code PATH} names.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test
+	public void startsChosenGit() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-git-"));
+			Path checked = root.resolve("checked").resolve("git");
+			Path project = Files.createDirectory(root.resolve("project"));
+			List<String> programs = new ArrayList<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+				Clock.systemUTC(), builder ->
+				{
+					programs.add(builder.command().getFirst());
+					return new SucceededGit();
+				});
+
+			try (Git.ProgramChoice _ = Git.useProgram(checked))
+			{
+				HarnessProjectRepository.initialize(root, project, root.resolve("session"), Map.of("PATH", ""),
+					executables, null);
+			}
+
+			requireThat(Set.copyOf(programs), "programs").isEqualTo(Set.of(checked.toString()));
+		}
 	}
 
 	/**
@@ -378,5 +418,48 @@ public final class HarnessProjectRepositoryTest
 	{
 		return Map.of("PATH", System.getenv("PATH"), "HOME", root.resolve("home").toString(),
 			"GIT_CONFIG_GLOBAL", hostConfiguration.toString(), "GIT_CONFIG_NOSYSTEM", "1");
+	}
+
+	/**
+	 * A Git command that succeeds and prints one line, which stands for a configured identity value.
+	 */
+	private static final class SucceededGit extends Process
+	{
+		private final InputStream output = new ByteArrayInputStream("A User\n".getBytes(UTF_8));
+
+		@Override
+		public OutputStream getOutputStream()
+		{
+			return OutputStream.nullOutputStream();
+		}
+
+		@Override
+		public InputStream getInputStream()
+		{
+			return output;
+		}
+
+		@Override
+		public InputStream getErrorStream()
+		{
+			return InputStream.nullInputStream();
+		}
+
+		@Override
+		public int waitFor()
+		{
+			return 0;
+		}
+
+		@Override
+		public int exitValue()
+		{
+			return 0;
+		}
+
+		@Override
+		public void destroy()
+		{
+		}
 	}
 }
