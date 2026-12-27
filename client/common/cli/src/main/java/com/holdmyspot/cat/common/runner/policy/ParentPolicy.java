@@ -3,11 +3,13 @@ package com.holdmyspot.cat.common.runner.policy;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
@@ -26,6 +28,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * read a path that lies inside a read re-allowance, and every other path that lies inside no read denial; a
  * re-allowance thus re-opens every read denial inside it or around it. Paths compare by the files that they reach,
  * after symbolic links and {@code ..} names resolve.
+ * <p>
+ * A command that may write a folder that holds a symbolic link can point the link at another file. The
+ * {@code requireTrusted} checks therefore refuse a path that passes such a link, even where the commands cannot write
+ * the file that the path reaches now.
  *
  * @param sandboxed         {@code true} if the harness limits the commands; {@code false} if the commands are
  *                          unrestricted, in which case every other component is ignored
@@ -397,10 +403,11 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	 * the parent's commands can write a descendant.
 	 *
 	 * @param directory the absolute path of the trusted directory
-	 * @throws NullPointerException if {@code directory} is null
+	 * @throws NullPointerException     if {@code directory} is null
 	 * @throws IllegalArgumentException if {@code directory} is relative
-	 * @throws IOException if a path cannot be resolved
-	 * @throws PolicyRefusal if the parent's commands may write the directory or a descendant write root
+	 * @throws IOException              if a path cannot be resolved
+	 * @throws PolicyRefusal            if the parent's commands may write the directory, a descendant write root, or a
+	 *                                  folder that holds a symbolic link on the way to the directory
 	 */
 	public void requireTrustedTree(Path directory) throws IOException, PolicyRefusal
 	{
@@ -420,8 +427,9 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	 *
 	 * @param program the harness program
 	 * @throws NullPointerException if {@code program} is null
-	 * @throws IOException          if a symbolic link in a path cannot be read
-	 * @throws PolicyRefusal        if the parent's commands may write the program or a file of its package
+	 * @throws IOException          if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 * @throws PolicyRefusal        if the parent's commands may write the program, a file of its package, or a folder
+	 *                              that holds a symbolic link on the way to either
 	 */
 	public void requireTrustedProgram(HarnessExecutable program) throws IOException, PolicyRefusal
 	{
@@ -434,12 +442,15 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	/**
 	 * Checks that the parent's commands cannot have changed the harness program that CAT starts, as
 	 * {@link #requireTrustedProgram} does, and, when the policy says that the commands may write more than its write
-	 * roots and write denials, refuses every program outside the protected sources.
+	 * roots and write denials, refuses every program that lies outside the protected sources or is reached through a
+	 * symbolic link in a folder outside them.
 	 *
 	 * @param program the harness program
 	 * @throws NullPointerException if {@code program} is null
-	 * @throws IOException          if a symbolic link in a path cannot be read
-	 * @throws PolicyRefusal        if the parent's commands may write the program or a file of its package
+	 * @throws IOException          if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 * @throws PolicyRefusal        if {@link #requireTrustedProgram} refuses the program, or the commands may write more
+	 *                              than the policy holds and the program, or a symbolic link on the way to it, is not
+	 *                              protected
 	 */
 	public void requireTrustedProgramDespiteUnreadWrites(HarnessExecutable program) throws IOException, PolicyRefusal
 	{
@@ -451,44 +462,52 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 
 	/**
 	 * Checks that the parent's commands cannot have changed a file that CAT reads to establish the parent's policy or
-	 * to exchange data with it, such as a settings file or a state folder. The file is trusted when it lies outside the
-	 * parent's writable paths, or inside one of {@link #protectedSources()}; every file is trusted when the parent is
-	 * not sandboxed.
+	 * to exchange data with it, such as a settings file or a state folder. The file is trusted when the file that the
+	 * path reaches, and each folder that holds a symbolic link on the way to it, lies outside the parent's writable
+	 * paths or inside one of {@link #protectedSources()}; every file is trusted when the parent is not sandboxed.
 	 *
 	 * @param source the absolute path of the file or folder
 	 * @throws NullPointerException     if {@code source} is null
 	 * @throws IllegalArgumentException if {@code source} is not absolute
 	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40 links
-	 * @throws PolicyRefusal            if the parent's commands may write {@code source}
+	 * @throws PolicyRefusal            if the parent's commands may write {@code source}, or a folder that holds a
+	 *                                  symbolic link on the way to it
 	 */
 	public void requireTrusted(Path source) throws IOException, PolicyRefusal
 	{
-		requireThat(source, "source").isNotNull();
-		requireTrusted(source, "Remove " + source + " from the paths that the session's sandbox lets its commands " +
-			"write, then start a new session");
+		requireUnchangeable(source, ParentPolicy::removalFix);
 	}
 
 	/**
 	 * Checks that the parent's commands cannot have changed a file that CAT reads, for a reader that cannot tell all
 	 * that they may write: as {@link #requireTrusted(Path)} does, and, when the policy says that the commands may write
-	 * more than its write roots and write denials, refuses every file outside the protected sources.
+	 * more than its write roots and write denials, refuses every file that lies outside the protected sources or is
+	 * reached through a symbolic link in a folder outside them.
 	 *
 	 * @param source the absolute path of the file or folder
 	 * @throws NullPointerException     if {@code source} is null
 	 * @throws IllegalArgumentException if {@code source} is not absolute
 	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40 links
-	 * @throws PolicyRefusal            if the parent's commands may write {@code source}
+	 * @throws PolicyRefusal            if {@link #requireTrusted(Path)} refuses {@code source}, or the commands may write
+	 *                                  more than the policy holds and {@code source}, or a symbolic link on the way to
+	 *                                  it, is not protected
 	 */
 	public void requireTrustedDespiteUnreadWrites(Path source) throws IOException, PolicyRefusal
 	{
 		requireTrusted(source);
 		if (!sandboxed || !writeUncertainties.contains(WriteUncertainty.MAY_WRITE_MORE))
 			return;
-		if (!RealPaths.isInsideAny(RealPaths.resolve(source), RealPaths.resolveAll(protectedSources)))
+
+		List<Path> sources = new ArrayList<>(List.of(source));
+		sources.addAll(RealPaths.findLinkFolders(source));
+		for (Path path : sources)
 		{
-			throw new PolicyRefusal("CAT cannot read all of what the session's sandbox lets its commands write, so " +
-				"they may change what CAT reads in " + source, "Start the session with sandbox settings and options " +
-				"that CAT knows, then start a new session", source);
+			if (!isProtected(path))
+			{
+				throw new PolicyRefusal("CAT cannot read all of what the session's sandbox lets its commands write, so " +
+					"they may change what CAT reads in " + path, "Start the session with sandbox settings and options " +
+					"that CAT knows, then start a new session", path);
+			}
 		}
 	}
 
@@ -502,20 +521,83 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	 * @throws IllegalArgumentException if {@code source} is not absolute or {@code fix} is blank
 	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40
 	 *                                  links
-	 * @throws PolicyRefusal            if the parent's commands may write {@code source}
+	 * @throws PolicyRefusal            if the parent's commands may write {@code source}, or a folder that holds a
+	 *                                  symbolic link on the way to it
 	 */
 	public void requireTrusted(Path source, String fix) throws IOException, PolicyRefusal
+	{
+		requireUnchangeable(source, _ -> fix);
+	}
+
+	/**
+	 * Checks that the parent's commands cannot change what a path leads to: neither the file that it reaches nor, by
+	 * writing the folder that holds it, a symbolic link on the way to that file.
+	 *
+	 * @param source the absolute path of the file or folder
+	 * @param fixFor returns what the user does to fix a refusal, given the path that the commands may write
+	 * @throws NullPointerException     if {@code source} is null
+	 * @throws IllegalArgumentException if {@code source} is not absolute
+	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 * @throws PolicyRefusal            if the commands may change what {@code source} leads to
+	 */
+	private void requireUnchangeable(Path source, Function<Path, String> fixFor) throws IOException, PolicyRefusal
 	{
 		requireThat(source, "source").isNotNull();
 		if (!source.isAbsolute())
 			throw new IllegalArgumentException("source must be absolute: " + source);
 		if (!sandboxed)
 			return;
-		if (mayWrite(source) && !RealPaths.isInsideAny(RealPaths.resolve(source),
-			RealPaths.resolveAll(protectedSources)))
+
+		if (mayChange(source))
 		{
 			throw new PolicyRefusal("the session's sandbox lets its commands write " + source + ", so they could " +
-				"change what CAT reads there", fix, source);
+				"change what CAT reads there", fixFor.apply(source), source);
 		}
+		for (Path folder : RealPaths.findLinkFolders(source))
+		{
+			if (mayChange(folder))
+			{
+				throw new PolicyRefusal("the session's sandbox lets its commands write " + folder + ", which holds a " +
+					"symbolic link on the way to " + source + ", so they could change which file that path leads to",
+					fixFor.apply(folder), folder);
+			}
+		}
+	}
+
+	/**
+	 * Returns the fix that keeps the parent's commands from writing a path.
+	 *
+	 * @param writable the path that the commands may write
+	 * @return what the user does, without the final period
+	 */
+	private static String removalFix(Path writable)
+	{
+		return "Remove " + writable + " from the paths that the session's sandbox lets its commands write, then start " +
+			"a new session";
+	}
+
+	/**
+	 * Indicates whether a sandboxed parent's commands may change a file or folder: they may write it, and the harness
+	 * does not protect it.
+	 *
+	 * @param path the absolute path
+	 * @return {@code true} if the commands may change {@code path}
+	 * @throws IOException if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	private boolean mayChange(Path path) throws IOException
+	{
+		return mayWrite(path) && !isProtected(path);
+	}
+
+	/**
+	 * Indicates whether the file that a path reaches lies inside, or is, one of the protected sources.
+	 *
+	 * @param path the absolute path
+	 * @return {@code true} if the harness keeps the commands from changing that file
+	 * @throws IOException if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	private boolean isProtected(Path path) throws IOException
+	{
+		return RealPaths.isInsideAny(RealPaths.resolve(path), RealPaths.resolveAll(protectedSources));
 	}
 }
