@@ -3618,6 +3618,36 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server refuses a worktree operation, saying why, when its check of the session's policy, which
+	 * accepted the Git program when the server started, refuses it for the operation, and creates no worktree.
+	 *
+	 * @throws IOException if the fixture cannot be created or a request cannot be served
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesWorktreeOnGitThatBecameUntrusted() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Git git = fixture.repository();
+			fixture.policy.allow(fixture.protectingGit());
+			Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
+			var untrusted = new AtomicBoolean();
+			fixture.gitCheck = acceptsGitUntil(untrusted);
+			try (Fixture.Running server = fixture.start())
+			{
+				untrusted.set(true);
+
+				String message = failure(() -> server.client().add(fixture.project, campaign));
+
+				requireThat(message, "message").contains("the Git program is writable");
+				requireThat(Files.exists(campaign.resolve("worktree"), LinkOption.NOFOLLOW_LINKS), "worktreeExists").
+					isFalse();
+				requireThat(TestRepositories.worktreeCount(git), "worktreeCount").isEqualTo(1L);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server starts a requested session's runner with the Git program that its check of the session's
 	 * policy accepts, so that the runner receives it.
 	 *
