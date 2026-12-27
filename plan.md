@@ -11248,8 +11248,22 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	5. The macOS Keychain read starts the first `codex` on `PATH` unchecked, the optimizer's later Git starts search
 		`PATH` again, and hook revalidation checks the first `codex` on `PATH` instead of the file the runner started.
 		Windows junctions are not recognized as links.
+	6. A resumed runner takes its options from the slot's `launch.json` with no digest and no option filter, so a parent
+		that can write it can name a harness home of its own, whose helper command or hook then runs outside the sandbox,
+		or give the digest of a checked program of its own.
+	7. The request server writes `answer-schema.json` and `extra-permissions.json` into the response folder through a
+		symbolic link, after it unpacks the parent's archive there, so a parent that wins the race chooses a file of the
+		user's to overwrite and its content. The log redirections in the same folder likely follow links too. This is in
+		the released code (`e0613ec12e`).
+	8. A runner checks the child's settings once, then installs plugins and starts the harness; the settings, project copy
+		and plugins stay in the slot, which the parent can likely write in between.
+	9. Unconfirmed: the request's project, evidence and plugin inputs are checked once and reopened later.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
-	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`.
+	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`; `NestedSessionLaunch`,
+	`SessionRequestBroker`, `RequestedRunner`, `RunnerInputFile` and the slot and response folders.
+- **Open design choice:** whether CAT moves the slot and response folders outside every path that a parent's sandbox can
+	write, which closes items 1, 6, 7, 8 and 9 together, or guards each file where it is. Settle it before items 6, 8
+	and 9 are delegated.
 - **Approach:** the server passes each runner a SHA-256 digest of every request file on its command line, and the runner
 	refuses a file that is absent or whose bytes do not match. The server checks `codex` and the Codex runner files
 	before it lets a Claude Code child request further sessions, and starts that child without that permission when the
