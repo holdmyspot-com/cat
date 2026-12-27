@@ -5,13 +5,13 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -137,17 +137,36 @@ final class WorktreeService
 		}
 		if (policy.isPresent() && policy.get().sandboxed())
 		{
-			Path common = GitWorktreeRegistrar.commonDirectory(project);
-			for (Path path : List.of(common.resolve("config"), common.resolve("hooks")))
-			{
-				if (policy.get().mayWrite(path))
-				{
-					return Optional.of("The session's sandbox lets its commands write " + path + ", which Git reads " +
-						"on every operation and which can name a program for Git to run, so CAT does not run Git " +
-						"outside the sandbox for it. Deny the session's commands writes to " + path + ", then run " +
-						"the command again.");
-				}
-			}
+			return gitRefusal(GitWorktreeRegistrar.commonDirectory(project), policy.get());
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns why CAT does not run Git outside the sandbox on a repository whose configuration or hooks, which can name
+	 * a program for Git to run, the session's commands can change, also by changing where a symbolic link on the way to
+	 * one of them leads.
+	 *
+	 * @param common the repository's common directory
+	 * @param policy the session's policy
+	 * @return the reason, which names the path to deny the session writes to, or empty if the commands can change
+	 *         neither
+	 * @throws IOException if a path cannot be resolved
+	 */
+	private static Optional<String> gitRefusal(Path common, ParentPolicy policy) throws IOException
+	{
+		Path checked = common.resolve("config");
+		try
+		{
+			policy.requireTrusted(checked);
+			checked = common.resolve("hooks");
+			policy.requireTrustedTree(checked);
+		}
+		catch (PolicyRefusal e)
+		{
+			return Optional.of("Git reads " + checked + " on every operation, which can name a program for it to run, so " +
+				"CAT does not run Git outside the sandbox: " + e.reason() + ". Deny the session's commands writes to " +
+				e.source().orElseThrow() + ", then run the command again.");
 		}
 		return Optional.empty();
 	}

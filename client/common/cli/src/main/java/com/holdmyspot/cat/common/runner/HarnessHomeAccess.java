@@ -18,8 +18,8 @@ import java.util.stream.Stream;
  * Decides whether a session may have another session run in a harness home. The harness reads its configuration,
  * permission rules, hooks, plugins, agents, skills, commands and server settings from the harness home, so a session
  * whose commands can write the folder, a folder that holds it, or anything in it, including what a link there leads to,
- * could make the requested session run what the session chose, with the permissions of the user who started the
- * request server.
+ * or a folder that holds a symbolic link on the way to any of these, could make the requested session run what the
+ * session chose, with the permissions of the user who started the request server.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  */
@@ -60,13 +60,36 @@ final class HarnessHomeAccess
 		Path folder = RealPaths.resolve(harnessHome);
 		Optional<Path> writable = firstWritable(folder, policy);
 		if (writable.isEmpty())
+			writable = firstWritableLinkFolder(harnessHome, policy, RealPaths.resolveAll(policy.protectedSources()));
+		if (writable.isEmpty())
 			return Optional.empty();
 		Path path = writable.get();
 		return Optional.of("The session's sandbox lets its commands write " + path + ", which is, holds or is held by " +
-			"the harness home " + harnessHome + " or something that a link there leads to, whose configuration, " +
-			"permission rules, hooks, plugins, agents and skills the requested session's harness reads, so CAT does " +
-			"not start a session in it. Deny the session's commands writes to " + path + ", then run the command " +
-			"again.");
+			"the harness home " + harnessHome + " or something that a link there leads to, or which holds a symbolic " +
+			"link on the way to one of these. The requested session's harness reads its configuration, permission " +
+			"rules, hooks, plugins, agents and skills there, so CAT does not start a session in that home. Deny the " +
+			"session's commands writes to " + path + ", then run the command again.");
+	}
+
+	/**
+	 * Returns the first folder that the session's commands may write and that holds a symbolic link on the way to a
+	 * path, which they can point elsewhere.
+	 *
+	 * @param path             the absolute path
+	 * @param policy           the session's policy
+	 * @param protectedSources the resolved paths that the session cannot change
+	 * @return the folder, or empty if the commands may write none
+	 * @throws IOException if a link cannot be read
+	 */
+	private static Optional<Path> firstWritableLinkFolder(Path path, ParentPolicy policy, List<Path> protectedSources)
+		throws IOException
+	{
+		for (Path folder : RealPaths.findLinkFolders(path))
+		{
+			if (policy.mayWrite(folder) && !RealPaths.isInsideAny(folder, protectedSources))
+				return Optional.of(folder);
+		}
+		return Optional.empty();
 	}
 
 	/**
@@ -140,8 +163,8 @@ final class HarnessHomeAccess
 
 	/**
 	 * Returns the first path that the session's commands may write and that is, holds or lies inside the resolved
-	 * target of a link that is, or lies below, a path. The path itself is covered by the folder's check unless it is a
-	 * link.
+	 * target of a link that is, or lies below, a path, or holds a link on the way to that target. The path itself is
+	 * covered by the folder's check unless it is a link.
 	 *
 	 * @param entry            the path below the resolved harness home
 	 * @param roots            the resolved write roots
@@ -170,6 +193,10 @@ final class HarnessHomeAccess
 			}
 			return writable;
 		}
+		// Checked for every link, although two may lead to one target by different ways
+		Optional<Path> linkFolder = firstWritableLinkFolder(entry, policy, protectedSources);
+		if (linkFolder.isPresent())
+			return linkFolder;
 		Path target = RealPaths.resolve(entry);
 		if (!visited.add(target))
 			return Optional.empty();

@@ -2191,6 +2191,56 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server refuses a request for a session in a harness home that is reached, or holds an entry
+	 * that is reached, through a link in a folder that the requesting session's commands may write, although they may
+	 * write neither the folder that the link leads to nor the file.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void refusesHarnessHomeThroughWritableLink() throws IOException, InterruptedException
+	{
+		for (String linked : List.of("home", "entry"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Path home = Files.createDirectories(fixture.root.resolve("harness-home"));
+				Path shared = Files.writeString(fixture.root.resolve("shared-settings.json"), "{}");
+				Path named = home;
+				if (linked.equals("home"))
+					named = Files.createSymbolicLink(fixture.project.resolve("home-link"), home);
+				else
+				{
+					Path second = Files.createSymbolicLink(fixture.project.resolve("settings-link"), shared);
+					Files.createSymbolicLink(home.resolve("settings.json"), second);
+				}
+				fixture.policy = new FakeParentPolicySource("Claude Code", fixture.policy(List.of(fixture.project)));
+				// A session that the server starts completes, so that the status tells a session from a refusal
+				AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+				fixture.child = arguments ->
+				{
+					Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+					child.set(process);
+					return process;
+				};
+				try (Fixture.Running server = fixture.start())
+				{
+					JsonNode response = server.request(fixture.manifest().put("harness_home", named.toString()));
+
+					requireThat(response.path("status").asString(), "status").withContext(linked, "linked").
+						isEqualTo("refused");
+					requireThat(response.path("reason").asString(), "reason").withContext(linked, "linked").
+						contains("symbolic link").contains("Deny the session's commands writes to " + fixture.project + ",");
+				}
+				requireThat(fixture.needsArguments, "needsArguments").isEmpty();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server serves a request for a session in a harness home whose entries are links that the
 	 * requesting session's sandbox does not let its commands write, such as the folder's own link to a plugin store
 	 * outside the requester's write roots.
@@ -3413,6 +3463,56 @@ public final class RequestServerTest
 					requireThat(worktree.resolve("README.md"), "worktree").isRegularFile();
 					requireThat(TestRepositories.worktreeCount(git), "count").isEqualTo(2L);
 					requireThat(GitWorktreeRegistrar.isLinked(fixture.project, campaign), "linked").isFalse();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a worktree operation, having changed nothing, for a session whose commands may
+	 * write a folder that holds a link on the way to the repository's configuration or to one of its hooks, although
+	 * they may write neither file.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesGitFilesThroughWritableLinks() throws IOException, InterruptedException
+	{
+		// Requirement: R-W17
+		for (String linked : List.of("config", "hook"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Git git = fixture.repository();
+				Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
+				Path writable;
+				if (linked.equals("config"))
+				{
+					// The repository's folder holds the link, and the session may write it
+					Path config = fixture.project.resolve(".git/config");
+					Path moved = Files.move(config, fixture.root.resolve("git-config"));
+					Files.createSymbolicLink(config, moved);
+					writable = fixture.project.resolve(".git");
+				}
+				else
+				{
+					Path hook = Files.writeString(fixture.root.resolve("pre-commit"), "");
+					Path second = Files.createSymbolicLink(fixture.project.resolve("hook-link"), hook);
+					Files.createSymbolicLink(Files.createDirectories(fixture.project.resolve(".git/hooks")).
+						resolve("pre-commit"), second);
+					writable = fixture.project;
+				}
+				fixture.policy.allow(fixture.protectingGit());
+				try (Fixture.Running server = fixture.start())
+				{
+					String message = refusal(() -> server.client().add(fixture.project, campaign));
+
+					requireThat(message, "message").withContext(linked, "linked").contains("symbolic link").
+						contains("Deny the session's commands writes to " + writable + ",");
+					requireThat(Files.exists(campaign.resolve("worktree"), LinkOption.NOFOLLOW_LINKS), "worktree").
+						isFalse();
+					requireThat(TestRepositories.worktreeCount(git), "count").isEqualTo(1L);
 				}
 			}
 		}
