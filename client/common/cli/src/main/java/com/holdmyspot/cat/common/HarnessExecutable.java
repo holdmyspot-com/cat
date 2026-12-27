@@ -100,24 +100,30 @@ public final class HarnessExecutable
 	private final Path program;
 	private final boolean isNative;
 	private final Optional<Path> packageFolder;
+	/**
+	 * The paths that resolution followed to {@link #program}, as {@link #resolutionPaths()} returns them.
+	 */
+	private final List<Path> resolutionPaths;
 	private final Map<String, String> variables;
 	private final Platform platform;
 
 	/**
 	 * Creates the program to start.
 	 *
-	 * @param program       the program to start
-	 * @param isNative      {@code true} if {@code program} is the program as it was found
-	 * @param packageFolder the folder of the npm package whose files run, or empty for a native install
-	 * @param variables     the variables that npm's launcher would set, or empty if it sets none
-	 * @param platform      the platform that runs the program
+	 * @param program         the program to start
+	 * @param isNative        {@code true} if {@code program} is the program as it was found
+	 * @param packageFolder   the folder of the npm package whose files run, or empty for a native install
+	 * @param resolutionPaths the paths that {@link #resolutionPaths()} returns
+	 * @param variables       the variables that npm's launcher would set, or empty if it sets none
+	 * @param platform        the platform that runs the program
 	 */
-	private HarnessExecutable(Path program, boolean isNative, Optional<Path> packageFolder,
+	private HarnessExecutable(Path program, boolean isNative, Optional<Path> packageFolder, List<Path> resolutionPaths,
 		Map<String, String> variables, Platform platform)
 	{
 		this.program = program;
 		this.isNative = isNative;
 		this.packageFolder = packageFolder;
+		this.resolutionPaths = List.copyOf(resolutionPaths);
 		this.variables = Map.copyOf(variables);
 		this.platform = platform;
 	}
@@ -147,7 +153,7 @@ public final class HarnessExecutable
 		catch (InvalidPathException _)
 		{
 			// The platform cannot name the program, so it has no file to resolve
-			return new HarnessExecutable(Path.of(program.strip()), true, Optional.empty(), Map.of(), platform);
+			return new HarnessExecutable(Path.of(program.strip()), true, Optional.empty(), List.of(), Map.of(), platform);
 		}
 		return resolve(path, platform, environment);
 	}
@@ -173,7 +179,7 @@ public final class HarnessExecutable
 		requireThat(program, "program").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		HarnessExecutable asFound = new HarnessExecutable(program, true, Optional.empty(), Map.of(), platform);
+		HarnessExecutable asFound = new HarnessExecutable(program, true, Optional.empty(), List.of(), Map.of(), platform);
 		if (!program.isAbsolute() || !Files.isRegularFile(program))
 			return asFound;
 
@@ -181,7 +187,7 @@ public final class HarnessExecutable
 		Map<String, String> variables = platform.environment(environment);
 		Path folder = program.toAbsolutePath().normalize().getParent();
 		if (isCodexScript(real))
-			return codex(real.getParent().getParent(), folder, platform, variables);
+			return codex(real.getParent().getParent(), folder, List.of(program), platform, variables);
 		String head;
 		try
 		{
@@ -205,13 +211,16 @@ public final class HarnessExecutable
 			if (target.getFileName().toString().equals(CODEX_SCRIPT.getLast()))
 			{
 				if (isCodexScript(realTarget))
-					return codex(realTarget.getParent().getParent(), target.getParent(), platform, variables);
+				{
+					return codex(realTarget.getParent().getParent(), target.getParent(), List.of(program, target), platform,
+						variables);
+				}
 				continue;
 			}
 			if (head(realTarget).startsWith(CLAUDE_PLACEHOLDER))
 				throw claudePlaceholder(realTarget);
-			return new HarnessExecutable(target, false, Optional.of(realTarget.getParent().getParent()), Map.of(),
-				platform);
+			return new HarnessExecutable(target, false, Optional.of(realTarget.getParent().getParent()),
+				List.of(program, target), Map.of(), platform);
 		}
 		return asFound;
 	}
@@ -246,6 +255,19 @@ public final class HarnessExecutable
 	public Optional<Path> packageFolder()
 	{
 		return packageFolder;
+	}
+
+	/**
+	 * Returns the paths that resolution followed from the program as it was found to the program to start, each as it was
+	 * named before any symbolic link in it was resolved: npm's command or shim, the program or script that a shim names,
+	 * and the {@code node_modules} entry of Codex's platform package. Whoever retargets a link on the way to one of them
+	 * changes which program runs.
+	 *
+	 * @return the absolute paths, or an empty list for a program that is started as it is found
+	 */
+	public List<Path> resolutionPaths()
+	{
+		return resolutionPaths;
 	}
 
 	/**
@@ -356,18 +378,26 @@ public final class HarnessExecutable
 	 * @param root             the real folder of the {@code @openai/codex} package
 	 * @param entryFolder      the folder of the path through which the launcher was found, which {@code codex.js}
 	 *                         also searches for the package manager's records
+	 * @param entryPaths       the paths through which the launcher was found, each before its links are resolved
 	 * @param platform         the platform that runs the program
 	 * @param environment      the environment of the process that starts the program
 	 * @return the native program and its variables
 	 * @throws IOException if the native program is missing; the message is Codex's own
 	 */
-	private static HarnessExecutable codex(Path root, Path entryFolder, Platform platform,
+	private static HarnessExecutable codex(Path root, Path entryFolder, List<Path> entryPaths, Platform platform,
 		Map<String, String> environment) throws IOException
 	{
 		String target = target(platform);
 		String platformPackage = CODEX_PACKAGE + "-" + npmPlatform(platform);
+		List<Path> resolutionPaths = new ArrayList<>(entryPaths);
+		Path packageFolder = root;
 		Optional<Path> found = nodePackage(root, platformPackage);
-		Path vendor = found.orElse(root).resolve("vendor");
+		if (found.isPresent())
+		{
+			resolutionPaths.add(found.orElseThrow());
+			packageFolder = found.orElseThrow().toRealPath();
+		}
+		Path vendor = packageFolder.resolve("vendor");
 		String name = "codex";
 		if (platform.isWindows())
 			name += ".exe";
@@ -381,8 +411,7 @@ public final class HarnessExecutable
 		Map<String, String> variables = new LinkedHashMap<>();
 		variables.put(PACKAGE_ROOT, root.toString());
 		variables.put(manager.variable, "1");
-		return new HarnessExecutable(program, false, Optional.of(found.orElse(root).toRealPath()), variables,
-			platform);
+		return new HarnessExecutable(program, false, Optional.of(packageFolder), resolutionPaths, variables, platform);
 	}
 
 	/**
@@ -429,10 +458,10 @@ public final class HarnessExecutable
 	 *
 	 * @param root the real folder of the package whose {@code bin/codex.js} resolves the package
 	 * @param name the package's name
-	 * @return the real folder of the first match that holds a {@code package.json}, or empty if none does
-	 * @throws IOException if a match cannot be resolved
+	 * @return the folder of the first match that holds a {@code package.json}, as a {@code node_modules} folder names
+	 *   it, which may be through a symbolic link, or empty if none does
 	 */
-	private static Optional<Path> nodePackage(Path root, String name) throws IOException
+	private static Optional<Path> nodePackage(Path root, String name)
 	{
 		for (Path folder = root.resolve("bin"); folder != null; folder = folder.getParent())
 		{
@@ -441,7 +470,7 @@ public final class HarnessExecutable
 				continue;
 			Path candidate = folder.resolve("node_modules").resolve(name);
 			if (Files.isRegularFile(candidate.resolve("package.json")))
-				return Optional.of(candidate.toRealPath());
+				return Optional.of(candidate);
 		}
 		return Optional.empty();
 	}

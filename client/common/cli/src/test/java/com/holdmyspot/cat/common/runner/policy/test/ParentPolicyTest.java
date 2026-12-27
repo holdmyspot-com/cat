@@ -319,8 +319,8 @@ public final class ParentPolicyTest
 
 	/**
 	 * Verifies that a harness that npm installed is trusted only when the parent's commands can change neither its
-	 * native program nor a file of the package that holds it, and that npm's launcher, which CAT does not start, does
-	 * not count.
+	 * native program nor a file of the package that holds it, and that they may write the folder of the script that
+	 * npm's command leads to, which CAT does not start.
 	 *
 	 * @throws IOException   if a path cannot be resolved
 	 * @throws PolicyRefusal if the policy refuses a program that it trusts
@@ -338,7 +338,7 @@ public final class ParentPolicyTest
 			Path helpers = codex.platform().resolve("vendor/x86_64-unknown-linux-musl/path");
 			Files.createDirectories(helpers);
 
-			ParentPolicy launcherWritable = policy(List.of(root.resolve("bin"), codex.root().resolve("bin")));
+			ParentPolicy launcherWritable = policy(List.of(codex.root().resolve("bin")));
 			launcherWritable.requireTrustedProgram(program);
 
 			ParentPolicy helpersWritable = policy(List.of(helpers));
@@ -348,6 +348,100 @@ public final class ParentPolicyTest
 
 			ParentPolicy nativeWritable = policy(List.of(codex.program()));
 			expectThrows(PolicyRefusal.class, () -> nativeWritable.requireTrustedProgram(program));
+		}
+	}
+
+	/**
+	 * Verifies that a harness that npm installed is refused when the parent's commands may write the folder of npm's
+	 * command, a link through which CAT finds the native program.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the program is refused, as expected
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*write \\S*bin, which holds a symbolic link .*")
+	public void refusesWritableNpmCommandLink() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("parent-policy-npm-")).toRealPath();
+			NpmInstalls.Codex codex = NpmInstalls.codex(root.resolve("bin"), root.resolve("lib/node_modules"),
+				Platform.LINUX_X64);
+			HarnessExecutable program = HarnessExecutable.resolve(codex.command(), Platform.LINUX_X64, Map.of());
+
+			policy(List.of(root.resolve("bin"))).requireTrustedProgram(program);
+		}
+	}
+
+	/**
+	 * Verifies that a harness that a shim starts is refused when the way from the shim to the script that it names passes
+	 * a link in a folder that the parent's commands may write.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the program is refused, as expected
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*write \\S*node_modules/@openai, which holds a symbolic link .*")
+	public void refusesWritableLinkOfShimScript() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("parent-policy-npm-")).toRealPath();
+			Path commands = root.resolve("npm");
+			NpmInstalls.Codex codex = NpmInstalls.codex(commands, commands.resolve("node_modules"),
+				Platform.WINDOWS_X64);
+			replaceWithLink(codex.root(), root.resolve("store"));
+			HarnessExecutable program = HarnessExecutable.resolve(codex.command(), Platform.WINDOWS_X64, Map.of());
+
+			policy(List.of(codex.root().getParent())).requireTrustedProgram(program);
+		}
+	}
+
+	/**
+	 * Verifies that a harness that npm installed is refused when Codex's platform package is a link in a folder that the
+	 * parent's commands may write.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the program is refused, as expected
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*write \\S*node_modules/@openai, which holds a symbolic link .*")
+	public void refusesWritableLinkOfPlatformPackage() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("parent-policy-npm-")).toRealPath();
+			NpmInstalls.Codex codex = NpmInstalls.codex(root.resolve("bin"), root.resolve("lib/node_modules"),
+				Platform.LINUX_X64);
+			replaceWithLink(codex.platform(), root.resolve("store"));
+			HarnessExecutable program = HarnessExecutable.resolve(codex.command(), Platform.LINUX_X64, Map.of());
+
+			policy(List.of(codex.platform().getParent())).requireTrustedProgram(program);
+		}
+	}
+
+	/**
+	 * Verifies that a reader that cannot tell all that the parent's commands may write refuses a harness that npm
+	 * installed when the folder of npm's command is not protected, although the harness protects the packages.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the program is refused, as expected
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*cannot read all of what.*change what CAT reads in \\S*bin\\..*")
+	public void refusesNpmCommandOfUnreadWrites() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path packages = root.resolve("lib/node_modules");
+			NpmInstalls.Codex codex = NpmInstalls.codex(root.resolve("bin"), packages, Platform.LINUX_X64);
+			HarnessExecutable program = HarnessExecutable.resolve(codex.command(), Platform.LINUX_X64, Map.of());
+			ParentPolicy parent = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(), HostAccess.NONE,
+				false, List.of(packages)).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+
+			parent.requireTrustedProgramDespiteUnreadWrites(program);
 		}
 	}
 
@@ -713,6 +807,20 @@ public final class ParentPolicyTest
 
 			parent.requireTrustedProgramDespiteUnreadWrites(program);
 		}
+	}
+
+	/**
+	 * Moves a folder into another one and leaves a symbolic link to it at its old path.
+	 *
+	 * @param folder the folder to move
+	 * @param store  the folder that receives it, which is created if it does not exist
+	 * @throws IOException if the folder cannot be moved or linked
+	 */
+	private static void replaceWithLink(Path folder, Path store) throws IOException
+	{
+		Path stored = Files.createDirectories(store).resolve(folder.getFileName());
+		Files.move(folder, stored);
+		Files.createSymbolicLink(folder, stored);
 	}
 
 	/**

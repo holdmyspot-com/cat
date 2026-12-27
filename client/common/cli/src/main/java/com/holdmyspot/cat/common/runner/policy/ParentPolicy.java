@@ -545,20 +545,23 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	}
 
 	/**
-	 * Checks that the parent's commands cannot have changed the harness program that CAT starts: the native program
-	 * and, for a harness that npm installed, every file of the package that holds it, from which the program starts
-	 * its helpers. npm's launcher, which CAT does not start, is not checked.
+	 * Checks that the parent's commands cannot have changed the harness program that CAT starts: the native program,
+	 * the symbolic links on the way from npm's command or shim to it and, for a harness that npm installed, every file
+	 * of the package that holds it, from which the program starts its helpers. The contents of npm's launcher or shim,
+	 * which CAT does not start, are not checked.
 	 *
 	 * @param program the harness program
 	 * @throws NullPointerException if {@code program} is null
 	 * @throws IOException          if a symbolic link in a path cannot be read, or a path follows more than 40 links
 	 * @throws PolicyRefusal        if the parent's commands may write the program, a file of its package, or a folder
-	 *                              that holds a symbolic link on the way to either
+	 *                              that holds a symbolic link on the way to either or to one of the program's
+	 *                              {@link HarnessExecutable#resolutionPaths()}
 	 */
 	public void requireTrustedProgram(HarnessExecutable program) throws IOException, PolicyRefusal
 	{
 		requireThat(program, "program").isNotNull();
 		requireTrusted(program.program());
+		requireUnchangeableResolution(program);
 		if (program.packageFolder().isPresent())
 			requireTrustedTree(program.packageFolder().orElseThrow());
 	}
@@ -567,7 +570,8 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	 * Checks that the parent's commands cannot have changed the harness program that CAT starts, as
 	 * {@link #requireTrustedProgram} does, and, when the policy says that the commands may write more than its write
 	 * roots and write denials, refuses every program that lies outside the protected sources, whose package holds a
-	 * link that leads outside them, or that is reached through a symbolic link in a folder outside them.
+	 * link that leads outside them, or that is reached through a symbolic link in a folder outside them, the links from
+	 * npm's command or shim included.
 	 *
 	 * @param program the harness program
 	 * @throws NullPointerException if {@code program} is null
@@ -580,8 +584,34 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	{
 		requireThat(program, "program").isNotNull();
 		requireTrustedDespiteUnreadWrites(program.program());
+		requireUnchangeableResolution(program);
+		if (sandboxed && writeUncertainties.contains(WriteUncertainty.MAY_WRITE_MORE))
+		{
+			for (Path path : program.resolutionPaths())
+			{
+				for (Path folder : RealPaths.findLinkFolders(path))
+					requireProtected(folder);
+			}
+		}
 		if (program.packageFolder().isPresent())
 			requireTrustedTreeDespiteUnreadWrites(program.packageFolder().orElseThrow());
+	}
+
+	/**
+	 * Checks that the parent's commands cannot retarget a symbolic link that resolution followed to a harness program.
+	 * The files that those links lead to are not checked.
+	 *
+	 * @param program the harness program
+	 * @throws IOException   if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 * @throws PolicyRefusal if the commands may write a folder that holds such a link
+	 */
+	private void requireUnchangeableResolution(HarnessExecutable program) throws IOException, PolicyRefusal
+	{
+		if (!sandboxed)
+			return;
+		ResolvedWrites writes = resolveWrites();
+		for (Path path : program.resolutionPaths())
+			requireUnchangeableLinks(path, ParentPolicy::removalFix, writes);
 	}
 
 	/**
@@ -701,6 +731,21 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 			throw new PolicyRefusal("the session's sandbox lets its commands write " + source + ", so they could " +
 				"change what CAT reads there", fixFor.apply(source), source);
 		}
+		requireUnchangeableLinks(source, fixFor, writes);
+	}
+
+	/**
+	 * Checks that a sandboxed parent's commands cannot write a folder that holds a symbolic link on the way to a path.
+	 *
+	 * @param source the absolute path of the file or folder
+	 * @param fixFor returns what the user does to fix a refusal, given the path that the commands may write
+	 * @param writes the policy's paths that decide which files the commands may change
+	 * @throws IOException   if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 * @throws PolicyRefusal if the commands may write such a folder
+	 */
+	private void requireUnchangeableLinks(Path source, Function<Path, String> fixFor, ResolvedWrites writes)
+		throws IOException, PolicyRefusal
+	{
 		for (Path folder : RealPaths.findLinkFolders(source))
 		{
 			if (writes.mayChange(folder))
