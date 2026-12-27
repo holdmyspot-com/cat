@@ -907,6 +907,51 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
+	 * Returns each option by which a runner's starter names a file that it wrote for the runner to read.
+	 *
+	 * @return the options
+	 */
+	@DataProvider
+	public static Object[][] requestFileOptions()
+	{
+		return new Object[][]
+		{
+			{PolicyBoundFile.OPTION},
+			{CheckedProgramFile.OPTION},
+			{ExtraPermissions.OPTION},
+			{RunnerArguments.ANSWER_SCHEMA_OPTION}
+		};
+	}
+
+	/**
+	 * Verifies that a runner refuses to start a session, naming the file, when its launch names a file that its starter
+	 * wrote for it without the SHA-256 digest of the file's bytes.
+	 *
+	 * @param option the option that names the file whose digest the launch omits
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "requestFileOptions")
+	public void refusesRequestFileWithoutDigest(String option) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			List<String> arguments = new ArrayList<>(List.of(argumentsWithRequestFiles(root)));
+			Path file = Path.of(arguments.get(arguments.indexOf(option) + 1));
+			int digestPosition = arguments.indexOf(RunnerInputFile.digestOption(option));
+			arguments.subList(digestPosition, digestPosition + 2).clear();
+			String[] args = arguments.toArray(String[]::new);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> serveUntilCapacity(jvm, root, args));
+
+			requireThat(refusal.getMessage(), "message").contains(file.toString()).
+				contains("without the SHA-256 digest");
+		}
+	}
+
+	/**
 	 * Verifies that a runner whose starter's files are unchanged reads all of them and asks for capacity.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
