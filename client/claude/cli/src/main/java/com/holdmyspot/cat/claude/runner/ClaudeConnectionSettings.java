@@ -862,9 +862,12 @@ public final class ClaudeConnectionSettings
 		Files.createDirectories(claudeHome);
 		Files.createDirectories(destination.getParent());
 		Files.writeString(destination, mapper.writeValueAsString(settings));
+		ChildPolicy effective = sandboxPolicy;
 		if (!parentSandboxed)
-			return sandboxPolicy.unsandboxed();
-		return sandboxPolicy;
+			effective = sandboxPolicy.unsandboxed();
+		if (bound == null)
+			return effective;
+		return effective.withParentWrites(bound.parentWrites());
 	}
 
 	/**

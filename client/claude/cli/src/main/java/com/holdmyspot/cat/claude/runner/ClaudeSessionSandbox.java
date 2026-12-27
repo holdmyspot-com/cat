@@ -6,6 +6,8 @@ import com.holdmyspot.cat.claude.runner.ClaudeSandboxSettings.Setting;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessSandbox;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -121,11 +123,14 @@ public final class ClaudeSessionSandbox
 	 * @param path              the Claude process's {@code PATH}
 	 * @param bwrapPath         the {@code sandbox.bwrapPath} setting, or {@code null} if no settings file sets it
 	 * @param sandboxExecutable the macOS program that applies a Seatbelt profile
+	 * @param bound             the policy that bounds the launch, or {@code null} if nothing bounds it
 	 * @return the command, or empty if the platform has no such program, or the program is missing or not executable
-	 * @throws NullPointerException if any of the arguments other than {@code bwrapPath} are null
+	 * @throws NullPointerException if any of the arguments other than {@code bwrapPath} and {@code bound} are null
+	 * @throws IOException          if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 * @throws PolicyRefusal        if the commands of a session above the launch may have changed the {@code bwrap}
 	 */
 	public static Optional<List<String>> probeCommand(Platform platform, String path, Setting bwrapPath,
-		Path sandboxExecutable)
+		Path sandboxExecutable, ChildPolicy bound) throws IOException, PolicyRefusal
 	{
 		requireThat(platform, "platform").isNotNull();
 		requireThat(path, "path").isNotNull();
@@ -134,8 +139,10 @@ public final class ClaudeSessionSandbox
 			return Optional.empty();
 		if (platform.isLinux())
 		{
-			return bubblewrap(path, bwrapPath).map(bwrap -> List.of(bwrap.toString(), "--unshare-user", "--dev-bind", "/",
-				"/", "true"));
+			Optional<Path> bubblewrap = bubblewrap(path, bwrapPath);
+			if (bound != null && bubblewrap.isPresent())
+				bound.requireParentCannotChange(bubblewrap.get());
+			return bubblewrap.map(bwrap -> List.of(bwrap.toString(), "--unshare-user", "--dev-bind", "/", "/", "true"));
 		}
 		if (!Files.isExecutable(sandboxExecutable))
 			return Optional.empty();

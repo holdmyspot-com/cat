@@ -115,6 +115,25 @@ public final class PolicyRefusal extends Exception
 	}
 
 	/**
+	 * Returns this refusal with another account of what failed.
+	 *
+	 * @param reason what failed, as a clause without a final period
+	 * @return the refusal, with the same fix and path
+	 * @throws NullPointerException     if {@code reason} is null
+	 * @throws IllegalArgumentException if {@code reason} is blank
+	 */
+	PolicyRefusal withReason(String reason)
+	{
+		PolicyRefusal refusal;
+		if (source == null)
+			refusal = new PolicyRefusal(reason, fix);
+		else
+			refusal = new PolicyRefusal(reason, fix, source);
+		refusal.initCause(this);
+		return refusal;
+	}
+
+	/**
 	 * Returns the message that tells the user why CAT starts no child session and how to fix it.
 	 *
 	 * @param harnessName the name of the parent session's harness as the user knows it, such as a product name

@@ -48,6 +48,7 @@ import com.holdmyspot.cat.common.runner.UserRuleTree;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
@@ -452,7 +453,7 @@ public final class ClaudeRunner
 		boolean confined = sandboxed(role) && (bound == null || bound.sandboxed());
 		// Before the nested session is created or resumed, so that a refused launch leaves nothing behind
 		if (confined)
-			requireSandboxStart(project, environment);
+			requireSandboxStart(project, environment, bound);
 		Path artifactRoot = artifactCheck.check(artifact);
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;
@@ -668,11 +669,14 @@ public final class ClaudeRunner
 	 *
 	 * @param project     the project whose settings files Claude Code loads in the session
 	 * @param environment the caller's environment
+	 * @param bound       the policy that bounds the launch, or {@code null} if nothing bounds it
 	 * @throws SessionRefusedException if the sandbox would not start, as
-	 *   {@link ClaudeSessionSandbox#startRefusal} decides
+	 *   {@link ClaudeSessionSandbox#startRefusal} decides, or the commands of a session above the launch may have
+	 *   changed the program that starts it
 	 * @throws IOException             if a settings file cannot be read
 	 */
-	private void requireSandboxStart(Path project, Map<String, String> environment) throws IOException
+	private void requireSandboxStart(Path project, Map<String, String> environment, ChildPolicy bound)
+		throws IOException
 	{
 		Platform platform = Platform.current();
 		Map<String, String> processEnvironment = ClaudeProcessEnvironment.baseEnvironment(environment);
@@ -694,9 +698,17 @@ public final class ClaudeRunner
 				IOException temporaryFileFailure = null;
 				if (platform.isLinux())
 					temporaryFileFailure = SandboxProbe.fileCreationFailure(temporaryFolder).orElse(null);
+				Optional<List<String>> command;
+				try
+				{
+					command = ClaudeSessionSandbox.probeCommand(platform, path, settings.bwrapPath(), sandboxExecutable,
+						bound);
+				}
+				catch (PolicyRefusal e)
+				{
+					throw new SessionRefusedException(e.getMessage(), e);
+				}
 				ProbeResult probe = null;
-				Optional<List<String>> command = ClaudeSessionSandbox.probeCommand(platform, path, settings.bwrapPath(),
-					sandboxExecutable);
 				if (temporaryFileFailure == null && command.isPresent())
 				{
 					probe = SandboxProbe.run(command.get(), Path.of("").toAbsolutePath(), processEnvironment,

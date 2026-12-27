@@ -79,7 +79,7 @@ public final class CodexStartupHookComparison
 		CodexHookInspection.requireReadableExecutables(context.policy(), sandbox, executable);
 		try
 		{
-			context.policy().requireTrusted(sandbox);
+			context.policy().requireTrustedDespiteUnreadWrites(sandbox);
 			context.policy().requireTrustedProgramDespiteUnreadWrites(codex);
 		}
 		catch (PolicyRefusal e)

@@ -528,10 +528,7 @@ public final class CodexRunner
 					modelHosts).with(sessionPermissions), requestAccess, codexFolder).
 				denyingWrites(readOnlyTargets);
 			// The session gets its parent's type of sandbox
-			if (bound.sandboxed())
-				policy = policy.withSandboxSelection(bound.sandboxSelection());
-			else
-				policy = policy.unsandboxed();
+			policy = policy.inheriting(bound);
 			// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one, and
 			// its elevated implementation fails the session's commands when a folder that holds their working folder is
 			// denied
@@ -625,7 +622,7 @@ public final class CodexRunner
 			else if (resumes)
 			{
 				boundHooks = resumeBoundTrialHooks(trialPlugins, hookBindings, hostHome, codexFolder, project,
-					temporaryDirectory, executable, installCat, bound.asParentPolicy(), environment, scope, notices);
+					temporaryDirectory, executable, installCat, bound, environment, scope, notices);
 			}
 			else
 			{
@@ -634,7 +631,7 @@ public final class CodexRunner
 					isolatedEnvironment, executables, replacer, (setup, step) ->
 						HarnessCommand.execute(setup, worktree, isolatedEnvironment, executables, manager, nestedSession, step));
 				boundHooks = copyBoundTrialHooks(trialPlugins, hostHome, codexFolder, project, worktree, temporaryDirectory,
-					executable, bound.asParentPolicy(), environment, scope, notices);
+					executable, bound, environment, scope, notices);
 				if (!boundHooks.isEmpty())
 					CodexPluginHooks.saveBindings(scope.json(), hookBindings, boundHooks);
 			}
@@ -645,7 +642,7 @@ public final class CodexRunner
 				catPlugin = installedCat(codexFolder);
 			List<String> command = sandbox.command();
 			if (!boundHooks.isEmpty())
-				command = protectHookBindings(command, hookBindings, bound.asParentPolicy(), environment);
+				command = protectHookBindings(command, hookBindings, bound, environment);
 			manager.initialize(nestedSession, artifact, project, "codex_app_server", command,
 				login.evidence());
 			lock = manager.acquireLock(nestedSession);
@@ -818,25 +815,25 @@ public final class CodexRunner
 	 *
 	 * @param command the app-server command with any existing outer sandbox
 	 * @param file the runner-owned bindings file
-	 * @param policy the authenticated parent policy
+	 * @param bound the policy that bounds the launch
 	 * @param environment the launcher's environment
 	 * @return the command with the existing or a new sandbox protecting the file
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the {@code PATH} of {@code environment} holds no {@code bwrap}, the parent's
 	 *                              commands may change it, or a path cannot be resolved
 	 */
-	public static List<String> protectHookBindings(List<String> command, Path file, ParentPolicy policy,
+	public static List<String> protectHookBindings(List<String> command, Path file, ChildPolicy bound,
 		Map<String, String> environment) throws IOException
 	{
 		requireThat(command, "command").isNotNull();
 		requireThat(file, "file").isNotNull();
-		requireThat(policy, "policy").isNotNull();
+		requireThat(bound, "bound").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		Path wrapper = bubblewrap(environment).orElseThrow(() ->
+		Path wrapper = trustedBubblewrap(bound, environment).orElseThrow(() ->
 			new IOException("Codex cannot protect the retained trial's plugin hook bindings without bubblewrap"));
 		try
 		{
-			policy.requireTrusted(wrapper.toAbsolutePath());
+			bound.asParentPolicy().requireTrusted(wrapper.toAbsolutePath());
 		}
 		catch (PolicyRefusal e)
 		{
@@ -1603,7 +1600,7 @@ public final class CodexRunner
 			denied = sessionDeniedReads(manager, nestedSession, reached, deniedReads, platform, environment,
 				requestAccess, denials, harnessHome);
 		}
-		Optional<Path> bubblewrap = bubblewrap(environment);
+		Optional<Path> bubblewrap = trustedBubblewrap(policy, environment);
 		if (bubblewrap.isEmpty())
 			return new SessionSandbox(CodexConnectionConfiguration.addSessionProfile(configuration, readOnly, denied),
 				appServer);
@@ -2141,7 +2138,7 @@ public final class CodexRunner
 	 * @param worktree the trial project
 	 * @param scratch the trial's writable temporary directory
 	 * @param executable the native Codex executable name
-	 * @param policy the authenticated parent policy
+	 * @param bound  the policy that bounds the launch
 	 * @param environment the launcher environment
 	 * @param scope the runner's process services
 	 * @param notices receives one line if a trial plugin is CAT's and declares hooks, but none of them gets an approval
@@ -2150,7 +2147,7 @@ public final class CodexRunner
 	 * @throws IOException if an approval source or native observation cannot be verified
 	 */
 	public static Map<String, String> copyBoundTrialHooks(List<TrialPluginInput> inputs, Path hostHome,
-		Path isolatedHome, Path project, Path worktree, Path scratch, String executable, ParentPolicy policy,
+		Path isolatedHome, Path project, Path worktree, Path scratch, String executable, ChildPolicy bound,
 		Map<String, String> environment, AbstractHarnessRunnerScope scope, PrintWriter notices) throws IOException
 	{
 		requireThat(inputs, "inputs").isNotNull();
@@ -2160,12 +2157,12 @@ public final class CodexRunner
 		requireThat(worktree, "worktree").isNotNull();
 		requireThat(scratch, "scratch").isNotNull();
 		requireThat(executable, "executable").isNotBlank();
-		requireThat(policy, "policy").isNotNull();
+		requireThat(bound, "bound").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(scope, "scope").isNotNull();
 		requireThat(notices, "notices").isNotNull();
 		TrialHookEvidence evidence = inspectTrialHooks(inputs, hostHome, isolatedHome, project, worktree, scratch,
-			executable, policy, environment, Optional.empty(), scope);
+			executable, bound.asParentPolicy(), environment, linuxBubblewrap(bound, environment), scope);
 		Map<String, String> hashes = new LinkedHashMap<>();
 		for (CodexPluginHooks.Binding binding : evidence.bindings())
 			hashes.put(binding.trialKey(), binding.hash());
@@ -2188,7 +2185,7 @@ public final class CodexRunner
 	 * @param scratch      the session's writable temporary directory
 	 * @param executable   the native Codex executable name
 	 * @param installCat   {@code true} if CAT is installed in the session
-	 * @param policy       the authenticated parent policy
+	 * @param bound        the policy that bounds the launch
 	 * @param environment  the launcher environment
 	 * @param scope        the runner's process services
 	 * @param notices      receives one line if a trial plugin is CAT's and declares hooks, but the session has no
@@ -2199,7 +2196,7 @@ public final class CodexRunner
 	 */
 	public static Map<String, String> resumeBoundTrialHooks(List<TrialPluginInput> inputs, Path hookBindings,
 		Path hostHome, Path isolatedHome, Path project, Path scratch, String executable, boolean installCat,
-		ParentPolicy policy, Map<String, String> environment, AbstractHarnessRunnerScope scope, PrintWriter notices)
+		ChildPolicy bound, Map<String, String> environment, AbstractHarnessRunnerScope scope, PrintWriter notices)
 		throws IOException
 	{
 		requireThat(inputs, "inputs").isNotNull();
@@ -2209,18 +2206,20 @@ public final class CodexRunner
 		requireThat(project, "project").isNotNull();
 		requireThat(scratch, "scratch").isNotNull();
 		requireThat(executable, "executable").isNotBlank();
-		requireThat(policy, "policy").isNotNull();
+		requireThat(bound, "bound").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(scope, "scope").isNotNull();
 		requireThat(notices, "notices").isNotNull();
 		JsonMapper json = scope.json();
-		Map<String, String> bound = CodexPluginHooks.resumeBindings(json, hookBindings,
+		Map<String, String> approvals = CodexPluginHooks.resumeBindings(json, hookBindings,
 			CodexConnectionConfiguration.configuredHookApprovals(configuration(isolatedHome)), installCat);
+		// Outside the try, so that a refusal of bubblewrap stops the resume
+		Optional<CodexHookConfinement> confinement = linuxBubblewrap(bound, environment);
 		try
 		{
-			List<TrialPluginInput> unbound = unboundCatPlugins(inputs, bound.keySet(), json);
+			List<TrialPluginInput> unbound = unboundCatPlugins(inputs, approvals.keySet(), json);
 			Map<String, CodexUnboundHooksCause> causes = resumeCauses(unbound, hostHome, project, scratch, executable,
-				policy, environment, scope);
+				bound.asParentPolicy(), environment, confinement, scope);
 			for (TrialPluginInput input : unbound)
 			{
 				reportUnboundCatHooks(causes.get(approvalId(input)),
@@ -2234,7 +2233,7 @@ public final class CodexRunner
 			notices.println("codex-runner could not check whether CAT's hooks run in the resumed session. " +
 				e.getMessage());
 		}
-		return bound;
+		return approvals;
 	}
 
 	/**
@@ -2248,19 +2247,20 @@ public final class CodexRunner
 	 * @param executable  the native Codex executable name
 	 * @param policy      the authenticated parent policy
 	 * @param environment the launcher environment
+	 * @param confinement the sandbox that confines Codex, or empty if this platform has none
 	 * @param scope       the runner's process services
 	 * @return each cause by the ID of the owner's installation whose approvals the plugin inherits
 	 * @throws IOException if a trial plugin's manifest cannot be read
 	 */
 	private static Map<String, CodexUnboundHooksCause> resumeCauses(List<TrialPluginInput> unbound, Path hostHome,
 		Path project, Path scratch, String executable, ParentPolicy policy, Map<String, String> environment,
-		HarnessRunnerScope scope) throws IOException
+		Optional<CodexHookConfinement> confinement, HarnessRunnerScope scope) throws IOException
 	{
 		List<ApprovalSource> approvable = approvalSources(unbound);
 		try
 		{
 			return readOwnerHooks(approvable, hostHome, project, scratch, executable, policy, environment,
-				Optional.empty(), scope).causes();
+				confinement, scope).causes();
 		}
 		catch (IOException _)
 		{
@@ -2326,8 +2326,7 @@ public final class CodexRunner
 	 * @param executable the native Codex executable name
 	 * @param policy the authenticated parent policy
 	 * @param environment the launcher environment
-	 * @param confinement the sandbox selected by the caller, or empty for bubblewrap from the launcher environment on
-	 *   Linux
+	 * @param confinement the sandbox that confines Codex, or empty if this platform has none
 	 * @param scope services for the native process
 	 * @return the exact bound pairs, with their native records, and why a plugin may have none
 	 * @throws IOException if a protected source or native observation cannot be verified
@@ -2409,8 +2408,7 @@ public final class CodexRunner
 	 * @param executable  the native Codex executable name
 	 * @param policy      the authenticated parent policy
 	 * @param environment the launcher environment
-	 * @param confinement the sandbox selected by the caller, or empty for bubblewrap from the launcher environment on
-	 *                    Linux
+	 * @param confinement the sandbox that confines Codex, or empty if this platform has none
 	 * @param scope       services for the native process
 	 * @return why each installation's approvals may not be copied, and the owner's listing if Codex was asked
 	 * @throws IOException if a protected source or native observation cannot be verified
@@ -2421,10 +2419,9 @@ public final class CodexRunner
 	{
 		if (approvable.isEmpty())
 			return OwnerHooks.notAsked(Map.of());
-		Optional<CodexHookConfinement> selected = confinement.or(() -> linuxBubblewrap(environment));
-		if (selected.isEmpty())
+		if (confinement.isEmpty())
 			return OwnerHooks.notAsked(sameCause(approvable, new CodexUnboundHooksCause.NoBubblewrap()));
-		CodexHookConfinement sandbox = selected.orElseThrow();
+		CodexHookConfinement sandbox = confinement.orElseThrow();
 		Path configuration = configuration(hostHome);
 		if (!policy.mayRead(configuration))
 		{
@@ -2550,14 +2547,18 @@ public final class CodexRunner
 	/**
 	 * Returns the bubblewrap that confines Codex's hook listing on Linux.
 	 *
+	 * @param bound       the policy that bounds the launch
 	 * @param environment the launcher environment, whose {@code PATH} names bubblewrap
 	 * @return bubblewrap, or empty off Linux or if the {@code PATH} has none
+	 * @throws SessionRefusedException if the commands of a session above the launch may have changed bubblewrap
+	 * @throws IOException             if a symbolic link in a path cannot be read, or a path follows more than 40 links
 	 */
-	private static Optional<CodexHookConfinement> linuxBubblewrap(Map<String, String> environment)
+	private static Optional<CodexHookConfinement> linuxBubblewrap(ChildPolicy bound, Map<String, String> environment)
+		throws IOException
 	{
 		if (!Platform.current().isLinux())
 			return Optional.empty();
-		return bubblewrap(environment).map(CodexHookConfinement.Bubblewrap::new);
+		return trustedBubblewrap(bound, environment).map(CodexHookConfinement.Bubblewrap::new);
 	}
 
 	/**
@@ -2911,6 +2912,34 @@ public final class CodexRunner
 	{
 		requireThat(environment, "environment").isNotNull();
 		return HarnessEnvironment.findExecutable("bwrap", environment.getOrDefault("PATH", ""));
+	}
+
+	/**
+	 * Returns the {@code bwrap} that the runner may run outside the session's sandbox: the one that
+	 * {@link #bubblewrap(Map)} finds, after checking that the commands of no session above the launch can have changed
+	 * it.
+	 *
+	 * @param bound       the policy that bounds the launch, or {@code null} if nothing bounds it
+	 * @param environment the caller's environment
+	 * @return the bubblewrap executable, or empty if the {@code PATH} has none
+	 * @throws SessionRefusedException if those commands may have changed it
+	 * @throws IOException             if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	private static Optional<Path> trustedBubblewrap(ChildPolicy bound, Map<String, String> environment)
+		throws IOException
+	{
+		Optional<Path> found = bubblewrap(environment);
+		if (bound == null || found.isEmpty())
+			return found;
+		try
+		{
+			bound.requireParentCannotChange(found.get());
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new SessionRefusedException(e.getMessage(), e);
+		}
+		return found;
 	}
 
 	/**

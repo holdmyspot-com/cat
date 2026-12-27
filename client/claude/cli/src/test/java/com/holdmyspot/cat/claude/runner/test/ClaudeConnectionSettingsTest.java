@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.MissingPermissionsException;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
@@ -1080,6 +1081,33 @@ public final class ClaudeConnectionSettingsTest
 			requireThat(strings(settings.path("permissions").path("allow")), "allow").contains("Bash");
 			requireThat(settings.path("permissions").path("deny").toString(), "deny").doesNotContain("mcp__");
 			requireThat(effective.sandboxed(), "sandboxed").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the policy of a session keeps what the commands above it may write, so that the sessions that it
+	 * requests run no program that those commands could have replaced.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void sessionPolicyKeepsParentWrites() throws IOException
+	{
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-parent-writes-")).toRealPath();
+			Path sessionFolder = Files.createDirectories(root.resolve("session"));
+			ParentWrites writes = new ParentWrites(List.of(root.resolve("parent")), List.of(), List.of(), Set.of());
+			ChildPolicy bound = new ChildPolicy(List.of(sessionFolder), List.of(), List.of(), List.of(),
+				Set.of("api.example"), false).withParentWrites(List.of(writes));
+
+			ChildPolicy effective = ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"),
+				root.resolve("isolated/settings.json"), sessionFolder.resolve("claude"), sessionFolder.resolve("home"),
+				List.of(), sessionFolder, List.of(), "", null, null, sessionFolder, bound, ExtraPermissions.NONE,
+				"api.example");
+
+			requireThat(effective.parentWrites(), "parentWrites").isEqualTo(List.of(writes));
 		}
 	}
 

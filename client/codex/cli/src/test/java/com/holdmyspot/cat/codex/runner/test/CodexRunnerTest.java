@@ -48,6 +48,7 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -1039,11 +1040,68 @@ public final class CodexRunnerTest
 			requireThat(program.toFile().setExecutable(true), "setExecutable").isTrue();
 			Files.createSymbolicLink(programs.resolve("bwrap"), program);
 			Path bindings = Files.writeString(root.resolve("bindings.toml"), "");
-			ParentPolicy parent = new ParentPolicy(true, List.of(programs), List.of(), List.of(), List.of(),
-				HostAccess.NONE, false, List.of());
+			ChildPolicy bound = new ChildPolicy(List.of(programs), List.of(), List.of(), List.of(), Set.of(), false);
 
-			CodexRunner.protectHookBindings(List.of("codex", "app-server"), bindings, parent,
+			CodexRunner.protectHookBindings(List.of("codex", "app-server"), bindings, bound,
 				Map.of("PATH", programs.toString()));
+		}
+	}
+
+	/**
+	 * Verifies that Codex does not protect trial hook bindings with a {@code bwrap} that the commands of a sandboxed
+	 * session above the launch may change.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(expectedExceptions = SessionRefusedException.class,
+		expectedExceptionsMessageRegExp = "CAT will not run .*bwrap outside the sandbox.*")
+	public void bindingsRefuseBubblewrapParentWrites() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-bwrap-parent-")).toRealPath();
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path program = Files.writeString(programs.resolve("bwrap"), "");
+			requireThat(program.toFile().setExecutable(true), "setExecutable").isTrue();
+			Path bindings = Files.writeString(root.resolve("bindings.toml"), "");
+			ChildPolicy bound = new ChildPolicy(List.of(root.resolve("session")), List.of(), List.of(), List.of(), Set.of(),
+				false).withParentWrites(List.of(new ParentWrites(List.of(programs), List.of(), List.of(), Set.of())));
+
+			CodexRunner.protectHookBindings(List.of("codex", "app-server"), bindings, bound,
+				Map.of("PATH", programs.toString()));
+		}
+	}
+
+	/**
+	 * Verifies that on Linux a session's app-server is not run under a {@code bwrap} that the commands of a sandboxed
+	 * session above the launch may change.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(expectedExceptions = SessionRefusedException.class,
+		expectedExceptionsMessageRegExp = "CAT will not run .*bwrap outside the sandbox.*")
+	public void sandboxRefusesBubblewrapParentWrites() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path bin = cleanup.add(Files.createTempDirectory(temporary, "cat-bin-"));
+			Path bwrap = Files.writeString(bin.resolve("bwrap"), "");
+			requireThat(bwrap.toFile().setExecutable(true), "setExecutable").isTrue();
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"));
+			ChildPolicy policy = new ChildPolicy(List.of(nestedSession.directory()), List.of(), List.of(), List.of(),
+				Set.of(), false).withParentWrites(List.of(new ParentWrites(List.of(bin), List.of(), List.of(), Set.of())));
+
+			CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(), Platform.LINUX_X64,
+				Map.of("PATH", bin.toString()), null, CodexRunner.appServerCommand("codex", false), policy);
 		}
 	}
 

@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.claude.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.runner.ClaudeSandboxSettings.Setting;
 import com.holdmyspot.cat.claude.runner.ClaudeSessionSandbox;
@@ -8,6 +9,9 @@ import com.holdmyspot.cat.claude.runner.ClaudeSessionSandbox.ProbeResult;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 
 import java.io.File;
 import java.io.IOException;
@@ -18,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -454,10 +459,11 @@ public final class ClaudeSessionSandboxTest
 	 * Verifies that the probe is a command that tries to start a sandbox as Claude Code's does, so that a failure
 	 * of the command means that the sandbox would not start.
 	 *
-	 * @throws IOException if the fixture cannot be created
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if a command is refused, which fails the test
 	 */
 	@Test
-	public void probeCommandStartsSandbox() throws IOException
+	public void probeCommandStartsSandbox() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I16
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -470,20 +476,49 @@ public final class ClaudeSessionSandboxTest
 				Files.setPosixFilePermissions(custom, PosixFilePermissions.fromString("rwxr-xr-x"));
 
 			requireThat(ClaudeSessionSandbox.probeCommand(Platform.LINUX_X64, programs.path(), null,
-				programs.macosExecutable), "onPath").isEqualTo(Optional.of(List.of(bwrap.toString(), "--unshare-user",
+				programs.macosExecutable, null), "onPath").isEqualTo(Optional.of(List.of(bwrap.toString(), "--unshare-user",
 				"--dev-bind", "/", "/", "true")));
 			requireThat(ClaudeSessionSandbox.probeCommand(Platform.LINUX_X64, programs.path(),
-				new Setting(Path.of("settings.json"), custom.toString()), programs.macosExecutable), "named").
+				new Setting(Path.of("settings.json"), custom.toString()), programs.macosExecutable, null), "named").
 				isEqualTo(Optional.of(List.of(custom.toString(), "--unshare-user", "--dev-bind", "/", "/", "true")));
 			requireThat(ClaudeSessionSandbox.probeCommand(Platform.LINUX_X64, programs.emptyDirectory.toString(), null,
-				programs.macosExecutable), "withoutBwrap").isEmpty();
+				programs.macosExecutable, null), "withoutBwrap").isEmpty();
 			requireThat(ClaudeSessionSandbox.probeCommand(Platform.MACOS_ARM64, programs.path(), null,
-				programs.macosExecutable), "macos").isEqualTo(Optional.of(List.of(programs.macosExecutable.toString(),
+				programs.macosExecutable, null), "macos").isEqualTo(Optional.of(List.of(programs.macosExecutable.toString(),
 				"-p", "(version 1)(allow default)", "/usr/bin/true")));
 			requireThat(ClaudeSessionSandbox.probeCommand(Platform.MACOS_ARM64, programs.path(), null,
-				programs.root.resolve("missing")), "withoutSandboxExecutable").isEmpty();
+				programs.root.resolve("missing"), null), "withoutSandboxExecutable").isEmpty();
 			requireThat(ClaudeSessionSandbox.probeCommand(Platform.WINDOWS_X64, programs.path(), null,
-				programs.macosExecutable), "windows").isEmpty();
+				programs.macosExecutable, null), "windows").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that on Linux no probe command is built from a {@code bwrap} that the commands of a sandboxed session
+	 * above the launch may change, whether the {@code PATH} or {@code sandbox.bwrapPath} names it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void probeRefusesBubblewrapThatParentMayWrite() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Programs programs = new Programs(cleanup);
+			Path custom = Programs.executable(Files.createDirectory(programs.root.resolve("other")).resolve("custom-bwrap"));
+			ChildPolicy bound = new ChildPolicy(List.of(programs.emptyDirectory), List.of(), List.of(), List.of(), Set.of(),
+				false).withParentWrites(List.of(new ParentWrites(List.of(programs.bwrapDirectory, custom.getParent()),
+					List.of(), List.of(), Set.of())));
+
+			PolicyRefusal onPath = expectThrows(PolicyRefusal.class, () -> ClaudeSessionSandbox.probeCommand(
+				Platform.LINUX_X64, programs.path(), null, programs.macosExecutable, bound));
+			PolicyRefusal named = expectThrows(PolicyRefusal.class, () -> ClaudeSessionSandbox.probeCommand(
+				Platform.LINUX_X64, programs.path(), new Setting(Path.of("settings.json"), custom.toString()),
+				programs.macosExecutable, bound));
+
+			requireThat(onPath.getMessage(), "onPath").
+				contains("CAT will not run " + programs.bwrapDirectory.resolve("bwrap"));
+			requireThat(named.getMessage(), "named").contains("CAT will not run " + custom);
 		}
 	}
 

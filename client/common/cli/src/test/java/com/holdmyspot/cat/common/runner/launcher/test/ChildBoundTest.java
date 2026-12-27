@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
@@ -641,6 +642,36 @@ public final class ChildBoundTest
 			requireThat(refusal.getMessage(), "message").contains("lets its commands write " + links + ",");
 			requireThat(fixed.getMessage(), "message").contains("lets its commands write " + links + ",").
 				contains("Run the installed copy.");
+		}
+	}
+
+	/**
+	 * Verifies that the bound records what the parent's commands may write under each reading of the parent's policy,
+	 * so that the child's launch can tell which programs those commands could have replaced.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void recordsWritesOfEachParentReading() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			Path state = Files.createDirectory(root.resolve("state"));
+			Path snapshotCache = Files.createDirectory(root.resolve("snapshot cache"));
+			Path launchCache = Files.createDirectory(root.resolve("launch cache"));
+			ParentPolicy atSnapshot = sandboxed(List.of(sessionFolder, snapshotCache), List.of(), Set.of());
+			ParentPolicy atLaunch = sandboxed(List.of(sessionFolder, launchCache), List.of(), Set.of());
+			FakeParentPolicySource parent = parent(atSnapshot);
+			ChildBound bound = new ChildBound(parent).snapshot(state);
+			parent.allow(atLaunch);
+
+			ChildPolicy child = bound.bound("codex", sessionFolder, List.of(), ExtraPermissions.NONE, Optional.empty(),
+				needing(List.of()));
+
+			requireThat(child.parentWrites(), "parentWrites").contains(ParentWrites.of(atSnapshot)).
+				contains(ParentWrites.of(atLaunch));
 		}
 	}
 

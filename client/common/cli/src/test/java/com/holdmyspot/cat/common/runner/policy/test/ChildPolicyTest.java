@@ -6,6 +6,8 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.MissingPermissionsException;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
@@ -935,6 +937,160 @@ public final class ChildPolicyTest
 					Map.of(), List.of(other), List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains("parentReadDenials").contains(other.toString());
+		}
+	}
+
+	/**
+	 * Returns what a reading lets the commands of a session above the policy's session write.
+	 *
+	 * @param writeRoots    the folders that those commands may write
+	 * @param uncertainties how their writes may differ from {@code writeRoots}
+	 * @return the writes
+	 */
+	private static ParentWrites writes(List<Path> writeRoots, Set<WriteUncertainty> uncertainties)
+	{
+		return new ParentWrites(writeRoots, List.of(), List.of(), uncertainties);
+	}
+
+	/**
+	 * Verifies that a program is refused, by name, when the commands of a session above the policy's session may write
+	 * it, although another reading of that session's policy does not let them.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesProgramThatParentMayWrite() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path program = Files.createFile(programs.resolve("bwrap"));
+			ChildPolicy policy = new ChildPolicy(List.of(root.resolve("session")), List.of(), List.of(), List.of(),
+				Set.of(), false).withParentWrites(List.of(writes(List.of(), Set.of()), writes(List.of(programs),
+					Set.of())));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> policy.requireParentCannotChange(program));
+
+			requireThat(refusal.getMessage(), "message").contains("CAT will not run " + program + " outside the sandbox").
+				contains("lets its commands write " + program + ",");
+		}
+	}
+
+	/**
+	 * Verifies that a program is refused when the commands above may write more than CAT read and nothing keeps the
+	 * program from them.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesProgramUnderUnreadWrites() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path program = Files.createFile(root.resolve("bwrap"));
+			ChildPolicy policy = new ChildPolicy(List.of(root.resolve("session")), List.of(), List.of(), List.of(),
+				Set.of(), false).withParentWrites(List.of(writes(List.of(), Set.of(WriteUncertainty.MAY_WRITE_MORE))));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> policy.requireParentCannotChange(program));
+
+			requireThat(refusal.getMessage(), "message").contains(program.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a relative program path is refused under a sandboxed session above, since the folder that it is run
+	 * from decides which file it names.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesRelativeProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			ChildPolicy policy = new ChildPolicy(List.of(root.resolve("session")), List.of(), List.of(), List.of(),
+				Set.of(), false).withParentWrites(List.of(writes(List.of(), Set.of())));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> policy.requireParentCannotChange(Path.of("tools/bwrap")));
+
+			requireThat(refusal.getMessage(), "message").
+				contains("CAT will not run " + Path.of("tools/bwrap") + " outside the sandbox");
+		}
+	}
+
+	/**
+	 * Verifies that a program that the commands above cannot change passes, and that every program passes when no
+	 * session above has a sandbox.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if a program is refused, which fails the test
+	 */
+	@Test
+	public void acceptsProgramParentCannotChange() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path program = Files.createFile(root.resolve("bwrap"));
+			ChildPolicy unbounded = new ChildPolicy(List.of(root.resolve("session")), List.of(), List.of(), List.of(),
+				Set.of(), false);
+
+			unbounded.withParentWrites(List.of(writes(List.of(root.resolve("project")), Set.of()))).
+				requireParentCannotChange(program);
+			unbounded.requireParentCannotChange(program);
+			unbounded.requireParentCannotChange(Path.of("tools/bwrap"));
+		}
+	}
+
+	/**
+	 * Verifies that the policy that bounds a requested session records what the requesting session's commands may write,
+	 * beside what the commands of the sessions above it may write, and records nothing for a session without a sandbox.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void boundsRequestedSessionByOwnWrites() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path session = root.resolve("session");
+			Path denied = session.resolve("plugins");
+			ParentWrites above = writes(List.of(root.resolve("project")), Set.of());
+			ChildPolicy policy = new ChildPolicy(List.of(session), List.of(denied), List.of(), List.of(), Set.of(), false).
+				withParentWrites(List.of(above));
+
+			requireThat(policy.boundForRequestedSession().parentWrites(), "parentWrites").isEqualTo(List.of(above,
+				new ParentWrites(List.of(session), List.of(denied), List.of(), Set.of())));
+			requireThat(policy.unsandboxed().boundForRequestedSession(), "unsandboxed").
+				isEqualTo(policy.unsandboxed());
+		}
+	}
+
+	/**
+	 * Verifies that the session that a bounded launch starts keeps what the commands above it may write.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void sessionKeepsBoundsParentWrites() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path session = root.resolve("session");
+			ParentWrites above = writes(List.of(root.resolve("project")), Set.of());
+			ChildPolicy bound = new ChildPolicy(List.of(session), List.of(), List.of(), List.of(), Set.of(), false).
+				withParentWrites(List.of(above));
+			ChildPolicy policy = new ChildPolicy(List.of(session), List.of(), List.of(), List.of(), Set.of(), false);
+
+			requireThat(policy.inheriting(bound).parentWrites(), "parentWrites").isEqualTo(List.of(above));
 		}
 	}
 }

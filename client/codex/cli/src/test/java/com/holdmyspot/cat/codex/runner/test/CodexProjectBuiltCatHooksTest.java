@@ -19,8 +19,12 @@ import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HeartbeatTicker;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import java.io.File;
@@ -36,6 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -51,6 +56,7 @@ import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.toml.TomlMapper;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 /**
  * Verifies which of the user's Codex hook approvals reach the trial copy of a plugin that the project builds. CAT's
@@ -136,6 +142,49 @@ public final class CodexProjectBuiltCatHooksTest
 	}
 
 	/**
+	 * A comparison is refused its {@code bwrap} when the session's commands may write more than CAT read and nothing
+	 * keeps {@code bwrap} from them.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesBubblewrapUnderUnreadWrites() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			IOException refusal = expectThrows(IOException.class, fixture::resolveUnderUnreadWrites);
+
+			requireThat(refusal.getMessage(), "message").
+				isEqualTo("Codex cannot prepare startup-hook comparisons using an untrusted launcher");
+			requireThat(refusal.getCause().getMessage(), "cause").contains(fixture.bin.resolve("bwrap").toString());
+		}
+	}
+
+	/**
+	 * Neither a start nor a resume asks Codex about hook approvals under a {@code bwrap} that the commands of a
+	 * sandboxed session above the launch may change.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesBubblewrapThatParentMayWrite() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			ChildPolicy bound = fixture.bound(List.of(fixture.comparison), List.of()).
+				withParentWrites(List.of(new ParentWrites(List.of(fixture.bin), List.of(), List.of(), Set.of())));
+
+			SessionRefusedException start = expectThrows(SessionRefusedException.class,
+				() -> fixture.bindNoPlugins(bound, false));
+			SessionRefusedException resume = expectThrows(SessionRefusedException.class,
+				() -> fixture.bindNoPlugins(bound, true));
+
+			requireThat(start.getMessage(), "start").contains("CAT will not run " + fixture.bin.resolve("bwrap"));
+			requireThat(resume.getMessage(), "resume").contains("CAT will not run " + fixture.bin.resolve("bwrap"));
+		}
+	}
+
+	/**
 	 * A launch is refused when the folder of the installed CAT is a link that the session's commands can replace,
 	 * although the link leads to a copy that they cannot write.
 	 *
@@ -149,7 +198,7 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			Path versions = fixture.linkInstalledCopy();
 
-			fixture.bindAtLaunch(fixture.bin, fixture.policy(List.of(fixture.comparison, versions), List.of()));
+			fixture.bindAtLaunch(fixture.bin, fixture.bound(List.of(fixture.comparison, versions), List.of()));
 		}
 	}
 
@@ -581,7 +630,7 @@ public final class CodexProjectBuiltCatHooksTest
 			fixture.declareHooks();
 			Path configuration = fixture.host.resolve("config.toml");
 
-			List<String> notices = fixture.bindAtLaunch(fixture.bin, fixture.policy(List.of(fixture.comparison),
+			List<String> notices = fixture.bindAtLaunch(fixture.bin, fixture.bound(List.of(fixture.comparison),
 				List.of(configuration)));
 
 			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
@@ -604,7 +653,7 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			fixture.declareHooks();
 
-			List<String> notices = fixture.bindAtLaunch(fixture.bin, fixture.policy(List.of(fixture.comparison,
+			List<String> notices = fixture.bindAtLaunch(fixture.bin, fixture.bound(List.of(fixture.comparison,
 				fixture.host), List.of()));
 
 			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
@@ -1330,25 +1379,25 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private List<String> bindAtLaunch(Path tools) throws IOException
 		{
-			return bindAtLaunch(tools, policy());
+			return bindAtLaunch(tools, bound(List.of(comparison), List.of()));
 		}
 
 		/**
-		 * Binds the project-built plugin's hooks as a launch from a session with a given policy does.
+		 * Binds the project-built plugin's hooks as a launch bounded by a given policy does.
 		 *
 		 * @param tools  the folder that is the launcher's {@code PATH}
-		 * @param policy the policy of the session that launches
+		 * @param bound  the policy that bounds the launch
 		 * @return the lines that the launch tells the person who started it
 		 * @throws IOException if the hooks cannot be bound
 		 */
-		private List<String> bindAtLaunch(Path tools, ParentPolicy policy) throws IOException
+		private List<String> bindAtLaunch(Path tools, ChildPolicy bound) throws IOException
 		{
 			StringWriter notices = new StringWriter();
-			Map<String, String> bound = CodexRunner.copyBoundTrialHooks(List.of(new TrialPluginInput(built,
-				Optional.empty())), host, trialHome, project, trial, trialHome, "codex", policy,
+			Map<String, String> approvals = CodexRunner.copyBoundTrialHooks(List.of(new TrialPluginInput(built,
+				Optional.empty())), host, trialHome, project, trial, trialHome, "codex", bound,
 				Map.of("PATH", tools.toString()), scope, new PrintWriter(notices, true));
-			if (!bound.isEmpty())
-				CodexPluginHooks.saveBindings(json, hookBindings(), bound);
+			if (!approvals.isEmpty())
+				CodexPluginHooks.saveBindings(json, hookBindings(), approvals);
 			return notices.toString().lines().toList();
 		}
 
@@ -1362,9 +1411,32 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			StringWriter notices = new StringWriter();
 			CodexRunner.resumeBoundTrialHooks(List.of(new TrialPluginInput(built, Optional.empty())), hookBindings(),
-				host, trialHome, project, trialHome, "codex", false, policy(), Map.of("PATH", bin.toString()), scope,
-				new PrintWriter(notices, true));
+				host, trialHome, project, trialHome, "codex", false, bound(List.of(comparison), List.of()),
+				Map.of("PATH", bin.toString()), scope, new PrintWriter(notices, true));
 			return notices.toString().lines().toList();
+		}
+
+		/**
+		 * Binds the hooks of no trial plugin, as a start or a resume does.
+		 *
+		 * @param bound   the policy that bounds the launch
+		 * @param resumes {@code true} to bind as a resume does
+		 * @throws IOException if the hooks cannot be bound
+		 */
+		private void bindNoPlugins(ChildPolicy bound, boolean resumes) throws IOException
+		{
+			Map<String, String> environment = Map.of("PATH", bin.toString());
+			PrintWriter notices = new PrintWriter(new StringWriter(), true);
+			if (resumes)
+			{
+				CodexRunner.resumeBoundTrialHooks(List.of(), hookBindings(), host, trialHome, project, trialHome, "codex",
+					false, bound, environment, scope, notices);
+			}
+			else
+			{
+				CodexRunner.copyBoundTrialHooks(List.of(), host, trialHome, project, trial, trialHome, "codex", bound,
+					environment, scope, notices);
+			}
 		}
 
 		/**
@@ -1399,6 +1471,20 @@ public final class CodexProjectBuiltCatHooksTest
 			List<Path> denied = new ArrayList<>(unreadable);
 			denied.add(secret);
 			return new ParentPolicy(true, writable, List.of(), denied, List.of(), HostAccess.NONE, false, List.of());
+		}
+
+		/**
+		 * Returns the bound of a launch from such a session, whose {@link ChildPolicy#asParentPolicy()} gives the
+		 * accesses that {@link #policy(List, List)} gives.
+		 *
+		 * @param writable   the folders that the session may write
+		 * @param unreadable the files that the session may not read besides the login
+		 * @return the bound
+		 */
+		private ChildPolicy bound(List<Path> writable, List<Path> unreadable)
+		{
+			return new ChildPolicy(writable, List.of(), policy(writable, unreadable).readDenials(), List.of(), Set.of(),
+				false);
 		}
 
 		/**
@@ -1453,6 +1539,21 @@ public final class CodexProjectBuiltCatHooksTest
 				"codex", Map.of("PATH", path), policy, scope, sandbox);
 			return CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(built, Optional.empty())),
 				production, trial, trialHome, "compare");
+		}
+
+		/**
+		 * Runs the comparison as a session does whose commands may write more than CAT read, and which keeps only
+		 * {@code codex} from them.
+		 *
+		 * @return the comparison's hook inspection
+		 * @throws IOException          if the comparison fails
+		 * @throws InterruptedException if the comparison is interrupted
+		 */
+		private HookInspection resolveUnderUnreadWrites() throws IOException, InterruptedException
+		{
+			ParentPolicy policy = new ParentPolicy(true, List.of(comparison), List.of(), List.of(secret), List.of(),
+				HostAccess.NONE, false, false, List.of(bin.resolve("codex")), Set.of(WriteUncertainty.MAY_WRITE_MORE));
+			return resolve(bin.toString(), policy);
 		}
 
 		/**

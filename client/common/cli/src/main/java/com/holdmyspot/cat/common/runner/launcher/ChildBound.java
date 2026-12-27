@@ -4,6 +4,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.MissingPermissionsException;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -346,7 +347,9 @@ public final class ChildBound
 			// The child gets the same type of sandbox as its parent
 			if (!policy.sandboxed())
 				return child.unsandboxed();
-			return child.withSandboxSelection(parent.sandboxSelection(askingThread));
+			return child.withSandboxSelection(parent.sandboxSelection(askingThread)).
+				withParentWrites(policies.stream().filter(ParentPolicy::sandboxed).map(ParentWrites::of).distinct().
+					toList());
 		}
 		catch (PolicyRefusal e)
 		{

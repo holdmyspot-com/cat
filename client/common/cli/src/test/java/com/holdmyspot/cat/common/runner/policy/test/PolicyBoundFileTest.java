@@ -6,8 +6,10 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -31,11 +33,14 @@ public final class PolicyBoundFileTest
 	private static final String SESSION = "\"" + ROOT + "session\"";
 	private static final String SECRET = "\"" + ROOT + "secret\"";
 	private static final String OTHER = "\"" + ROOT + "other\"";
+	private static final String PARENT_WRITES = """
+		,"parent_writes":[{"write_roots":[@OTHER@],"write_denials":[],"protected_sources":[],\
+		"write_uncertainties":["may_write_more"]}]""".replace("@OTHER@", OTHER);
 	private static final String VALID = """
-		{"format_version":3,"sandboxed":true,"write_roots":[@SESSION@],"write_denials":[],"read_denials":[@SECRET@],\
+		{"format_version":4,"sandboxed":true,"write_roots":[@SESSION@],"write_denials":[],"read_denials":[@SECRET@],\
 		"parent_read_denials":[@SECRET@],"read_reallowances":[],"parent_read_reallowances":[],\
-		"hosts":["model.example"],"allow_local_binding":false,"sandbox_selection":{}}""".
-		replace("@SESSION@", SESSION).replace("@SECRET@", SECRET);
+		"hosts":["model.example"],"allow_local_binding":false,"sandbox_selection":{}@PARENT_WRITES@}""".
+		replace("@SESSION@", SESSION).replace("@SECRET@", SECRET).replace("@PARENT_WRITES@", PARENT_WRITES);
 	private final JsonMapper json = JsonMapper.builder().build();
 
 	/**
@@ -99,6 +104,31 @@ public final class PolicyBoundFileTest
 	}
 
 	/**
+	 * Verifies that a bound carries what the commands above the child's session may write, so that the runner can tell
+	 * which programs they could have replaced.
+	 *
+	 * @throws IOException if the file cannot be written or read
+	 */
+	@Test
+	public void runnerReadsParentWrites() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "policy-bound-"));
+			ChildPolicy policy = new ChildPolicy(List.of(root.resolve("session")), List.of(), List.of(), List.of(),
+				Set.of("model.example"), false).withParentWrites(List.of(
+					new ParentWrites(List.of(root.resolve("project")), List.of(root.resolve("project/denied")),
+						List.of(root.resolve("project/settings")), Set.of(WriteUncertainty.MAY_WRITE_MORE,
+							WriteUncertainty.MAY_WRITE_LESS)),
+					new ParentWrites(List.of(), List.of(), List.of(), Set.of())));
+			List<String> arguments = PolicyBoundFile.boundArguments(json, List.of(), root, policy);
+
+			requireThat(read(root.resolve(PolicyBoundFile.FILE_NAME), arguments), "read").isEqualTo(policy);
+		}
+	}
+
+	/**
 	 * Supplies documents that are not policy bounds, each with a word that the refusal names.
 	 *
 	 * @return the document and the word
@@ -110,9 +140,18 @@ public final class PolicyBoundFileTest
 			{
 				{"[]", "object"},
 				{"{", "JSON"},
-				{VALID.replace("\"format_version\":3", "\"format_version\":1"), "format_version"},
+				{VALID.replace("\"format_version\":4", "\"format_version\":1"), "format_version"},
 				// The version that had no parent_read_denials, whatever else the document holds
-				{VALID.replace("\"format_version\":3", "\"format_version\":2"), "format_version"},
+				{VALID.replace("\"format_version\":4", "\"format_version\":2"), "format_version"},
+				// The version that had no parent_writes
+				{VALID.replace("\"format_version\":4", "\"format_version\":3"), "format_version"},
+				{VALID.replace(PARENT_WRITES, ""), "parent_writes"},
+				{VALID.replace(PARENT_WRITES, ",\"parent_writes\":{}"), "parent_writes"},
+				{VALID.replace(PARENT_WRITES, ",\"parent_writes\":[1]"), "parent_writes"},
+				{VALID.replace("\"protected_sources\":[],", ""), "protected_sources"},
+				{VALID.replace("\"protected_sources\":[],", "\"protected_sources\":[],\"extra\":1,"), "extra"},
+				{VALID.replace("may_write_more", "may_write_anything"), "may_write_anything"},
+				{VALID.replace(OTHER, "\"other\""), "absolute"},
 				{VALID.replace("\"parent_read_denials\":[" + SECRET + "],", ""), "parent_read_denials"},
 				{VALID.replace("\"parent_read_reallowances\":[],", ""), "parent_read_reallowances"},
 				// A parent read denial that is no read denial
@@ -132,7 +171,7 @@ public final class PolicyBoundFileTest
 	}
 
 	/**
-	 * Verifies that a runner refuses a file that is not a version 3 policy bound with exactly its fields, naming what
+	 * Verifies that a runner refuses a file that is not a version 4 policy bound with exactly its fields, naming what
 	 * is wrong.
 	 *
 	 * @param document the file's content
@@ -190,6 +229,30 @@ public final class PolicyBoundFileTest
 				"model-a", PolicyBoundFile.OPTION, file.toString(), RunnerInputFile.digestOption(PolicyBoundFile.OPTION),
 				Sha256.of(Files.readAllBytes(file)).hex()));
 			requireThat(read(file, bounded), "bound").isEqualTo(policy);
+		}
+	}
+
+	/**
+	 * Verifies that the bound of a session that a bounded session requests records what the bounded session's commands
+	 * may write, so that the requested session's launch runs no program that they could have replaced.
+	 *
+	 * @throws IOException if the files cannot be written or read
+	 */
+	@Test
+	public void requestedSessionRecordsRequesterWrites() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "policy-bound-"));
+			ChildPolicy requester = new ChildPolicy(List.of(root.resolve("session")), List.of(), List.of(), List.of(),
+				Set.of("model.example"), false);
+
+			List<String> arguments = PolicyBoundFile.requestedArguments(json, List.of(), root, requester);
+
+			requireThat(read(root.resolve(PolicyBoundFile.FILE_NAME), arguments).parentWrites(), "parentWrites").
+				isEqualTo(List.of(new ParentWrites(List.of(root.resolve("session")), List.of(), List.of(), Set.of())));
+			requireThat(PolicyBoundFile.requestedArguments(json, List.of(), root, null), "withoutRequester").isEmpty();
 		}
 	}
 

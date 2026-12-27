@@ -738,7 +738,7 @@ public final class CodexRunnerCli
 							options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema),
 							manager, options, scope.json(), replacer, input, output, (harness, arguments, directory) ->
 							requestedRunner(scope, options.artifact(), harness, environment).start(CheckedProgramFile.
-								runnerArguments(PolicyBoundFile.boundArguments(scope.json(), arguments, directory, policy.get()),
+								runnerArguments(PolicyBoundFile.requestedArguments(scope.json(), arguments, directory, policy.get()),
 									directory, checkedProgram), directory, MARKERS.without(environment)));
 					}
 				}

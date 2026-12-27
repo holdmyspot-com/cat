@@ -849,9 +849,9 @@ public final class ClaudeRunnerCliTest
 	private static Path policyBound(Path root) throws IOException
 	{
 		return Files.writeString(root.resolve("policy-bound.json"), """
-			{"format_version": 3, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [],
+			{"format_version": 4, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [],
 			 "parent_read_denials": [], "read_reallowances": [], "parent_read_reallowances": [],
-			 "hosts": ["api.anthropic.com"], "allow_local_binding": false, "sandbox_selection": {}}
+			 "hosts": ["api.anthropic.com"], "allow_local_binding": false, "sandbox_selection": {}, "parent_writes": []}
 			""".formatted(JsonMapper.builder().build().writeValueAsString(root.toAbsolutePath().toString())));
 	}
 
@@ -2136,10 +2136,10 @@ public final class ClaudeRunnerCliTest
 		for (Path reallowance : parentReallowances)
 			reallowances.add(json.writeValueAsString(reallowance.toString()));
 		Path bound = Files.writeString(root.resolve("authentication-bound.json"), """
-			{"format_version": 3, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [%s],
+			{"format_version": 4, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [%s],
 			 "parent_read_denials": [%s], "read_reallowances": [], "parent_read_reallowances": [%s],
 			 "hosts": ["api.anthropic.com", "gateway.example"], "allow_local_binding": false,
-			 "sandbox_selection": {}}
+			 "sandbox_selection": {}, "parent_writes": []}
 			""".formatted(json.writeValueAsString(root.toString()), String.join(", ", denials),
 			String.join(", ", parent), String.join(", ", reallowances)));
 		List<String> args = new ArrayList<>(List.of("--project", project.toString(), "--results",
