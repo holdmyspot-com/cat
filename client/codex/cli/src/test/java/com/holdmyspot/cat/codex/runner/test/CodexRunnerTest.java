@@ -1022,6 +1022,32 @@ public final class CodexRunnerTest
 	}
 
 	/**
+	 * Verifies that Codex does not protect trial hook bindings with a {@code bwrap} that the {@code PATH} names through a
+	 * link the parent session's commands can replace, although the link leads to a program that they cannot write.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = "Codex cannot protect trial hook bindings with an untrusted sandbox")
+	public void refusesBubblewrapThroughWritableLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-bwrap-link-")).toRealPath();
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path program = Files.writeString(root.resolve("bwrap"), "");
+			requireThat(program.toFile().setExecutable(true), "setExecutable").isTrue();
+			Files.createSymbolicLink(programs.resolve("bwrap"), program);
+			Path bindings = Files.writeString(root.resolve("bindings.toml"), "");
+			ParentPolicy parent = new ParentPolicy(true, List.of(programs), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			CodexRunner.protectHookBindings(List.of("codex", "app-server"), bindings, parent,
+				Map.of("PATH", programs.toString()));
+		}
+	}
+
+	/**
 	 * Verifies that a trial session, which reads no evidence, keeps the sandbox that it had before evaluators could read
 	 * evidence, with bubblewrap on the {@code PATH}: its app-server runs without bubblewrap, which would hide nothing,
 	 * and its permission profile denies the whole results folder and the paths that the caller denies.

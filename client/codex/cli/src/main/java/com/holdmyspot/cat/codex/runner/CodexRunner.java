@@ -821,16 +821,22 @@ public final class CodexRunner
 	 * @param policy the authenticated parent policy
 	 * @param environment the launcher's environment
 	 * @return the command with the existing or a new sandbox protecting the file
-	 * @throws IOException if the bindings cannot be protected
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the {@code PATH} of {@code environment} holds no {@code bwrap}, the parent's
+	 *                              commands may change it, or a path cannot be resolved
 	 */
-	private static List<String> protectHookBindings(List<String> command, Path file, ParentPolicy policy,
+	public static List<String> protectHookBindings(List<String> command, Path file, ParentPolicy policy,
 		Map<String, String> environment) throws IOException
 	{
+		requireThat(command, "command").isNotNull();
+		requireThat(file, "file").isNotNull();
+		requireThat(policy, "policy").isNotNull();
+		requireThat(environment, "environment").isNotNull();
 		Path wrapper = bubblewrap(environment).orElseThrow(() ->
 			new IOException("Codex cannot protect the retained trial's plugin hook bindings without bubblewrap"));
 		try
 		{
-			policy.requireTrusted(wrapper.toRealPath());
+			policy.requireTrusted(wrapper.toAbsolutePath());
 		}
 		catch (PolicyRefusal e)
 		{
