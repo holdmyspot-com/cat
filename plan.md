@@ -11242,6 +11242,10 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	`CodexConfiguration`, `CodexPermissions`, `CodexPolicyReader`, `CodexRollout`); how each learns the running
 	harness's version; the request server's and `sandbox-status`'s notice. Claude Code keeps 2.1.318's facts (as of
 	a929c8fc7) beside 2.1.337's. Closes R-I113.
+- **Rulings (user, 2026-12-27):** on an unscanned release, refuse a Codex session whose sandbox mode or built-in
+	profile CAT does not recognize, and a Claude Code session with a read-blocking rule CAT cannot read, naming it. On
+	any release, do not run a `codex` program that the parent's sandbox can write, also for a same-harness child and
+	the `sandbox-status` write test.
 - **Order:** runs now, before gate 4 (user ruling, 2026-12-26): the request server that gate 4 needs refuses a session of a
 	newer Claude Code release than the scanned one. Gate 4 runs on a release that carries this item.
 - **Verification:** failing-first unit tests of R-I113 for both harnesses; uncached clean verify and the gate-1 Bats
