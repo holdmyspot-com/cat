@@ -36,6 +36,7 @@ import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.ProcessTreeStop;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
+import com.holdmyspot.cat.common.runner.RequestedSessionStarter;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
@@ -660,10 +661,39 @@ public final class ClaudeRunnerCli
 				extraPermissions, role.orElse(null), options.resumeSlot(), authentication,
 				options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema);
 			HarnessRunnerBridge.serve(starter, manager, options, scope.json(), replacer, input, output,
-				(harness, arguments, directory) -> requestedRunner(scope, options.artifact(), harness, environment).
-					start(CheckedProgramFile.runnerArguments(PolicyBoundFile.requestedArguments(scope.json(), arguments,
-						directory, policy.get()), directory, checkedProgram), directory, MARKERS.without(environment)));
+				requestedStarter(scope, options.artifact(), environment, checkedProgram, policy::get));
 		}
+	}
+
+	/**
+	 * Returns how a Claude Code session starts the runner of a nested session that it requests: the runner that
+	 * {@link #requestedRunner} returns, bounded by the requesting session's policy.
+	 * <p>
+	 * When that policy sandboxes the requesting session, the bound that the runner receives also records what the
+	 * requesting session's commands may write, so that the requested session's launch trusts no program that they could
+	 * have replaced.
+	 *
+	 * @param scope          the borrowed process scope
+	 * @param artifact       this plugin's folder
+	 * @param environment    the host environment, which the runner receives without the variables that mark a running
+	 *                       harness
+	 * @param checkedProgram the {@code codex} program that a request server checked, which the runner starts, or
+	 *                       {@code null} if none was checked
+	 * @param policy         supplies the requesting session's policy, each time the session requests a nested session
+	 * @return the starter
+	 * @throws NullPointerException if {@code scope}, {@code artifact}, {@code environment} or {@code policy} are
+	 *                              null
+	 */
+	public static RequestedSessionStarter requestedStarter(JvmScope scope, Path artifact,
+		Map<String, String> environment, Path checkedProgram, Supplier<ChildPolicy> policy)
+	{
+		requireThat(scope, "scope").isNotNull();
+		requireThat(artifact, "artifact").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(policy, "policy").isNotNull();
+		return (harness, arguments, directory) -> requestedRunner(scope, artifact, harness, environment).
+			start(CheckedProgramFile.runnerArguments(PolicyBoundFile.requestedArguments(scope.json(), arguments,
+				directory, policy.get()), directory, checkedProgram), directory, MARKERS.without(environment));
 	}
 
 	/**
