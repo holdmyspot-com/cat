@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.HookPair;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
+import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HeartbeatTicker;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
@@ -22,6 +23,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -93,6 +95,44 @@ public final class CodexProjectBuiltCatHooksTest
 			{Confinement.WINDOWS},
 			{Confinement.BROKERED_MACOS}
 		};
+	}
+
+	/**
+	 * Returns each program that a comparison starts outside a sandbox, with the confinement that starts it.
+	 *
+	 * @return the confinements and program names
+	 */
+	@DataProvider
+	public static Object[][] linkedPrograms()
+	{
+		return new Object[][]
+		{
+			{Confinement.BUBBLEWRAP, "bwrap"},
+			{Confinement.BUBBLEWRAP, "codex"},
+			{Confinement.MACOS, "codex"},
+			{Confinement.WINDOWS, "codex"},
+			{Confinement.BROKERED_MACOS, "codex"}
+		};
+	}
+
+	/**
+	 * A comparison is refused when the launcher's {@code PATH} names one of its programs through a link that the
+	 * session's commands can replace, although the link leads to a program that they cannot write.
+	 *
+	 * @param confinement the sandbox that confines Codex
+	 * @param program     the name of the program that the link stands for
+	 * @throws IOException          if the fixture cannot be written or the comparison is refused
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "linkedPrograms", expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = "Codex cannot prepare startup-hook comparisons using an untrusted launcher")
+	public void refusesProgramThroughWritableLink(Confinement confinement, String program) throws IOException,
+		InterruptedException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, confinement))
+		{
+			fixture.resolveThroughWritableLink(program);
+		}
 	}
 
 	/**
@@ -1338,31 +1378,62 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private HookInspection resolve() throws IOException, InterruptedException
 		{
-			Path codex = bin.resolve("codex");
+			return resolve(bin.toString(), policy());
+		}
+
+		/**
+		 * Runs the comparison as a session does whose commands may write a folder that comes first on the launcher's
+		 * {@code PATH} and holds a link to one of the fixture's programs, which they cannot write.
+		 *
+		 * @param program the program's name
+		 * @return the comparison's hook inspection
+		 * @throws IOException          if the comparison fails
+		 * @throws InterruptedException if the comparison is interrupted
+		 */
+		private HookInspection resolveThroughWritableLink(String program) throws IOException, InterruptedException
+		{
+			Path tools = Files.createDirectory(root.resolve("tools"));
+			Files.createSymbolicLink(tools.resolve(program), bin.resolve(program));
+			return resolve(tools + File.pathSeparator + bin, policy(List.of(comparison, tools), List.of()));
+		}
+
+		/**
+		 * Runs the startup-hook comparison of the project-built plugin from a session with a given policy.
+		 *
+		 * @param path   the launcher's {@code PATH}, whose first {@code codex} is the Codex executable
+		 * @param policy the policy of the session that runs the comparison
+		 * @return the comparison's hook inspection
+		 * @throws IOException          if the comparison fails
+		 * @throws InterruptedException if the comparison is interrupted
+		 */
+		private HookInspection resolve(String path, ParentPolicy policy) throws IOException, InterruptedException
+		{
+			Path codex = HarnessEnvironment.findExecutable("codex", path).orElseThrow();
 			Optional<CodexHookConfinement> sandbox = switch (confinement)
 			{
 				case BUBBLEWRAP -> Optional.empty();
-				case MACOS -> Optional.of(codexSandbox(Platform.MACOS_ARM64));
-				case WINDOWS -> Optional.of(codexSandbox(Platform.WINDOWS_X64));
+				case MACOS -> Optional.of(codexSandbox(Platform.MACOS_ARM64, codex));
+				case WINDOWS -> Optional.of(codexSandbox(Platform.WINDOWS_X64, codex));
 				case BROKERED_MACOS -> Optional.of(CodexHookConfinement.ofBrokeredLaunch(new CodexHookProcess.Sandbox(
 					Platform.MACOS_ARM64, codex, Map.of(), system()), codex));
 			};
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(project, host,
-				"codex", Map.of("PATH", bin.toString()), policy(), scope, sandbox);
+				"codex", Map.of("PATH", path), policy, scope, sandbox);
 			return CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(built, Optional.empty())),
 				production, trial, trialHome, "compare");
 		}
 
 		/**
-		 * Returns Codex's own sandbox on a platform, started from the fixture's Codex.
+		 * Returns Codex's own sandbox on a platform, started from a Codex.
 		 *
 		 * @param platform the platform that the hooks run on
+		 * @param codex    the Codex executable
 		 * @return the confinement
 		 * @throws IOException if the machine-wide folder cannot be created
 		 */
-		private CodexHookConfinement codexSandbox(Platform platform) throws IOException
+		private CodexHookConfinement codexSandbox(Platform platform, Path codex) throws IOException
 		{
-			return new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(platform, bin.resolve("codex"),
+			return new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(platform, codex,
 				Map.of(), system()));
 		}
 

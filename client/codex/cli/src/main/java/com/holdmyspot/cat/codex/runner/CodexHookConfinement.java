@@ -6,6 +6,8 @@ import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Map;
 
@@ -17,7 +19,8 @@ public sealed interface CodexHookConfinement
 	/**
 	 * Returns the program that starts the sandbox. A Codex that npm installed starts it as its native program.
 	 *
-	 * @return the program's real path
+	 * @return the absolute path to start, in which the symbolic links that lead to the program are kept, so that a
+	 *         caller can check who may change them
 	 * @throws IOException if the program cannot be resolved, or it is npm's Codex launcher and its native program is
 	 *                     missing
 	 */
@@ -88,17 +91,16 @@ public sealed interface CodexHookConfinement
 		}
 
 		@Override
-		public Path launcher() throws IOException
+		public Path launcher()
 		{
-			return executable.toRealPath();
+			return executable.toAbsolutePath();
 		}
 
 		@Override
 		public HarnessExecutable codex(String program, Map<String, String> environment) throws IOException
 		{
 			Platform platform = Platform.current();
-			Path found = Path.of(platform.findProgram(program, environment)).toRealPath();
-			return HarnessExecutable.resolve(found, platform, environment);
+			return resolve(Path.of(platform.findProgram(program, environment)), platform, environment);
 		}
 	}
 
@@ -124,7 +126,7 @@ public sealed interface CodexHookConfinement
 		@Override
 		public Path launcher() throws IOException
 		{
-			return codex(Map.of()).program().toRealPath();
+			return codex(Map.of()).program();
 		}
 
 		@Override
@@ -144,7 +146,26 @@ public sealed interface CodexHookConfinement
 		 */
 		private HarnessExecutable codex(Map<String, String> environment) throws IOException
 		{
-			return HarnessExecutable.resolve(sandbox.executable().toRealPath(), sandbox.platform(), environment);
+			return resolve(sandbox.executable(), sandbox.platform(), environment);
 		}
+	}
+
+	/**
+	 * Returns the program that runs a Codex, keeping the symbolic links in the path that names it.
+	 *
+	 * @param codex       the Codex program or launcher
+	 * @param platform    the platform that Codex runs on
+	 * @param environment the launcher environment
+	 * @return the program, at an absolute path
+	 * @throws IOException if {@code codex} does not exist or cannot be read, or it is npm's launcher and its native
+	 *                     program is missing
+	 */
+	private static HarnessExecutable resolve(Path codex, Platform platform, Map<String, String> environment)
+		throws IOException
+	{
+		Path named = codex.toAbsolutePath();
+		if (!Files.exists(named))
+			throw new NoSuchFileException(named.toString());
+		return HarnessExecutable.resolve(named, platform, environment);
 	}
 }
