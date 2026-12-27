@@ -11243,16 +11243,24 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	2. A `codex` child that a Claude Code child starts is found by a `PATH` search and is not checked against what the
 		first parent's sandbox can write.
 	3. The callers that decided trust from a resolved target alone now check the links on the way (`2ac366f900`,
-		requirements review approved). Left open, read from code and not tested:
-		- `CodexRunner.sessionSandbox` and `ClaudeSessionSandbox.probeCommand` run the `bwrap` that `PATH` names (for
-			Claude Code, or `sandbox.bwrapPath`), and no trust check was found for either.
+		requirements review approved), and every place where CAT runs `bwrap` outside the child's sandbox checks it
+		(`579be5385f`, requirements review approved). Left open, read from code and not tested:
 		- A relative `PATH` entry can give a relative program path, checked against one working folder and run from
 			another.
 		- Unconfirmed: a link inside a folder that the parent may not read might not resolve as expected.
 	4. No test shows that a runner starts the checked `codex` file, or hands it on to a nested runner.
-	5. The macOS Keychain read starts the first `codex` on `PATH` unchecked, the optimizer's later Git starts search
-		`PATH` again, and hook revalidation checks the first `codex` on `PATH` instead of the file the runner started.
-		Windows junctions are not recognized as links.
+	5. The macOS Keychain read, the optimizer's later Git starts and hook revalidation now use a checked program
+		(`579be5385f`). Left open, read from code and not tested:
+		- Windows junctions are not recognized as links.
+		- `CodexLoginService` starts a source home's token command, from its `config.toml`, with no trust check.
+		- A runner given the name `codex` instead of a checked path still starts a native app-server by name, which
+			searches `PATH` again.
+		- The harness-info, tier-mapping release and harness-trial paths check neither `codex` nor Git, and the request
+			server's own Git starts are unchecked.
+		- Claude Code reads `bwrap` itself after CAT's check, and `socat` has the same kind of gap.
+		- Unconfirmed: the `bwrap` in the stub program folder on a child session's `PATH`.
+		- `CodexRunner.commandOutput` names its output file after all the command's arguments, so long folder paths can
+			make the name too long for the file system (seen only with a test's temporary paths).
 	6. A resumed runner takes its options from the slot's `launch.json` with no digest and no option filter, so a parent
 		that can write it can name a harness home of its own, whose helper command or hook then runs outside the sandbox,
 		or give the digest of a checked program of its own.
