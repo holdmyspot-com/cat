@@ -6,7 +6,6 @@ import com.holdmyspot.cat.common.runner.policy.MissingPermissionsException;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
-import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -509,15 +508,10 @@ public final class ChildBound
 				for (Path path : trustedPaths)
 				{
 					String fix = trustedFixes.get(path);
-					List<Path> sources = new ArrayList<>(List.of(path));
-					sources.addAll(RealPaths.findLinkFolders(path));
-					for (Path source : sources)
-					{
-						// Without this first check, a refusal for a write that CAT read would lose the caller's fix
-						if (fix != null)
-							policy.requireTrusted(source, fix);
-						policy.requireTrustedDespiteUnreadWrites(source);
-					}
+					// Without this first check, a refusal for a write that CAT read would lose the caller's fix
+					if (fix != null)
+						policy.requireTrusted(path, fix);
+					policy.requireTrustedDespiteUnreadWrites(path);
 				}
 			}
 			return List.copyOf(policies);

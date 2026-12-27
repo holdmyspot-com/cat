@@ -181,11 +181,6 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 				policy.requireTrustedTree(path);
 				policy.requireTrustedDespiteUnreadWrites(path);
 			}
-			for (Path folder : RealPaths.findLinkFolders(path))
-			{
-				for (ParentPolicy policy : policies)
-					policy.requireTrustedDespiteUnreadWrites(folder);
-			}
 		}
 
 		/**
