@@ -11251,10 +11251,12 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	6. A resumed runner takes its options from the slot's `launch.json` with no digest and no option filter, so a parent
 		that can write it can name a harness home of its own, whose helper command or hook then runs outside the sandbox,
 		or give the digest of a checked program of its own.
-	7. The request server writes `answer-schema.json` and `extra-permissions.json` into the response folder through a
-		symbolic link, after it unpacks the parent's archive there, so a parent that wins the race chooses a file of the
-		user's to overwrite and its content. The log redirections in the same folder likely follow links too. This is in
-		the released code (`e0613ec12e`).
+	7. The request server follows symbolic links in folders that the parent can write. The runner input files and the
+		runner's output and error logs are now created new (`4e23f40b08`; the released code `e0613ec12e` still writes
+		through links). Other writes still follow a link, or write by name a file that can be swapped: the copy of the
+		parent's archive to `responses/<id>/request.tar` (`ArchiveSource.copy`, the most serious, because the parent chooses
+		the content), directory creation under `inputs/` and the slots, the temporary files of `SessionRequestCli`, the
+		transcript, the results copies and the project links.
 	8. A runner checks the child's settings once, then installs plugins and starts the harness; the settings, project copy
 		and plugins stay in the slot, which the parent can likely write in between.
 	9. Unconfirmed: the request's project, evidence and plugin inputs are checked once and reopened later.
