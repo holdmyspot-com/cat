@@ -320,6 +320,38 @@ public final class CodexSandboxStatusTest
 	}
 
 	/**
+	 * A written probe file does not report a command as run without a sandbox where the probe's folder is reached
+	 * through a link that the session's commands can replace, although the link leads to a folder that they cannot write.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void probeFolderLinkProvesNothing() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory(
+				"codex-sandbox-status-")));
+			Path tools = session.folder("other/tools");
+			Path bin = Files.createDirectories(tools.resolve("bin"));
+			Path folder = Files.createSymbolicLink(tools.resolve("probes"), session.probes());
+			session.write("home/.codex/config.toml", """
+				sandbox_mode = "workspace-write"
+				[sandbox_workspace_write]
+				writable_roots = [%s]
+				network_access = true
+				""".formatted(CodexParentSession.toml(tools)));
+			Recorder recorder = new Recorder(Result.Created.INSTANCE);
+
+			String report = session.sandboxStatus(bin.toString(), recorder, new CommandProbe(folder, true), "exec",
+				"task");
+
+			requireThat(report, "report").doesNotContain("ran without a sandbox").
+				contains("- " + bin + ": writable");
+		}
+	}
+
+	/**
 	 * Returns configurations of an unscanned version's session from which CAT cannot tell every path that the sandbox
 	 * lets commands write.
 	 *

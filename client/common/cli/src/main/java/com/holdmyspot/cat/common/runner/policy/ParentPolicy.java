@@ -404,6 +404,35 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	}
 
 	/**
+	 * Indicates whether the parent's commands may change which file a path leads to by writing a folder that holds a
+	 * symbolic link on the way to it. Whether they may write the file that the path reaches now does not matter. A
+	 * folder inside one of {@link #protectedSources()} is one that they may not write, and they may write every other
+	 * folder when the parent is not sandboxed.
+	 *
+	 * @param path the absolute path, which need not exist
+	 * @return {@code true} if the commands may write a folder that holds a symbolic link on the way to {@code path}
+	 * @throws NullPointerException     if {@code path} is null
+	 * @throws IllegalArgumentException if {@code path} is not absolute
+	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	public boolean mayRedirect(Path path) throws IOException
+	{
+		requireThat(path, "path").isNotNull();
+		if (!path.isAbsolute())
+			throw new IllegalArgumentException("path must be absolute: " + path);
+		List<Path> linkFolders = RealPaths.findLinkFolders(path);
+		if (!sandboxed)
+			return !linkFolders.isEmpty();
+		ResolvedWrites writes = resolveWrites();
+		for (Path folder : linkFolders)
+		{
+			if (writes.mayChange(folder))
+				return true;
+		}
+		return false;
+	}
+
+	/**
 	 * Checks a trusted directory, the write grants below it and the symbolic links in it. The directory may itself be
 	 * read-only even when the parent's commands can write a descendant, or can change where a link in it leads. A link
 	 * whose way stays inside the directory needs no check of its own. Every other link is checked as

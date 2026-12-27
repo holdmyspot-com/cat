@@ -184,8 +184,9 @@ public final class ClaudePathCheck
 
 	/**
 	 * Returns what the probe of the {@code sandbox-status} command shows of the session's sandbox. The probe counts only
-	 * where the policy of the session's sandbox, once it runs, keeps commands from writing the probe's folder. A written
-	 * file also shows nothing where that policy may leave out folders that commands may write.
+	 * where the policy of the session's sandbox, once it runs, keeps commands from writing the probe's folder and every
+	 * folder that holds a symbolic link on the way to it. A written file also shows nothing where that policy may leave
+	 * out folders that commands may write.
 	 *
 	 * @param session   the session
 	 * @param processes describes the session's Claude Code process
@@ -204,8 +205,9 @@ public final class ClaudePathCheck
 			ParentPolicy policy = ParentPolicy.UNSANDBOXED.intersect(reader.confinedPolicy(session, snapshot));
 			boolean writtenFolderMayBeLeftOut = probe.written() &&
 				policy.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_MORE);
-			// A policy without a sandbox, where the managed settings keep it from running, lets commands write every folder
-			if (policy.mayWrite(probe.folder()) || writtenFolderMayBeLeftOut)
+			// A policy without a sandbox, where the managed settings keep it from running, lets commands write every folder.
+			// Commands that can redirect the folder's path can make the probe file be read from another folder
+			if (policy.mayWrite(probe.folder()) || policy.mayRedirect(probe.folder()) || writtenFolderMayBeLeftOut)
 				return Optional.empty();
 		}
 		catch (IOException | PolicyRefusal _)

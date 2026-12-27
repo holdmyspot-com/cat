@@ -553,8 +553,9 @@ public final class ChildBound
 	/**
 	 * Returns what the probe of the command that asks shows of the sandbox that confines the parent's commands. The
 	 * probe counts only where every reading of the policy that would confine those commands keeps them from writing
-	 * the probe's folder, so that a command that wrote its file there runs without that sandbox. A command that wrote
-	 * its file proves nothing where a reading says that the sandbox may let commands write more than CAT read.
+	 * the probe's folder, and from writing a folder that holds a symbolic link on the way to it, so that a command that
+	 * wrote its file there runs without that sandbox. A command that wrote its file proves nothing where a reading says
+	 * that the sandbox may let commands write more than CAT read.
 	 *
 	 * @param askingThread the thread whose policy is read, or empty for the parent's main thread
 	 * @param probe        the outcome of the asking command's probe, or empty if it ran none whose outcome counts
@@ -578,8 +579,9 @@ public final class ChildBound
 				throw new IOException("No authenticated owner policy was available");
 			for (ParentPolicy reading : confined)
 			{
-				// A policy without a sandbox lets the commands write every folder
-				if (reading.mayWrite(outcome.folder()))
+				// A policy without a sandbox lets the commands write every folder. Commands that can redirect the folder's
+				// path can make the probe file be read from a folder other than the one that the policy judges
+				if (reading.mayWrite(outcome.folder()) || reading.mayRedirect(outcome.folder()))
 					return Optional.empty();
 				// A sandbox that may let the commands write more than CAT read may have let this one write its file
 				if (outcome.written() && reading.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_MORE))

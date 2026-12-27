@@ -64,7 +64,8 @@ public final class CodexPathCheck
 	/**
 	 * Indicates whether the probe of the {@code sandbox-status} command shows that the command ran without a sandbox:
 	 * it wrote its probe file, and the policy that Codex applies to the asking thread, read whole enough to name every
-	 * folder that its commands may write, keeps commands from writing the probe's folder.
+	 * folder that its commands may write, keeps commands from writing the probe's folder and every folder that holds a
+	 * symbolic link on the way to it.
 	 *
 	 * @param session      the session
 	 * @param reader       reads the session's sandbox
@@ -82,8 +83,9 @@ public final class CodexPathCheck
 		{
 			ParentPolicy policy = ParentPolicy.UNSANDBOXED.intersect(reader.readForCommand(session, askingThread));
 			boolean mayLeaveFolderOut = policy.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_MORE);
-			// A policy without a sandbox lets commands write every folder
-			return !mayLeaveFolderOut && !policy.mayWrite(probe.folder());
+			// A policy without a sandbox lets commands write every folder. Commands that can redirect the folder's path can
+			// make the probe file be read from another folder
+			return !mayLeaveFolderOut && !policy.mayWrite(probe.folder()) && !policy.mayRedirect(probe.folder());
 		}
 		catch (IOException | PolicyRefusal _)
 		{

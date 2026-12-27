@@ -273,6 +273,35 @@ public final class ChildBoundTest
 	}
 
 	/**
+	 * Verifies that a written probe file proves nothing where the probe's folder is reached through a link that the
+	 * parent's commands can replace, although the link leads to a folder that they cannot write, so the child stays in a
+	 * sandbox.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void ignoresProbeReachedThroughWritableLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			Path links = Files.createDirectory(root.resolve("links"));
+			Path folder = Files.createSymbolicLink(links.resolve("probes"),
+				Files.createDirectory(root.resolve("probes")));
+			ParentPolicy policy = sandboxed(List.of(links), List.of(), Set.of());
+
+			ChildPolicy child = new ChildBound(parent(policy)).bound("codex", sessionFolder, List.of(),
+				ExtraPermissions.NONE, Optional.empty(), Optional.of(new CommandProbe(folder, true)), needing(List.of()),
+				_ ->
+				{
+				});
+
+			requireThat(child.sandboxed(), "sandboxed").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that a launch is refused when the child needs a write inside a path that the parent's sandbox denies
 	 * writing; the refusal names the denial to remove, because adding the write to the settings would not allow it.
 	 *

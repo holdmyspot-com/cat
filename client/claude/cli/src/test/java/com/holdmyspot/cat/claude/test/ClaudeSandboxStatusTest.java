@@ -252,6 +252,36 @@ public final class ClaudeSandboxStatusTest
 	}
 
 	/**
+	 * A written probe file proves nothing where the probe's folder is reached through a link that the session's commands
+	 * can replace, although the link leads to a folder that they cannot write, so the settings decide and the report
+	 * checks the folders.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void probeFolderLinkLeavesStatusToSettings() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path bin = Files.createDirectories(fixture.root.resolve("bin"));
+			// The configuration folder, which holds the probe's folder, is a link in the home folder, as where it is kept
+			// with the user's other dotfiles. The user has no settings file in it, whose own check would see the link
+			Files.delete(fixture.configuration);
+			Files.createSymbolicLink(fixture.configuration,
+				Files.createDirectory(fixture.root.resolve("claude-configuration")));
+			Files.writeString(Files.createDirectories(fixture.project.resolve(".claude")).resolve("settings.json"),
+				"{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" + json(fixture.home.toString()) + "," +
+					json(bin.toString()) + "]}}}");
+			fixture.start = Optional.of("start");
+
+			String report = fixture.report(Platform.LINUX_X64, bin);
+
+			requireThat(report, "report").doesNotContain("ran without a sandbox").contains(bin.toString());
+		}
+	}
+
+	/**
 	 * A written probe file proves nothing where CAT cannot read all of a list that grants writes, in a session of a
 	 * version that it has not scanned, because the sandbox may let commands write the probe's folder, so the settings
 	 * decide and the report checks the folders.
