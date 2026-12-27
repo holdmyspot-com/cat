@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
+import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
 import com.holdmyspot.cat.common.runner.HookComparisonResult;
 import com.holdmyspot.cat.common.runner.RequestServer;
@@ -15,15 +16,19 @@ import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
+import com.holdmyspot.cat.common.runner.launcher.test.FakeParentPolicySource;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.test.NpmInstalls;
+import com.holdmyspot.cat.common.test.ServedSessions;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -315,13 +320,14 @@ public final class ClaudeRequestServerCliTest
 	}
 
 	/**
-	 * Verifies that the Claude Code request server checks the {@code git} that its {@code PATH} names against the
-	 * session's policy, and refuses one that the session's commands may write.
+	 * Verifies that the Claude Code request server does not start when the session's commands may write the
+	 * {@code git} that its {@code PATH} names: it names that file, says that the session requests no child sessions,
+	 * and creates no session directory.
 	 *
-	 * @throws IOException if fixture I/O fails
+	 * @throws IOException if fixture I/O fails or the server fails
 	 */
-	@Test
-	public void checksGitProgram() throws IOException
+	@Test(timeOut = 60_000)
+	public void refusesToServeWithWritableGit() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			TestJvmScope jvm = new TestJvmScope())
@@ -334,20 +340,23 @@ public final class ClaudeRequestServerCliTest
 				name += ".exe";
 			Path git = Files.writeString(bin.resolve(name), "");
 			requireThat(git.toFile().setExecutable(true), "executable").isTrue();
-			RequestedRunner.ProgramCheck check = ClaudeRequestServerCli.host(jvm,
-				Map.of("PATH", bin.toString(), "PATHEXT", ".EXE", "HOME", root.toString(), "USERPROFILE", root.toString()),
-				root, Thread::onSpinWait).git();
+			Path project = Files.createDirectories(root.resolve("project/.cat")).getParent();
+			Path home = Files.createDirectory(root.resolve("home"));
+			RequestServer.Host host = ClaudeRequestServerCli.host(jvm, Map.of("PATH", bin.toString(), "PATHEXT", ".EXE",
+				"HOME", home.toString(), "USERPROFILE", home.toString()), Files.createDirectory(root.resolve("plugin")),
+				Thread::onSpinWait);
+			ParentPolicy policy = new ParentPolicy(true, List.of(project, bin), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			StringWriter errors = new StringWriter();
 
-			try
-			{
-				check.requireTrusted(List.of(new ParentPolicy(true, List.of(bin), List.of(), List.of(), List.of(),
-					HostAccess.NONE, false, List.of())));
-				throw new AssertionError("Expected a refusal");
-			}
-			catch (PolicyRefusal e)
-			{
-				requireThat(e.reason(), "reason").contains(git.toString());
-			}
+			int status = RequestServer.serve(new String[0], ServedSessions.of(host,
+				new FakeParentPolicySource("Claude Code", policy), project, home), new PrintWriter(errors, true));
+
+			requireThat(status, "status").withContext(errors.toString(), "errors").
+				isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains(git.toString()).
+				contains("requests no child sessions until PATH is fixed");
+			requireThat(Files.exists(project.resolve(".cat/sessions")), "sessionDirectoryExists").isFalse();
 		}
 	}
 

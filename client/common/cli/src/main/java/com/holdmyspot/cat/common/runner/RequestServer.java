@@ -255,7 +255,8 @@ public final class RequestServer
 	 *                          {@code PATH}
 	 * @param git               checks the Git program that the server starts against the policy of the thread of the
 	 *                          session that asked for what Git does. Under a sandboxed policy the server starts the
-	 *                          file that the check accepts, and no Git program if the check refuses
+	 *                          file that the check accepts. If the check refuses when the server starts, the server
+	 *                          does not start, and if it refuses at a worktree request, the server refuses the request
 	 */
 	public record Host(String harness, Set<String> running, Optional<String> refusal, Path plugin,
 		InstalledCopies installed, Supplier<String> sandboxed, SessionFinder sessions, Supplier<ToolScope> scopes,
@@ -792,6 +793,9 @@ public final class RequestServer
 	/**
 	 * Serves the session that runs the server until the session's harness process ends. Before it serves a request, it
 	 * answers as failed each request that an ended request server of the session took and did not answer.
+	 * <p>
+	 * Under a sandbox, the server does not start when {@link Host#git()} refuses the Git program that it would run. It
+	 * then starts no Git program, leaves the project's files as they are, and says why, naming the program.
 	 *
 	 * @param args   the program's arguments, of which it takes none
 	 * @param host   what the plugin that holds the server gives it
@@ -868,9 +872,21 @@ public final class RequestServer
 				errors.println(e.getMessage());
 				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 			}
+			AtomicReference<Path> git = new AtomicReference<>();
+			try
+			{
+				bound.parentPolicy(session.askingThread(),
+					readings -> host.git().requireTrusted(readings).ifPresent(git::set));
+			}
+			catch (IOException e)
+			{
+				errors.println("The request server does not start, so this session requests no child sessions until " +
+					"PATH is fixed. " + e.getMessage());
+				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
+			}
 			SessionDirectory directory;
 			// Opening a new session directory asks Git what the project ignores
-			try (Git.ProgramChoice _ = startupGit(host, bound, session.askingThread(), errors))
+			try (Git.ProgramChoice _ = useGit(git.get()))
 			{
 				directory = tools.requireSessionDirectory();
 			}
@@ -890,34 +906,6 @@ public final class RequestServer
 			}
 		}
 		return 0;
-	}
-
-	/**
-	 * Chooses the Git program that the server starts while it opens the session's directory: the one that the check of
-	 * the session's policy accepts, or none if the check refuses, which it reports.
-	 *
-	 * @param host         what the plugin gives the server
-	 * @param bound        reads the session's policy
-	 * @param askingThread the identifier of the thread that runs the server, or empty for the session's main thread
-	 * @param errors       receives the refusal
-	 * @return the choice
-	 */
-	private static Git.ProgramChoice startupGit(Host host, ChildBound bound, Optional<String> askingThread,
-		PrintWriter errors)
-	{
-		AtomicReference<Path> checked = new AtomicReference<>();
-		try
-		{
-			bound.parentPolicy(askingThread, readings -> host.git().requireTrusted(readings).ifPresent(checked::set));
-		}
-		catch (IOException e)
-		{
-			String reason = String.valueOf(e.getMessage());
-			errors.println("The request server starts no Git program, so it leaves the project's .gitignore as it is and " +
-				"refuses worktree requests. " + reason);
-			return Git.refuseProgram(reason);
-		}
-		return useGit(checked.get());
 	}
 
 	/**

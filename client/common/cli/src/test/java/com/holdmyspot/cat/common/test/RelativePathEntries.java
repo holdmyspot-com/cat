@@ -1,4 +1,4 @@
-package com.holdmyspot.cat.codex.runner.test;
+package com.holdmyspot.cat.common.test;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -9,7 +9,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * Spells folders as relative {@code PATH} entries, for tests of how CAT treats such an entry.
  */
-final class RelativePathEntries
+public final class RelativePathEntries
 {
 	/**
 	 * The number of steps to the parent folder with which an entry begins, far more than the depth of any folder that
@@ -35,7 +35,7 @@ final class RelativePathEntries
 	 * @throws IOException          if the entry names no file
 	 * @throws AssertionError       if the entry names another file than {@code folder}
 	 */
-	static String naming(Path folder) throws IOException
+	public static String naming(Path folder) throws IOException
 	{
 		String entry = "../".repeat(PARENT_STEPS) + folder.getRoot().relativize(folder);
 		requireThat(Files.isSameFile(Path.of(entry), folder), "namesFolder").isTrue();

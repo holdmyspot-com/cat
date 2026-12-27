@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import com.holdmyspot.cat.common.test.NpmInstalls;
+import com.holdmyspot.cat.common.test.RelativePathEntries;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;

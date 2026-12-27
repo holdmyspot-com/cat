@@ -7,14 +7,20 @@ import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
+import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
+import com.holdmyspot.cat.common.runner.launcher.test.FakeParentPolicySource;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
+import com.holdmyspot.cat.common.test.ServedSessions;
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -209,13 +215,14 @@ public final class CodexRequestServerCliTest
 	}
 
 	/**
-	 * Verifies that the Codex request server checks the {@code git} that its {@code PATH} names against the session's
-	 * policy, and refuses one that the session's commands may write.
+	 * Verifies that the Codex request server does not start when the session's commands may write the
+	 * {@code git} that its {@code PATH} names: it names that file, says that the session requests no child sessions,
+	 * and creates no session directory.
 	 *
-	 * @throws IOException if fixture I/O fails
+	 * @throws IOException if fixture I/O fails or the server fails
 	 */
-	@Test
-	public void checksGitProgram() throws IOException
+	@Test(timeOut = 60_000)
+	public void refusesToServeWithWritableGit() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			TestJvmScope jvm = new TestJvmScope())
@@ -228,19 +235,23 @@ public final class CodexRequestServerCliTest
 				name += ".exe";
 			Path git = Files.writeString(bin.resolve(name), "");
 			requireThat(git.toFile().setExecutable(true), "executable").isTrue();
-			RequestedRunner.ProgramCheck check = CodexRequestServerCli.host(jvm,
-				Map.of("PATH", bin.toString(), "PATHEXT", ".EXE"), root, Platform.current(), Thread::onSpinWait).git();
+			Path project = Files.createDirectories(root.resolve("project/.cat")).getParent();
+			Path home = Files.createDirectory(root.resolve("home"));
+			RequestServer.Host host = CodexRequestServerCli.host(jvm, Map.of("PATH", bin.toString(), "PATHEXT", ".EXE",
+				"HOME", home.toString(), "USERPROFILE", home.toString()), Files.createDirectory(root.resolve("plugin")),
+				Platform.current(), Thread::onSpinWait);
+			ParentPolicy policy = new ParentPolicy(true, List.of(project, bin), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			StringWriter errors = new StringWriter();
 
-			try
-			{
-				check.requireTrusted(List.of(new ParentPolicy(true, List.of(bin), List.of(), List.of(), List.of(),
-					HostAccess.NONE, false, List.of())));
-				throw new AssertionError("Expected a refusal");
-			}
-			catch (PolicyRefusal e)
-			{
-				requireThat(e.reason(), "reason").contains(git.toString());
-			}
+			int status = RequestServer.serve(new String[0], ServedSessions.of(host,
+				new FakeParentPolicySource("Codex", policy), project, home), new PrintWriter(errors, true));
+
+			requireThat(status, "status").withContext(errors.toString(), "errors").
+				isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains(git.toString()).
+				contains("requests no child sessions until PATH is fixed");
+			requireThat(Files.exists(project.resolve(".cat/sessions")), "sessionDirectoryExists").isFalse();
 		}
 	}
 }

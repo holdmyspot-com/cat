@@ -230,7 +230,8 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 		/**
 		 * Returns the check of the program that a server has a runner start, which it finds on the runner's search path.
 		 * When an owner policy has a sandbox, the check refuses a name of which the search finds no file by an absolute
-		 * path, since the runner would then resolve the name in a folder of its own.
+		 * path, since the runner would then resolve the name in a folder of its own. The refusal names the file that the
+		 * search finds through a folder that {@code PATH} names by a relative path.
 		 *
 		 * @param program     the program's name
 		 * @param environment the environment of the runner
@@ -247,11 +248,18 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 					return Optional.empty();
 
 				Path found = Path.of(Platform.current().findProgram(program, copy));
-				if (!found.isAbsolute())
+				// A search that finds nothing returns the name itself
+				if (found.toString().equals(program))
 				{
 					throw new PolicyRefusal("CAT cannot tell which file " + program + " names, because no folder that " +
 						"PATH names by an absolute path holds it", "Put the folder that holds " + program + " on PATH by its " +
 						"absolute path, then start a new session");
+				}
+				if (!found.isAbsolute())
+				{
+					throw new PolicyRefusal("CAT cannot tell which file " + program + " names, because PATH leads to " +
+						found + " through a folder that it names by a relative path", "Remove from PATH each folder that it " +
+						"names by a relative path, or name it by its absolute path, then start a new session");
 				}
 				requireTrustedProgram(found, copy, readings);
 				return Optional.of(found.toRealPath());

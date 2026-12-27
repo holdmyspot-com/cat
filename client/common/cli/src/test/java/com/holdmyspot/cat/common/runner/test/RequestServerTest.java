@@ -61,6 +61,7 @@ import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.test.ExitedProcess;
+import com.holdmyspot.cat.common.test.RelativePathEntries;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -3617,10 +3618,11 @@ public final class RequestServerTest
 	}
 
 	/**
-	 * Verifies that the server starts no Git program that the session's commands may write: it says so when it opens the
-	 * session directory, leaves the project's {@code .gitignore} alone, goes on serving, and refuses a worktree request.
+	 * Verifies that the server does not start when the session's commands may write the Git program that it would run: it
+	 * names the file, says that the session requests no child sessions, and neither creates the session directory nor
+	 * changes the project's {@code .gitignore}.
 	 *
-	 * @throws IOException if the fixture cannot be created or a request cannot be served
+	 * @throws IOException if the fixture cannot be created or the server fails
 	 */
 	@Test(timeOut = 60_000)
 	public void refusesGitThatSessionMayWrite() throws IOException
@@ -3629,28 +3631,78 @@ public final class RequestServerTest
 		{
 			fixture.repository();
 			fixture.policy.allow(fixture.protectingGit());
-			Path ignore = fixture.project.resolve(".gitignore");
-			Files.delete(ignore);
-			fixture.serverGit = SessionIgnore.GIT_PROCESS;
 			Path tools = Files.createDirectory(fixture.project.resolve("tools"));
-			String name = "git";
-			if (Platform.current().isWindows())
-				name += ".exe";
-			Path writable = Files.writeString(tools.resolve(name), "");
-			requireThat(writable.toFile().setExecutable(true), "executable").isTrue();
-			fixture.gitCheck = RequestedRunner.ProgramCheck.onSearchPath("git",
-				Map.of("PATH", tools.toString(), "PATHEXT", ".EXE"));
-			try (Fixture.Running server = fixture.start())
-			{
-				requireThat(server.errors().toString(), "errors").contains(writable.toString());
-				requireThat(Files.exists(ignore), "ignoreExists").isFalse();
+			Path writable = writeGit(tools);
 
-				Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
-				String message = refusal(() -> server.client().add(fixture.project, campaign));
+			String errors = fixture.refusalOfGit(tools.toString());
 
-				requireThat(message, "message").contains(writable.toString());
-			}
+			requireThat(errors, "errors").contains(writable.toString());
 		}
+	}
+
+	/**
+	 * Verifies that the server does not start when its {@code PATH} leads to Git through a folder that it names by a
+	 * relative path, which the server would check in one working folder and could start from another, and that it names
+	 * the file by that path.
+	 *
+	 * @throws IOException if the fixture cannot be created or the server fails
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesGitOnRelativePath() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.repository();
+			fixture.policy.allow(fixture.protectingGit());
+			Path checked = Files.createDirectory(fixture.root.resolve("checked"));
+			Path git = writeGit(checked);
+			String relative = RelativePathEntries.naming(checked);
+
+			String errors = fixture.refusalOfGit(relative);
+
+			requireThat(errors, "errors").contains(Path.of(relative).resolve(git.getFileName()).toString()).
+				contains("relative path");
+		}
+	}
+
+	/**
+	 * Verifies that the server names the Git file on its {@code PATH} when that file is a link to a program that the
+	 * session's commands may write.
+	 *
+	 * @throws IOException if the fixture cannot be created or the server fails
+	 */
+	@Test(timeOut = 60_000)
+	public void namesLinkToWritableGit() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.repository();
+			fixture.policy.allow(fixture.protectingGit());
+			Path target = writeGit(Files.createDirectory(fixture.project.resolve("tools")));
+			Path bin = Files.createDirectory(fixture.root.resolve("bin"));
+			Path link = Files.createSymbolicLink(bin.resolve(target.getFileName()), target);
+
+			String errors = fixture.refusalOfGit(bin.toString());
+
+			requireThat(errors, "errors").contains(link.toString());
+		}
+	}
+
+	/**
+	 * Writes an executable file that a search for Git finds in its folder.
+	 *
+	 * @param folder the folder
+	 * @return the file
+	 * @throws IOException if the file cannot be written
+	 */
+	private static Path writeGit(Path folder) throws IOException
+	{
+		String name = "git";
+		if (Platform.current().isWindows())
+			name += ".exe";
+		Path git = Files.writeString(folder.resolve(name), "");
+		requireThat(git.toFile().setExecutable(true), "executable").isTrue();
+		return git;
 	}
 
 	/**
@@ -4179,6 +4231,31 @@ public final class RequestServerTest
 			requireThat(status, "status").withContext(errors, "errors").
 				isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			return errors.toString().replace(System.lineSeparator(), "\n");
+		}
+
+		/**
+		 * Runs a server that must refuse to start because of the Git program that its search path names, checking that it
+		 * created no session directory and left the project without a {@code .gitignore}.
+		 *
+		 * @param searchPath the {@code PATH} on which the server finds Git
+		 * @return what the server wrote to its errors
+		 * @throws IOException if the server fails
+		 */
+		private String refusalOfGit(String searchPath) throws IOException
+		{
+			Path ignore = project.resolve(".gitignore");
+			Files.delete(ignore);
+			serverGit = SessionIgnore.GIT_PROCESS;
+			gitCheck = RequestedRunner.ProgramCheck.onSearchPath("git", Map.of("PATH", searchPath, "PATHEXT", ".EXE"));
+			// A server that served this session would end at once instead of waiting for it
+			processes.end(harness);
+
+			String errors = refusal();
+
+			requireThat(errors, "errors").contains("requests no child sessions until PATH is fixed");
+			requireThat(Files.exists(ignore), "ignoreExists").isFalse();
+			requireThat(Files.exists(sessionDirectory()), "sessionDirectoryExists").isFalse();
+			return errors;
 		}
 
 		/**
