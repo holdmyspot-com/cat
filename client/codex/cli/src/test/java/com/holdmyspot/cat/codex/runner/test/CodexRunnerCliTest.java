@@ -39,6 +39,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -51,6 +52,7 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,7 +62,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import static org.testng.Assert.expectThrows;
@@ -633,6 +637,51 @@ public final class CodexRunnerCliTest
 		{
 			throw new AssertionError("The launch took a capacity slot");
 		});
+	}
+
+	/**
+	 * Verifies that when a session asks for a nested session, the policy bound that the requested session's runner
+	 * receives records what the asking session's commands may write, so that the requested session's launch trusts no
+	 * program that they could have replaced.
+	 *
+	 * @throws IOException          if a fixture cannot be created, the runner cannot start or the bound cannot be read
+	 * @throws InterruptedException if the wait for the runner is interrupted
+	 * @throws SkipException        if the platform is Windows
+	 */
+	@Test
+	public void requestedRunnerKeepsRequesterWrites() throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The stand-in for codex-runner is a shell script");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-bound-")).toRealPath();
+			Path artifact = root.resolve("artifact");
+			Path received = root.resolve("received-arguments");
+			Path launcher = Files.writeString(Files.createDirectories(artifact.resolve("bin")).resolve("codex-runner"),
+				"#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + received + "'\n");
+			Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwxr-xr-x"));
+			Path requestedSession = Files.createDirectory(root.resolve("requested-session"));
+			Path writable = root.resolve("asking-session-project");
+			ChildPolicy asking = new ChildPolicy(List.of(writable), List.of(), List.of(), List.of(), Set.of(), false);
+
+			boolean ended;
+			try (Process runner = CodexRunnerCli.requestedStarter(jvm, artifact, Map.of(), null, () -> asking).
+				start("codex", List.of(), requestedSession))
+			{
+				ended = runner.waitFor(30, TimeUnit.SECONDS);
+				runner.destroyForcibly();
+			}
+
+			requireThat(ended, "runnerEnded").isTrue();
+			String[] arguments = Files.readAllLines(received).toArray(String[]::new);
+			Path bound = requestedSession.resolve(PolicyBoundFile.FILE_NAME);
+			requireThat(List.of(arguments), "arguments").contains(PolicyBoundFile.OPTION).contains(bound.toString());
+			String digest = RunnerInputFile.digest(arguments, PolicyBoundFile.OPTION).orElseThrow();
+			requireThat(PolicyBoundFile.read(jvm.json(), bound, digest).parentWrites(), "parentWrites").
+				isEqualTo(List.of(new ParentWrites(List.of(writable), List.of(), List.of(), Set.of())));
+		}
 	}
 
 	/**
