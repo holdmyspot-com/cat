@@ -11232,6 +11232,36 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves;
 	gate 4 reruns E7 and E1 on the release that carries it.
 
+### WI-446 — The request files a runner reads and the checks of programs and links leave no path for a sandboxed parent (security and requirements review, 2026-12-27)
+
+- **Problem:** reviews of WI-248 reported these gaps. They are read from code; no test has reproduced them.
+	1. A parent's sandboxed commands can likely write the files that the request server puts in a request's folder under
+		the project's `.cat/sessions/` for the runner to read, `policy-bound.json` (the limits on the child) and
+		`checked-program` (the `codex` file to run), before the runner reads them. A replaced file gives the child more
+		than its parent has. The `policy-bound.json` case predates WI-248. The child's home and harness configuration
+		folder in the same request folder are unchecked for this.
+	2. A `codex` child that a Claude Code child starts is found by a `PATH` search and is not checked against what the
+		first parent's sandbox can write.
+	3. Most trust checks of `ParentPolicy` test only a path's resolved target, not the folders that hold the symbolic
+		links it passes through.
+	4. No test shows that a runner starts the checked `codex` file, or hands it on to a nested runner.
+	5. The macOS Keychain read starts the first `codex` on `PATH` unchecked, the optimizer's later Git starts search
+		`PATH` again, and hook revalidation checks the first `codex` on `PATH` instead of the file the runner started.
+		Windows junctions are not recognized as links.
+- **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
+	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`.
+- **Approach:** the server passes each runner a SHA-256 digest of every request file on its command line, and the runner
+	refuses a file that is absent or whose bytes do not match. The server checks `codex` and the Codex runner files
+	before it lets a Claude Code child request further sessions, and starts that child without that permission when the
+	check fails. A Codex runner whose limits mark the parent sandboxed refuses to run without a checked program.
+- **Order:** before the final release.
+- **Verification:** failing-first unit tests, among them one that replaces a request file between its write and its read
+	and one of the chain from a Claude Code child to a `codex` child; uncached clean verify and the gate-1 Bats files;
+	hosted Build.
+- **Tier and dependencies:** `executor-high`, in its own clone, after WI-248.
+- **Exit:** the tests pass and the new assertions failed first; gate 1 passes; `requirements-*` and `security-*` reviews
+	approve.
+
 ### WI-248 — One CAT release reads every harness version by its nearest scanned facts (harness support, 2026-12-04)
 
 - **Problem:** each CAT release holds the facts of one harness release (Claude Code 2.1.337 after WI-247, Codex 0.160.0),
