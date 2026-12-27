@@ -2508,12 +2508,15 @@ public final class CodexRunner
 			for (ApprovalSource source : sources)
 			{
 				String id = source.originalId();
-				List<Path> roots = pluginRoots(hostHome, id);
-				for (Path root : roots)
+				List<Path> roots = new ArrayList<>();
+				for (Path installed : InstalledPlugins.of(hostHome, id))
 				{
+					Path root = installed.toRealPath();
 					if (!policy.mayRead(root))
 						throw new IOException("The owner cannot read the Codex plugin used for hook approval: " + root);
-					policy.requireTrustedTree(root);
+					// Not the real path, so that the policy sees the folder of each link that leads to the copy
+					policy.requireTrustedTree(installed);
+					roots.add(root);
 				}
 				sourceRoots.put(id, roots);
 				copied.addAll(roots);

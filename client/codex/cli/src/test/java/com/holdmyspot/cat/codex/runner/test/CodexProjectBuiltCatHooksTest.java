@@ -136,6 +136,24 @@ public final class CodexProjectBuiltCatHooksTest
 	}
 
 	/**
+	 * A launch is refused when the folder of the installed CAT is a link that the session's commands can replace,
+	 * although the link leads to a copy that they cannot write.
+	 *
+	 * @throws IOException if the fixture cannot be written or the launch is refused
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = "Codex could not verify a protected source for trial hook approval")
+	public void refusesInstalledCopyThroughWritableLink() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			Path versions = fixture.linkInstalledCopy();
+
+			fixture.bindAtLaunch(fixture.bin, fixture.policy(List.of(fixture.comparison, versions), List.of()));
+		}
+	}
+
+	/**
 	 * A CAT trial copy built from the project receives the user's approvals of the installed CAT's hooks, so trials
 	 * run its SessionStart hook and the startup comparison checks it, and no hook is reported as unapproved.
 	 *
@@ -982,6 +1000,20 @@ public final class CodexProjectBuiltCatHooksTest
 					throw new AssertionError("Startup-hook inspection never starts a ticker");
 				}
 			};
+		}
+
+		/**
+		 * Moves the installed CAT out of the owner's plugin cache and leaves a link to it there.
+		 *
+		 * @return the folder that holds the link
+		 * @throws IOException if the copy cannot be moved or linked
+		 */
+		private Path linkInstalledCopy() throws IOException
+		{
+			Path installed = host.resolve(INSTALLED);
+			Path moved = Files.move(installed, root.resolve("installed"));
+			Files.createSymbolicLink(installed, moved);
+			return installed.getParent();
 		}
 
 		/**
