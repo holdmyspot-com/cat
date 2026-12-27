@@ -2,7 +2,6 @@ package com.holdmyspot.cat.common.runner.policy;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.BoundedInput;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,55 +64,27 @@ public final class PolicyBoundFile
 	}
 
 	/**
-	 * Writes a child's policy.
-	 *
-	 * @param json        the document mapper
-	 * @param destination the new file
-	 * @param policy      the child's policy
-	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if the file cannot be written
-	 */
-	public static void write(JsonMapper json, Path destination, ChildPolicy policy) throws IOException
-	{
-		requireThat(json, "json").isNotNull();
-		requireThat(destination, "destination").isNotNull();
-		requireThat(policy, "policy").isNotNull();
-		ObjectNode document = json.createObjectNode().put("format_version", VERSION).
-			put("sandboxed", policy.sandboxed());
-		putPaths(document, "write_roots", policy.writeRoots());
-		putPaths(document, "write_denials", policy.writeDenials());
-		putPaths(document, "read_denials", policy.readDenials());
-		putPaths(document, "parent_read_denials", policy.parentReadDenials());
-		putPaths(document, "read_reallowances", policy.readReallowances());
-		putPaths(document, "parent_read_reallowances", policy.parentReadReallowances());
-		ArrayNode hosts = document.putArray("hosts");
-		for (String host : new TreeSet<>(policy.hosts()))
-			hosts.add(host);
-		document.put("allow_local_binding", policy.allowLocalBinding());
-		ObjectNode selection = document.putObject("sandbox_selection");
-		for (Map.Entry<String, String> setting : new TreeMap<>(policy.sandboxSelection()).entrySet())
-			selection.put(setting.getKey(), setting.getValue());
-		Files.writeString(destination, json.writeValueAsString(document));
-	}
-
-	/**
 	 * Reads a child's policy.
 	 *
 	 * @param json   the document mapper
 	 * @param source the file
+	 * @param sha256 the SHA-256 digest of the bytes that the runner's starter wrote, as
+	 *               {@link RunnerInputFile#digest} returns it, or {@code null} if the launch names none
 	 * @return the policy
-	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if the file cannot be read, is larger than {@value #MAXIMUM_BYTES} bytes, or is
-	 *                              not a version {@value #VERSION} document with exactly the fields above
+	 * @throws NullPointerException    if {@code json} or {@code source} are null
+	 * @throws SessionRefusedException if {@code sha256} is null, the file does not exist, or its digest differs from
+	 *                                 {@code sha256}
+	 * @throws IOException             if the file cannot be read, is larger than {@value #MAXIMUM_BYTES} bytes, or is
+	 *                                 not a version {@value #VERSION} document with exactly the fields above
 	 */
-	public static ChildPolicy read(JsonMapper json, Path source) throws IOException
+	public static ChildPolicy read(JsonMapper json, Path source, String sha256) throws IOException
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(source, "source").isNotNull();
 		JsonNode document;
 		try
 		{
-			document = json.readTree(BoundedInput.readUtf8(source, MAXIMUM_BYTES, "policy bound"));
+			document = json.readTree(RunnerInputFile.readUtf8(source, sha256, MAXIMUM_BYTES, "policy bound"));
 		}
 		catch (JacksonException e)
 		{
@@ -175,8 +146,8 @@ public final class PolicyBoundFile
 	 * @param arguments the runner's arguments
 	 * @param directory the requested session's directory, which receives the bound's file
 	 * @param policy    the bounded session's policy, or {@code null} if the bounded session has not started yet
-	 * @return {@code arguments} followed by {@value #OPTION} and the bound's file, or {@code arguments} unchanged if
-	 *         {@code policy} is null
+	 * @return {@code arguments} followed by the options that {@link RunnerInputFile#write} returns for {@value #OPTION}
+	 *         and the bound's file, or {@code arguments} unchanged if {@code policy} is null
 	 * @throws NullPointerException if {@code json}, {@code arguments} or {@code directory} is null
 	 * @throws IOException          if the bound's file cannot be written
 	 */
@@ -188,12 +159,37 @@ public final class PolicyBoundFile
 		requireThat(directory, "directory").isNotNull();
 		if (policy == null)
 			return arguments;
-		Path destination = Files.createDirectories(directory).resolve(FILE_NAME);
-		write(json, destination, policy);
 		List<String> result = new ArrayList<>(arguments);
-		result.add(OPTION);
-		result.add(destination.toString());
+		result.addAll(RunnerInputFile.write(OPTION, Files.createDirectories(directory).resolve(FILE_NAME),
+			document(json, policy)));
 		return result;
+	}
+
+	/**
+	 * Returns a child's policy as the file's text.
+	 *
+	 * @param json   the document mapper
+	 * @param policy the child's policy
+	 * @return the text
+	 */
+	private static String document(JsonMapper json, ChildPolicy policy)
+	{
+		ObjectNode document = json.createObjectNode().put("format_version", VERSION).
+			put("sandboxed", policy.sandboxed());
+		putPaths(document, "write_roots", policy.writeRoots());
+		putPaths(document, "write_denials", policy.writeDenials());
+		putPaths(document, "read_denials", policy.readDenials());
+		putPaths(document, "parent_read_denials", policy.parentReadDenials());
+		putPaths(document, "read_reallowances", policy.readReallowances());
+		putPaths(document, "parent_read_reallowances", policy.parentReadReallowances());
+		ArrayNode hosts = document.putArray("hosts");
+		for (String host : new TreeSet<>(policy.hosts()))
+			hosts.add(host);
+		document.put("allow_local_binding", policy.allowLocalBinding());
+		ObjectNode selection = document.putObject("sandbox_selection");
+		for (Map.Entry<String, String> setting : new TreeMap<>(policy.sandboxSelection()).entrySet())
+			selection.put(setting.getKey(), setting.getValue());
+		return json.writeValueAsString(document);
 	}
 
 	/**

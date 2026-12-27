@@ -12,12 +12,14 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -676,7 +678,8 @@ public final class CodexHarnessHomeLaunchTest
 			if (!resumes)
 				arguments.addAll(List.of("--project", project.toString()));
 			arguments.addAll(List.of("--results", results.toString(), "--model", "gpt-6-luna", "--effort", "low",
-				PolicyBoundFile.OPTION, bound.toString()));
+				PolicyBoundFile.OPTION, bound.toString(), RunnerInputFile.digestOption(PolicyBoundFile.OPTION),
+				Sha256.of(Files.readAllBytes(bound)).hex()));
 			arguments.addAll(options);
 			PrintWriter writer = new PrintWriter(errors, true);
 			Map<String, String> environment = environment();

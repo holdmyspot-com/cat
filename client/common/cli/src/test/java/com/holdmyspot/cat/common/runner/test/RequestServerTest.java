@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.test.SessionRecords;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
@@ -56,6 +57,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import java.io.ByteArrayOutputStream;
@@ -539,7 +541,7 @@ public final class RequestServerTest
 			fixture.child = arguments ->
 			{
 				started.set(arguments);
-				bounds.set(PolicyBoundFile.read(fixture.json, Path.of(option(arguments, PolicyBoundFile.OPTION))));
+				bounds.set(bound(fixture, arguments));
 				Path copy = Path.of(option(arguments, "--project"));
 				try (Stream<Path> paths = Files.walk(copy))
 				{
@@ -672,6 +674,47 @@ public final class RequestServerTest
 				requireThat(response.path("status").asString(), "status").withContext(response, "response").
 					isEqualTo("completed");
 				requireThat(started.get(), "started").isEqualTo(Optional.of(program));
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server tells the runner that it starts the SHA-256 digest of the bytes of the child limits file
+	 * and of the checked program file that it wrote for that runner.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void statesDigestsOfRunnerFiles() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.programCheck = _ -> Optional.of(fixture.root.resolve("program"));
+			var started = new AtomicReference<List<String>>();
+			var written = new CopyOnWriteArrayList<String>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				started.set(List.copyOf(arguments));
+				for (String name : List.of(PolicyBoundFile.OPTION, CheckedProgramFile.OPTION))
+					written.add(Sha256.of(Files.readAllBytes(Path.of(option(arguments, name)))).hex());
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+				child.set(process);
+				return process;
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest());
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(option(started.get(), PolicyBoundFile.OPTION + "-sha256"), "boundDigest").
+					isEqualTo(written.get(0));
+				requireThat(option(started.get(), CheckedProgramFile.OPTION + "-sha256"), "programDigest").
+					isEqualTo(written.get(1));
 				fixture.processes.end(fixture.harness);
 				requireThat(server.end(), "exit").isEqualTo(0);
 			}
@@ -2663,7 +2706,7 @@ public final class RequestServerTest
 			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
 			fixture.child = arguments ->
 			{
-				bounds.set(PolicyBoundFile.read(fixture.json, Path.of(option(arguments, PolicyBoundFile.OPTION))));
+				bounds.set(bound(fixture, arguments));
 				Files.writeString(Path.of(option(arguments, "--output")), "{\"type\":\"turn_completed\"}\n");
 				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
 				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
@@ -2710,8 +2753,7 @@ public final class RequestServerTest
 	{
 		return arguments ->
 		{
-			bounds.put(option(arguments, "--model"), PolicyBoundFile.read(fixture.json,
-				Path.of(option(arguments, PolicyBoundFile.OPTION))));
+			bounds.put(option(arguments, "--model"), bound(fixture, arguments));
 			Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
 			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
 			FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
@@ -3590,6 +3632,20 @@ public final class RequestServerTest
 		int index = arguments.indexOf(name);
 		requireThat(index, "index").withContext(arguments, "arguments").isNotNegative();
 		return arguments.get(index + 1);
+	}
+
+	/**
+	 * Reads the policy bound of a requested session as its runner does.
+	 *
+	 * @param fixture   the session that runs the server
+	 * @param arguments the runner's options
+	 * @return the policy
+	 * @throws IOException if the bound cannot be read
+	 */
+	private static ChildPolicy bound(Fixture fixture, List<String> arguments) throws IOException
+	{
+		return PolicyBoundFile.read(fixture.json, Path.of(option(arguments, PolicyBoundFile.OPTION)),
+			option(arguments, RunnerInputFile.digestOption(PolicyBoundFile.OPTION)));
 	}
 
 	/**

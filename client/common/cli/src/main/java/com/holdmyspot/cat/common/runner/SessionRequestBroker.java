@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.BufferedReader;
 import java.io.Closeable;
@@ -1587,15 +1588,13 @@ public final class SessionRequestBroker implements Closeable
 			arguments.add("--install-cat");
 		if (!request.extraPermissions().isEmpty())
 		{
-			Path file = directory.resolve(ExtraPermissions.FILE_NAME);
-			request.extraPermissions().write(json, file);
-			arguments.addAll(List.of(ExtraPermissions.OPTION, file.toString()));
+			arguments.addAll(RunnerInputFile.write(ExtraPermissions.OPTION, directory.resolve(ExtraPermissions.FILE_NAME),
+				json.writeValueAsString(request.extraPermissions().toDocument(json))));
 		}
 		if (request.answerSchema().isPresent())
 		{
-			Path file = directory.resolve("answer-schema.json");
-			Files.writeString(file, request.answerSchema().get(), StandardCharsets.UTF_8);
-			arguments.addAll(List.of(RunnerArguments.ANSWER_SCHEMA_OPTION, file.toString()));
+			arguments.addAll(RunnerInputFile.write(RunnerArguments.ANSWER_SCHEMA_OPTION,
+				directory.resolve("answer-schema.json"), request.answerSchema().get()));
 		}
 		return arguments;
 	}

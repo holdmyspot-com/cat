@@ -4,8 +4,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -69,13 +71,17 @@ public final class CheckedProgramFileTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("checked-program-"));
-			String file = Files.writeString(directory.resolve("file"), "relative/program").toString();
+			Path written = Files.writeString(directory.resolve("file"), "relative/program");
+			String file = written.toString();
 			String option = CheckedProgramFile.OPTION;
 
 			expectThrows(InvalidArgumentsException.class,
 				() -> CheckedProgramFile.read(new String[]{option, file, option, file}));
 			expectThrows(InvalidArgumentsException.class, () -> CheckedProgramFile.read(new String[]{option}));
-			expectThrows(IOException.class, () -> CheckedProgramFile.read(new String[]{option, file}));
+			String digest = Sha256.of(Files.readAllBytes(written)).hex();
+			IOException refusal = expectThrows(IOException.class, () -> CheckedProgramFile.read(
+				new String[]{option, file, RunnerInputFile.digestOption(option), digest}));
+			requireThat(refusal.getMessage(), "message").contains("holds no absolute path");
 		}
 	}
 }

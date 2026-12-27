@@ -44,6 +44,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
 import java.io.BufferedReader;
@@ -560,14 +561,15 @@ public final class ClaudeRunnerCli
 			// A Codex session's runner passes on the codex program that a request server checked, which the runners of the
 			// sessions that this session requests start instead of searching PATH
 			Path checkedProgram = CheckedProgramFile.read(args).orElse(null);
-			ChildPolicy bound = policyBound(scope.json(), options);
+			ChildPolicy bound = policyBound(scope.json(), options, args);
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())
 				authentication.requireReadable(bound);
 			ExtraPermissions extraPermissions = HarnessRunnerOptions.readExtraPermissions(scope.json(),
-				options.extraPermissions());
-			String answerSchema = HarnessRunnerOptions.readAnswerSchema(scope.json(), options.answerSchema());
+				options.extraPermissions(), RunnerInputFile.digest(args, ExtraPermissions.OPTION).orElse(null));
+			String answerSchema = HarnessRunnerOptions.readAnswerSchema(scope.json(), options.answerSchema(),
+				RunnerInputFile.digest(args, RunnerArguments.ANSWER_SCHEMA_OPTION).orElse(null));
 			FileReplacer replacer = FileReplacer.retrying(process.waiting());
 			NestedSessionManager opened = NestedSessionManager.openResultsFolder(process.fileLocks(), options.resultsFolder(),
 				Clock.systemUTC(), replacer, options.slotId(),
@@ -882,11 +884,14 @@ public final class ClaudeRunnerCli
 	 *
 	 * @param json    the JSON mapper
 	 * @param options the launch's options
+	 * @param args    the arguments that {@code options} was parsed from, which give the digest of the bound's file
 	 * @return the bound
-	 * @throws SessionRefusedException if the launch names no bound
+	 * @throws SessionRefusedException if the launch names no bound, or the bound's file does not exist or does not have
+	 *                                 the digest that {@code args} gives for it
 	 * @throws IOException             if the bound's file cannot be read or is not a bound
 	 */
-	private static ChildPolicy policyBound(JsonMapper json, HarnessRunnerOptions options) throws IOException
+	private static ChildPolicy policyBound(JsonMapper json, HarnessRunnerOptions options, String[] args)
+		throws IOException
 	{
 		if (options.policyBound() == null)
 		{
@@ -895,6 +900,7 @@ public final class ClaudeRunnerCli
 				PolicyBoundFile.OPTION + ", and this launch names none, so CAT does not start the session. Start the " +
 				"session from a Claude Code or Codex session in which CAT is installed");
 		}
-		return PolicyBoundFile.read(json, options.policyBound().toAbsolutePath());
+		return PolicyBoundFile.read(json, options.policyBound().toAbsolutePath(),
+			RunnerInputFile.digest(args, PolicyBoundFile.OPTION).orElse(null));
 	}
 }

@@ -11,6 +11,8 @@ import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.AccessDeniedException;
@@ -142,6 +144,11 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		RunnerArguments.SLOT_ID_OPTION, RunnerArguments.RESUME_SLOT_OPTION, RunnerArguments.STARTUP_PERMIT_OPTION,
 		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.HARNESS_HOME_OPTION,
 		RunnerArguments.STUB_DIRECTORY_OPTION, RunnerArguments.ANSWER_SCHEMA_OPTION);
+	/**
+	 * The size in bytes of the largest schema file that a runner reads from its starter. The starter takes the schema
+	 * from a request's manifest, which holds at most 65,536 bytes, so no schema that it writes comes near this size.
+	 */
+	private static final int MAXIMUM_ANSWER_SCHEMA_BYTES = 1_048_576;
 	/**
 	 * The name that a candidate CAT's manifest gives it.
 	 */
@@ -364,6 +371,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			if (option.equals(CheckedProgramFile.OPTION))
 			{
 				// CheckedProgramFile.read reads it
+				index += 2;
+				continue;
+			}
+			if (RunnerInputFile.DIGEST_OPTIONS.contains(option))
+			{
+				// RunnerInputFile.digest reads it
 				index += 2;
 				continue;
 			}
@@ -652,6 +665,39 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	}
 
 	/**
+	 * Reads the file of extra permissions that a runner's starter wrote for the runner.
+	 *
+	 * @param json   the document mapper
+	 * @param file   the file that follows {@value ExtraPermissions#OPTION}, or {@code null} if the launch names none
+	 * @param sha256 the SHA-256 digest of the bytes that the starter wrote, as {@link RunnerInputFile#digest} returns
+	 *               it, or {@code null} if the launch names none
+	 * @return the permissions that the file lists, or none if {@code file} is {@code null}
+	 * @throws NullPointerException      if {@code json} is null
+	 * @throws InvalidArgumentsException if the file is not valid, such as when it names an unknown field, a relative path
+	 *                                   or a host pattern
+	 * @throws SessionRefusedException   if {@code file} is not null and {@code sha256} is null, the file does not exist,
+	 *                                   or its digest differs from {@code sha256}
+	 * @throws IOException               if the file cannot be read or exceeds {@value ExtraPermissions#MAXIMUM_BYTES}
+	 *                                   bytes
+	 */
+	public static ExtraPermissions readExtraPermissions(JsonMapper json, Path file, String sha256) throws IOException
+	{
+		requireThat(json, "json").isNotNull();
+		if (file == null)
+			return ExtraPermissions.NONE;
+		Path source = file.toAbsolutePath();
+		String content = RunnerInputFile.readUtf8(source, sha256, ExtraPermissions.MAXIMUM_BYTES, "extra permissions");
+		try
+		{
+			return ExtraPermissions.fromDocument(json.readTree(content), "The extra permissions file " + source);
+		}
+		catch (IOException | JacksonException e)
+		{
+			throw new InvalidArgumentsException(e.getMessage());
+		}
+	}
+
+	/**
 	 * Reads the JSON schema that a launch's schema file holds.
 	 *
 	 * @param json the document mapper
@@ -666,12 +712,61 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(json, "json").isNotNull();
 		if (file == null)
 			return null;
+		String content;
+		try
+		{
+			content = Files.readString(file, UTF_8);
+		}
+		catch (IOException e)
+		{
+			throw new InvalidArgumentsException(RunnerArguments.ANSWER_SCHEMA_OPTION + " " + file +
+				" cannot be read as JSON: " + e.getMessage());
+		}
+		return compactSchema(json, file, content);
+	}
+
+	/**
+	 * Reads the schema file that a runner's starter wrote for the runner.
+	 *
+	 * @param json   the document mapper
+	 * @param file   the file that follows {@value RunnerArguments#ANSWER_SCHEMA_OPTION}, or {@code null} if the launch
+	 *               names none
+	 * @param sha256 the SHA-256 digest of the bytes that the starter wrote, as {@link RunnerInputFile#digest} returns
+	 *               it, or {@code null} if the launch names none
+	 * @return the schema as compact JSON text, or {@code null} if {@code file} is {@code null}
+	 * @throws NullPointerException      if {@code json} is null
+	 * @throws InvalidArgumentsException if the file does not hold one JSON object
+	 * @throws SessionRefusedException   if {@code file} is not null and {@code sha256} is null, the file does not exist,
+	 *                                   or its digest differs from {@code sha256}
+	 * @throws IOException               if the file cannot be read or exceeds {@value #MAXIMUM_ANSWER_SCHEMA_BYTES}
+	 *                                   bytes
+	 */
+	public static String readAnswerSchema(JsonMapper json, Path file, String sha256) throws IOException
+	{
+		requireThat(json, "json").isNotNull();
+		if (file == null)
+			return null;
+		return compactSchema(json, file,
+			RunnerInputFile.readUtf8(file, sha256, MAXIMUM_ANSWER_SCHEMA_BYTES, "answer schema"));
+	}
+
+	/**
+	 * Returns the schema that a schema file's text holds.
+	 *
+	 * @param json    the document mapper
+	 * @param file    the schema file
+	 * @param content the file's text
+	 * @return the schema as compact JSON text
+	 * @throws InvalidArgumentsException if {@code content} does not hold one JSON object
+	 */
+	private static String compactSchema(JsonMapper json, Path file, String content)
+	{
 		JsonNode schema;
 		try
 		{
-			schema = json.readTree(Files.readString(file, UTF_8));
+			schema = json.readTree(content);
 		}
-		catch (IOException | JacksonException e)
+		catch (JacksonException e)
 		{
 			throw new InvalidArgumentsException(RunnerArguments.ANSWER_SCHEMA_OPTION + " " + file +
 				" cannot be read as JSON: " + e.getMessage());

@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.runner.test;
 import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.codex.optimizer.CodexInstalledCopies;
@@ -19,6 +20,7 @@ import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessCapacityWaitExpiredException;
@@ -29,12 +31,16 @@ import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.ParentSandbox;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -44,6 +50,7 @@ import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -298,9 +305,9 @@ public final class CodexRunnerCliTest
 				};
 				HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(),
 					root.resolve("locks"), 1, second, clock);
-				String[] args = {"serve", "--artifact", root.resolve("artifact").toString(), "--project",
+				String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
 					root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--capacity-wait",
-					"5", "--model", "gpt-6-luna", "--effort", "low", "--policy-bound", policyBound(root).toString()};
+					"5", "--model", "gpt-6-luna", "--effort", "low", "--policy-bound", policyBound(root).toString());
 				try (HarnessCapacity.Permit _ = capacity.acquire())
 				{
 					CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
@@ -388,9 +395,9 @@ public final class CodexRunnerCliTest
 	 */
 	private static void startUntilCapacityIsRequested(TestJvmScope jvm, Path root) throws IOException
 	{
-		String[] args = {"serve", "--artifact", root.resolve("artifact").toString(), "--project",
+		String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
 			root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "gpt-6-luna",
-			"--effort", "low", "--policy-bound", policyBound(root).toString()};
+			"--effort", "low", "--policy-bound", policyBound(root).toString());
 		try
 		{
 			CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
@@ -1099,6 +1106,74 @@ public final class CodexRunnerCliTest
 	}
 
 	/**
+	 * Returns each file that a runner's starter writes for the runner to read, and whether the file is removed rather
+	 * than appended to.
+	 *
+	 * @return the files' names and whether each is removed
+	 */
+	@DataProvider
+	public static Object[][] changedRequestFiles()
+	{
+		return new Object[][]
+		{
+			{PolicyBoundFile.FILE_NAME, false},
+			{PolicyBoundFile.FILE_NAME, true},
+			{"checked-program", false},
+			{"checked-program", true},
+			{ExtraPermissions.FILE_NAME, false},
+			{ExtraPermissions.FILE_NAME, true},
+			{"answer-schema.json", false},
+			{"answer-schema.json", true}
+		};
+	}
+
+	/**
+	 * Verifies that a runner refuses to start a session, naming the file, when a file that its starter wrote for it
+	 * holds other bytes or is gone when the runner reads it.
+	 *
+	 * @param fileName the name of the file that changes after the starter wrote it
+	 * @param removed  indicates whether the file is removed rather than appended to
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "changedRequestFiles")
+	public void refusesChangedRequestFile(String fileName, boolean removed) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			String[] args = argumentsWithRequestFiles(root);
+			Path file = root.resolve("request").resolve(fileName);
+			if (removed)
+				Files.delete(file);
+			else
+				Files.writeString(file, " ", StandardOpenOption.APPEND);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> serveUntilCapacity(jvm, root, args));
+
+			requireThat(refusal.getMessage(), "message").contains(file.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a runner whose starter's files are unchanged reads all of them and asks for capacity.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(expectedExceptions = IllegalStateException.class, expectedExceptionsMessageRegExp = "Capacity requested")
+	public void readsUnchangedRequestFiles() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+
+			serveUntilCapacity(jvm, root, argumentsWithRequestFiles(root));
+		}
+	}
+
+	/**
 	 * Verifies that a launch whose file of extra permissions is invalid is refused, naming the file and the problem,
 	 * before it takes a capacity slot.
 	 *
@@ -1113,10 +1188,10 @@ public final class CodexRunnerCliTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
 			Path extra = Files.writeString(root.resolve("extra.json"),
 				"{\"format_version\": 1, \"hosts\": [\"*.example\"]}");
-			String[] args = {"serve", "--artifact", root.resolve("artifact").toString(), "--project",
+			String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
 				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model",
 				"gpt-6-luna", "--effort", "low", "--policy-bound", policyBound(root).toString(), "--extra-permissions",
-				extra.toString()};
+				extra.toString());
 
 			InvalidArgumentsException refusal = expectThrows(InvalidArgumentsException.class, () ->
 				CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
@@ -1473,6 +1548,29 @@ public final class CodexRunnerCliTest
 		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 		requireThat(errors.toString(), "errors").contains(reason);
 		requireThat(output.size(), "outputSize").isZero();
+	}
+
+	/**
+	 * Returns a runner's arguments followed by the digest of each file that they name for the runner to read, as the
+	 * starter that wrote those files passes it.
+	 *
+	 * @param arguments the runner's arguments
+	 * @return the arguments and the digests
+	 * @throws IOException if a file cannot be read
+	 */
+	private static String[] withDigests(String... arguments) throws IOException
+	{
+		List<String> all = new ArrayList<>(List.of(arguments));
+		for (int index = 0; index + 1 < arguments.length; ++index)
+		{
+			String option = arguments[index];
+			if (option.equals(PolicyBoundFile.OPTION) || option.equals("--extra-permissions"))
+			{
+				all.add(RunnerInputFile.digestOption(option));
+				all.add(Sha256.of(Files.readAllBytes(Path.of(arguments[index + 1]))).hex());
+			}
+		}
+		return all.toArray(String[]::new);
 	}
 
 	/**
@@ -2223,12 +2321,76 @@ public final class CodexRunnerCliTest
 			root.resolve("results").toString(), "--model", "gpt-6-luna", "--effort", "low",
 			PolicyBoundFile.OPTION, bound.toString()));
 		args.addAll(options);
+		String[] launchArguments = withDigests(args.toArray(String[]::new));
 		PrintWriter writer = new PrintWriter(errors, true);
-		return HarnessRunnerOptions.refusingInvalidArguments(() -> CodexRunnerCli.launch(args.toArray(String[]::new),
+		return HarnessRunnerOptions.refusingInvalidArguments(() -> CodexRunnerCli.launch(launchArguments,
 			environment, Yielding.waiting(), new StringReader(""), new ByteArrayOutputStream(), writer,
 			() -> root.resolve("plugin"), List::of, () ->
 			{
 				throw new AssertionError("No session's tool scope is opened");
 			}), writer);
+	}
+
+	/**
+	 * Writes the files that a request server writes for a runner to read, and returns the runner's arguments that name
+	 * them.
+	 *
+	 * @param root the test's directory, whose {@code request} subdirectory receives the files
+	 * @return the arguments
+	 * @throws IOException if the files cannot be written
+	 */
+	private static String[] argumentsWithRequestFiles(Path root) throws IOException
+	{
+		ChildPolicy requesting = new ChildPolicy(List.of(root.toRealPath()), List.of(), List.of(), List.of(),
+			Set.of("api.openai.com"), false);
+		Path request = root.resolve("request");
+		List<String> launch = List.of("serve", "--artifact", root.resolve("artifact").toString(), "--project",
+			root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "gpt-6-luna",
+			"--effort", "low");
+		List<String> arguments = new ArrayList<>(CheckedProgramFile.runnerArguments(PolicyBoundFile.boundArguments(
+			JsonMapper.builder().build(), launch, request, requesting), request, root.resolve("program")));
+		addRequestFile(arguments, ExtraPermissions.OPTION, request.resolve(ExtraPermissions.FILE_NAME), """
+			{"format_version": 1, "writes": [], "hosts": []}
+			""");
+		addRequestFile(arguments, RunnerArguments.ANSWER_SCHEMA_OPTION, request.resolve("answer-schema.json"), """
+			{"type": "object"}
+			""");
+		return arguments.toArray(String[]::new);
+	}
+
+	/**
+	 * Writes a file that a request server writes for a runner to read, and adds to the runner's arguments the option
+	 * that names the file and the option that states the SHA-256 digest of its bytes.
+	 *
+	 * @param arguments receives the options
+	 * @param option    the option that names the file
+	 * @param file      the file
+	 * @param content   the file's text
+	 * @throws IOException if the file cannot be written
+	 */
+	private static void addRequestFile(List<String> arguments, String option, Path file, String content)
+		throws IOException
+	{
+		byte[] bytes = content.getBytes(UTF_8);
+		Files.write(file, bytes);
+		arguments.addAll(List.of(option, file.toString(), option + "-sha256", Sha256.of(bytes).hex()));
+	}
+
+	/**
+	 * Runs a launch until it asks for capacity, which it does once it has read the files that its arguments name, and
+	 * then stops it with an {@code IllegalStateException}.
+	 *
+	 * @param jvm  the test's process scope
+	 * @param root the test's directory, which holds the source home
+	 * @param args the launch's arguments
+	 * @throws IOException if the launch is refused or fails before it asks for capacity
+	 */
+	private static void serveUntilCapacity(TestJvmScope jvm, Path root, String[] args) throws IOException
+	{
+		CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+			CodexSourceHomes.runnerEnvironment(root), _ ->
+			{
+				throw new IllegalStateException("Capacity requested");
+			});
 	}
 }

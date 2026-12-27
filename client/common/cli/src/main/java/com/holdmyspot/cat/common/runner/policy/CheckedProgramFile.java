@@ -2,7 +2,6 @@ package com.holdmyspot.cat.common.runner.policy;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -48,8 +47,8 @@ public final class CheckedProgramFile
 	 * @param arguments the runner's arguments
 	 * @param directory the runner's directory, which receives the file
 	 * @param program   the absolute path of the file that was checked, or {@code null} if nothing was checked
-	 * @return {@code arguments} followed by {@value #OPTION} and the file that holds {@code program}, or
-	 *   {@code arguments} unchanged if {@code program} is null
+	 * @return {@code arguments} followed by the options that {@link RunnerInputFile#write} returns for {@value #OPTION}
+	 *         and the file that holds {@code program}, or {@code arguments} unchanged if {@code program} is null
 	 * @throws NullPointerException     if {@code arguments} or {@code directory} are null
 	 * @throws IllegalArgumentException if {@code program} is relative
 	 * @throws IOException              if the file cannot be written
@@ -62,11 +61,9 @@ public final class CheckedProgramFile
 			return arguments;
 		requireThat(program.isAbsolute(), "program.isAbsolute()").isTrue();
 
-		Path file = Files.createDirectories(directory).resolve(FILE_NAME);
-		Files.writeString(file, program.toString());
 		List<String> result = new ArrayList<>(arguments);
-		result.add(OPTION);
-		result.add(file.toString());
+		result.addAll(RunnerInputFile.write(OPTION, Files.createDirectories(directory).resolve(FILE_NAME),
+			program.toString()));
 		return result;
 	}
 
@@ -76,28 +73,20 @@ public final class CheckedProgramFile
 	 * @param args the runner's options
 	 * @return the absolute path of the checked file, or empty if {@code args} names none
 	 * @throws NullPointerException      if {@code args} is null
-	 * @throws InvalidArgumentsException if {@value #OPTION} is duplicated or has no value
-	 * @throws IOException               if the file that {@code args} names cannot be read or holds no absolute path
+	 * @throws InvalidArgumentsException if {@value #OPTION} or its digest's option is duplicated or has no value
+	 * @throws SessionRefusedException   if the file that {@code args} names does not exist or does not have the digest
+	 *                                   that {@code args} gives for it, or {@code args} gives none
+	 * @throws IOException               if the file cannot be read or holds no absolute path
 	 */
 	public static Optional<Path> read(String[] args) throws IOException
 	{
 		requireThat(args, "args").isNotNull();
-		String file = null;
-		for (int index = 0; index < args.length; ++index)
-		{
-			if (!args[index].equals(OPTION))
-				continue;
-			if (file != null)
-				throw new InvalidArgumentsException("Duplicate " + OPTION);
-			if (index + 1 >= args.length)
-				throw new InvalidArgumentsException("Missing value for " + OPTION);
-			++index;
-			file = args[index];
-		}
+		String file = RunnerInputFile.optionValue(args, OPTION);
 		if (file == null)
 			return Optional.empty();
 
-		Path program = Path.of(BoundedInput.readUtf8(Path.of(file), MAXIMUM_BYTES, "checked program"));
+		Path program = Path.of(RunnerInputFile.readUtf8(Path.of(file),
+			RunnerInputFile.digest(args, OPTION).orElse(null), MAXIMUM_BYTES, "checked program"));
 		if (!program.isAbsolute())
 			throw new IOException("The checked program file " + file + " holds no absolute path: " + program);
 		return Optional.of(program);

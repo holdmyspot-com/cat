@@ -12,12 +12,14 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import java.io.ByteArrayOutputStream;
@@ -222,7 +224,8 @@ public final class ClaudeHarnessHomeLaunchTest
 
 			String[] arguments = {"--results", root.resolve("results").toString(), "--model", "sonnet", "--effort",
 				"low", PolicyBoundFile.OPTION, bound.toString(), "--slot-id", slot, "--resume-slot",
-				"5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f"};
+				"5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f", RunnerInputFile.digestOption(PolicyBoundFile.OPTION),
+				Sha256.of(Files.readAllBytes(bound)).hex()};
 
 			int status = HarnessRunnerOptions.refusingInvalidArguments(() -> ClaudeRunnerCli.launch(arguments,
 				Map.of("PATH", "", Platform.current().homeVariable(), root.toString()), Yielding.waiting(),

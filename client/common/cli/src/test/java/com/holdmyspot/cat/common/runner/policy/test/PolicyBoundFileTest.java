@@ -4,8 +4,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
+import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -58,11 +60,9 @@ public final class PolicyBoundFileTest
 			ChildPolicy policy = new ChildPolicy(List.of(root.resolve("session"), root.resolve("cache")),
 				List.of(root.resolve("session/protected")), List.of(root.resolve("secret")),
 				List.of(root.resolve("secret/shared")), Set.of("model.example", "localhost"), true);
-			Path file = root.resolve(PolicyBoundFile.FILE_NAME);
+			List<String> arguments = PolicyBoundFile.boundArguments(json, List.of(), root, policy);
 
-			PolicyBoundFile.write(json, file, policy);
-
-			requireThat(PolicyBoundFile.read(json, file), "read").isEqualTo(policy);
+			requireThat(read(root.resolve(PolicyBoundFile.FILE_NAME), arguments), "read").isEqualTo(policy);
 		}
 	}
 
@@ -87,10 +87,9 @@ public final class PolicyBoundFileTest
 				List.of(), Set.of("model.example"), false).unsandboxed();
 			for (ChildPolicy policy : List.of(sandboxed, unsandboxed))
 			{
-				Path file = root.resolve(PolicyBoundFile.FILE_NAME);
-				PolicyBoundFile.write(json, file, policy);
+				List<String> arguments = PolicyBoundFile.boundArguments(json, List.of(), root, policy);
 
-				ChildPolicy read = PolicyBoundFile.read(json, file);
+				ChildPolicy read = read(root.resolve(PolicyBoundFile.FILE_NAME), arguments);
 				requireThat(read, "read").isEqualTo(policy);
 				requireThat(read.sandboxed(), "sandboxed").isEqualTo(policy.sandboxed());
 			}
@@ -148,7 +147,7 @@ public final class PolicyBoundFileTest
 			Path file = Files.writeString(root.resolve(PolicyBoundFile.FILE_NAME), document);
 			try
 			{
-				PolicyBoundFile.read(json, file);
+				PolicyBoundFile.read(json, file, Sha256.of(Files.readAllBytes(file)).hex());
 				throw new AssertionError("The document was read: " + document);
 			}
 			catch (IOException e)
@@ -184,10 +183,25 @@ public final class PolicyBoundFileTest
 
 			List<String> bounded = PolicyBoundFile.boundArguments(json, arguments, directory, policy);
 
+			Path file = directory.resolve(PolicyBoundFile.FILE_NAME);
 			requireThat(bounded, "bounded").isEqualTo(List.of("--results", requestedRoot.toString(), "--model",
-				"model-a", PolicyBoundFile.OPTION, directory.resolve(PolicyBoundFile.FILE_NAME).toString()));
-			ChildPolicy bound = PolicyBoundFile.read(json, directory.resolve(PolicyBoundFile.FILE_NAME));
-			requireThat(bound, "bound").isEqualTo(policy);
+				"model-a", PolicyBoundFile.OPTION, file.toString(), RunnerInputFile.digestOption(PolicyBoundFile.OPTION),
+				Sha256.of(Files.readAllBytes(file)).hex()));
+			requireThat(read(file, bounded), "bound").isEqualTo(policy);
 		}
+	}
+
+	/**
+	 * Reads a policy bound as its runner does.
+	 *
+	 * @param file      the bound's file
+	 * @param arguments the arguments that the runner was given
+	 * @return the policy
+	 * @throws IOException if the file cannot be read
+	 */
+	private ChildPolicy read(Path file, List<String> arguments) throws IOException
+	{
+		String digest = RunnerInputFile.digest(arguments.toArray(String[]::new), PolicyBoundFile.OPTION).orElseThrow();
+		return PolicyBoundFile.read(json, file, digest);
 	}
 }

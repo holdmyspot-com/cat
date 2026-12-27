@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
@@ -608,6 +609,46 @@ public final class SessionRequestBrokerTest
 			}
 			requireThat(arguments.get(0), "plain").doesNotContain(ExtraPermissions.OPTION);
 			requireThat(given, "given").isEqualTo(List.of(extra));
+		}
+	}
+
+	/**
+	 * Verifies that the broker tells the runner that it starts the SHA-256 digest of the bytes of the extra permissions
+	 * file and of the answer schema file that it wrote for that runner.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void statesDigestsOfRequestFiles() throws IOException
+	{
+		try (Fixture fixture = new Fixture("--session-requests", "2"))
+		{
+			ExtraPermissions extra = new ExtraPermissions(List.of(), Set.of("registry.example"));
+			var started = new AtomicReference<List<String>>();
+			var written = new CopyOnWriteArrayList<String>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					started.set(List.copyOf(options));
+					for (String name : List.of(ExtraPermissions.OPTION, RunnerArguments.ANSWER_SCHEMA_OPTION))
+						written.add(Sha256.of(Files.readAllBytes(Path.of(option(options, name)))).hex());
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), 1);
+					child.set(process);
+					return process;
+				}))
+			{
+				ObjectNode document = fixture.document();
+				document.set("extra_permissions", extra.toDocument(fixture.json));
+				document.putObject("answer_schema").put("type", "object");
+				fixture.writeRequest("digests", document);
+				broker.scan();
+				fixture.await("digests");
+			}
+			requireThat(option(started.get(), ExtraPermissions.OPTION + "-sha256"), "extraDigest").
+				isEqualTo(written.get(0));
+			requireThat(option(started.get(), RunnerArguments.ANSWER_SCHEMA_OPTION + "-sha256"), "schemaDigest").
+				isEqualTo(written.get(1));
 		}
 	}
 
