@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -44,6 +45,15 @@ public final class HarnessTrial
 			}
 
 			@Override
+			public int run(AbstractOptimizerCommandScope scope, InputStream input, OutputStream output)
+			{
+				return HarnessTrial.run(scope, _ ->
+				{
+					throw new UnsupportedOperationException("This access starts no trial session");
+				}, input, output);
+			}
+
+			@Override
 			public SessionRequest startedRequest(JsonMapper json, JsonNode start) throws IOException
 			{
 				return new PeerTrialProtocol(json).start(start).request();
@@ -56,12 +66,14 @@ public final class HarnessTrial
 	/**
 	 * Serves the owner's trial through stdin and stdout, with all platform behavior in the installed harness.
 	 *
-	 * @param scope  the installed harness's scope
-	 * @param input  the owner control pipe
-	 * @param output the peer event pipe
+	 * @param scope         the installed harness's scope
+	 * @param trialSessions creates the installed harness's trial adapter for the owner's launch
+	 * @param input         the owner control pipe
+	 * @param output        the peer event pipe
 	 * @return 0 if the exchange delivered its typed result, or 1 if the result pipe failed
 	 */
-	static int run(MainOptimizerCommandScope scope, InputStream input, OutputStream output)
+	static int run(AbstractOptimizerCommandScope scope, Function<Launch, SessionPort> trialSessions, InputStream input,
+		OutputStream output)
 	{
 		PeerTrialProtocol protocol = new PeerTrialProtocol(scope.json());
 		BufferedReader fromOwner = new BufferedReader(new InputStreamReader(input, UTF_8));
@@ -71,10 +83,12 @@ public final class HarnessTrial
 			JsonNode first = protocol.receive(fromOwner);
 			if (first == null)
 				throw new IOException("The owner sent no trial");
+			// Read first, so that the owner has delivered its record and receives the reason of a refusal
+			scope.validatePrograms();
 			Launch launch = protocol.start(first);
 			if (launch.harness() != scope.harness())
 				throw new IOException("The trial targeted another harness");
-			SessionPort sessions = scope.harnessTrialSessions(launch);
+			SessionPort sessions = trialSessions.apply(launch);
 			serve(new Trial(scope, sessions, protocol, fromOwner, toOwner), launch);
 			return 0;
 		}
@@ -178,7 +192,7 @@ public final class HarnessTrial
 	 */
 	private static final class Trial implements TurnObserver
 	{
-		private final MainOptimizerCommandScope scope;
+		private final AbstractOptimizerCommandScope scope;
 		private final SessionPort sessions;
 		private final PeerTrialProtocol protocol;
 		private final BufferedReader input;
@@ -196,7 +210,7 @@ public final class HarnessTrial
 		 * @param input    the owner records
 		 * @param output   the harness records
 		 */
-		private Trial(MainOptimizerCommandScope scope, SessionPort sessions, PeerTrialProtocol protocol,
+		private Trial(AbstractOptimizerCommandScope scope, SessionPort sessions, PeerTrialProtocol protocol,
 			BufferedReader input, Writer output)
 		{
 			this.scope = scope;

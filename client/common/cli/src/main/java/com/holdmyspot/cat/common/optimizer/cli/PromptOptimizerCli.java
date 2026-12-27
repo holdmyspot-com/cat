@@ -116,12 +116,24 @@ public final class PromptOptimizerCli
 		}
 		try (AbstractOptimizerCommandScope scope = factory.open(authentication))
 		{
+			// These commands start programs without parsing a command, which is what has the others' programs checked
+			if (harnessInfo || release)
+			{
+				try
+				{
+					scope.validatePrograms();
+				}
+				catch (IOException e)
+				{
+					return fail(scope.json(), out, e.getMessage());
+				}
+			}
 			if (harnessInfo)
 				return HarnessInfo.run(scope, arguments, out);
 			if (release)
 				return TierMappingRelease.run(scope, arguments, out);
 			if (harnessTrial && scope instanceof MainOptimizerCommandScope installed)
-				return HarnessTrial.run(installed, System.in, out);
+				return HarnessTrial.run(installed, installed::harnessTrialSessions, System.in, out);
 			return run(scope, arguments, zone, Platform.current(), out);
 		}
 		catch (IOException e)

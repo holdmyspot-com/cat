@@ -116,6 +116,10 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	String buildRefusal;
 	Boolean buildRefusalForNewCampaign;
 	String sandboxRefusal;
+	/**
+	 * Why the check of the programs that a command starts refuses, or null when it accepts them.
+	 */
+	String programRefusal;
 	Optional<List<String>> nativeUnapprovedHooks = Optional.empty();
 	TrialStatusResponder retainedTrialLookup;
 
@@ -755,6 +759,13 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	protected Optional<RetainedTrialLookup> retainedTrialPreflight()
 	{
 		return Optional.ofNullable(retainedTrialLookup).map(lookup -> lookup::status);
+	}
+
+	@Override
+	protected void validatePrograms() throws IOException
+	{
+		if (programRefusal != null)
+			throw new IOException(programRefusal);
 	}
 
 	@Override

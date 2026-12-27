@@ -25,6 +25,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.MainHarnessRunnerScope;
+import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeAccess;
 import com.holdmyspot.cat.codex.CodexSessionHarness;
@@ -159,6 +160,12 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	protected void validateLauncher(Command command) throws IOException
 	{
 		boundary.validate(command);
+	}
+
+	@Override
+	protected void validatePrograms() throws IOException
+	{
+		boundary.validatePrograms(HarnessProcesses.ancestorsOf(ProcessHandle.current()));
 	}
 
 	@Override

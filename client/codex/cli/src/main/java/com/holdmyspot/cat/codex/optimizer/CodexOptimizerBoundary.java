@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.optimizer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexParentProcess;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.cli.Command;
 import com.holdmyspot.cat.common.runner.RequestServer;
@@ -9,6 +10,7 @@ import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -159,9 +161,39 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 			}
 			session = owner;
 			validatedPolicy = policy;
-			checkedCodex = programs.map(CheckedPrograms::codex).orElse(null);
-			if (programs.isPresent() && policy.sandboxed())
-				gitChoice = Git.useProgram(programs.get().git());
+			if (policy.sandboxed())
+				programs.ifPresent(this::useCheckedPrograms);
+			else
+				checkedCodex = programs.map(CheckedPrograms::codex).orElse(null);
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new IOException(e.messageFor("Codex"), e);
+		}
+	}
+
+	/**
+	 * Checks the {@code git} and {@code codex} that a command which takes no parsed {@link Command} starts, when the
+	 * launcher runs outside the sandbox of a Codex session, and then has the command start the checked files, as
+	 * {@link #validate(Command)} does. It checks nothing when the launcher runs inside a sandbox, when no Codex process
+	 * is among its ancestors, as when another harness started it, or when the Codex session is not sandboxed.
+	 *
+	 * @param ancestors the launcher's ancestor processes, nearest first
+	 * @throws IOException if the session cannot be identified or its policy cannot be read, the environment is unsafe, or
+	 *                     the session's commands may write {@code git} or {@code codex}
+	 */
+	public void validatePrograms(List<ProcessDescription> ancestors) throws IOException
+	{
+		clearValidation();
+		if (!outside(plugin) || CodexParentProcess.nearest(ancestors).isEmpty())
+			return;
+		try
+		{
+			RequestServer.Session owner = sessions.find();
+			ParentPolicy policy = owner.policy().read(owner.askingThread());
+			if (!policy.sandboxed())
+				return;
+			validateEnvironment(environment, policy).ifPresent(this::useCheckedPrograms);
 		}
 		catch (PolicyRefusal e)
 		{
@@ -177,6 +209,17 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 	public void close()
 	{
 		clearValidation();
+	}
+
+	/**
+	 * Has the optimizer start the programs that were checked for a sandboxed session.
+	 *
+	 * @param programs the checked programs
+	 */
+	private void useCheckedPrograms(CheckedPrograms programs)
+	{
+		checkedCodex = programs.codex();
+		gitChoice = Git.useProgram(programs.git());
 	}
 
 	/**

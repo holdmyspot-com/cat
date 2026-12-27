@@ -1,11 +1,14 @@
 package com.holdmyspot.cat.common.secrets;
 
+import com.holdmyspot.cat.common.optimizer.cli.AbstractOptimizerCommandScope;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessTrial;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,6 +30,17 @@ public interface HarnessTrialAccess
 	 * @throws NullPointerException if any argument is null
 	 */
 	ObjectNode resultMessage(JsonMapper json, SessionHandle handle, SessionResult result);
+
+	/**
+	 * Serves a harness trial that ends before it starts a session, such as one whose start record is refused.
+	 *
+	 * @param scope  the installed harness's scope
+	 * @param input  the owner's records
+	 * @param output receives the harness's records
+	 * @return 0 if the owner received the harness's record, or 1 if writing it failed
+	 * @throws NullPointerException if any argument is null
+	 */
+	int run(AbstractOptimizerCommandScope scope, InputStream input, OutputStream output);
 
 	/**
 	 * Reads the trial that the installed harness runs for an owner's start record.

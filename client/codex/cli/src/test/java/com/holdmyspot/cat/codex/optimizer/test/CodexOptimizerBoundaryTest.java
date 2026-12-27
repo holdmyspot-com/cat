@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.File;
@@ -304,6 +305,112 @@ public final class CodexOptimizerBoundaryTest
 	}
 
 	/**
+	 * A command that takes no parsed command, such as {@code harness-info}, also runs outside a Codex session's
+	 * sandbox, so it refuses a {@code git} that the session may write.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesWritableProgramWithoutCommand() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(bin), List.of(), List.of(), List.of(), HostAccess.NONE,
+				false, List.of());
+			RequestServer.Session session = session(root, project, policy);
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed", Map.of("PATH", bin.toString())))
+			{
+				IOException refused = expectThrows(IOException.class,
+					() -> boundary.validatePrograms(List.of(process("codex"))));
+
+				requireThat(refused.getMessage(), "refusal").contains(bin.resolve("git").toString());
+			}
+		}
+	}
+
+	/**
+	 * A command that takes no parsed command starts the {@code codex} and {@code git} that it checked, by their paths,
+	 * so programs that appear after the check in an earlier folder of {@code PATH}, which the session may write, are not
+	 * run.
+	 *
+	 * @throws IOException if validation or fixture creation fails
+	 */
+	@Test
+	public void startsCheckedProgramsWithoutCommand() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path earlier = Files.createDirectory(project.resolve("bin"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			RequestServer.Session session = session(root, project, policy);
+			List<String> started = new ArrayList<>();
+			Git git = capturingGit(project, started);
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed", Map.of("PATH", earlier + File.pathSeparator + bin)))
+			{
+				boundary.validatePrograms(List.of(process("sh"), process("codex")));
+				Path created = Files.createFile(earlier.resolve("git"));
+				requireThat(created.toFile().setExecutable(true), "setExecutable").isTrue();
+
+				expectThrows(IOException.class, () -> git.status("version"));
+				requireThat(boundary.codexProgram(), "program").isEqualTo(bin.resolve("codex").toString());
+			}
+
+			requireThat(started, "started").isEqualTo(List.of(bin.resolve("git").toString()));
+		}
+	}
+
+	/**
+	 * A command that takes no parsed command checks no program when no Codex process started it, as when Claude Code
+	 * starts it inside its own sandbox, or when the Codex session is not sandboxed.
+	 *
+	 * @throws IOException if validation or fixture creation fails
+	 */
+	@Test
+	public void checksNoProgramWithoutSandboxedCodex() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			ParentPolicy writable = new ParentPolicy(true, List.of(bin), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			Map<String, String> environment = Map.of("PATH", bin.toString());
+			RequestServer.Session sandboxed = session(root, project, writable);
+			RequestServer.Session unsandboxed = session(root, project, ParentPolicy.UNSANDBOXED);
+			try (CodexOptimizerBoundary otherHarness = new CodexOptimizerBoundary(plugin, project, () -> sandboxed,
+				() -> "sandboxed", environment);
+				CodexOptimizerBoundary noSandbox = new CodexOptimizerBoundary(plugin, project, () -> unsandboxed,
+					() -> "sandboxed", environment))
+			{
+				otherHarness.validatePrograms(List.of(process("claude")));
+				noSandbox.validatePrograms(List.of(process("codex")));
+
+				requireThat(otherHarness.codexProgram(), "otherHarnessProgram").isEqualTo("codex");
+				requireThat(noSandbox.codexProgram(), "unsandboxedProgram").isEqualTo("codex");
+			}
+		}
+	}
+
+	/**
 	 * Accepts the no-pagination setting that Codex gives its tool shells.
 	 *
 	 * @throws IOException   if validation refuses the environment
@@ -380,6 +487,18 @@ public final class CodexOptimizerBoundaryTest
 
 			requireThat(refused.getMessage(), "message").contains(codex.platform().toString());
 		}
+	}
+
+	/**
+	 * Returns the description of a process that runs a program.
+	 *
+	 * @param program the program's name
+	 * @return the description
+	 */
+	private static ProcessDescription process(String program)
+	{
+		return new ProcessDescription(7, Optional.empty(), Optional.of("/usr/bin/" + program), Optional.of(program),
+			Optional.of(List.of()));
 	}
 
 	/**

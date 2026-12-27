@@ -160,6 +160,12 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	}
 
 	@Override
+	protected void validatePrograms()
+	{
+		// Claude Code runs the launcher inside the session's sandbox, which confines the programs that it starts
+	}
+
+	@Override
 	public HostInterruptSignal interrupts()
 	{
 		ensureOpen();

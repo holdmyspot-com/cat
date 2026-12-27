@@ -105,6 +105,34 @@ public final class TierMappingReleaseTest
 	}
 
 	/**
+	 * The command starts the harness's version and Git, so when the check of those programs refuses, it reports why and
+	 * starts no session.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void refusesUncheckedPrograms() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path output = project.resolve("claude.json");
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+			{
+				FakeSessionPort sessions = scope.sessions();
+				scope.programRefusal = "fixture program refusal";
+
+				Run run = run(scope, COMMAND, "claude", output.toString(), CONFIRMATION);
+
+				requireThat(run.exit(), "exit").isEqualTo(1);
+				requireThat(run.report().path("message").asString(), "message").isEqualTo("fixture program refusal");
+				requireThat(sessions.sessions(), "sessions").isEmpty();
+				requireThat(Files.exists(output), "outputExists").isFalse();
+			}
+		}
+	}
+
+	/**
 	 * The command makes live model calls, so it refuses to start without the confirmation flag, before it starts a
 	 * session, and names the flag.
 	 *

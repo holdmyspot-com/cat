@@ -2,12 +2,19 @@ package com.holdmyspot.cat.common.optimizer.cli.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.OptionalInt;
@@ -17,7 +24,7 @@ import org.testng.annotations.Test;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Tests the record with which the installed harness's trial delivers a finished trial to the owner.
+ * Tests the records with which the installed harness's trial answers the owner.
  */
 public final class HarnessTrialTest
 {
@@ -44,6 +51,33 @@ public final class HarnessTrialTest
 		ObjectNode message = resultMessage(OptionalInt.empty());
 
 		requireThat(message.has("all_agents_tool_calls"), "hasAllAgentsToolCalls").isFalse();
+	}
+
+	/**
+	 * Verifies that the installed harness's trial, which starts the harness's version and Git, tells the owner why the
+	 * check of those programs refuses, before it acts on the start record.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesUncheckedPrograms() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("harness-trial-programs-"));
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			try (TestOptimizerCommandScope<?> scope = TestOptimizerCommandScope.of(Harness.CODEX, project))
+			{
+				scope.programRefusal = "fixture program refusal";
+
+				int exit = HarnessTrialSecrets.getHarnessTrialAccess().run(scope,
+					new ByteArrayInputStream("{\"type\":\"start\"}\n".getBytes(StandardCharsets.UTF_8)), bytes);
+
+				requireThat(exit, "exit").isEqualTo(0);
+				requireThat(scope.json().readTree(bytes.toByteArray()).path("reason").asString(), "reason").
+					isEqualTo("fixture program refusal");
+			}
+		}
 	}
 
 	/**

@@ -130,6 +130,36 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
+	 * Verifies that the metadata command, which starts the harness's version and Git, reports why the check of those
+	 * programs refuses, and reads nothing from them.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesMetadataWithUncheckedPrograms() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-programs-"));
+			String target = "rules.md";
+			Files.writeString(project.resolve(target), "Fixture instructions");
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			try (TestOptimizerCommandScope<?> scope = TestOptimizerCommandScope.of(Harness.CODEX, project);
+				PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+			{
+				scope.programRefusal = "fixture program refusal";
+
+				int exit = PromptOptimizerCli.run(new String[]{"harness-info", project.toString(), project.toString(),
+					target}, _ -> scope, ZoneOffset.UTC, out);
+
+				requireThat(exit, "exit").isEqualTo(1);
+			}
+			requireThat(JsonMapper.builder().build().readTree(bytes.toByteArray()).path("message").asString(),
+				"message").isEqualTo("fixture program refusal");
+		}
+	}
+
+	/**
 	 * Verifies that the report identifies a harness whose trial sources omit the target.
 	 *
 	 * @throws IOException if the fixture cannot be created
