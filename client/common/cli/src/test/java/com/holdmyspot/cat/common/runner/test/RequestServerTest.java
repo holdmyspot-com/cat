@@ -623,6 +623,10 @@ public final class RequestServerTest
 				requireThat(Files.exists(service.socket()), "socketExists").isTrue();
 				requireThat(fixture.topLevels.getFirst().read().writeRoots(), "topLevelWriteRoots").
 					isEqualTo(List.of(fixture.project));
+				// A later reading that lets the session write less does not hide what an earlier one let it change
+				fixture.policy.allow(fixture.policy(List.of(threadFolder)));
+				requireThat(fixture.topLevels.getFirst().readings().stream().map(ParentPolicy::writeRoots).toList(),
+					"readingWriteRoots").contains(List.of(fixture.project)).contains(List.of(threadFolder));
 				fixture.processes.end(fixture.harness);
 				requireThat(server.end(), "exit").isEqualTo(0);
 			}
@@ -4029,7 +4033,7 @@ public final class RequestServerTest
 			{
 				topLevels.add(topLevel);
 				CodexLoginService service = CodexLoginService.start(List.of(parent, shortFolder()), topLevel,
-					CodexLoginSource.system(Platform.current(), Map.of()), Platform.current(), Map.of(),
+					CodexLoginSource.system(Platform.current(), Map.of(), topLevel), Platform.current(), Map.of(),
 					Clock.systemUTC());
 				loginServices.add(service);
 				return service;

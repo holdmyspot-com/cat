@@ -12,12 +12,15 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.login.AgeFile;
 import com.holdmyspot.cat.common.runner.login.CodexKeyring;
 import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
+import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.login.CodexStoredLogin;
 import com.holdmyspot.cat.common.runner.login.LinuxSecretService;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
 import com.holdmyspot.cat.common.runner.login.MacosKeychain;
 import com.holdmyspot.cat.common.runner.login.WindowsCredentials;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -388,7 +391,7 @@ public final class CodexLoginSourceTest
 					}
 					processes.add(process);
 					return process;
-				});
+				}, () -> ParentPolicy.UNSANDBOXED);
 
 			requireThat(keychain.holds(codex), "holds").isTrue();
 			requireThat(commands.getFirst(), "security").isEqualTo(List.of(MacosKeychain.SECURITY,
@@ -413,16 +416,16 @@ public final class CodexLoginSourceTest
 			requireThat(login.toString(), "login").doesNotContain(token).doesNotContain(REFRESH_TOKEN);
 
 			MacosKeychain failing = new MacosKeychain(Optional.of(program), Map.of(), MACOS,
-				(_, _) -> new FixedProcess("", 51));
+				(_, _) -> new FixedProcess("", 51), () -> ParentPolicy.UNSANDBOXED);
 			LoginRefusal failure = expectThrows(LoginRefusal.class, () -> failing.holds(codex));
 			requireThat(failure.getMessage(), "failure").contains(failing.name()).contains(codex.toString());
 
 			MacosKeychain absent = new MacosKeychain(Optional.of(program), Map.of(), MACOS,
-				(_, _) -> new FixedProcess("", 44));
+				(_, _) -> new FixedProcess("", 44), () -> ParentPolicy.UNSANDBOXED);
 			requireThat(absent.holds(codex), "absentHolds").isFalse();
 			LoginRefusal noCodex = expectThrows(LoginRefusal.class,
-				() -> new MacosKeychain(Optional.empty(), Map.of(), MACOS, (_, _) -> new FixedProcess("", 0)).
-					read(codex));
+				() -> new MacosKeychain(Optional.empty(), Map.of(), MACOS, (_, _) -> new FixedProcess("", 0),
+					() -> ParentPolicy.UNSANDBOXED).read(codex));
 			requireThat(noCodex.getMessage(), "noCodex").contains(codex.toString());
 		}
 	}
@@ -455,7 +458,7 @@ public final class CodexLoginSourceTest
 						{"id":1,"result":{"userAgent":"codex"}}
 						{"id":2,"result":{"authMethod":"chatgpt","authToken":"%s","requiresOpenaiAuth":true}}
 						""".formatted(token), 0);
-				});
+				}, () -> ParentPolicy.UNSANDBOXED);
 
 			requireThat(keychain.read(codex).secret(), "secret").isEqualTo(token);
 			requireThat(commands.getFirst(), "appServer").isEqualTo(List.of(npm.program().toString(), "app-server"));
@@ -469,6 +472,199 @@ public final class CodexLoginSourceTest
 			requireThat(missing.getMessage(), "missing").contains("Missing optional dependency @openai/codex-darwin-arm64").
 				contains("npm install -g @openai/codex@latest");
 		}
+	}
+
+	/**
+	 * Verifies that on macOS a {@code codex} that the sandboxed top-level session's commands may change, itself or the
+	 * file behind a link to it, is never started, and that one they cannot change is.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void macosRefusesWritableCodex() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("login-macos-trust-")).toRealPath();
+			Path writable = Files.createDirectory(root.resolve("writable"));
+			Path bin = Files.createDirectory(root.resolve("bin"));
+			Path writableCodex = executable(writable.resolve("codex"), "#!/bin/sh\n");
+			Path link = Files.createSymbolicLink(bin.resolve("codex"), writableCodex);
+			Path fixedCodex = executable(Files.createDirectory(root.resolve("fixed")).resolve("codex"), "#!/bin/sh\n");
+			List<List<String>> commands = new ArrayList<>();
+			ParentPolicy policy = writing(writable);
+
+			for (Path codex : List.of(writableCodex, link))
+			{
+				LoginRefusal refusal = expectThrows(LoginRefusal.class,
+					() -> recordingKeychain(codex, () -> policy, commands).read(root));
+				requireThat(refusal.getMessage(), "message").contains("will not start " + codex + " outside the sandbox");
+				requireThat(commands, "commands").isEmpty();
+			}
+
+			recordingKeychain(fixedCodex, () -> policy, commands).read(root);
+			requireThat(commands, "commands").isEqualTo(List.of(List.of(fixedCodex.toString(), "app-server")));
+		}
+	}
+
+	/**
+	 * Verifies that on macOS a {@code codex} named by a relative path is never started for a sandboxed top-level
+	 * session, since the folder that it is run from decides which file it names.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void macosRefusesRelativeCodex() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("login-macos-relative-")).toRealPath();
+			List<List<String>> commands = new ArrayList<>();
+			MacosKeychain keychain = recordingKeychain(Path.of("tools/codex"), () -> writing(root), commands);
+
+			LoginRefusal refusal = expectThrows(LoginRefusal.class, () -> keychain.read(root));
+
+			requireThat(refusal.getMessage(), "message").contains(Path.of("tools/codex").toString()).
+				contains("relative");
+			requireThat(commands, "commands").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that on macOS no {@code codex} is started when the top-level session's policy cannot be read, since CAT
+	 * then cannot tell whether that session's commands may have changed it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void macosRefusesUnreadPolicy() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("login-macos-unread-")).toRealPath();
+			Path codex = executable(root.resolve("codex"), "#!/bin/sh\n");
+			List<List<String>> commands = new ArrayList<>();
+			MacosKeychain keychain = recordingKeychain(codex, () ->
+			{
+				throw new IOException("settings are unreadable");
+			}, commands);
+
+			LoginRefusal refusal = expectThrows(LoginRefusal.class, () -> keychain.read(root));
+
+			requireThat(refusal.getMessage(), "message").contains(codex.toString()).contains("settings are unreadable");
+			requireThat(commands, "commands").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that on macOS a {@code codex} that an earlier reading of the top-level session's policy let its commands
+	 * change is not started, although the readings' intersection no longer lets them.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void macosChecksEachPolicyReading() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("login-macos-readings-")).toRealPath();
+			Path writable = Files.createDirectory(root.resolve("writable"));
+			Path codex = executable(writable.resolve("codex"), "#!/bin/sh\n");
+			ParentPolicy current = writing(Files.createDirectory(root.resolve("session")));
+			CodexLoginService.TopLevelPolicy topLevel = new CodexLoginService.TopLevelPolicy()
+			{
+				@Override
+				public ParentPolicy read()
+				{
+					return current;
+				}
+
+				@Override
+				public List<ParentPolicy> readings()
+				{
+					return List.of(writing(writable), current);
+				}
+			};
+			List<List<String>> commands = new ArrayList<>();
+
+			expectThrows(LoginRefusal.class, () -> recordingKeychain(codex, topLevel, commands).read(root));
+
+			requireThat(commands, "commands").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the macOS source of the system applies the top-level session's policy to the {@code codex} that it
+	 * finds on {@code PATH}, and starts nothing that the session's commands may change.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void macosSystemRefusesWritableCodex() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("login-macos-path-")).toRealPath();
+			Path writable = Files.createDirectory(root.resolve("writable"));
+			Path marker = root.resolve("started");
+			Path codex = executable(writable.resolve("codex"), "#!/bin/sh\n: > '" + marker + "'\n");
+			CodexLoginSource source = CodexLoginSource.system(MACOS, Map.of("PATH", writable.toString()),
+				() -> writing(writable));
+
+			LoginRefusal refusal = expectThrows(LoginRefusal.class, () -> source.keyring().read(root));
+
+			requireThat(refusal.getMessage(), "message").contains("will not start " + codex + " outside the sandbox");
+			requireThat(Files.exists(marker), "started").isFalse();
+		}
+	}
+
+	/**
+	 * Returns a macOS keyring that records the commands that it would start, each of which answers with a sign-in.
+	 *
+	 * @param codex    the {@code codex} that the keyring runs
+	 * @param topLevel reads the top-level session's policy
+	 * @param commands receives each command
+	 * @return the keyring
+	 */
+	private static MacosKeychain recordingKeychain(Path codex, CodexLoginService.TopLevelPolicy topLevel,
+		List<List<String>> commands)
+	{
+		return new MacosKeychain(Optional.of(codex), Map.of("PATH", "/usr/bin"), MACOS, (command, _) ->
+		{
+			commands.add(command);
+			return new FixedProcess("""
+				{"id":1,"result":{"userAgent":"codex"}}
+				{"id":2,"result":{"authMethod":"chatgpt","authToken":"%s","requiresOpenaiAuth":true}}
+				""".formatted(LoginFixtures.accessToken("macos", LATER)), 0);
+		}, topLevel);
+	}
+
+	/**
+	 * Returns the policy of a sandboxed session whose commands may write one folder.
+	 *
+	 * @param folder the absolute folder
+	 * @return the policy
+	 */
+	private static ParentPolicy writing(Path folder)
+	{
+		return new ParentPolicy(true, List.of(folder), List.of(), List.of(), List.of(), HostAccess.NONE, false, false,
+			List.of());
+	}
+
+	/**
+	 * Creates an executable file.
+	 *
+	 * @param file    the file
+	 * @param content the file's text
+	 * @return the file
+	 * @throws IOException if the file cannot be created
+	 */
+	private static Path executable(Path file, String content) throws IOException
+	{
+		Files.writeString(file, content);
+		if (!file.toFile().setExecutable(true))
+			throw new IOException("Cannot make " + file + " executable");
+		return file;
 	}
 
 	/**

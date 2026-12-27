@@ -61,7 +61,8 @@ public final class UnclosedLoginServiceProcess
 	public static void main(String[] args) throws IOException, InterruptedException
 	{
 		CodexLoginService service = CodexLoginService.start(List.of(Path.of(args[0])), () -> ParentPolicy.UNSANDBOXED,
-			CodexLoginSource.system(Platform.current(), Map.of()), Platform.current(), Map.of(), Instant::now);
+			CodexLoginSource.system(Platform.current(), Map.of(), () -> ParentPolicy.UNSANDBOXED),
+			Platform.current(), Map.of(), Instant::now);
 		System.out.println(service.folder());
 		System.out.flush();
 		if (args[1].equals(EXIT))

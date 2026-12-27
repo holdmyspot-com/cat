@@ -56,18 +56,22 @@ public final class CodexLoginSource
 	 *
 	 * @param platform    the platform
 	 * @param environment the server's environment, whose session bus and {@code PATH} the keyring's client uses
+	 * @param topLevel    reads the policy of the top-level session, whose commands must not be able to change a program
+	 *                    that the keyring's client runs outside their sandbox
 	 * @return the source
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static CodexLoginSource system(Platform platform, Map<String, String> environment)
+	public static CodexLoginSource system(Platform platform, Map<String, String> environment,
+		CodexLoginService.TopLevelPolicy topLevel)
 	{
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
+		requireThat(topLevel, "topLevel").isNotNull();
 		CodexKeyring keyring;
 		if (platform.isLinux())
 			keyring = new LinuxSecretService(environment, platform);
 		else if (platform.isMacos())
-			keyring = MacosKeychain.of(environment, platform);
+			keyring = MacosKeychain.of(environment, platform, topLevel);
 		else
 			keyring = new WindowsCredentials(platform);
 		return new CodexLoginSource(keyring);

@@ -5,6 +5,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.RequestedRunner;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -32,7 +35,9 @@ import tools.jackson.databind.node.ObjectNode;
  * that created it. The server reads no item's value itself: it asks {@code security} whether the item exists, which
  * reads its attributes alone, and starts a short-lived app-server of the user's own {@code codex}, which reads the
  * Keychain without a prompt, asking it for the login's token with {@code getAuthStatus}, {@code includeToken} true and
- * {@code refreshToken} false. The app-server returns the access token or the key and never the refresh token.
+ * {@code refreshToken} false. The app-server returns the access token or the key and never the refresh token. The
+ * server starts it outside every sandbox, so only if the top-level session's commands cannot have changed that
+ * {@code codex}.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -72,6 +77,7 @@ public final class MacosKeychain implements CodexKeyring
 	private final Map<String, String> environment;
 	private final Platform platform;
 	private final Programs programs;
+	private final CodexLoginService.TopLevelPolicy topLevel;
 
 	/**
 	 * Creates the keyring.
@@ -81,18 +87,23 @@ public final class MacosKeychain implements CodexKeyring
 	 * @param environment the server's environment, which the app-server receives with {@code CODEX_HOME} set
 	 * @param platform    the platform, which spells the Codex folder's canonical path
 	 * @param programs    starts {@code security} and the app-server
+	 * @param topLevel    reads the policy of the top-level session, whose commands must not be able to change the
+	 *                    {@code codex} that the server runs outside their sandbox
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public MacosKeychain(Optional<Path> codex, Map<String, String> environment, Platform platform, Programs programs)
+	public MacosKeychain(Optional<Path> codex, Map<String, String> environment, Platform platform, Programs programs,
+		CodexLoginService.TopLevelPolicy topLevel)
 	{
 		requireThat(codex, "codex").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(programs, "programs").isNotNull();
+		requireThat(topLevel, "topLevel").isNotNull();
 		this.codex = codex;
 		this.environment = Map.copyOf(environment);
 		this.platform = platform;
 		this.programs = programs;
+		this.topLevel = topLevel;
 	}
 
 	/**
@@ -100,9 +111,11 @@ public final class MacosKeychain implements CodexKeyring
 	 *
 	 * @param environment the server's environment
 	 * @param platform    the platform
+	 * @param topLevel    reads the policy of the top-level session
 	 * @return the keyring
 	 */
-	static MacosKeychain of(Map<String, String> environment, Platform platform)
+	static MacosKeychain of(Map<String, String> environment, Platform platform,
+		CodexLoginService.TopLevelPolicy topLevel)
 	{
 		Optional<Path> codex = Optional.empty();
 		for (String folder : environment.getOrDefault("PATH", "").split(":"))
@@ -122,7 +135,7 @@ public final class MacosKeychain implements CodexKeyring
 			builder.environment().clear();
 			builder.environment().putAll(variables);
 			return builder.start();
-		});
+		}, topLevel);
 	}
 
 	@Override
@@ -192,6 +205,7 @@ public final class MacosKeychain implements CodexKeyring
 		}
 		Map<String, String> variables = new HashMap<>(environment);
 		variables.put("CODEX_HOME", codexHome.toString());
+		requireUnchangeable(codex.get(), variables, codexHome);
 		Process process;
 		try
 		{
@@ -232,6 +246,47 @@ public final class MacosKeychain implements CodexKeyring
 		finally
 		{
 			process.destroyForcibly();
+		}
+	}
+
+	/**
+	 * Checks that the commands of the top-level session cannot have changed a {@code codex} that the server starts
+	 * outside their sandbox.
+	 *
+	 * @param program   the path by which the {@code codex} is reached
+	 * @param variables the environment of the app-server
+	 * @param codexHome the Codex folder whose login the app-server reads
+	 * @throws LoginRefusal if those commands may have changed it, or CAT cannot tell whether they may
+	 */
+	private void requireUnchangeable(Path program, Map<String, String> variables, Path codexHome) throws LoginRefusal
+	{
+		String refused = "The request server will not start " + program + " outside the sandbox to read " + name() +
+			" of the Codex folder " + codexHome + ": ";
+		try
+		{
+			List<ParentPolicy> readings = topLevel.readings();
+			boolean relativeUnderSandbox = !program.isAbsolute() &&
+				readings.stream().anyMatch(ParentPolicy::sandboxed);
+			if (relativeUnderSandbox)
+			{
+				throw new LoginRefusal(refused + "it is a relative path, so the folder that it is run from decides " +
+					"which file it names. Put the folder that holds codex on PATH by its absolute path, then start a " +
+					"new session.");
+			}
+			RequestedRunner.requireTrustedProgram(program, variables, readings);
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new LoginRefusal(refused + e.getMessage(), e);
+		}
+		catch (LoginRefusal e)
+		{
+			throw e;
+		}
+		catch (IOException e)
+		{
+			throw new LoginRefusal(refused + "CAT cannot tell whether the session's commands may have changed it: " +
+				e.getMessage(), e);
 		}
 	}
 

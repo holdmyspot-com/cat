@@ -195,7 +195,7 @@ public final class RequestServer
 			Map<String, String> copy = Map.copyOf(environment);
 			Platform platform = Platform.current();
 			return (parent, topLevel) -> CodexLoginService.start(CodexLoginService.candidateFolders(parent, platform),
-				topLevel, CodexLoginSource.system(platform, copy), platform, copy, Clock.systemUTC());
+				topLevel, CodexLoginSource.system(platform, copy, topLevel), platform, copy, Clock.systemUTC());
 		}
 
 		/**
@@ -1013,8 +1013,7 @@ public final class RequestServer
 			new ProcessHandleLiveness(), fileLocks);
 		// The service checks a keyring login against the policy of the session's main thread, which bounds every
 		// launch of the session, whichever thread or nested session asks for it
-		try (CodexLoginService logins = host.logins().start(directory.directory(),
-			() -> bound.parentPolicy(Optional.empty())))
+		try (CodexLoginService logins = host.logins().start(directory.directory(), topLevelPolicy(bound)))
 		{
 			// The address and key reach each runner through its environment alone, so no request or response holds them
 			RequestedRunner.Resolver runners = host.starter().apply(logins.runnerVariables());
@@ -1023,6 +1022,30 @@ public final class RequestServer
 				comparison.map(service -> service.open(session, bound, runners)), host.sandboxStatus(), probes);
 			serve(session, site, host, errors);
 		}
+	}
+
+	/**
+	 * Returns the reader of the policy of the session's main thread that the login service uses.
+	 *
+	 * @param bound the bound of the session's launches
+	 * @return the reader
+	 */
+	private static CodexLoginService.TopLevelPolicy topLevelPolicy(ChildBound bound)
+	{
+		return new CodexLoginService.TopLevelPolicy()
+		{
+			@Override
+			public ParentPolicy read() throws IOException
+			{
+				return bound.parentPolicy(Optional.empty());
+			}
+
+			@Override
+			public List<ParentPolicy> readings() throws IOException
+			{
+				return bound.readings(Optional.empty());
+			}
+		};
 	}
 
 	/**

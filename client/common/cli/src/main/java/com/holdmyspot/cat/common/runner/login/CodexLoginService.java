@@ -123,6 +123,19 @@ public final class CodexLoginService implements AutoCloseable
 		 * @throws IOException if the policy cannot be read safely
 		 */
 		ParentPolicy read() throws IOException;
+
+		/**
+		 * Reads the policy now, as {@link #read()} does, but returns each reading separately, for a check that must
+		 * refuse what any one of them lets the session's commands do.
+		 *
+		 * @return the readings, before intersection; one reading, the one that {@link #read()} returns, unless
+		 *         overridden
+		 * @throws IOException if the policy cannot be read safely
+		 */
+		default List<ParentPolicy> readings() throws IOException
+		{
+			return List.of(read());
+		}
 	}
 
 	private final Path folder;
