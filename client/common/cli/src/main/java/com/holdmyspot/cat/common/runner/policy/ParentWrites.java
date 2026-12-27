@@ -58,6 +58,18 @@ public record ParentWrites(List<Path> writeRoots, List<Path> writeDenials, List<
 	}
 
 	/**
+	 * Returns a policy under which a sandboxed session's commands may write what this reading's commands may, for a
+	 * check of a program that they could have replaced.
+	 *
+	 * @return a sandboxed policy with these writes, no read denials and no network access
+	 */
+	public ParentPolicy asParentPolicy()
+	{
+		return new ParentPolicy(true, writeRoots, writeDenials, List.of(), List.of(), HostAccess.NONE, false, false,
+			protectedSources, writeUncertainties);
+	}
+
+	/**
 	 * Checks that the commands cannot have changed a program that CAT runs outside their sandbox.
 	 *
 	 * @param program the absolute path of the program
@@ -66,7 +78,6 @@ public record ParentWrites(List<Path> writeRoots, List<Path> writeDenials, List<
 	 */
 	void requireUnchangeable(Path program) throws IOException, PolicyRefusal
 	{
-		new ParentPolicy(true, writeRoots, writeDenials, List.of(), List.of(), HostAccess.NONE, false, false,
-			protectedSources, writeUncertainties).requireTrustedDespiteUnreadWrites(program);
+		asParentPolicy().requireTrustedDespiteUnreadWrites(program);
 	}
 }

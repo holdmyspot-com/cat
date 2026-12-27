@@ -497,6 +497,84 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a launch under a sandboxed session that names the Codex program {@code codex} starts the real file
+	 * of the link that the caller's command search path finds, for every Codex command of the session, so that the
+	 * runner starts the file that it checked and not whatever the name finds when a command starts.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void startsCheckedCodexFile() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path codex = launch.installNamedCodex(launch.root.resolve("installed"));
+			Files.createSymbolicLink(launch.programs.resolve("codex"), codex);
+			launch.sandboxed = true;
+			launch.parentWrites = List.of(new ParentWrites(List.of(launch.project), List.of(), List.of(), Set.of()));
+
+			try (LiveNestedSession session = launch.start("codex"))
+			{
+				requireThat(session.processIsAlive(), "alive").isTrue();
+			}
+
+			requireThat(Set.copyOf(Files.readAllLines(launch.programLog)), "startedPrograms").
+				isEqualTo(Set.of(codex.toString()));
+		}
+	}
+
+	/**
+	 * Verifies that a launch that names the Codex program {@code codex} is refused, naming the program, before the
+	 * runner runs it, when the commands of the sandboxed session above may write the folder of the program that the
+	 * caller's command search path finds.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesNamedCodexParentMayWrite() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path codex = launch.installNamedCodex(launch.root.resolve("programs"));
+			launch.sandboxed = true;
+			launch.parentWrites = List.of(new ParentWrites(List.of(launch.programs), List.of(), List.of(), Set.of()));
+
+			// A session that started is closed before the assertion fails
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start("codex").close());
+
+			requireThat(refusal.getMessage(), "message").contains(codex.toString());
+			requireThat(Files.exists(launch.runLog), "codexRan").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed session that names the Codex program {@code codex}, which only a relative
+	 * folder of the caller's command search path holds, is refused, naming the program, since the folder that a command
+	 * is run from would decide which file starts.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesNamedCodexOnRelativePath() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.installNamedCodex(launch.root.resolve("programs"));
+			launch.programs = Path.of(RelativePathEntries.naming(launch.programs));
+			launch.sandboxed = true;
+			launch.parentWrites = List.of(new ParentWrites(List.of(launch.project), List.of(), List.of(), Set.of()));
+
+			// A session that started is closed before the assertion fails
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start("codex").close());
+
+			requireThat(refusal.getMessage(), "message").contains("which file codex names");
+			requireThat(Files.exists(launch.runLog), "codexRan").isFalse();
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
 	 * writes, and a marker for every directory and link.
 	 *
@@ -568,6 +646,16 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private List<ParentWrites> parentWrites = List.of();
 		/**
+		 * The file to which the stand-in for the {@code codex} program adds, each time it runs, the path by which it
+		 * started.
+		 */
+		private final Path programLog;
+		/**
+		 * The folders of system programs on the caller's command search path, or {@code null} for the test process's
+		 * whole search path.
+		 */
+		private String systemPath;
+		/**
 		 * The row that the stand-in for the {@code codex} program lists for the feature that limits a session's network.
 		 */
 		private String networkProxyRow = "network_proxy stable true";
@@ -604,6 +692,7 @@ public final class CodexHarnessHomeLaunchTest
 			results = root.resolve("results");
 			pathLog = root.resolve("search-path");
 			runLog = root.resolve("codex-runs");
+			programLog = root.resolve("codex-programs");
 			homeLog = root.resolve("codex-home");
 			arguments = root.resolve("codex-arguments");
 			Files.writeString(home.resolve("config.toml"), "model = \"mine\"\n");
@@ -628,6 +717,7 @@ public final class CodexHarnessHomeLaunchTest
 		{
 			StringBuilder script = new StringBuilder(512).append("#!/bin/sh\n").
 				append("echo \"$*\" >> '").append(runLog).append("'\n").
+				append("echo \"$0\" >> '").append(programLog).append("'\n").
 				append("case \"$*\" in *'features list'*) echo '").append(networkProxyRow).append("'; exit;; esac\n").
 				append("case \"$*\" in *'--version') echo 'codex-cli 0.1.0'; exit;; esac\n").
 				append("echo \"$CODEX_HOME\" > '").append(homeLog).append("'\n").
@@ -647,6 +737,22 @@ public final class CodexHarnessHomeLaunchTest
 			Path program = Files.writeString(root.resolve("codex-fixture.sh"), script);
 			Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwxr-xr-x"));
 			return program.toString();
+		}
+
+		/**
+		 * Installs the stand-in for the {@code codex} program as the {@code codex} of a folder, and gives the sessions
+		 * that start a command search path that names {@link #programs} first and holds no other {@code codex}, so that a
+		 * launch that names {@code codex} cannot start an installed Codex.
+		 *
+		 * @param folder the folder that receives the program
+		 * @return the program's path
+		 * @throws IOException if a file cannot be written
+		 */
+		Path installNamedCodex(Path folder) throws IOException
+		{
+			programs = Files.createDirectories(root.resolve("programs"));
+			systemPath = "/usr/bin:/bin";
+			return Files.move(Path.of(fakeCodex(true)), Files.createDirectories(folder).resolve("codex"));
 		}
 
 		/**
@@ -731,7 +837,9 @@ public final class CodexHarnessHomeLaunchTest
 		private Map<String, String> environment() throws IOException
 		{
 			Map<String, String> environment = new HashMap<>();
-			String path = System.getenv("PATH");
+			String path = systemPath;
+			if (path == null)
+				path = System.getenv("PATH");
 			if (programs != null)
 				path = programs + ":" + path;
 			environment.put("PATH", path);

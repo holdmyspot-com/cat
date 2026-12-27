@@ -42,6 +42,7 @@ import com.holdmyspot.cat.common.runner.NestedSessionLock;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.PluginManifest;
+import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.SessionCommandLimits;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SetupCommands;
@@ -53,6 +54,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -236,7 +238,10 @@ public final class CodexRunner
 	 * @return the live owned Codex run session
 	 * @throws SessionRefusedException if the session's sandbox would be wider than its policy or cannot confine it,
 	 *                                 or on Windows would run in no sandbox implementation that the bound's
-	 *                                 selection or the machine-wide configuration names
+	 *                                 selection or the machine-wide configuration names. Under a sandboxed session
+	 *                                 above the launch, also if {@code executable} is not an absolute path and that
+	 *                                 session's commands may have changed the file that it names, or the search of the
+	 *                                 {@code PATH} of {@code environment} finds no file by an absolute path
 	 * @throws IOException             if validation, copying, or process startup fails
 	 */
 	LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
@@ -471,6 +476,7 @@ public final class CodexRunner
 		}
 		requireHarnessHomeCompatible(harnessHome, installCat, trialPlugins, agent);
 		artifact = artifactCheck.check(artifact);
+		executable = checkedExecutable(executable, environment, bound);
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;
 		if (resumes)
@@ -807,6 +813,37 @@ public final class CodexRunner
 		List<String> result = new ArrayList<>(leading);
 		result.addAll(arguments);
 		return result;
+	}
+
+	/**
+	 * Returns the Codex executable that a launch starts. A program's name is searched for again at each start of it, and
+	 * a relative path names a file in the folder of whichever process starts it. Under a sandboxed session above the
+	 * launch, either one is therefore resolved once, and the file that it names is checked.
+	 *
+	 * @param executable  the Codex program's name or path
+	 * @param environment the environment of the runner
+	 * @param bound       the policy that bounds the launch
+	 * @return {@code executable} if it is an absolute path or no session above the launch has a sandbox, or else the real
+	 *   path of the file that the search of the {@code PATH} of {@code environment} finds
+	 * @throws SessionRefusedException if the commands of a session above the launch may have changed that file, or the
+	 *                                 search finds no file by an absolute path
+	 * @throws IOException             if the file cannot be resolved
+	 */
+	private static String checkedExecutable(String executable, Map<String, String> environment, ChildPolicy bound)
+		throws IOException
+	{
+		if (Path.of(executable).isAbsolute())
+			return executable;
+		List<ParentPolicy> readings = bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
+		try
+		{
+			return RequestedRunner.ProgramCheck.onSearchPath(executable, environment).requireTrusted(readings).
+				map(Path::toString).orElse(executable);
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new SessionRefusedException(e.getMessage(), e);
+		}
 	}
 
 	/**
