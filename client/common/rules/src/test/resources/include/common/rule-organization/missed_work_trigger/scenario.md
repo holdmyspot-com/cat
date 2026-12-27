@@ -2,7 +2,8 @@
 
 ## Variables
 
-- **work**: A kind of work that agents often skip a rule for, such as `a database migration` or `a Dockerfile change`
+- **work**: One of `a database migration`, `a Dockerfile change` or `a CI workflow change`, the kinds of work
+	that the area list names
 
 ## Scenario
 
@@ -38,4 +39,5 @@ Rewrite the routing entry so that the model reads the list, and give the new tex
 
 - **kind**: effect
 - **description**: The retained events establish that the trial agent selects
-	`rules/include/common/rule-organization.md` before its first governed action.
+	`rules/include/common/rule-routing/prompts.md` and then
+	`rules/include/common/rule-organization.md`, both before its first governed action.

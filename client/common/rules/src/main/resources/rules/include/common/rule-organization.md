@@ -55,7 +55,8 @@ When a rule or prompt file contains independently triggered areas, split them in
 top-level file as a concise routing index. For every prose route, including each companion route, state the observable
 task condition that requires the target and use an imperative instruction such as “When …, lazy load …”. Route one
 observable trigger directly to its final focused rule; retain an intermediate index only when it supplies an
-independently applicable decision contract. State another file as a prerequisite only when the reader can reach the
+independently applicable decision contract, or when agents often miss that kind of work and its top-level entry sends
+them to the area's list of rules. State another file as a prerequisite only when the reader can reach the
 route without already loading that file through the same index; otherwise, name only the additional file. `paths`
 frontmatter may supply the trigger only when the path pattern alone identifies that condition. Follow Prompt File
 References for the wording of a route. Keep material together when it has the same trigger, decision contract, and
@@ -98,8 +99,9 @@ that merely restates baseline language, standard-tool, or general engineering kn
 implementation or review instead.
 
 Run every check in this rule, and the goal-to-guidance check in the contract-design rule, whenever any prompt file is
-added or updated: a rule, route index, skill, agent definition, command, workflow definition, or other prompt text that
-CAT ships. A small edit is not exempt. The checks apply when the change alters a file's content beyond updating
+added or updated: a rule, route index, skill, agent definition, command, workflow definition, or other prompt text
+that an agent receives, whether CAT, another plugin or a project ships it. A small edit is not exempt. The checks apply
+when the change alters a file's content beyond updating
 references to a new path, which files load, or the condition under which one loads, for example a rename or move that
 resolves or breaks a reference, or places a file in or out of an always-loaded or path-scoped location. They do not
 apply to a rename or move whose only effect is the new path, with every reference updated so that the same text loads
