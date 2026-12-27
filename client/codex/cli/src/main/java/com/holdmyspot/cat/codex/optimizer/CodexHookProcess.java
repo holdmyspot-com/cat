@@ -6,6 +6,7 @@ import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
+import com.holdmyspot.cat.codex.secrets.CodexHookProcessSecrets;
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
@@ -36,6 +37,11 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public final class CodexHookProcess
 {
+	static
+	{
+		CodexHookProcessSecrets.setCodexHookProcessAccess(CodexHookProcess::ownerSandbox);
+	}
+
 	private static final String CODEX_HOME = "CODEX_HOME";
 	private static final String PATH = "PATH";
 	private static final List<String> HOME_VARIABLES = List.of(CodexOptimizerCommandScope.HOME_VARIABLE, CODEX_HOME);
@@ -98,7 +104,7 @@ public final class CodexHookProcess
 	 * @param owner            the owner session's harness process
 	 * @return the sandbox
 	 * @throws IOException   if the executable cannot be found
-	 * @throws PolicyRefusal if the owner could replace the executable
+	 * @throws PolicyRefusal if the owner could replace the executable or a link that leads to it
 	 */
 	static Sandbox ownerSandbox(Platform platform, Map<String, String> ownerEnvironment, ParentPolicy policy,
 		Map<String, String> selection, ProcessIdentity owner) throws IOException, PolicyRefusal
@@ -145,7 +151,8 @@ public final class CodexHookProcess
 	 * @param policy    the authenticated owner's command policy
 	 * @param json      the sandbox state mapper
 	 * @throws IOException   if the paths or network permissions cannot be confined by the native sandbox
-	 * @throws PolicyRefusal if the owner could replace a native executable or the helpers that it starts
+	 * @throws PolicyRefusal if the owner could replace a native executable, a link that leads to it or the helpers that
+	 *                       it starts
 	 */
 	public static void prepare(ProcessBuilder builder, Path scratch, Optional<Path> trialHome, Sandbox sandbox,
 		ParentPolicy policy, JsonMapper json) throws IOException, PolicyRefusal
@@ -182,7 +189,8 @@ public final class CodexHookProcess
 	 * @throws IOException   if the owner cannot write a path, or the paths or network permissions cannot be confined
 	 *                       by the native sandbox, or the Codex executable is npm's launcher and its native program is
 	 *                       missing
-	 * @throws PolicyRefusal if the owner could replace a native executable or the helpers that it starts
+	 * @throws PolicyRefusal if the owner could replace a native executable, a link that leads to it or the helpers that
+	 *                       it starts
 	 */
 	public static void confine(ProcessBuilder builder, List<Path> writable, List<String> variables,
 		Path sandboxesParent, Sandbox sandbox, ParentPolicy policy, JsonMapper json) throws IOException, PolicyRefusal
@@ -196,7 +204,8 @@ public final class CodexHookProcess
 		}
 		Map<String, String> environment = builder.environment();
 		// npm's launcher needs node, which the sandbox's search path lacks, so its native program starts the sandbox
-		HarnessExecutable codex = HarnessExecutable.resolve(sandbox.executable().toRealPath(), platform, environment);
+		// Not the real path, so that the policy sees the folder of each link that leads to the program
+		HarnessExecutable codex = HarnessExecutable.resolve(sandbox.executable().toAbsolutePath(), platform, environment);
 		Path nativeCodex = codex.program().toRealPath();
 		policy.requireTrustedProgramDespiteUnreadWrites(codex);
 		if (!policy.mayRead(nativeCodex))
@@ -270,7 +279,8 @@ public final class CodexHookProcess
 	}
 
 	/**
-	 * Resolves an executable whose real path the owner cannot replace through its tooling.
+	 * Resolves an executable that the owner cannot replace through its tooling, neither the file nor a link that leads to
+	 * it.
 	 *
 	 * @param platform the operating system
 	 * @param environment the executable search environment
@@ -279,8 +289,8 @@ public final class CodexHookProcess
 	 * @return the absolute real executable path
 	 * @throws IOException if the executable cannot be resolved, or it is npm's launcher and its native program is
 	 *                     missing
-	 * @throws PolicyRefusal if the owner's commands may write the executable or, for npm's launcher, its native
-	 *                       program or that program's package
+	 * @throws PolicyRefusal if the owner's commands may write the executable, a folder that holds a link that leads to
+	 *                       it or, for npm's launcher, its native program or that program's package
 	 */
 	private static Path executable(Platform platform, Map<String, String> environment, ParentPolicy policy,
 		String program) throws IOException, PolicyRefusal
@@ -288,9 +298,8 @@ public final class CodexHookProcess
 		Path path = Path.of(platform.findProgram(program, environment));
 		if (!path.isAbsolute())
 			throw new IOException("The Codex startup-hook comparison could not find " + program + " on PATH.");
-		Path executable = path.toRealPath();
-		policy.requireTrustedProgramDespiteUnreadWrites(HarnessExecutable.resolve(executable, platform, environment));
-		return executable;
+		policy.requireTrustedProgramDespiteUnreadWrites(HarnessExecutable.resolve(path, platform, environment));
+		return path.toRealPath();
 	}
 
 	/**

@@ -6,6 +6,7 @@ import static org.testng.Assert.expectThrows;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
+import com.holdmyspot.cat.codex.secrets.CodexHookProcessSecrets;
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -566,6 +567,53 @@ public final class CodexHookProcessTest
 	}
 
 	/**
+	 * Verifies that a hook gets no sandbox from a Codex executable that is a link the owner's commands can replace,
+	 * although the link leads to a program that they cannot write.
+	 *
+	 * @param platform the platform that the hook runs on
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "platforms")
+	public void refusesCodexThroughWritableLink(Platform platform) throws IOException
+	{
+		requireSearchPathOnHost(platform);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path link = fixture.linkToCodex();
+			CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(platform, link, Map.of(),
+				CodexSystemFolder.at(fixture.system));
+
+			expectThrows(PolicyRefusal.class, () -> CodexHookProcess.prepare(fixture.builder(), fixture.scratch,
+				Optional.empty(), sandbox, fixture.policyWithLinks(link), JSON));
+		}
+	}
+
+	/**
+	 * Verifies that the owner session gets no sandbox when its {@code PATH} names {@code codex} through a link that its
+	 * commands can replace, although the link leads to a program that they cannot write.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesOwnerCodexThroughWritableLink() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("On native Windows the sandbox starts from the owner's own program, not from PATH");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path link = fixture.linkToCodex();
+			// Off Windows the owner's process is not read
+			ProcessIdentity owner = new ProcessIdentity(1, "1");
+
+			expectThrows(PolicyRefusal.class, () -> CodexHookProcessSecrets.getCodexHookProcessAccess().ownerSandbox(
+				Platform.current(), Map.of("PATH", link.getParent().toString()), fixture.policyWithLinks(link), Map.of(),
+				owner));
+		}
+	}
+
+	/**
 	 * Verifies that the owner's Codex executable is the program of the owner's own process.
 	 *
 	 * @throws IOException if the process cannot be read
@@ -762,6 +810,32 @@ public final class CodexHookProcessTest
 			codex = Files.createFile(Files.createDirectories(root.resolve("codex")).resolve("codex.exe"));
 			denied = Files.createDirectories(root.resolve("denied"));
 			system = Files.createDirectories(root.resolve("system"));
+		}
+
+		/**
+		 * Creates a folder that holds a link named {@code codex} to an executable outside that folder.
+		 *
+		 * @return the link
+		 * @throws IOException if the files cannot be created
+		 */
+		Path linkToCodex() throws IOException
+		{
+			Path program = Files.createFile(codex.resolveSibling("codex"));
+			requireThat(program.toFile().setExecutable(true), "setExecutable").isTrue();
+			Path links = Files.createDirectory(scratch.resolveSibling("links"));
+			return Files.createSymbolicLink(links.resolve("codex"), program);
+		}
+
+		/**
+		 * Returns an owner policy that may write the comparison folder and the folder that holds a link.
+		 *
+		 * @param link the link
+		 * @return the policy
+		 */
+		ParentPolicy policyWithLinks(Path link)
+		{
+			return new ParentPolicy(true, List.of(scratch, link.getParent()), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
 		}
 
 		/**
