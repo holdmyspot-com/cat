@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import com.holdmyspot.cat.common.test.NpmInstalls;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -190,6 +191,48 @@ public final class CodexStartupHookComparisonTest
 	}
 
 	/**
+	 * Refuses a sandboxed owner's comparison when {@code PATH} names bubblewrap's folder by a relative path, since the
+	 * file that would be checked can differ from the file that would start, before it starts any process.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesSandboxLauncherOnRelativePath() throws IOException
+	{
+		try (Fixture fixture = new Fixture(true))
+		{
+			fixture.searchPath = RelativePathEntries.naming(fixture.bin);
+
+			IOException refused = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of()));
+
+			requireThat(refused.getMessage(), "message").contains("by an absolute path holds bwrap");
+			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
+		}
+	}
+
+	/**
+	 * Refuses a sandboxed owner's comparison when {@code PATH} names Codex's folder by a relative path, since the file
+	 * that would be checked can differ from the file that would start, before it starts any process.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesCodexOnRelativePath() throws IOException
+	{
+		try (Fixture fixture = new Fixture(true))
+		{
+			Path other = Files.createDirectory(fixture.root.resolve("other"));
+			Files.move(fixture.bin.resolve("codex"), other.resolve("codex"));
+			fixture.searchPath = fixture.bin + File.pathSeparator + RelativePathEntries.naming(other);
+
+			IOException refused = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of()));
+
+			requireThat(refused.getMessage(), "message").contains("by an absolute path holds codex");
+			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
+		}
+	}
+
+	/**
 	 * Under Codex's own sandbox, as on macOS, the sandbox's Codex installs the frozen plugin with no network, writing
 	 * only the comparison's new home.
 	 *
@@ -340,6 +383,10 @@ public final class CodexStartupHookComparisonTest
 		private final Path source;
 		private final Path bin;
 		private final AbstractHarnessRunnerScope scope;
+		/**
+		 * The owner's {@code PATH}.
+		 */
+		private String searchPath;
 
 		/**
 		 * Prepares the fresh workspaces and inert executable paths.
@@ -363,6 +410,7 @@ public final class CodexStartupHookComparisonTest
 			source = Files.createDirectories(root.resolve("plugin/.codex-plugin")).getParent();
 			Files.writeString(source.resolve(".codex-plugin/plugin.json"), "{\"name\":\"example\"}");
 			bin = Files.createDirectory(root.resolve("bin"));
+			searchPath = bin.toString();
 			for (String program : List.of("bwrap", "codex"))
 			{
 				Path file = Files.createFile(bin.resolve(program));
@@ -454,7 +502,7 @@ public final class CodexStartupHookComparisonTest
 			Optional<String> installedId) throws IOException, InterruptedException
 		{
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(trial,
-				root.resolve("host"), "codex", Map.of("PATH", bin.toString()), policy, scope, confinement);
+				root.resolve("host"), "codex", Map.of("PATH", searchPath), policy, scope, confinement);
 			CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(source, installedId)), trial,
 				trial, home, "compare");
 		}

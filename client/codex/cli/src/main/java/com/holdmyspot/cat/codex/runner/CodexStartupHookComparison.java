@@ -5,6 +5,7 @@ import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.HarnessExecutable;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
@@ -57,7 +58,8 @@ public final class CodexStartupHookComparison
 	 * @param prompt the fixed user prompt for the comparison
 	 * @return approved invocations in native production order and the hooks lacking verified approval
 	 * @throws IOException if the installation or approval cannot be verified, or the Codex executable is npm's launcher
-	 *   and its native program is missing
+	 *   and its native program is missing, or a sandboxed owner's comparison runs under bubblewrap and no folder that
+	 *   {@code PATH} names by an absolute path holds {@code bwrap} or the Codex executable
 	 * @throws InterruptedException if installation is interrupted
 	 */
 	public static HookInspection resolve(Context context, List<TrialPluginInput> inputs, Path production, Path trial,
@@ -73,6 +75,12 @@ public final class CodexStartupHookComparison
 		CodexHookConfinement confinement = context.confinement().or(() ->
 			CodexRunner.bubblewrap(context.environment()).map(CodexHookConfinement.Bubblewrap::new)).orElseThrow(() ->
 			new IOException("Codex startup-hook inspection needs bubblewrap"));
+		if (context.policy().sandboxed() && confinement instanceof CodexHookConfinement.Bubblewrap bubblewrap)
+		{
+			requireAbsolute("bwrap", bubblewrap.executable());
+			requireAbsolute(context.executable(),
+				Path.of(Platform.current().findProgram(context.executable(), context.environment())));
+		}
 		Path sandbox = confinement.launcher();
 		HarnessExecutable codex = confinement.codex(context.executable(), context.environment());
 		Path executable = codex.program();
@@ -320,6 +328,24 @@ public final class CodexStartupHookComparison
 		String name = "the " + event + " hook `" + command + "` of `" + id + "`";
 		return new HookInvocation(name, CommandShell.current().processArguments(command, context.environment()),
 			variables, input.toString(), Duration.ofSeconds(hook.path("timeoutSec").asLong(600)));
+	}
+
+	/**
+	 * Requires that the search of the owner's {@code PATH} names a program by an absolute path. A relative path would be
+	 * checked as a file in this process's working folder, while the comparison starts its programs in folders of its own.
+	 *
+	 * @param name  the program's name
+	 * @param found the path that the search found
+	 * @throws IOException if {@code found} is relative
+	 */
+	private static void requireAbsolute(String name, Path found) throws IOException
+	{
+		if (!found.isAbsolute())
+		{
+			throw new IOException("Codex cannot prepare startup-hook comparisons, because no folder that PATH names by " +
+				"an absolute path holds " + name + ". Put the folder that holds " + name + " on PATH by its absolute path, " +
+				"then start a new session.");
+		}
 	}
 
 	/**
