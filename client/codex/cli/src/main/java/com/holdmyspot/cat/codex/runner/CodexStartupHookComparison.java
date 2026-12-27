@@ -98,7 +98,7 @@ public final class CodexStartupHookComparison
 				install(context, confinement, codex, home, project, command);
 		}
 		CodexRunner.TrialHookEvidence evidence = CodexRunner.inspectTrialHooks(inputs, context.home(), home,
-			context.project(), project, scratch, context.executable(), context.policy(), context.environment(),
+			context.project(), project, scratch, codex, context.policy(), context.environment(),
 			Optional.of(confinement), context.scope());
 		Map<String, String> expected = new LinkedHashMap<>();
 		for (CodexPluginHooks.Binding binding : evidence.bindings())

@@ -622,7 +622,7 @@ public final class CodexRunner
 			else if (resumes)
 			{
 				boundHooks = resumeBoundTrialHooks(trialPlugins, hookBindings, hostHome, codexFolder, project,
-					temporaryDirectory, executable, installCat, bound, environment, scope, notices);
+					temporaryDirectory, codex, installCat, bound, environment, scope, notices);
 			}
 			else
 			{
@@ -631,7 +631,7 @@ public final class CodexRunner
 					isolatedEnvironment, executables, replacer, (setup, step) ->
 						HarnessCommand.execute(setup, worktree, isolatedEnvironment, executables, manager, nestedSession, step));
 				boundHooks = copyBoundTrialHooks(trialPlugins, hostHome, codexFolder, project, worktree, temporaryDirectory,
-					executable, bound, environment, scope, notices);
+					codex, bound, environment, scope, notices);
 				if (!boundHooks.isEmpty())
 					CodexPluginHooks.saveBindings(scope.json(), hookBindings, boundHooks);
 			}
@@ -2137,7 +2137,7 @@ public final class CodexRunner
 	 * @param project the source project
 	 * @param worktree the trial project
 	 * @param scratch the trial's writable temporary directory
-	 * @param executable the native Codex executable name
+	 * @param codex the Codex program that the runner starts, which also lists the hooks
 	 * @param bound  the policy that bounds the launch
 	 * @param environment the launcher environment
 	 * @param scope the runner's process services
@@ -2147,7 +2147,7 @@ public final class CodexRunner
 	 * @throws IOException if an approval source or native observation cannot be verified
 	 */
 	public static Map<String, String> copyBoundTrialHooks(List<TrialPluginInput> inputs, Path hostHome,
-		Path isolatedHome, Path project, Path worktree, Path scratch, String executable, ChildPolicy bound,
+		Path isolatedHome, Path project, Path worktree, Path scratch, HarnessExecutable codex, ChildPolicy bound,
 		Map<String, String> environment, AbstractHarnessRunnerScope scope, PrintWriter notices) throws IOException
 	{
 		requireThat(inputs, "inputs").isNotNull();
@@ -2156,13 +2156,13 @@ public final class CodexRunner
 		requireThat(project, "project").isNotNull();
 		requireThat(worktree, "worktree").isNotNull();
 		requireThat(scratch, "scratch").isNotNull();
-		requireThat(executable, "executable").isNotBlank();
+		requireThat(codex, "codex").isNotNull();
 		requireThat(bound, "bound").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(scope, "scope").isNotNull();
 		requireThat(notices, "notices").isNotNull();
 		TrialHookEvidence evidence = inspectTrialHooks(inputs, hostHome, isolatedHome, project, worktree, scratch,
-			executable, bound.asParentPolicy(), environment, linuxBubblewrap(bound, environment), scope);
+			codex, bound.asParentPolicy(), environment, linuxBubblewrap(bound, environment), scope);
 		Map<String, String> hashes = new LinkedHashMap<>();
 		for (CodexPluginHooks.Binding binding : evidence.bindings())
 			hashes.put(binding.trialKey(), binding.hash());
@@ -2183,7 +2183,7 @@ public final class CodexRunner
 	 * @param isolatedHome the nested session's Codex home
 	 * @param project      the source project
 	 * @param scratch      the session's writable temporary directory
-	 * @param executable   the native Codex executable name
+	 * @param codex        the Codex program that the runner starts, which also lists the hooks
 	 * @param installCat   {@code true} if CAT is installed in the session
 	 * @param bound        the policy that bounds the launch
 	 * @param environment  the launcher environment
@@ -2195,7 +2195,7 @@ public final class CodexRunner
 	 * @throws IOException          if the retained approvals cannot be tied to the start
 	 */
 	public static Map<String, String> resumeBoundTrialHooks(List<TrialPluginInput> inputs, Path hookBindings,
-		Path hostHome, Path isolatedHome, Path project, Path scratch, String executable, boolean installCat,
+		Path hostHome, Path isolatedHome, Path project, Path scratch, HarnessExecutable codex, boolean installCat,
 		ChildPolicy bound, Map<String, String> environment, AbstractHarnessRunnerScope scope, PrintWriter notices)
 		throws IOException
 	{
@@ -2205,7 +2205,7 @@ public final class CodexRunner
 		requireThat(isolatedHome, "isolatedHome").isNotNull();
 		requireThat(project, "project").isNotNull();
 		requireThat(scratch, "scratch").isNotNull();
-		requireThat(executable, "executable").isNotBlank();
+		requireThat(codex, "codex").isNotNull();
 		requireThat(bound, "bound").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(scope, "scope").isNotNull();
@@ -2218,7 +2218,7 @@ public final class CodexRunner
 		try
 		{
 			List<TrialPluginInput> unbound = unboundCatPlugins(inputs, approvals.keySet(), json);
-			Map<String, CodexUnboundHooksCause> causes = resumeCauses(unbound, hostHome, project, scratch, executable,
+			Map<String, CodexUnboundHooksCause> causes = resumeCauses(unbound, hostHome, project, scratch, codex,
 				bound.asParentPolicy(), environment, confinement, scope);
 			for (TrialPluginInput input : unbound)
 			{
@@ -2244,7 +2244,7 @@ public final class CodexRunner
 	 * @param hostHome    the host Codex home
 	 * @param project     the source project
 	 * @param scratch     the session's writable temporary directory
-	 * @param executable  the native Codex executable name
+	 * @param codex       the Codex program that the runner starts
 	 * @param policy      the authenticated parent policy
 	 * @param environment the launcher environment
 	 * @param confinement the sandbox that confines Codex, or empty if this platform has none
@@ -2253,14 +2253,14 @@ public final class CodexRunner
 	 * @throws IOException if a trial plugin's manifest cannot be read
 	 */
 	private static Map<String, CodexUnboundHooksCause> resumeCauses(List<TrialPluginInput> unbound, Path hostHome,
-		Path project, Path scratch, String executable, ParentPolicy policy, Map<String, String> environment,
+		Path project, Path scratch, HarnessExecutable codex, ParentPolicy policy, Map<String, String> environment,
 		Optional<CodexHookConfinement> confinement, HarnessRunnerScope scope) throws IOException
 	{
 		List<ApprovalSource> approvable = approvalSources(unbound);
 		try
 		{
-			return readOwnerHooks(approvable, hostHome, project, scratch, executable, policy, environment,
-				confinement, scope).causes();
+			return readOwnerHooks(approvable, hostHome, project, scratch, codex, policy, environment, confinement,
+				scope).causes();
 		}
 		catch (IOException _)
 		{
@@ -2323,7 +2323,7 @@ public final class CodexRunner
 	 * @param project the original project, as opened by the owner
 	 * @param worktree the copied trial project
 	 * @param scratch the caller's writable temporary directory
-	 * @param executable the native Codex executable name
+	 * @param codex the Codex program that installed the plugins, which also lists their hooks
 	 * @param policy the authenticated parent policy
 	 * @param environment the launcher environment
 	 * @param confinement the sandbox that confines Codex, or empty if this platform has none
@@ -2332,11 +2332,11 @@ public final class CodexRunner
 	 * @throws IOException if a protected source or native observation cannot be verified
 	 */
 	static TrialHookEvidence inspectTrialHooks(List<TrialPluginInput> inputs, Path hostHome,
-		Path isolatedHome, Path project, Path worktree, Path scratch, String executable, ParentPolicy policy,
+		Path isolatedHome, Path project, Path worktree, Path scratch, HarnessExecutable codex, ParentPolicy policy,
 		Map<String, String> environment, Optional<CodexHookConfinement> confinement, HarnessRunnerScope scope)
 		throws IOException
 	{
-		OwnerHooks owner = readOwnerHooks(approvalSources(inputs), hostHome, project, scratch, executable, policy,
+		OwnerHooks owner = readOwnerHooks(approvalSources(inputs), hostHome, project, scratch, codex, policy,
 			environment, confinement, scope);
 		if (owner.listing().isEmpty())
 			return new TrialHookEvidence(List.of(), Map.of(), owner.causes());
@@ -2405,7 +2405,7 @@ public final class CodexRunner
 	 * @param hostHome    the host Codex home
 	 * @param project     the original project, as opened by the owner
 	 * @param scratch     the caller's writable temporary directory
-	 * @param executable  the native Codex executable name
+	 * @param codex       the Codex program to ask
 	 * @param policy      the authenticated parent policy
 	 * @param environment the launcher environment
 	 * @param confinement the sandbox that confines Codex, or empty if this platform has none
@@ -2414,7 +2414,7 @@ public final class CodexRunner
 	 * @throws IOException if a protected source or native observation cannot be verified
 	 */
 	private static OwnerHooks readOwnerHooks(List<ApprovalSource> approvable, Path hostHome, Path project,
-		Path scratch, String executable, ParentPolicy policy, Map<String, String> environment,
+		Path scratch, HarnessExecutable codex, ParentPolicy policy, Map<String, String> environment,
 		Optional<CodexHookConfinement> confinement, HarnessRunnerScope scope) throws IOException
 	{
 		if (approvable.isEmpty())
@@ -2442,7 +2442,14 @@ public final class CodexRunner
 			}
 		}
 		Map<String, String> approvals = CodexConnectionConfiguration.configuredHookApprovals(configuration);
-		HarnessExecutable nativeExecutable = sandbox.codex(executable, environment);
+		// The caller's program, not another search of PATH, which can find one that has appeared since
+		HarnessExecutable nativeExecutable = codex;
+		// A listing starts in another working directory than the search that found a program on a relative PATH entry
+		if (!codex.program().isAbsolute())
+		{
+			nativeExecutable = HarnessExecutable.resolve(codex.program().toAbsolutePath(), Platform.current(),
+				environment);
+		}
 		Map<String, CodexUnboundHooksCause> causes = new LinkedHashMap<>();
 		List<ApprovalSource> eligible = new ArrayList<>();
 		for (ApprovalSource source : approvable)

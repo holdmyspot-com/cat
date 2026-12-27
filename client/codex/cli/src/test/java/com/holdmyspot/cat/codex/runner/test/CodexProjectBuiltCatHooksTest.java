@@ -7,6 +7,7 @@ import com.holdmyspot.cat.codex.runner.CodexPluginHooks;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.codex.runner.CodexStartupHookComparison;
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ShellQuoting;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -157,6 +158,105 @@ public final class CodexProjectBuiltCatHooksTest
 			requireThat(refusal.getMessage(), "message").
 				isEqualTo("Codex cannot prepare startup-hook comparisons using an untrusted launcher");
 			requireThat(refusal.getCause().getMessage(), "cause").contains(fixture.bin.resolve("bwrap").toString());
+		}
+	}
+
+	/**
+	 * A start lists the hooks with the Codex that the runner found, not with one that has since appeared earlier on the
+	 * launcher's {@code PATH}.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void listsHooksWithRunnersCodexAtStart() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			HarnessExecutable runners = Fixture.codexIn(fixture.bin);
+			Path tools = Files.createDirectory(fixture.root.resolve("tools"));
+			Fixture.addCodex(tools);
+
+			fixture.bindAtLaunch(runners, tools + File.pathSeparator + fixture.bin,
+				fixture.bound(List.of(fixture.comparison), List.of()));
+
+			requireThat(fixture.listedPrograms(), "listedPrograms").
+				isEqualTo(List.of(fixture.bin.resolve("codex").toString()));
+		}
+	}
+
+	/**
+	 * A resume lists the hooks with the Codex that the runner found, not with one that has since appeared earlier on the
+	 * launcher's {@code PATH}.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be resumed
+	 */
+	@Test
+	public void listsHooksWithRunnersCodexAtResume() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("modified", HOOKS);
+			fixture.bindAtLaunch(fixture.bin);
+			fixture.commands.clear();
+			HarnessExecutable runners = Fixture.codexIn(fixture.bin);
+			Path tools = Files.createDirectory(fixture.root.resolve("tools"));
+			Fixture.addCodex(tools);
+
+			fixture.bindAtResume(runners, tools + File.pathSeparator + fixture.bin);
+
+			requireThat(fixture.listedPrograms(), "listedPrograms").
+				isEqualTo(List.of(fixture.bin.resolve("codex").toString()));
+		}
+	}
+
+	/**
+	 * A start whose runner found Codex by a relative path, as through a relative {@code PATH} entry, lists the hooks
+	 * with that program's absolute path, because a listing starts in another working directory.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void listsHooksWithCodexOnRelativePath() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			// No file is needed: a relative program is taken as found, and the fixture's launcher only records it
+			Path relative = Path.of("tools/codex");
+			String path = fixture.bin.toString();
+			HarnessExecutable codex = HarnessExecutable.resolve(relative, Platform.current(), Map.of("PATH", path));
+
+			fixture.bindAtLaunch(codex, path, fixture.bound(List.of(fixture.comparison), List.of()));
+
+			List<Path> listed = fixture.listedPrograms().stream().map(Path::of).toList();
+			requireThat(listed, "listedPrograms").size().isEqualTo(1);
+			Path program = listed.getFirst();
+			requireThat(program, "program").isAbsolute();
+			requireThat(program.subpath(program.getNameCount() - 2, program.getNameCount()), "lastNames").
+				isEqualTo(relative);
+		}
+	}
+
+	/**
+	 * A comparison lists the hooks with the Codex that installed the plugins, not with one that appears earlier on the
+	 * launcher's {@code PATH} during the installation.
+	 *
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test
+	public void listsHooksWithInstallingCodex() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+
+			fixture.resolveWhileCodexAppears();
+
+			requireThat(fixture.listedPrograms(), "listedPrograms").
+				isEqualTo(List.of(fixture.bin.resolve("codex").toString()));
 		}
 	}
 
@@ -933,6 +1033,10 @@ public final class CodexProjectBuiltCatHooksTest
 		private final Path bin;
 		private final AbstractHarnessRunnerScope scope;
 
+		/**
+		 * The folder in which a {@code codex} appears while the plugins are installed, or {@code null} for none.
+		 */
+		private volatile Path appearingCodexFolder;
 		private volatile boolean secretListed;
 		private volatile boolean ownerHooksUnlisted;
 		private volatile boolean hashesLackPluginFiles;
@@ -1031,6 +1135,9 @@ public final class CodexProjectBuiltCatHooksTest
 				{
 					List<String> command = builder.command().stream().map(Fixture::unquoted).toList();
 					commands.add(command);
+					Path appearing = appearingCodexFolder;
+					if (appearing != null && command.contains("plugin") && Files.notExists(appearing.resolve("codex")))
+						addCodex(appearing);
 					if (command.contains("app-server"))
 						return appServer(codexHome(command));
 					return new ExitedProcess(builder, 0, "", "");
@@ -1392,10 +1499,24 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private List<String> bindAtLaunch(Path tools, ChildPolicy bound) throws IOException
 		{
+			return bindAtLaunch(codexIn(tools), tools.toString(), bound);
+		}
+
+		/**
+		 * Binds the project-built plugin's hooks as a launch of a given Codex does.
+		 *
+		 * @param codex the Codex program that the runner starts
+		 * @param path  the launcher's {@code PATH}
+		 * @param bound the policy that bounds the launch
+		 * @return the lines that the launch tells the person who started it
+		 * @throws IOException if the hooks cannot be bound
+		 */
+		private List<String> bindAtLaunch(HarnessExecutable codex, String path, ChildPolicy bound) throws IOException
+		{
 			StringWriter notices = new StringWriter();
 			Map<String, String> approvals = CodexRunner.copyBoundTrialHooks(List.of(new TrialPluginInput(built,
-				Optional.empty())), host, trialHome, project, trial, trialHome, "codex", bound,
-				Map.of("PATH", tools.toString()), scope, new PrintWriter(notices, true));
+				Optional.empty())), host, trialHome, project, trial, trialHome, codex, bound,
+				Map.of("PATH", path), scope, new PrintWriter(notices, true));
 			if (!approvals.isEmpty())
 				CodexPluginHooks.saveBindings(json, hookBindings(), approvals);
 			return notices.toString().lines().toList();
@@ -1409,10 +1530,23 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private List<String> bindAtResume() throws IOException
 		{
+			return bindAtResume(codexIn(bin), bin.toString());
+		}
+
+		/**
+		 * Reads the project-built plugin's hook approvals as a resume of a given Codex does.
+		 *
+		 * @param codex the Codex program that the runner starts
+		 * @param path  the launcher's {@code PATH}
+		 * @return the lines that the launch tells the person who started it
+		 * @throws IOException if the approvals cannot be read
+		 */
+		private List<String> bindAtResume(HarnessExecutable codex, String path) throws IOException
+		{
 			StringWriter notices = new StringWriter();
 			CodexRunner.resumeBoundTrialHooks(List.of(new TrialPluginInput(built, Optional.empty())), hookBindings(),
-				host, trialHome, project, trialHome, "codex", false, bound(List.of(comparison), List.of()),
-				Map.of("PATH", bin.toString()), scope, new PrintWriter(notices, true));
+				host, trialHome, project, trialHome, codex, false, bound(List.of(comparison), List.of()),
+				Map.of("PATH", path), scope, new PrintWriter(notices, true));
 			return notices.toString().lines().toList();
 		}
 
@@ -1429,14 +1563,65 @@ public final class CodexProjectBuiltCatHooksTest
 			PrintWriter notices = new PrintWriter(new StringWriter(), true);
 			if (resumes)
 			{
-				CodexRunner.resumeBoundTrialHooks(List.of(), hookBindings(), host, trialHome, project, trialHome, "codex",
-					false, bound, environment, scope, notices);
+				CodexRunner.resumeBoundTrialHooks(List.of(), hookBindings(), host, trialHome, project, trialHome,
+					codexIn(bin), false, bound, environment, scope, notices);
 			}
 			else
 			{
-				CodexRunner.copyBoundTrialHooks(List.of(), host, trialHome, project, trial, trialHome, "codex", bound,
+				CodexRunner.copyBoundTrialHooks(List.of(), host, trialHome, project, trial, trialHome, codexIn(bin), bound,
 					environment, scope, notices);
 			}
+		}
+
+		/**
+		 * Returns the Codex program that a runner finds in a folder.
+		 *
+		 * @param tools the folder that is the runner's {@code PATH}
+		 * @return the program
+		 * @throws IOException if the program cannot be resolved
+		 */
+		private static HarnessExecutable codexIn(Path tools) throws IOException
+		{
+			return HarnessExecutable.find("codex", Platform.current(), Map.of("PATH", tools.toString()));
+		}
+
+		/**
+		 * Puts an executable {@code codex} in a folder.
+		 *
+		 * @param folder the folder
+		 * @throws IOException if the program cannot be written
+		 */
+		private static void addCodex(Path folder) throws IOException
+		{
+			Path file = Files.createFile(folder.resolve("codex"));
+			requireThat(file.toFile().setExecutable(true), "setExecutable").isTrue();
+		}
+
+		/**
+		 * Returns the Codex programs that the launches of Codex's app-server name.
+		 *
+		 * @return the distinct paths, in the order of their first launch
+		 */
+		private List<String> listedPrograms()
+		{
+			return commands.stream().filter(command -> command.contains("app-server")).
+				flatMap(command -> command.stream().filter(argument -> argument.endsWith(File.separator + "codex"))).
+				distinct().toList();
+		}
+
+		/**
+		 * Runs the comparison while a {@code codex} appears, during the plugins' installation, in a folder that comes
+		 * first on the launcher's {@code PATH}.
+		 *
+		 * @return the comparison's hook inspection
+		 * @throws IOException          if the comparison fails
+		 * @throws InterruptedException if the comparison is interrupted
+		 */
+		private HookInspection resolveWhileCodexAppears() throws IOException, InterruptedException
+		{
+			Path tools = Files.createDirectory(root.resolve("tools"));
+			appearingCodexFolder = tools;
+			return resolve(tools + File.pathSeparator + bin, policy());
 		}
 
 		/**
