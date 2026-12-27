@@ -11242,17 +11242,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 		folder in the same request folder are unchecked for this.
 	2. A `codex` child that a Claude Code child starts is found by a `PATH` search and is not checked against what the
 		first parent's sandbox can write.
-	3. Some callers still decide trust from a resolved target alone, although `ParentPolicy`'s own checks now test the
-		folders that hold symbolic links (`afdcaa7d59`). Read from code, not tested:
-		- `CodexRunner.protectHookBindings` checks `wrapper.toRealPath()` but runs the wrapper as found on `PATH` (the most
-			direct gap).
-		- `CodexHookConfinement` (`Bubblewrap.launcher` and `codex`), `CodexSandbox.codex`, `CodexHookProcess.confine` and
-			`executable`, and `CodexRunner.pluginRoots` resolve a path before it is checked.
-		- `HarnessExecutable.resolve` derives npm's and shim launchers' program and package folders from resolved paths, so
-			the links between the launcher and the program go unchecked.
-		- `WorktreeService` (Git's `config` and `hooks`) and `HarnessHomeAccess` test targets with `mayWrite`, and
-			`requireTrustedTree` does not test the links inside the directory.
-		- Unconfirmed whether links matter: the probe folders of `ClaudePathCheck`, `CodexPathCheck` and `ChildBound`.
+	3. The callers that decided trust from a resolved target alone now check the links on the way (`2ac366f900`,
+		requirements review approved). Left open, read from code and not tested:
+		- `CodexRunner.sessionSandbox` and `ClaudeSessionSandbox.probeCommand` run the `bwrap` that `PATH` names (for
+			Claude Code, or `sandbox.bwrapPath`), and no trust check was found for either.
+		- A relative `PATH` entry can give a relative program path, checked against one working folder and run from
+			another.
+		- Unconfirmed: a link inside a folder that the parent may not read might not resolve as expected.
 	4. No test shows that a runner starts the checked `codex` file, or hands it on to a nested runner.
 	5. The macOS Keychain read starts the first `codex` on `PATH` unchecked, the optimizer's later Git starts search
 		`PATH` again, and hook revalidation checks the first `codex` on `PATH` instead of the file the runner started.
