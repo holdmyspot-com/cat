@@ -6,6 +6,7 @@ import static org.testng.Assert.expectThrows;
 import com.holdmyspot.cat.codex.optimizer.CodexOptimizerBoundary;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.cli.Command;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
@@ -19,6 +20,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -50,14 +52,16 @@ public final class CodexOptimizerBoundaryTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("optimizer-boundary"));
-			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(project.resolve("unwritable-install"),
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(project.resolve("unwritable-install"),
 				project, () ->
 				{
 					throw new AssertionError("Foreground sandbox needs no unsandboxed identity read");
-				}, () -> "the permission profile denies reads, so the launcher stayed sandboxed");
-			requireThat(boundary.backgroundRefusal().orElseThrow(), "reason").contains("denies reads").
-				contains("foreground slices");
-			boundary.validate(new Command.Continue("campaign-1"));
+				}, () -> "the permission profile denies reads, so the launcher stayed sandboxed"))
+			{
+				requireThat(boundary.backgroundRefusal().orElseThrow(), "reason").contains("denies reads").
+					contains("foreground slices");
+				boundary.validate(new Command.Continue("campaign-1"));
+			}
 		}
 	}
 
@@ -72,11 +76,13 @@ public final class CodexOptimizerBoundaryTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("optimizer-install"));
-			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, plugin, () ->
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, plugin, () ->
 			{
 				throw new PolicyRefusal("thread identity is untrusted", "Start a new session");
-			}, () -> "sandboxed");
-			boundary.validate(new Command.Continue("campaign-1"));
+			}, () -> "sandboxed"))
+			{
+				boundary.validate(new Command.Continue("campaign-1"));
+			}
 		}
 	}
 
@@ -98,21 +104,23 @@ public final class CodexOptimizerBoundaryTest
 			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
 				HostAccess.NONE, false, List.of());
 			RequestServer.Session session = session(root, project, policy);
-			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
-				() -> "sandboxed");
-			requireThat(boundary.backgroundRefusal(), "outsidesandbox").isEmpty();
-			boundary.validate(new Command.Start(target, 1, null, null));
-			requireThat(boundary.session(), "validatedhost").isEqualTo(session);
-			try
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed"))
 			{
-				boundary.validate(new Command.Start(outside, 1, null, null));
-				throw new AssertionError("An outside target was accepted");
+				requireThat(boundary.backgroundRefusal(), "outsidesandbox").isEmpty();
+				boundary.validate(new Command.Start(target, 1, null, null));
+				requireThat(boundary.session(), "validatedhost").isEqualTo(session);
+				try
+				{
+					boundary.validate(new Command.Start(outside, 1, null, null));
+					throw new AssertionError("An outside target was accepted");
+				}
+				catch (IOException refused)
+				{
+					requireThat(refused.getMessage(), "refusal").contains("outside the session");
+				}
+				expectThrows(IOException.class, boundary::session);
 			}
-			catch (IOException refused)
-			{
-				requireThat(refused.getMessage(), "refusal").contains("outside the session");
-			}
-			expectThrows(IOException.class, boundary::session);
 		}
 	}
 
@@ -132,13 +140,14 @@ public final class CodexOptimizerBoundaryTest
 			Path project = Files.createDirectory(root.resolve("project"));
 			Path target = Files.writeString(project.resolve("prompt.md"), "prompt");
 			RequestServer.Session session = session(root, project, mayWriteMore(project, List.of()));
-			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
-				() -> "sandboxed");
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed"))
+			{
+				IOException refused = expectThrows(IOException.class,
+					() -> boundary.validate(new Command.Start(target, 1, null, null)));
 
-			IOException refused = expectThrows(IOException.class,
-				() -> boundary.validate(new Command.Start(target, 1, null, null)));
-
-			requireThat(refused.getMessage(), "refusal").contains(plugin.toString());
+				requireThat(refused.getMessage(), "refusal").contains(plugin.toString());
+			}
 		}
 	}
 
@@ -211,14 +220,86 @@ public final class CodexOptimizerBoundaryTest
 			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
 				HostAccess.NONE, false, List.of());
 			RequestServer.Session session = session(root, project, policy);
-			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
-				() -> "sandboxed", Map.of("PATH", earlier + File.pathSeparator + bin));
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed", Map.of("PATH", earlier + File.pathSeparator + bin)))
+			{
+				boundary.validate(new Command.Continue("campaign-1"));
+				Path created = Files.createFile(earlier.resolve("codex"));
+				requireThat(created.toFile().setExecutable(true), "setExecutable").isTrue();
 
-			boundary.validate(new Command.Continue("campaign-1"));
-			Path created = Files.createFile(earlier.resolve("codex"));
-			requireThat(created.toFile().setExecutable(true), "setExecutable").isTrue();
+				requireThat(boundary.codexProgram(), "program").isEqualTo(bin.resolve("codex").toString());
+			}
+		}
+	}
 
-			requireThat(boundary.codexProgram(), "program").isEqualTo(bin.resolve("codex").toString());
+	/**
+	 * The optimizer's later Git commands start the {@code git} that it checked, by that file's path, so a {@code git}
+	 * that appears after the check in an earlier folder of {@code PATH}, which the session may write, is not run. Closing
+	 * the boundary ends that choice.
+	 *
+	 * @throws IOException if validation or fixture creation fails
+	 */
+	@Test
+	public void startsCheckedGit() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path earlier = Files.createDirectory(project.resolve("bin"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			RequestServer.Session session = session(root, project, policy);
+			List<String> started = new ArrayList<>();
+			Git git = capturingGit(project, started);
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed", Map.of("PATH", earlier + File.pathSeparator + bin)))
+			{
+				boundary.validate(new Command.Continue("campaign-1"));
+				Path created = Files.createFile(earlier.resolve("git"));
+				requireThat(created.toFile().setExecutable(true), "setExecutable").isTrue();
+
+				expectThrows(IOException.class, () -> git.status("version"));
+			}
+			expectThrows(IOException.class, () -> git.status("version"));
+
+			requireThat(started, "started").isEqualTo(List.of(bin.resolve("git").toString(), "git"));
+		}
+	}
+
+	/**
+	 * A session without a sandbox cannot be kept from changing any program, so the optimizer's Git commands keep
+	 * starting the {@code git} that the system finds on {@code PATH}.
+	 *
+	 * @throws IOException if validation or fixture creation fails
+	 */
+	@Test
+	public void keepsGitFromPathWithoutSandbox() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			RequestServer.Session session = session(root, project, ParentPolicy.UNSANDBOXED);
+			List<String> started = new ArrayList<>();
+			Git git = capturingGit(project, started);
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed", Map.of("PATH", bin.toString())))
+			{
+				boundary.validate(new Command.Continue("campaign-1"));
+
+				expectThrows(IOException.class, () -> git.status("version"));
+			}
+
+			requireThat(started, "started").isEqualTo(List.of("git"));
 		}
 	}
 
@@ -314,6 +395,22 @@ public final class CodexOptimizerBoundaryTest
 		for (String name : List.of("git", "codex"))
 			requireThat(Files.createFile(bin.resolve(name)).toFile().setExecutable(true), "setExecutable").isTrue();
 		return bin;
+	}
+
+	/**
+	 * Returns Git that records the program of each command and starts no process.
+	 *
+	 * @param project the repository directory
+	 * @param started receives the program of each command
+	 * @return Git whose commands each fail with {@code IOException}
+	 */
+	private static Git capturingGit(Path project, List<String> started)
+	{
+		return new Git(project, builder ->
+		{
+			started.add(builder.command().getFirst());
+			throw new IOException("captured");
+		});
 	}
 
 	/**

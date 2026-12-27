@@ -143,6 +143,18 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 		return Platform.current().homeDirectory(environment);
 	}
 
+	/**
+	 * Closes the scope, then has the closing thread start the Git that it started before this scope validated a command.
+	 */
+	@Override
+	public void close()
+	{
+		try (boundary)
+		{
+			super.close();
+		}
+	}
+
 	@Override
 	protected void validateLauncher(Command command) throws IOException
 	{

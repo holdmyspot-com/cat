@@ -1,5 +1,8 @@
 package com.holdmyspot.cat.codex.optimizer;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.cli.Command;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
@@ -20,7 +23,7 @@ import java.util.function.Supplier;
  * Checks the optimizer's sandbox exception before it trusts a session's environment or paths. The same session
  * finder and policy reader that protect the request server validate the thread, configuration and parent process.
  */
-public final class CodexOptimizerBoundary
+public final class CodexOptimizerBoundary implements AutoCloseable
 {
 	/**
 	 * The name of Codex's program, which the optimizer looks up on {@code PATH}.
@@ -37,6 +40,11 @@ public final class CodexOptimizerBoundary
 	 * validation checked one.
 	 */
 	private Path checkedCodex;
+	/**
+	 * The validating thread's choice of the {@code git} that the last validation checked for a sandboxed session, which
+	 * the optimizer's later Git commands start, or null when no validation checked one for such a session.
+	 */
+	private Git.ProgramChoice gitChoice;
 	private final Map<String, String> environment;
 
 	/**
@@ -119,6 +127,10 @@ public final class CodexOptimizerBoundary
 	/**
 	 * Checks all externally supplied paths and establishes the session before any unsandboxed campaign work.
 	 * Foreground commands inside the sandbox retain the host's enforcement.
+	 * <p>
+	 * When the session is sandboxed and the environment sets {@code PATH}, the {@link Git} commands of the calling
+	 * thread, and of the threads that it then creates, start the {@code git} that this validation checked, until the next
+	 * validation by this boundary or {@link #close()}.
 	 *
 	 * @param command the parsed command
 	 * @throws IOException if validation fails
@@ -132,7 +144,7 @@ public final class CodexOptimizerBoundary
 		{
 			RequestServer.Session owner = sessions.find();
 			ParentPolicy policy = owner.policy().read(owner.askingThread());
-			Path codex = validateEnvironment(environment, policy).orElse(null);
+			Optional<CheckedPrograms> programs = validateEnvironment(environment, policy);
 			Path project = validateOwner(owner, policy);
 			if (command instanceof Command.Background background)
 				command = background.command();
@@ -147,12 +159,24 @@ public final class CodexOptimizerBoundary
 			}
 			session = owner;
 			validatedPolicy = policy;
-			checkedCodex = codex;
+			checkedCodex = programs.map(CheckedPrograms::codex).orElse(null);
+			if (programs.isPresent() && policy.sandboxed())
+				gitChoice = Git.useProgram(programs.get().git());
 		}
 		catch (PolicyRefusal e)
 		{
 			throw new IOException(e.messageFor("Codex"), e);
 		}
+	}
+
+	/**
+	 * Drops what the last {@link #validate(Command)} established, including its choice of the {@code git} that the
+	 * calling thread starts. Call it on the thread that validated.
+	 */
+	@Override
+	public void close()
+	{
+		clearValidation();
 	}
 
 	/**
@@ -163,6 +187,11 @@ public final class CodexOptimizerBoundary
 		session = null;
 		validatedPolicy = null;
 		checkedCodex = null;
+		if (gitChoice != null)
+		{
+			gitChoice.close();
+			gitChoice = null;
+		}
 	}
 
 	/**
@@ -190,13 +219,13 @@ public final class CodexOptimizerBoundary
 	 *
 	 * @param environment the inherited environment
 	 * @param policy the host policy read from protected records
-	 * @return the real path of the {@code codex} on {@code PATH} that was checked, or empty when the environment sets
-	 *   no {@code PATH}
+	 * @return the {@code git} and {@code codex} on {@code PATH} that were checked, or empty when the environment sets no
+	 *   {@code PATH}
 	 * @throws IOException if an input is unsafe, or {@code codex} is npm's launcher and its native program is missing
 	 * @throws PolicyRefusal if the session's commands may write {@code git}, {@code codex} or the package that holds
 	 *                       the native program of npm's Codex
 	 */
-	public static Optional<Path> validateEnvironment(Map<String, String> environment, ParentPolicy policy)
+	public static Optional<CheckedPrograms> validateEnvironment(Map<String, String> environment, ParentPolicy policy)
 		throws IOException, PolicyRefusal
 	{
 		for (String name : environment.keySet())
@@ -225,8 +254,9 @@ public final class CodexOptimizerBoundary
 		if (!environment.containsKey("PATH"))
 			return Optional.empty();
 
-		requireTrustedOnPath("git", environment, policy);
-		return Optional.of(requireTrustedOnPath(CODEX, environment, policy).toRealPath());
+		Path git = requireTrustedOnPath("git", environment, policy);
+		Path codex = requireTrustedOnPath(CODEX, environment, policy).toRealPath();
+		return Optional.of(new CheckedPrograms(git, codex));
 	}
 
 	/**
@@ -297,6 +327,29 @@ public final class CodexOptimizerBoundary
 		validateEnvironment(environment, result);
 		validateOwner(owner, result);
 		return new HookOwner(result, owner.policy().sandboxSelection(owner.askingThread()), owner.harness());
+	}
+
+	/**
+	 * The programs that {@link CodexOptimizerBoundary#validateEnvironment(Map, ParentPolicy)} found on {@code PATH} and
+	 * checked.
+	 *
+	 * @param git   the absolute path by which {@code git} was found
+	 * @param codex the real path of {@code codex}
+	 */
+	public record CheckedPrograms(Path git, Path codex)
+	{
+		/**
+		 * Creates the checked programs.
+		 *
+		 * @param git   the absolute path by which {@code git} was found
+		 * @param codex the real path of {@code codex}
+		 * @throws NullPointerException if any argument is null
+		 */
+		public CheckedPrograms
+		{
+			requireThat(git, "git").isNotNull();
+			requireThat(codex, "codex").isNotNull();
+		}
 	}
 
 	/**

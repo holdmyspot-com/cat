@@ -13,13 +13,41 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
- * Runs Git commands for one repository.
+ * Runs Git commands for one repository. Each command starts the {@code git} that the system finds on {@code PATH}, or
+ * the program that {@link #useProgram(Path)} chose for the thread that runs the command.
  */
 public final class Git
 {
 	private static final int MAXIMUM_RETAINED_OUTPUT_BYTES = 64 * 1024 * 1024;
+	/**
+	 * The program that {@link #useProgram(Path)} chose for the current thread, which each {@code Git} object starts when
+	 * that thread runs a command, or null to start the {@code git} that the system finds on {@code PATH}. A new thread
+	 * holds the choice that its creating thread held when it created it.
+	 */
+	private static final InheritableThreadLocal<Path> PROGRAM = new InheritableThreadLocal<>();
+
+	/**
+	 * Chooses the program that {@code Git} objects start on the calling thread, until the returned choice is closed. The
+	 * choice also covers each thread that the calling thread, or a thread that inherited the choice from it, creates
+	 * while the choice is open, for that thread's whole life. Other threads, including those created before this call,
+	 * keep their own choice, or start the {@code git} that the system finds on {@code PATH} when they hold none.
+	 *
+	 * @param program the absolute path of the Git program to start
+	 * @return the choice, which the calling thread closes to go back to what it started before this call
+	 * @throws NullPointerException     if {@code program} is null
+	 * @throws IllegalArgumentException if {@code program} is not an absolute path
+	 */
+	public static ProgramChoice useProgram(Path program)
+	{
+		requireThat(program, "program").isAbsolute();
+		Path previous = PROGRAM.get();
+		PROGRAM.set(program);
+		return () -> PROGRAM.set(previous);
+	}
+
 	private final Path repository;
 	private final Map<String, String> environment;
 	/**
@@ -227,7 +255,7 @@ public final class Git
 	private Process start(Map<String, String> environment, String... arguments) throws IOException
 	{
 		List<String> command = new ArrayList<>(arguments.length + 1);
-		command.add("git");
+		command.add(Objects.toString(PROGRAM.get(), "git"));
 		command.addAll(List.of(arguments));
 		ProcessBuilder builder = new ProcessBuilder(command).directory(repository.toFile()).redirectErrorStream(true);
 		if (this.environment == null)
@@ -300,6 +328,20 @@ public final class Git
 			}
 			return new ProcessOutput(retained.toByteArray(), exceededLimit);
 		}
+	}
+
+	/**
+	 * A thread's open choice of the Git program that {@link Git#useProgram(Path)} made.
+	 */
+	@FunctionalInterface
+	public interface ProgramChoice extends AutoCloseable
+	{
+		/**
+		 * Restores the closing thread's choice to what it was before {@link Git#useProgram(Path)} opened this one. Close
+		 * choices on the thread that opened them, the last opened first. Threads that inherited this choice keep it.
+		 */
+		@Override
+		void close();
 	}
 
 	/**

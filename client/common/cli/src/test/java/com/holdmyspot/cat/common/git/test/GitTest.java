@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.git.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.CodeLoadingVariables;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import org.testng.annotations.Test;
 
@@ -134,6 +136,38 @@ public final class GitTest
 			git.run("init", "--quiet");
 
 			requireThat(observed.get(), "environment").isEqualTo(Map.of("GIT_CONFIG_NOSYSTEM", "1"));
+		}
+	}
+
+	/**
+	 * Verifies that Git starts the chosen program on the choosing thread and on a thread that it creates while the choice
+	 * is open, and the {@code git} on {@code PATH} once the choice is closed.
+	 *
+	 * @throws IOException          if the fixture cannot be created
+	 * @throws InterruptedException if the wait for the created thread is interrupted
+	 */
+	@Test
+	public void startsChosenProgram() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path chosen = directory.resolve("chosen-git");
+			List<String> started = new CopyOnWriteArrayList<>();
+			Git git = new Git(directory, builder ->
+			{
+				started.add(builder.command().getFirst());
+				throw new IOException("captured");
+			});
+
+			try (Git.ProgramChoice _ = Git.useProgram(chosen))
+			{
+				expectThrows(IOException.class, () -> git.status("version"));
+				Thread.ofVirtual().start(() -> expectThrows(IOException.class, () -> git.status("version"))).join();
+			}
+			expectThrows(IOException.class, () -> git.status("version"));
+
+			requireThat(started, "started").isEqualTo(List.of(chosen.toString(), chosen.toString(), "git"));
 		}
 	}
 
