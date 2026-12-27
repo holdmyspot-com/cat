@@ -6,6 +6,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.codex.installer.CodexIntegration;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.optimizer.CodexHookApprovals;
@@ -2743,8 +2744,8 @@ public final class CodexRunner
 			}
 		}
 		String version = codex.read(List.of("--version")).lines().findFirst().orElse("").strip();
-		if (version.startsWith("codex-cli "))
-			version = version.substring("codex-cli ".length());
+		if (version.startsWith(CodexReleaseFacts.VERSION_PREFIX))
+			version = version.substring(CodexReleaseFacts.VERSION_PREFIX.length());
 		throw new SessionRefusedException("Codex " + version + " no longer limits the session's network to " +
 			String.join(", ", new TreeSet<>(hosts)) + " (`features.network_proxy` is not available), so CAT does not " +
 			"start the trial.");

@@ -118,6 +118,32 @@ public interface ParentPolicySource
 	}
 
 	/**
+	 * Returns what CAT tells the user about the version of the harness that runs the parent session, such as that CAT
+	 * has not scanned that version. By default there is nothing to tell.
+	 *
+	 * @return the notice, or empty if there is nothing to tell
+	 * @throws IOException   if the session's sources cannot be read
+	 * @throws PolicyRefusal if the session cannot be identified
+	 */
+	default Optional<String> versionNotice() throws IOException, PolicyRefusal
+	{
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns what CAT has yet to tell the user about the differences that readings of the policy detected between the
+	 * session and the facts that CAT reads it by, such as a difference that a settings edit made after the session
+	 * started. Each difference is returned once, and a difference that {@link #versionNotice()} named is not returned.
+	 * By default there is none.
+	 *
+	 * @return one message for each such difference, in the order that the readings first detected them
+	 */
+	default List<String> laterVersionDifferences()
+	{
+		return List.of();
+	}
+
+	/**
 	 * Returns the harness's report that the session's sandbox failed to start, which leaves its commands without one,
 	 * as a message that quotes the report and says how to fix it.
 	 *

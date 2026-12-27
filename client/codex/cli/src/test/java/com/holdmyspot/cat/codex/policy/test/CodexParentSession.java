@@ -8,8 +8,12 @@ import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSession;
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
 import com.holdmyspot.cat.common.SandboxWrites;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
 import com.holdmyspot.cat.common.WindowsCommandLine;
 import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
+import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.MissingPermissionsException;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -20,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The files and processes of a Codex session whose hook asks {@link CodexPolicyReader} for the session's policy.
@@ -52,6 +57,10 @@ public final class CodexParentSession
 	 */
 	private Platform platform = Platform.LINUX_X64;
 	private Optional<Path> transcript = Optional.empty();
+	/**
+	 * Answers {@code --version} of the session's Codex program.
+	 */
+	private HarnessVersion.Launcher codex = codexReporting("0.160.0");
 
 	/**
 	 * Creates the session's folders.
@@ -71,6 +80,39 @@ public final class CodexParentSession
 		Files.createDirectories(root.resolve("tmp"));
 		Files.createDirectories(root.resolve("other"));
 		this.slashTmp = Files.createDirectories(root.resolve("slash-tmp"));
+	}
+
+	/**
+	 * Returns a stand-in for {@code codex --version}, which answers as Codex 0.180.0 and 0.161.0 print it:
+	 * {@code codex-cli} and the release number on the first line.
+	 *
+	 * @param version the release number that the stand-in reports
+	 * @return the stand-in
+	 */
+	public static HarnessVersion.Launcher codexReporting(String version)
+	{
+		return _ -> new HarnessVersion.Output("codex-cli " + version + "\n", "");
+	}
+
+	/**
+	 * Indicates whether a child that needs to write a folder gets a policy from a parent's policy.
+	 *
+	 * @param parent the parent's policy
+	 * @param folder the folder that the child needs to write
+	 * @return {@code false} if the parent's policy does not let a child write {@code folder}
+	 * @throws IOException if the child's folders cannot be resolved
+	 */
+	public boolean childMayWrite(ParentPolicy parent, Path folder) throws IOException
+	{
+		try
+		{
+			ChildPolicy.intersect(parent, new ChildNeeds(folder("child"), List.of(folder), List.of(), Set.of()));
+			return true;
+		}
+		catch (MissingPermissionsException _)
+		{
+			return false;
+		}
 	}
 
 	/**
@@ -175,6 +217,28 @@ public final class CodexParentSession
 	public void transcript(Path file)
 	{
 		this.transcript = Optional.of(file);
+	}
+
+	/**
+	 * Replaces what answers {@code --version} of the session's Codex program.
+	 *
+	 * @param launcher the replacement
+	 */
+	public void runs(HarnessVersion.Launcher launcher)
+	{
+		this.codex = launcher;
+	}
+
+	/**
+	 * Returns what CAT tells the user about the version of the Codex that runs the session.
+	 *
+	 * @param arguments the arguments of the Codex process after its executable
+	 * @return the notice, or an empty string if there is nothing to tell
+	 * @throws IOException if Codex's home cannot be resolved
+	 */
+	public String versionNotice(String... arguments) throws IOException
+	{
+		return reader().versionNotice(session(arguments), Optional.empty()).orElse("");
 	}
 
 	/**
@@ -397,7 +461,7 @@ public final class CodexParentSession
 	 * @param arguments the arguments of the Codex process after its executable
 	 * @return the session
 	 */
-	private CodexSession session(String... arguments)
+	public CodexSession session(String... arguments)
 	{
 		List<ProcessDescription> ancestors = List.of(
 			new ProcessDescription(101, Optional.empty(), Optional.of("/bin/sh"),
@@ -435,10 +499,11 @@ public final class CodexParentSession
 	/**
 	 * Returns the reader of the session's policy, which reads the machine-wide files of this session's machine.
 	 *
-	 * @return the reader
+	 * @return a new reader
 	 */
-	private CodexPolicyReader reader()
+	public CodexPolicyReader reader()
 	{
-		return new CodexPolicyReader(new CodexSystemFiles(systemFolder, List.of(root.resolve("managed.plist")), slashTmp));
+		return new CodexPolicyReader(new CodexSystemFiles(systemFolder, List.of(root.resolve("managed.plist")), slashTmp),
+			codex);
 	}
 }

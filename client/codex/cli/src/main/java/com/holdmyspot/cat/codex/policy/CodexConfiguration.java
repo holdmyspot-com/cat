@@ -3,14 +3,20 @@ package com.holdmyspot.cat.codex.policy;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.codex.installer.CodexProjectTrust;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts.ConfigurationLayout;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts.ConfigurationScope;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
+import com.holdmyspot.cat.common.facts.VersionDifferences;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
@@ -23,12 +29,13 @@ import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.toml.TomlMapper;
 
 /**
- * The configuration layers of a Codex 0.160.0 session, merged the way Codex merges them.
+ * The configuration layers of a Codex session, merged the way Codex merges them.
  * <p>
- * From lowest to highest: the machine's {@code config.toml}, the user's {@code config.toml}, the profile file that
- * {@code -p} selects, the {@code .codex/config.toml} files of trusted project folders from the project root down to
- * the working directory, the {@code -c} overrides, and the machine's {@code managed_config.toml}. Tables merge key by
- * key; other values replace those of lower layers.
+ * The layers are the machine's configuration file, the user's configuration file, the profile file that {@code -p}
+ * selects, the configuration files of trusted project folders from the project root down to the working directory,
+ * the {@code -c} overrides, and the machine's managed configuration file. The facts of the session's release give the
+ * names of the files and which layer overrides which. Tables merge key by key; other values replace those of lower
+ * layers.
  *
  * @param layers        the layers that exist, the lowest first
  * @param merged        the merged values
@@ -96,14 +103,19 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	 * @param codexHome   Codex's home
 	 * @param cwd         the session's working directory
 	 * @param launch      the session's command line
+	 * @param differences the facts to read the session by, which collects the differences from them: a profile name
+	 *                    that names no file of its own, whose file is read, and an override that is not
+	 *                    {@code key=value}, which is left out
 	 * @return the configuration
 	 * @throws IOException   if a file cannot be read
-	 * @throws PolicyRefusal if a file cannot be parsed, an override is malformed, or the requirements constrain the
-	 *                       sandbox in a way that the reader does not interpret
+	 * @throws PolicyRefusal if a file cannot be parsed or the requirements constrain the sandbox in a way that the
+	 *                       reader does not interpret; or, where the release is scanned or unknown, the profile's name
+	 *                       or an override is malformed
 	 */
-	public static CodexConfiguration load(CodexSystemFiles systemFiles, Path codexHome, Path cwd, CodexLaunch launch)
-		throws IOException, PolicyRefusal
+	public static CodexConfiguration load(CodexSystemFiles systemFiles, Path codexHome, Path cwd, CodexLaunch launch,
+		VersionDifferences differences) throws IOException, PolicyRefusal
 	{
+		ConfigurationLayout layout = CodexReleaseFacts.layout(differences.selection());
 		List<Path> sources = new ArrayList<>();
 		CodexSystemFolder system = systemFiles.system();
 		Optional<String> unsure = system.fallbackCause();
@@ -127,46 +139,64 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 		if (requirementValues.isPresent())
 			requireUninterpretedRequirements(requirements, requirementValues.get());
 
-		List<Layer> lower = new ArrayList<>();
-		addFileLayer(system.config(), system.folder(), lower, sources);
+		Map<ConfigurationScope, List<Layer>> scopes = new EnumMap<>(ConfigurationScope.class);
+		for (ConfigurationScope scope : ConfigurationScope.values())
+			scopes.put(scope, new ArrayList<>());
+		addFileLayer(system.config(), system.folder(), scopes.get(ConfigurationScope.SYSTEM), sources);
 		if (!launch.ignoreUserConfig())
-			addFileLayer(codexHome.resolve("config.toml"), codexHome, lower, sources);
+		{
+			addFileLayer(codexHome.resolve(layout.userConfiguration()), codexHome, scopes.get(ConfigurationScope.USER),
+				sources);
+		}
 		if (launch.profile().isPresent())
 		{
 			String profile = launch.profile().get();
 			if (!PROFILE_NAME.matcher(profile).matches())
 			{
-				throw new PolicyRefusal("Codex runs with the profile \"" + profile + "\", whose file CAT cannot " +
+				differences.refuseOrNote("Codex runs with the profile \"" + profile + "\", whose file CAT cannot " +
 					"find", "Name a profile of letters, digits, \"_\" and \"-\", then start a new Codex session");
 			}
-			addFileLayer(codexHome.resolve(profile + ".config.toml"), codexHome, lower, sources);
+			addFileLayer(codexHome.resolve(profile + layout.profileSuffix()), codexHome,
+				scopes.get(ConfigurationScope.PROFILE), sources);
 		}
-		Layer flags = new Layer(overrideLayer(launch.overrides(), cwd), true, Optional.empty());
-		List<Layer> upper = new ArrayList<>();
-		upper.add(flags);
+		Layer flags = new Layer(overrideLayer(launch.overrides(), cwd, differences), true, Optional.empty());
+		scopes.get(ConfigurationScope.COMMAND_LINE).add(flags);
 		Optional<Path> managed = system.managedConfig();
 		if (managed.isPresent())
-			addFileLayer(managed.get(), system.folder(), upper, sources);
+			addFileLayer(managed.get(), system.folder(), scopes.get(ConfigurationScope.MANAGED), sources);
 
-		List<Layer> withoutProjects = new ArrayList<>(lower);
-		withoutProjects.addAll(upper);
-		ObjectNode beforeProjects = merge(withoutProjects);
+		// No project layer is loaded yet: the other layers decide which project folders are trusted
+		ObjectNode beforeProjects = merge(inOrder(layout, scopes));
 		CodexProjectTrust trust = CodexProjectTrust.of(beforeProjects, cwd);
-		List<Layer> layers = new ArrayList<>(lower);
 		for (Path folder : trust.projectFolders())
 		{
-			Path dotCodex = folder.resolve(".codex");
-			if (!Files.isDirectory(dotCodex) || sameFile(dotCodex, codexHome) || !trust.trusts(folder))
+			Path file = folder.resolve(layout.projectConfiguration());
+			Path base = file.getParent();
+			if (!Files.isDirectory(base) || sameFile(base, codexHome) || !trust.trusts(folder))
 				continue;
-			Path file = dotCodex.resolve("config.toml");
 			Optional<ObjectNode> values = readFile(file, sources);
 			if (values.isEmpty())
 				continue;
-			resolveRelativePaths(values.get(), dotCodex);
-			layers.add(new Layer(values.get(), false, Optional.of(file)));
+			resolveRelativePaths(values.get(), base);
+			scopes.get(ConfigurationScope.PROJECT).add(new Layer(values.get(), false, Optional.of(file)));
 		}
-		layers.addAll(upper);
+		List<Layer> layers = inOrder(layout, scopes);
 		return new CodexConfiguration(layers, merge(layers), trust.decides(cwd), sources);
+	}
+
+	/**
+	 * Returns the layers in the order in which Codex applies them.
+	 *
+	 * @param layout which scope of the configuration overrides which
+	 * @param scopes the layers of each scope
+	 * @return the layers, the lowest first
+	 */
+	private static List<Layer> inOrder(ConfigurationLayout layout, Map<ConfigurationScope, List<Layer>> scopes)
+	{
+		List<Layer> layers = new ArrayList<>();
+		for (ConfigurationScope scope : layout.scopesLowestFirst())
+			layers.addAll(scopes.get(scope));
+		return layers;
 	}
 
 	/**
@@ -244,12 +274,14 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	/**
 	 * Builds the layer of the {@code -c} overrides.
 	 *
-	 * @param overrides the overrides, in {@code key=value} form
-	 * @param cwd       the folder that relative paths are relative to
+	 * @param overrides   the overrides, in {@code key=value} form
+	 * @param cwd         the folder that relative paths are relative to
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the layer's values
-	 * @throws PolicyRefusal if an override has no {@code =} or no key
+	 * @throws PolicyRefusal if an override has no {@code =} or no key, where the release is scanned or unknown
 	 */
-	private static ObjectNode overrideLayer(List<String> overrides, Path cwd) throws PolicyRefusal
+	private static ObjectNode overrideLayer(List<String> overrides, Path cwd, VersionDifferences differences)
+		throws PolicyRefusal
 	{
 		ObjectNode root = JsonNodeFactory.instance.objectNode();
 		for (String override : overrides)
@@ -262,9 +294,11 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 				key = override.substring(0, equals).strip();
 			if (key.isEmpty())
 			{
-				throw new PolicyRefusal("Codex runs with the override \"-c " + override + "\", which is not " +
+				differences.refuseOrNote("Codex runs with the override \"-c " + override + "\", which is not " +
 					"key=value", "Start Codex without that override, then start a new Codex session");
+				continue;
 			}
+
 			if (key.equals("use_legacy_landlock"))
 				key = "features.use_legacy_landlock";
 			applyOverride(root, key, overrideValue(override.substring(equals + 1).strip()));

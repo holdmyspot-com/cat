@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
@@ -357,6 +358,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			if (option.equals(AuthenticationOptions.HOME_OPTION))
 			{
 				// AuthenticationOptions.parse reads it
+				index += 2;
+				continue;
+			}
+			if (option.equals(CheckedProgramFile.OPTION))
+			{
+				// CheckedProgramFile.read reads it
 				index += 2;
 				continue;
 			}

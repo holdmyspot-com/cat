@@ -13,7 +13,9 @@ import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.test.NpmInstalls;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -95,27 +97,7 @@ public final class CodexOptimizerBoundaryTest
 			Path outside = Files.writeString(root.resolve("outside.md"), "other project");
 			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
 				HostAccess.NONE, false, List.of());
-			RequestServer.Session session = new RequestServer.Session(new ParentPolicySource()
-			{
-				@Override
-				public String harnessName()
-				{
-					return "Codex";
-				}
-
-				@Override
-				public String permissionEntries(List<Path> writes, Set<String> hosts)
-				{
-					return "fixture permissions";
-				}
-
-				@Override
-				public ParentPolicy read(Optional<String> askingThread)
-				{
-					return policy;
-				}
-			}, project.resolve("rollout.jsonl"), project, Optional.empty(), new ProcessIdentity(42, "fixture"),
-				root.resolve("codex-home"));
+			RequestServer.Session session = session(root, project, policy);
 			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
 				() -> "sandboxed");
 			requireThat(boundary.backgroundRefusal(), "outsidesandbox").isEmpty();
@@ -133,6 +115,113 @@ public final class CodexOptimizerBoundaryTest
 			expectThrows(IOException.class, boundary::session);
 		}
 	}
+
+	/**
+	 * A session whose sandbox may let its commands write more than CAT read may change the plugin, so the
+	 * unsandboxed launcher refuses it, although no write root that CAT read holds the plugin.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesUnreadWritesOnPluginFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("optimizer-boundary")).toRealPath();
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path target = Files.writeString(project.resolve("prompt.md"), "prompt");
+			RequestServer.Session session = session(root, project, mayWriteMore(project, List.of()));
+			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed");
+
+			IOException refused = expectThrows(IOException.class,
+				() -> boundary.validate(new Command.Start(target, 1, null, null)));
+
+			requireThat(refused.getMessage(), "refusal").contains(plugin.toString());
+		}
+	}
+
+	/**
+	 * A session whose sandbox may let its commands write more than CAT read may change {@code git}, so the
+	 * optimizer refuses it, although no write root that CAT read holds the program.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesUnreadWritesOnGit() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			ParentPolicy policy = mayWriteMore(root.resolve("project"), List.of());
+
+			PolicyRefusal refused = expectThrows(PolicyRefusal.class, () ->
+				CodexOptimizerBoundary.validateEnvironment(Map.of("PATH", bin.toString()), policy));
+
+			requireThat(refused.getMessage(), "message").contains(bin.resolve("git").toString());
+		}
+	}
+
+	/**
+	 * A session whose sandbox may let its commands write more than CAT read may change {@code codex}, so the
+	 * optimizer refuses it even when {@code git} is a protected source.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesUnreadWritesOnCodex() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			ParentPolicy policy = mayWriteMore(root.resolve("project"), List.of(bin.resolve("git")));
+
+			PolicyRefusal refused = expectThrows(PolicyRefusal.class, () ->
+				CodexOptimizerBoundary.validateEnvironment(Map.of("PATH", bin.toString()), policy));
+
+			requireThat(refused.getMessage(), "message").contains(bin.resolve("codex").toString());
+		}
+	}
+
+	/**
+	 * The optimizer starts the {@code codex} that it checked, by that file's path, so a {@code codex} that appears
+	 * after the check in an earlier folder of {@code PATH}, which the session may write, is not run.
+	 *
+	 * @throws IOException if validation or fixture creation fails
+	 */
+	@Test
+	public void startsCheckedCodex() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path earlier = Files.createDirectory(project.resolve("bin"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			RequestServer.Session session = session(root, project, policy);
+			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed", Map.of("PATH", earlier + File.pathSeparator + bin));
+
+			boundary.validate(new Command.Continue("campaign-1"));
+			Path created = Files.createFile(earlier.resolve("codex"));
+			requireThat(created.toFile().setExecutable(true), "setExecutable").isTrue();
+
+			requireThat(boundary.codexProgram(), "program").isEqualTo(bin.resolve("codex").toString());
+		}
+	}
+
 	/**
 	 * Accepts the no-pagination setting that Codex gives its tool shells.
 	 *
@@ -210,5 +299,67 @@ public final class CodexOptimizerBoundaryTest
 
 			requireThat(refused.getMessage(), "message").contains(codex.platform().toString());
 		}
+	}
+
+	/**
+	 * Creates a folder that holds executable files named {@code git} and {@code codex}.
+	 *
+	 * @param root the folder to create it in
+	 * @return the folder of the programs
+	 * @throws IOException if a file cannot be created
+	 */
+	private static Path programs(Path root) throws IOException
+	{
+		Path bin = Files.createDirectory(root.resolve("bin"));
+		for (String name : List.of("git", "codex"))
+			requireThat(Files.createFile(bin.resolve(name)).toFile().setExecutable(true), "setExecutable").isTrue();
+		return bin;
+	}
+
+	/**
+	 * Returns the policy of a session that may write its project, and whose sandbox may let its commands write more
+	 * than CAT read.
+	 *
+	 * @param project          the folder that the session may write
+	 * @param protectedSources the paths that the session's commands cannot change
+	 * @return the policy
+	 */
+	private static ParentPolicy mayWriteMore(Path project, List<Path> protectedSources)
+	{
+		return new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(), HostAccess.NONE, false,
+			protectedSources).withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+	}
+
+	/**
+	 * Returns a session whose records state one policy.
+	 *
+	 * @param root    the folder that holds the session's Codex home
+	 * @param project the session's project
+	 * @param policy  the policy of the session's commands
+	 * @return the session
+	 */
+	private static RequestServer.Session session(Path root, Path project, ParentPolicy policy)
+	{
+		return new RequestServer.Session(new ParentPolicySource()
+		{
+			@Override
+			public String harnessName()
+			{
+				return "Codex";
+			}
+
+			@Override
+			public String permissionEntries(List<Path> writes, Set<String> hosts)
+			{
+				return "fixture permissions";
+			}
+
+			@Override
+			public ParentPolicy read(Optional<String> askingThread)
+			{
+				return policy;
+			}
+		}, project.resolve("rollout.jsonl"), project, Optional.empty(), new ProcessIdentity(42, "fixture"),
+			root.resolve("codex-home"));
 	}
 }

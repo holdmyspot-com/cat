@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.optimizer;
 
 import com.holdmyspot.cat.common.optimizer.cli.Command;
 import com.holdmyspot.cat.common.runner.RequestServer;
+import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -12,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import java.util.function.Supplier;
 
@@ -22,12 +22,21 @@ import java.util.function.Supplier;
  */
 public final class CodexOptimizerBoundary
 {
+	/**
+	 * The name of Codex's program, which the optimizer looks up on {@code PATH}.
+	 */
+	private static final String CODEX = "codex";
 	private final Path plugin;
 	private final Path directory;
 	private final RequestServer.SessionFinder sessions;
 	private final Supplier<String> sandboxReason;
 	private RequestServer.Session session;
 	private ParentPolicy validatedPolicy;
+	/**
+	 * The real path of the {@code codex} that the last validation found on {@code PATH} and checked, or null when no
+	 * validation checked one.
+	 */
+	private Path checkedCodex;
 	private final Map<String, String> environment;
 
 	/**
@@ -96,6 +105,18 @@ public final class CodexOptimizerBoundary
 	}
 
 	/**
+	 * Returns the program by which the optimizer starts {@code codex}.
+	 *
+	 * @return the real path of the {@code codex} that the last {@link #validate(Command)} found on {@code PATH} and
+	 *   checked, or the name {@code codex}, which the system looks up on {@code PATH}, when it checked none, as inside
+	 *   the sandbox
+	 */
+	public String codexProgram()
+	{
+		return Objects.toString(checkedCodex, CODEX);
+	}
+
+	/**
 	 * Checks all externally supplied paths and establishes the session before any unsandboxed campaign work.
 	 * Foreground commands inside the sandbox retain the host's enforcement.
 	 *
@@ -111,6 +132,7 @@ public final class CodexOptimizerBoundary
 		{
 			RequestServer.Session owner = sessions.find();
 			ParentPolicy policy = owner.policy().read(owner.askingThread());
+			Path codex = validateEnvironment(environment, policy).orElse(null);
 			Path project = validateOwner(owner, policy);
 			if (command instanceof Command.Background background)
 				command = background.command();
@@ -125,6 +147,7 @@ public final class CodexOptimizerBoundary
 			}
 			session = owner;
 			validatedPolicy = policy;
+			checkedCodex = codex;
 		}
 		catch (PolicyRefusal e)
 		{
@@ -139,21 +162,21 @@ public final class CodexOptimizerBoundary
 	{
 		session = null;
 		validatedPolicy = null;
+		checkedCodex = null;
 	}
 
 	/**
-	 * Verifies the policy inputs and the optimizer's working directory against the authenticated owner.
+	 * Verifies the plugin's trust and the optimizer's working directory against the authenticated owner.
 	 *
 	 * @param owner the authenticated native session
 	 * @param policy the owner's command policy
 	 * @return the real project directory
-	 * @throws IOException if the environment or working directory cannot be validated
-	 * @throws PolicyRefusal if a policy input could be changed by the session
+	 * @throws IOException if the working directory cannot be validated
+	 * @throws PolicyRefusal if the plugin could be changed by the session
 	 */
 	private Path validateOwner(RequestServer.Session owner, ParentPolicy policy) throws IOException, PolicyRefusal
 	{
-		validateEnvironment(environment, policy);
-		policy.requireTrusted(plugin);
+		policy.requireTrustedDespiteUnreadWrites(plugin);
 		Path project = owner.project().toRealPath();
 		if (!directory.toRealPath().startsWith(project))
 			throw new IOException("The optimizer's working directory is outside its host session's project.");
@@ -167,11 +190,13 @@ public final class CodexOptimizerBoundary
 	 *
 	 * @param environment the inherited environment
 	 * @param policy the host policy read from protected records
+	 * @return the real path of the {@code codex} on {@code PATH} that was checked, or empty when the environment sets
+	 *   no {@code PATH}
 	 * @throws IOException if an input is unsafe, or {@code codex} is npm's launcher and its native program is missing
-	 * @throws PolicyRefusal if a program, or the package that holds the native program of npm's Codex, is writable by
-	 *                       the session
+	 * @throws PolicyRefusal if the session's commands may write {@code git}, {@code codex} or the package that holds
+	 *                       the native program of npm's Codex
 	 */
-	public static void validateEnvironment(Map<String, String> environment, ParentPolicy policy)
+	public static Optional<Path> validateEnvironment(Map<String, String> environment, ParentPolicy policy)
 		throws IOException, PolicyRefusal
 	{
 		for (String name : environment.keySet())
@@ -197,22 +222,34 @@ public final class CodexOptimizerBoundary
 				throw new IOException("The optimizer received an invalid directory in " + name + ".", e);
 			}
 		}
-		if (environment.containsKey("PATH"))
-		{
-			for (String program : List.of("git", "codex"))
-			{
-				Path executable = Path.of(Platform.current().findProgram(program, environment));
-				if (!executable.isAbsolute())
-					throw new IOException("The optimizer requires an absolute " + program + " executable from PATH.");
-				policy.requireTrusted(executable);
-				// A Codex that npm installed starts as the native program of its package, which must be trusted too
-				if (program.equals("codex"))
-				{
-					policy.requireTrustedProgram(HarnessExecutable.resolve(executable, Platform.current(),
-						environment));
-				}
-			}
-		}
+		if (!environment.containsKey("PATH"))
+			return Optional.empty();
+
+		requireTrustedOnPath("git", environment, policy);
+		return Optional.of(requireTrustedOnPath(CODEX, environment, policy).toRealPath());
+	}
+
+	/**
+	 * Finds a program on {@code PATH} and checks that the session's commands cannot change it.
+	 *
+	 * @param program     the program's name
+	 * @param environment the environment that holds {@code PATH}
+	 * @param policy      the host policy read from protected records
+	 * @return the absolute path of the file that was found
+	 * @throws IOException   if no folder that {@code PATH} names by an absolute path holds the program, or it is npm's
+	 *                       launcher and its native program is missing
+	 * @throws PolicyRefusal if the session's commands may write the program or the package that holds the native
+	 *                       program of npm's Codex
+	 */
+	private static Path requireTrustedOnPath(String program, Map<String, String> environment, ParentPolicy policy)
+		throws IOException, PolicyRefusal
+	{
+		Path executable = Path.of(Platform.current().findProgram(program, environment));
+		if (!executable.isAbsolute())
+			throw new IOException("The optimizer requires an absolute " + program + " executable from PATH.");
+		// A Codex that npm installed starts as the native program of its package, which is checked too
+		RequestedRunner.requireTrustedProgram(executable, environment, List.of(policy));
+		return executable;
 	}
 
 	/**
@@ -257,6 +294,7 @@ public final class CodexOptimizerBoundary
 		ParentPolicy result = owner.policy().read(owner.askingThread());
 		if (validatedPolicy != null)
 			result = validatedPolicy.intersect(result);
+		validateEnvironment(environment, result);
 		validateOwner(owner, result);
 		return new HookOwner(result, owner.policy().sandboxSelection(owner.askingThread()), owner.harness());
 	}

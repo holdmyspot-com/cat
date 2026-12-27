@@ -415,17 +415,19 @@ public final class CodexIntegration implements HarnessIntegration
 	 * Reads where Codex's sandbox may let commands write, with an overestimating reading of the machine-wide, user and
 	 * profile configuration, the working directory's project configuration, and the sandbox's implicit grants. The
 	 * installer cannot tell which session a grant will apply to, so it reads every grant as possible, and lists in the
-	 * problems each file that it cannot read.
+	 * problems each file that it cannot read. Every release of Codex is read the same way, so the reading does not run
+	 * the installed program.
 	 *
 	 * @param home             the absolute Codex home
 	 * @param userHome         the user's absolute home directory
 	 * @param workingDirectory the absolute folder that the project configuration is read from
+	 * @param program          runs the installed Codex program, or empty if the installer knows none
 	 * @return the grants, the denials that CAT is sure of, and the problems
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if any argument is relative
 	 */
 	@Override
-	public SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory)
+	public SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory, Optional<HarnessCli> program)
 	{
 		requireThat(home, "home").isAbsolute();
 		requireThat(userHome, "userHome").isAbsolute();
@@ -436,7 +438,7 @@ public final class CodexIntegration implements HarnessIntegration
 			slashTmp = Optional.of(folder);
 		List<Path> preferences = CodexWriteGrants.managedPreferences(System.getProperty("user.name", ""), userHome);
 		return CodexWriteGrants.read(new CodexWriteGrants.Session(systemFolder, preferences, home, userHome,
-			workingDirectory, System.getenv(), slashTmp, Optional.empty(), List.of()));
+			workingDirectory, System.getenv(), slashTmp, Optional.empty(), List.of(), CodexReleaseFacts.select(null)));
 	}
 
 	/**

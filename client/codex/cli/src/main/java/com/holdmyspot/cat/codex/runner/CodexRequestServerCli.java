@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WriteProbeCommand;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.ProcessTreeStop;
@@ -111,7 +112,7 @@ public final class CodexRequestServerCli
 			Optional.empty(), plugin,
 			CodexRunnerCli.installedCopies(environment),
 			() -> CodexServedSession.sandboxed(RequestServer.program(plugin, platform), environment),
-			CodexServedSession.sessions(environment, plugin),
+			CodexServedSession.sessions(environment, plugin, HarnessVersion.process(scope.executableFiles())),
 			() -> CodexRunnerCli.toolScope(environment, scope.waiting()),
 			RequestServer.LoginServices.system(environment),
 			variables -> starter(scope, plugin, environment, variables),
@@ -159,7 +160,8 @@ public final class CodexRequestServerCli
 				return WritablePathEntries.report(HARNESS_NAME, List.of(),
 					List.of("CAT could not find this session: " + e.messageFor(HARNESS_NAME)));
 			}
-			CodexPolicyReader reader = new CodexPolicyReader(CodexSystemFiles.ofThisMachine(userName, environment));
+			CodexPolicyReader reader = new CodexPolicyReader(CodexSystemFiles.ofThisMachine(userName, environment),
+				HarnessVersion.process(scope.executableFiles()));
 			return CodexPathCheck.report(found.session(), reader, found.askingThread(), platform, probe,
 				(codex, session) -> new CodexWriteTest(scope, codex, writeProbe, session, testEnvironment,
 					WRITE_TEST_TIMEOUT));
@@ -201,7 +203,13 @@ public final class CodexRequestServerCli
 		Map<String, String> runner = new HashMap<>(CodexRunnerCli.MARKERS.without(environment));
 		runner.putAll(loginVariables);
 		Map<String, String> copy = Map.copyOf(runner);
-		return harness -> CodexRunnerCli.requestedRunner(scope, artifact, harness, copy).select(copy);
+		return harness ->
+		{
+			RequestedRunner.ProgramCheck check = RequestedRunner.ProgramCheck.UNCHECKED;
+			if (harness.equals(HARNESS_ID))
+				check = RequestedRunner.ProgramCheck.onSearchPath("codex", copy);
+			return CodexRunnerCli.requestedRunner(scope, artifact, harness, copy).select(copy, check);
+		};
 	}
 
 	/**

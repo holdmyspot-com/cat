@@ -671,7 +671,18 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	 */
 	final String harnessVersion()
 	{
-		return HarnessVersion.read(harness().commandName(), harnessVersionLauncher());
+		return HarnessVersion.read(harnessProgram(), harnessVersionLauncher());
+	}
+
+	/**
+	 * Returns the program by which this scope starts its harness.
+	 *
+	 * @return the harness's command name, which the system looks up on {@code PATH}; a subclass returns the absolute
+	 *   path of the program that it checked instead
+	 */
+	protected String harnessProgram()
+	{
+		return harness().commandName();
 	}
 
 	/**

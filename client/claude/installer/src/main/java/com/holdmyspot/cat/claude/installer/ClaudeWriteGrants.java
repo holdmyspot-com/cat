@@ -2,10 +2,14 @@ package com.holdmyspot.cat.claude.installer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts.SandboxBehavior;
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts.SettingsLayout;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PropertyList;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WriteGrant;
+import com.holdmyspot.cat.common.facts.FactSelection;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
@@ -16,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -24,6 +29,7 @@ import java.util.regex.Pattern;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Reads where Claude Code's sandbox lets commands write, or may let them write, from the settings that apply to a
@@ -37,8 +43,9 @@ import tools.jackson.databind.json.JsonMapper;
  * missing sandbox already lets commands write anywhere. Settings that disagree on whether the sandbox is enabled leave
  * it possibly on, so their grants are possible.
  * <p>
- * The reading follows Claude Code 2.1.337. The settings of the highest scope that sets a value decide it, in the order
- * managed, command line, local, project, user. A path that starts with {@code //} is the absolute path after the first
+ * The reading follows what {@link ClaudeReleaseFacts} records for the release of the Claude Code that runs the
+ * session. The settings of the highest scope that sets a value decide it, in the order managed, command line, local,
+ * project, user. A path that starts with {@code //} is the absolute path after the first
  * slash, and a path that starts with {@code ~/} is below the user's home folder. Any other path, including one that
  * starts with {@code ~user} or holds {@code $VAR}, is literal text: a relative path. A relative path of the sandbox's
  * file settings is relative to the user's configuration folder for the user's settings, to the file's folder for a
@@ -55,84 +62,18 @@ import tools.jackson.databind.json.JsonMapper;
  * rank. Unless the highest of them sets {@code managedSourcesBehavior} to {@code merge}, it alone supplies the managed
  * settings, apart from the {@code allowManaged...Only} restrictions, which bind whichever source sets them. Claude
  * Code reads the property list of the user before the one of the device and stops at the first one that it can
- * read, so a list that it can read decides even when it holds no settings. A source whose settings are only the
- * restrictive values that Claude Code puts in place of values that it cannot read binds beside the next source
- * instead of in its place.
+ * read, so a list that it can read decides even when it holds no settings. A release may have a property list whose
+ * settings are only the restrictive values that Claude Code puts in place of values that it cannot read bind beside
+ * the next source instead of in its place
+ * ({@link ClaudeReleaseFacts.SandboxBehavior#SUBSTITUTED_SOURCE_RANKS_BESIDE}).
  * <p>
  * A setting of the wrong type is read as Claude Code reads it, which {@link ClaudeSettingsDocument} describes. Claude
  * Code takes such a settings file out of effect, apart from a managed one, so that no layer holds its settings, and
- * the reading has no value of the wrong type to guess at.
+ * the reading has no value of the wrong type to guess at. A release that CAT has not scanned may read such a file,
+ * so for it the reading also lists the file as a problem, which says that the folders may be incomplete.
  */
 public final class ClaudeWriteGrants
 {
-	/**
-	 * The folder of the managed settings on Linux.
-	 */
-	public static final Path LINUX_MANAGED_DIRECTORY = Path.of("/etc/claude-code");
-	/**
-	 * The folder of the managed settings on macOS.
-	 */
-	public static final Path MACOS_MANAGED_DIRECTORY = Path.of("/Library/Application Support/ClaudeCode");
-	/**
-	 * The folder of the managed settings on native Windows.
-	 */
-	public static final Path WINDOWS_MANAGED_DIRECTORY = Path.of("C:\\Program Files\\ClaudeCode");
-	/**
-	 * The folder of the Windows managed settings, which Claude Code also reads on WSL.
-	 */
-	public static final Path WSL_WINDOWS_MANAGED_DIRECTORY = Path.of("/mnt/c/Program Files/ClaudeCode");
-	/**
-	 * The managed settings file, inside a managed settings folder.
-	 */
-	public static final String MANAGED_FILE = "managed-settings.json";
-	/**
-	 * The folder of managed settings drop-in files, inside a managed settings folder.
-	 */
-	public static final String MANAGED_DROP_INS = "managed-settings.d";
-	/**
-	 * The macOS managed preferences that may hold managed settings, as {@code %s} for the user's name, in the order
-	 * that Claude Code reads them.
-	 */
-	public static final List<String> MACOS_MANAGED_PREFERENCES = List.of(
-		"/Library/Managed Preferences/%s/com.anthropic.claudecode.plist",
-		"/Library/Managed Preferences/com.anthropic.claudecode.plist");
-	/**
-	 * The copy of the settings that the user's organization manages from its server, inside Claude Code's
-	 * configuration folder.
-	 */
-	public static final String REMOTE_SETTINGS = "remote-settings.json";
-	/**
-	 * The folders that the sandbox lets commands write without any setting, other than the working directories.
-	 */
-	public static final List<Path> BUILT_IN_WRITES = List.of(Path.of("/tmp/claude").toAbsolutePath(),
-		Path.of("/private/tmp/claude").toAbsolutePath());
-	/**
-	 * The folders inside the user's home folder that the sandbox lets commands write without any setting, unless a
-	 * setting keeps commands from reading them and no setting lets them read them again.
-	 */
-	public static final List<String> BUILT_IN_HOME_WRITES = List.of(".npm/_logs", ".claude/debug");
-	/**
-	 * The paths that the sandbox keeps commands from writing inside the working folder, inside its ancestors up to
-	 * the user's home folder and inside each folder that commands may write.
-	 */
-	public static final List<String> FOLDER_WRITE_DENIALS = List.of(".claude/launch.json", ".claude/workflows",
-		".claude/routines", ".claude/output-styles", ".claude/scheduled_tasks.json", ".claude/loop.md", ".mcp.json",
-		".claude/skills", ".claude/commands", ".claude/agents", ".claude/hooks", ".claude/settings.json",
-		".claude/settings.local.json");
-	/**
-	 * The paths of a Git repository that the sandbox keeps commands from writing.
-	 */
-	public static final List<String> GIT_WRITE_DENIALS = List.of(".git/hooks", ".git/config");
-	/**
-	 * The paths inside Claude Code's configuration folder that the sandbox keeps commands from writing whatever the
-	 * settings say.
-	 */
-	public static final List<String> CONFIGURATION_WRITE_DENIALS = List.of("local", "jobs", "seed-admin", "daemon",
-		"shell-snapshots", "session-env", "plugins", "hooks", "skills", "workflows", "commands", "agents", "routines",
-		"rules", "output-styles", "scheduled_tasks.json", "launch.json", "CLAUDE.md", "projects", "daemon.json",
-		"policy-limits.json", "backups", "loop.md", "cowork_plugins", "sessions", "mcp-skill-archives",
-		"mcp-discovery-cache", "shares", "remote-settings-helper-consent", "remote-settings-consent.json",
-		"remote-settings.json", "state");
 	/**
 	 * The environment variable that names the temporary folder that Claude Code gives commands, which the sandbox
 	 * lets them write.
@@ -146,18 +87,7 @@ public final class ClaudeWriteGrants
 	 * that folder.
 	 */
 	public static final String FALLBACK_TEMPORARY_DIRECTORY_VARIABLE = "CLAUDE_TMPDIR";
-	/**
-	 * The settings key that makes Claude Code on WSL apply the Windows policy chain, including registry policies that
-	 * CAT cannot read.
-	 */
-	public static final String WSL_INHERITS_WINDOWS_SETTINGS = "wslInheritsWindowsSettings";
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
-	/**
-	 * The keys of a managed property list that say how Claude Code reads the settings and are not settings themselves.
-	 */
-	private static final Set<String> META_SETTINGS = Set.of("managedSourcesBehavior", "wslInheritsWindowsSettings");
-	private static final List<Scope> SCOPES_HIGHEST_FIRST = List.of(Scope.MANAGED, Scope.FLAG, Scope.LOCAL, Scope.PROJECT,
-		Scope.USER);
 	private static final Pattern RULE = Pattern.compile("([A-Za-z][A-Za-z0-9_]*)(?:\\((.*)\\))?");
 	private static final String GLOB_CHARACTERS = "*?[]";
 	private static final Pattern WINDOWS_ABSOLUTE = Pattern.compile("^(?:[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\])");
@@ -241,12 +171,15 @@ public final class ClaudeWriteGrants
 	 * @param managedPropertyLists       the macOS property lists that may hold managed settings, in the order that
 	 *                                   Claude Code reads them
 	 * @param launch                     the command line options, or empty if the command line is not known
+	 * @param version                    the release of the Claude Code that runs the session, or empty if it is not
+	 *                                   known, which decides which facts apply
 	 * @param platform                   the platform that Claude Code runs on, which decides how its sandbox reads a
 	 *                                   path that holds a pattern
 	 */
 	public record Session(Path userHome, Path configurationDirectory, List<Path> projectDirectories,
 		boolean projectKnown, Optional<Path> temporaryDirectory, Optional<Path> fallbackTemporaryDirectory,
-		List<Path> managedDirectories, List<Path> managedPropertyLists, Optional<Launch> launch, Platform platform)
+		List<Path> managedDirectories, List<Path> managedPropertyLists, Optional<Launch> launch,
+		Optional<HarnessRelease> version, Platform platform)
 	{
 		/**
 		 * Creates the description.
@@ -263,6 +196,7 @@ public final class ClaudeWriteGrants
 		 * @param managedPropertyLists       the macOS property lists that may hold managed settings, in the order that
 		 *                                   Claude Code reads them
 		 * @param launch                     the command line options, or empty if the command line is not known
+		 * @param version                    the release of Claude Code, or empty if it is not known
 		 * @param platform                   the platform that Claude Code runs on
 		 * @throws NullPointerException     if any argument is null
 		 * @throws IllegalArgumentException if a path is relative
@@ -277,6 +211,7 @@ public final class ClaudeWriteGrants
 			managedDirectories = List.copyOf(managedDirectories);
 			managedPropertyLists = List.copyOf(managedPropertyLists);
 			requireThat(launch, "launch").isNotNull();
+			requireThat(version, "version").isNotNull();
 			requireThat(platform, "platform").isNotNull();
 			for (Path project : projectDirectories)
 				requireThat(project, "project").isAbsolute();
@@ -299,13 +234,14 @@ public final class ClaudeWriteGrants
 	public static List<Path> managedDirectories(Platform platform)
 	{
 		requireThat(platform, "platform").isNotNull();
+		SettingsLayout layout = ClaudeReleaseFacts.layout(ClaudeReleaseFacts.select(null));
 		List<Path> directories;
 		if (platform.isMacos())
-			directories = List.of(MACOS_MANAGED_DIRECTORY);
+			directories = List.of(layout.macosManagedDirectory());
 		else if (platform.isWindows())
-			directories = List.of(WINDOWS_MANAGED_DIRECTORY);
+			directories = List.of(layout.windowsManagedDirectory());
 		else
-			directories = List.of(LINUX_MANAGED_DIRECTORY, WSL_WINDOWS_MANAGED_DIRECTORY);
+			directories = List.of(layout.linuxManagedDirectory(), layout.wslWindowsManagedDirectory());
 		return directories.stream().filter(Path::isAbsolute).toList();
 	}
 
@@ -326,7 +262,8 @@ public final class ClaudeWriteGrants
 		if (!platform.isMacos())
 			return List.of();
 		List<Path> lists = new ArrayList<>();
-		for (String preference : MACOS_MANAGED_PREFERENCES)
+		SettingsLayout layout = ClaudeReleaseFacts.layout(ClaudeReleaseFacts.select(null));
+		for (String preference : layout.macosManagedPreferences())
 		{
 			if (preference.contains("%s"))
 			{
@@ -512,6 +449,9 @@ public final class ClaudeWriteGrants
 	private static final class Reading
 	{
 		private final Session session;
+		private final SettingsLayout layout;
+		private final FactSelection facts;
+		private final List<SandboxBehavior> behaviors;
 		private final boolean windows;
 		private final Set<String> problems = new LinkedHashSet<>();
 		private final List<Layer> layers = new ArrayList<>();
@@ -550,6 +490,9 @@ public final class ClaudeWriteGrants
 		private Reading(Session session, boolean confined)
 		{
 			this.session = session;
+			this.facts = ClaudeReleaseFacts.select(session.version().orElse(null));
+			this.layout = ClaudeReleaseFacts.layout(facts);
+			this.behaviors = facts.values(ClaudeReleaseFacts.SANDBOX_BEHAVIORS);
 			this.confined = confined;
 			this.windows = session.userHome().getFileSystem().getSeparator().equals("\\");
 		}
@@ -564,9 +507,9 @@ public final class ClaudeWriteGrants
 			collectLayers();
 			for (Layer layer : layers)
 			{
-				if (bool(layer, WSL_INHERITS_WINDOWS_SETTINGS).orElse(false))
+				if (bool(layer, layout.wslInheritsKey()).orElse(false))
 				{
-					problems.add(layer.source() + " sets " + WSL_INHERITS_WINDOWS_SETTINGS + ", which applies Windows " +
+					problems.add(layer.source() + " sets " + layout.wslInheritsKey() + ", which applies Windows " +
 						"registry policies that CAT cannot read, so they may grant writes that CAT does not know");
 				}
 			}
@@ -656,14 +599,23 @@ public final class ClaudeWriteGrants
 
 		/**
 		 * Decides whether the settings turn the sandbox on. The highest scope that sets {@code sandbox.enabled}
-		 * decides, except that the user's {@code true} outranks the local and project settings while the managed
-		 * settings or {@code --settings} forbid unsandboxed commands and neither sets {@code sandbox.enabled}.
+		 * decides, with the exceptions that {@link SandboxBehavior#USER_ENABLE_OUTRANKS_PROJECT} and
+		 * {@link SandboxBehavior#PROJECT_DISABLE_SKIPPED} name for the releases that they apply to.
 		 *
 		 * @return what the settings may decide
 		 */
 		private Decision sandboxEnabled()
 		{
-			Decision settings = decide(layer -> bool(layer, "sandbox", "enabled"));
+			boolean projectDisableSkipped = behaviors.contains(SandboxBehavior.PROJECT_DISABLE_SKIPPED) &&
+				projectRestricted && (anyTrue(Scope.MANAGED, "sandbox", "enabled") ||
+				anyTrue(Scope.FLAG, "sandbox", "enabled") || anyTrue(Scope.USER, "sandbox", "enabled"));
+			Decision settings = decide(layer ->
+			{
+				Optional<Boolean> enabled = bool(layer, "sandbox", "enabled");
+				if (projectDisableSkipped && layer.scope() == Scope.PROJECT && !enabled.orElse(true))
+					return Optional.empty();
+				return enabled;
+			});
 			boolean mayBeTrue = settings.mayBeTrue();
 			boolean mayBeFalse = settings.mayBeFalse();
 			Layer source = settings.source();
@@ -681,7 +633,8 @@ public final class ClaudeWriteGrants
 				if (layer.scope() == Scope.USER && userEnable == null && bool(layer, "sandbox", "enabled").orElse(false))
 					userEnable = layer;
 			}
-			if (userEnable != null && projectRestricted && !trustedSurelySets)
+			if (behaviors.contains(SandboxBehavior.USER_ENABLE_OUTRANKS_PROJECT) && userEnable != null &&
+				projectRestricted && !trustedSurelySets)
 			{
 				mayBeTrue = true;
 				if (source == null)
@@ -693,15 +646,20 @@ public final class ClaudeWriteGrants
 		}
 
 		/**
-		 * Indicates whether the managed settings may let the sandbox run on the session's platform. Claude Code reads
-		 * {@code sandbox.enabledPlatforms} only from the managed source that it ranks first: when that source does not
-		 * set it, the sandbox may run on every platform, when it lists no platform, on none, and otherwise only on the
-		 * platforms that it lists.
+		 * Indicates whether the release of Claude Code and the managed settings may let the sandbox run on the
+		 * session's platform. Claude Code reads {@code sandbox.enabledPlatforms} only from the managed source that it
+		 * ranks first: when that source does not set it, the sandbox may run on every platform, when it lists no
+		 * platform, on none, and otherwise only on the platforms that it lists.
 		 *
 		 * @return {@code true} if the sandbox may run on the session's platform
 		 */
 		private boolean platformMayBeEnabled()
 		{
+			if (session.platform().isWindows() && !behaviors.contains(SandboxBehavior.NATIVE_WINDOWS))
+				return false;
+			if (!behaviors.contains(SandboxBehavior.ENABLED_PLATFORMS))
+				return true;
+
 			Set<String> names = enabledPlatformNames(session.platform());
 			List<Layer> managed = new ArrayList<>();
 			if (firstManaged == null)
@@ -754,8 +712,9 @@ public final class ClaudeWriteGrants
 			boolean mayBeFalse = false;
 			Layer source = null;
 			boolean decided = false;
-			for (Scope scope : SCOPES_HIGHEST_FIRST)
+			for (String scopeName : layout.scopesHighestFirst())
 			{
+				Scope scope = Scope.valueOf(scopeName.toUpperCase(Locale.ROOT));
 				boolean sets = false;
 				boolean allCertain = true;
 				for (Layer layer : layers)
@@ -800,7 +759,7 @@ public final class ClaudeWriteGrants
 				if (!group.isEmpty())
 					managed.add(group);
 			}
-			Path remote = session.configurationDirectory().resolve(REMOTE_SETTINGS);
+			Path remote = session.configurationDirectory().resolve(layout.remoteSettings());
 			boolean remoteFound = false;
 			if (Files.exists(remote))
 			{
@@ -822,7 +781,7 @@ public final class ClaudeWriteGrants
 			{
 				for (Path project : session.projectDirectories())
 				{
-					fileLayer(Scope.LOCAL, project.resolve(".claude").resolve("settings.local.json"), project,
+					fileLayer(Scope.LOCAL, project.resolve(layout.localSettings()), project,
 						projectCertain && project.equals(session.projectDirectories().getFirst()), layers);
 				}
 			}
@@ -830,13 +789,13 @@ public final class ClaudeWriteGrants
 			{
 				for (Path project : session.projectDirectories())
 				{
-					fileLayer(Scope.PROJECT, project.resolve(".claude").resolve("settings.json"), project,
+					fileLayer(Scope.PROJECT, project.resolve(layout.projectSettings()), project,
 						projectCertain && project.equals(session.projectDirectories().getFirst()), layers);
 				}
 			}
 			if (include("user"))
 			{
-				fileLayer(Scope.USER, session.configurationDirectory().resolve("settings.json"),
+				fileLayer(Scope.USER, session.configurationDirectory().resolve(layout.userSettings()),
 					session.configurationDirectory(), true, layers);
 			}
 		}
@@ -958,11 +917,12 @@ public final class ClaudeWriteGrants
 				}
 				for (String name : settings.propertyNames())
 				{
-					if (!META_SETTINGS.contains(name))
+					if (!name.equals("managedSourcesBehavior") && !name.equals(layout.wslInheritsKey()))
 					{
-						propertyListSubstituted = ClaudeSettingsDocument.substitutes(settings);
+						propertyListSubstituted = behaviors.contains(SandboxBehavior.SUBSTITUTED_SOURCE_RANKS_BESIDE) &&
+							ClaudeSettingsDocument.substitutes(settings, behaviors);
 						return new Layer(Scope.MANAGED, source.toString(),
-							ClaudeSettingsDocument.accept(settings, true).orElseThrow(), null, true);
+							ClaudeSettingsDocument.accept(settings, true, behaviors).orElseThrow(), null, true);
 					}
 				}
 				return null;
@@ -998,8 +958,7 @@ public final class ClaudeWriteGrants
 				JsonNode settings = parse(value, source);
 				if (settings != null)
 				{
-					ClaudeSettingsDocument.accept(settings, false).ifPresent(accepted ->
-						layers.add(new Layer(Scope.FLAG, source, accepted, null, true)));
+					addDocument(Scope.FLAG, source, settings, null, true, layers);
 				}
 				return;
 			}
@@ -1046,7 +1005,7 @@ public final class ClaudeWriteGrants
 		private List<Layer> managedLayers(Path directory)
 		{
 			List<Layer> group = new ArrayList<>();
-			Path dropIns = directory.resolve(MANAGED_DROP_INS);
+			Path dropIns = directory.resolve(layout.managedDropIns());
 			if (Files.isDirectory(dropIns))
 			{
 				List<Path> files = new ArrayList<>();
@@ -1063,7 +1022,7 @@ public final class ClaudeWriteGrants
 				for (Path file : files)
 					fileLayer(Scope.MANAGED, file, null, true, group);
 			}
-			Path file = directory.resolve(MANAGED_FILE);
+			Path file = directory.resolve(layout.managedFile());
 			if (Files.exists(file))
 				fileLayer(Scope.MANAGED, file, null, true, group);
 			return group;
@@ -1102,8 +1061,34 @@ public final class ClaudeWriteGrants
 				if (settings == null)
 					return;
 			}
-			ClaudeSettingsDocument.accept(settings, scope == Scope.MANAGED).ifPresent(accepted ->
-				into.add(new Layer(scope, file.toString(), accepted, root, certain)));
+			addDocument(scope, file.toString(), settings, root, certain, into);
+		}
+
+		/**
+		 * Adds a layer with what Claude Code takes from a settings document. Where Claude Code takes the whole document
+		 * out of effect and the session's release is one that CAT has not scanned, which may read it, lists a problem.
+		 *
+		 * @param scope    the scope of the settings
+		 * @param source   what names the settings: their file, or the option that holds them
+		 * @param settings the document
+		 * @param root     the folder that relative paths of the settings are relative to, or {@code null} if they are
+		 *                 relative to the session's working folder
+		 * @param certain  {@code true} if CAT is certain that the settings apply to the session
+		 * @param into     the list that receives the layer
+		 */
+		private void addDocument(Scope scope, String source, JsonNode settings, Path root, boolean certain,
+			List<Layer> into)
+		{
+			Optional<ObjectNode> accepted = ClaudeSettingsDocument.accept(settings, scope == Scope.MANAGED, behaviors);
+			if (accepted.isPresent())
+				into.add(new Layer(scope, source, accepted.get(), root, certain));
+			else if (!facts.keepsRefusals())
+			{
+				String setting = ClaudeSettingsDocument.rejectedSetting(settings).orElseThrow();
+				problems.add("CAT left out " + source + ", so this list of folders may be incomplete: " + setting +
+					" there has a type for which scanned releases of Claude Code ignore all of those settings, and " +
+					"CAT has not scanned Claude Code " + session.version().orElseThrow() + ", which may read them");
+			}
 		}
 
 		/**
@@ -1157,16 +1142,19 @@ public final class ClaudeWriteGrants
 					}
 				}
 			}
-			for (Path root : BUILT_IN_WRITES)
+			for (Path root : facts.values(ClaudeReleaseFacts.BUILT_IN_WRITES))
 				grant(root, "Claude Code's built-in write folders", false);
 			// Claude Code drops a folder that a setting keeps commands from reading, which CAT does not weigh
-			for (String inside : BUILT_IN_HOME_WRITES)
+			for (String inside : facts.values(ClaudeReleaseFacts.BUILT_IN_HOME_WRITES))
 				grant(session.userHome().resolve(inside), "Claude Code's built-in write folders", true);
 			session.temporaryDirectory().ifPresent(directory -> grant(directory, "the session's temporary folder",
 				false));
 			// The variable names another folder if it was set before Claude Code started
-			session.fallbackTemporaryDirectory().ifPresent(directory -> grant(directory,
-				"the session's temporary folder that " + FALLBACK_TEMPORARY_DIRECTORY_VARIABLE + " names", true));
+			if (behaviors.contains(SandboxBehavior.FALLBACK_TEMPORARY_DIRECTORY))
+			{
+				session.fallbackTemporaryDirectory().ifPresent(directory -> grant(directory,
+					"the session's temporary folder that " + FALLBACK_TEMPORARY_DIRECTORY_VARIABLE + " names", true));
+			}
 			for (Layer layer : layers)
 			{
 				boolean untrusted = (layer.scope() == Scope.PROJECT || layer.scope() == Scope.LOCAL) && projectRestricted;
@@ -1260,22 +1248,24 @@ public final class ClaudeWriteGrants
 						addDenial(specifier.get(), Syntax.RULE, commandLine);
 				}
 			}
-			for (String inside : CONFIGURATION_WRITE_DENIALS)
+			for (String inside : facts.values(ClaudeReleaseFacts.CONFIGURATION_WRITE_DENIALS))
 				denials.add(session.configurationDirectory().resolve(inside));
 			denials.addAll(session.managedDirectories());
 			for (WriteGrant grant : grants)
 			{
 				if (grant.possible())
 					continue;
-				for (String inside : FOLDER_WRITE_DENIALS)
+				for (String inside : facts.values(ClaudeReleaseFacts.FOLDER_WRITE_DENIALS))
 					denials.add(grant.path().resolve(inside));
-				for (String inside : GIT_WRITE_DENIALS)
+				for (String inside : facts.values(ClaudeReleaseFacts.GIT_WRITE_DENIALS))
 					denials.add(grant.path().resolve(inside));
 			}
 			if (session.projectKnown() && !session.projectDirectories().isEmpty())
 			{
-				addAncestorDenials(session.projectDirectories().getFirst());
-				addWorkTreeDenials(session.projectDirectories().getFirst());
+				if (behaviors.contains(SandboxBehavior.ANCESTOR_PROTECTION))
+					addAncestorDenials(session.projectDirectories().getFirst());
+				if (behaviors.contains(SandboxBehavior.LINKED_WORK_TREE_PROTECTION))
+					addWorkTreeDenials(session.projectDirectories().getFirst());
 			}
 		}
 
@@ -1315,13 +1305,15 @@ public final class ClaudeWriteGrants
 
 		/**
 		 * Adds the denials that Claude Code applies outside the folders that commands may write: those of
-		 * {@link #FOLDER_WRITE_DENIALS} in the working folder and each of its ancestors up to the user's home folder,
+		 * {@link ClaudeReleaseFacts#FOLDER_WRITE_DENIALS} in the working folder and each of its ancestors up to
+		 * the user's home folder,
 		 * and {@code .mcp.json} in every ancestor of the working folder and of the user's home folder.
 		 *
 		 * @param project the session's working folder
 		 */
 		private void addAncestorDenials(Path project)
 		{
+			List<String> folderDenials = facts.values(ClaudeReleaseFacts.FOLDER_WRITE_DENIALS);
 			Path home = session.userHome();
 			boolean belowHome = true;
 			for (Path folder = project; folder != null; folder = folder.getParent())
@@ -1331,7 +1323,7 @@ public final class ClaudeWriteGrants
 				denials.add(folder.resolve(".mcp.json"));
 				if (belowHome)
 				{
-					for (String inside : FOLDER_WRITE_DENIALS)
+					for (String inside : folderDenials)
 						denials.add(folder.resolve(inside));
 				}
 				if (folder.equals(home))
@@ -1344,7 +1336,7 @@ public final class ClaudeWriteGrants
 				denials.add(folder.resolve(".mcp.json"));
 				if (folder.equals(home))
 				{
-					for (String inside : FOLDER_WRITE_DENIALS)
+					for (String inside : folderDenials)
 						denials.add(folder.resolve(inside));
 				}
 			}

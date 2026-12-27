@@ -792,7 +792,7 @@ public final class ClaudePolicyReaderTest
 		// Requirement: R-I112
 		if (!Path.of("/Library").isAbsolute())
 			throw new SkipException("A macOS property list is not an absolute path on this platform");
-		ClaudeSession session = ClaudeSession.of(Map.of(), 1, Path.of("/project"), Path.of("/home/.claude"),
+		ClaudeSession session = ClaudeSession.of(Map.of(), 1, null, Path.of("/project"), Path.of("/home/.claude"),
 			Path.of("/home"), "..", Platform.MACOS_ARM64);
 
 		requireThat(session.unreadableManagedSources(), "unreadableManagedSources").isEqualTo(List.of(

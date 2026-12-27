@@ -1,9 +1,13 @@
 package com.holdmyspot.cat.claude.policy;
 
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts;
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts.SettingsLayout;
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
+import com.holdmyspot.cat.common.facts.DetectedDifferences;
+import com.holdmyspot.cat.common.facts.VersionDifferences;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -18,6 +22,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -33,6 +38,11 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * <p>
  * Each source that CAT cannot read is refused. A source whose effect on the session is uncertain, such as a settings
  * file that appeared after the session started, contributes only the entries that narrow the policy.
+ * <p>
+ * The session is read by the facts of its release of Claude Code. Where that release was not scanned, what those facts
+ * do not list is not refused; {@link #versionNotice(ClaudeSession)} and {@link #laterVersionDifferences()} name it.
+ * Where CAT cannot read all of the paths that such a release lets commands write, the session is refused if CAT reads
+ * a settings file that the release does not protect, such as managed settings, since the commands may change it.
  */
 public final class ClaudePolicyReader
 {
@@ -68,6 +78,10 @@ public final class ClaudePolicyReader
 	 * The JSON parser.
 	 */
 	private final JsonMapper json = JsonMapper.builder().build();
+	/**
+	 * The differences that the readings have detected between a session and the facts that it is read by.
+	 */
+	private final DetectedDifferences detected = new DetectedDifferences();
 
 	/**
 	 * Creates a reader.
@@ -106,7 +120,46 @@ public final class ClaudePolicyReader
 	public ClaudePolicyReading read(ClaudeSession session) throws IOException, PolicyRefusal
 	{
 		requireThat(session, "session").isNotNull();
-		return read(session, null, false);
+		return read(session, null, false, detected.reading(session.facts()));
+	}
+
+	/**
+	 * Returns what CAT tells the user about the release of the Claude Code that runs a session.
+	 *
+	 * @param session the session
+	 * @return the notice: where the release was not scanned, the scanned releases, the release whose facts CAT reads
+	 *   the session by and each difference from them that CAT detected; where the release is not known, that it is not
+	 *   known; or empty where the release was scanned
+	 * @throws NullPointerException if {@code session} is null
+	 */
+	public Optional<String> versionNotice(ClaudeSession session)
+	{
+		requireThat(session, "session").isNotNull();
+		VersionDifferences differences = detected.noticeReading(session.facts());
+		try
+		{
+			read(session, null, false, differences);
+		}
+		catch (PolicyRefusal e)
+		{
+			differences.readingFailed(e.messageFor(HARNESS_NAME));
+		}
+		catch (IOException e)
+		{
+			differences.readingFailed(e.toString());
+		}
+		return differences.notice();
+	}
+
+	/**
+	 * Returns a message about each difference that a reading of a session detected and that neither an earlier call of
+	 * this method nor {@link #versionNotice(ClaudeSession)} has named.
+	 *
+	 * @return the messages, in the order that the readings first detected the differences
+	 */
+	public List<String> laterVersionDifferences()
+	{
+		return detected.takeUntold();
 	}
 
 	/**
@@ -130,12 +183,13 @@ public final class ClaudePolicyReader
 			throw new PolicyRefusal("the operating system does not report the command line of the Claude Code " +
 				"process " + processId, PROCESS_FIX);
 		}
-		ClaudeCommandLine commandLine = ClaudeCommandLine.parse(process.arguments().get());
+		ClaudeCommandLine commandLine = ClaudeCommandLine.parse(process.arguments().get(),
+			detected.reading(session.facts()));
 		Optional<Set<String>> sources = Optional.empty();
 		if (commandLine.settingSources().isPresent())
 		{
 			Set<String> names = new LinkedHashSet<>();
-			for (Map.Entry<String, SettingsScope> entry : ClaudeRelease.SETTING_SOURCE_NAMES.entrySet())
+			for (Map.Entry<String, SettingsScope> entry : ClaudeOptionFacts.SETTING_SOURCE_NAMES.entrySet())
 			{
 				if (commandLine.settingSources().get().contains(entry.getValue()))
 					names.add(entry.getKey());
@@ -178,7 +232,7 @@ public final class ClaudePolicyReader
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(snapshot, "snapshot").isNotNull();
-		return read(session, snapshot, false).policy();
+		return read(session, snapshot, false, detected.reading(session.facts())).policy();
 	}
 
 	/**
@@ -199,23 +253,25 @@ public final class ClaudePolicyReader
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(snapshot, "snapshot").isNotNull();
-		return read(session, snapshot, true).policy();
+		return read(session, snapshot, true, detected.reading(session.facts())).policy();
 	}
 
 	/**
 	 * Reads a session's policy.
 	 *
-	 * @param session  the session
-	 * @param snapshot the earlier reading, or null if there is none
-	 * @param confined {@code true} for the policy of the sandbox that confines a command of the session, whatever the
-	 *                 settings say about turning it on
+	 * @param session     the session
+	 * @param snapshot    the earlier reading, or null if there is none
+	 * @param confined    {@code true} for the policy of the sandbox that confines a command of the session, whatever
+	 *                    the settings say about turning it on
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the reading
 	 * @throws IOException   if a file cannot be read
 	 * @throws PolicyRefusal if CAT cannot read the policy safely
 	 */
-	private ClaudePolicyReading read(ClaudeSession session, ClaudePolicyReading snapshot, boolean confined)
-		throws IOException, PolicyRefusal
+	private ClaudePolicyReading read(ClaudeSession session, ClaudePolicyReading snapshot, boolean confined,
+		VersionDifferences differences) throws IOException, PolicyRefusal
 	{
+		SettingsLayout layout = ClaudeReleaseFacts.layout(differences.selection());
 		long processId = session.processId();
 		ProcessDescription process = processes.find(processId).orElseThrow(() -> new PolicyRefusal("the session's " +
 			"Claude Code process " + processId + " is not running", PROCESS_FIX));
@@ -232,14 +288,14 @@ public final class ClaudePolicyReader
 			throw new PolicyRefusal("the operating system does not report the command line of the Claude Code " +
 				"process " + processId, PROCESS_FIX);
 		}
-		ClaudeCommandLine commandLine = ClaudeCommandLine.parse(process.arguments().get());
+		ClaudeCommandLine commandLine = ClaudeCommandLine.parse(process.arguments().get(), differences);
 
 		for (Path source : session.unreadableManagedSources())
 		{
 			if (Files.exists(source))
 			{
 				throw new PolicyRefusal("the managed settings in " + source + " are in a form that CAT cannot read",
-					"Move those settings to " + session.managedDirectory().resolve(ClaudeRelease.MANAGED_FILE) +
+					"Move those settings to " + session.managedDirectory().resolve(layout.managedFile()) +
 						", then start a new session");
 			}
 		}
@@ -247,14 +303,14 @@ public final class ClaudePolicyReader
 		// Each group is a set of sources whose effect is either certain, or uncertain as a whole
 		List<SettingsLayer> certain = new ArrayList<>();
 		List<List<SettingsLayer>> uncertain = new ArrayList<>();
-		List<SettingsLayer> fileManaged = managedLayers(session.managedDirectory());
+		List<SettingsLayer> fileManaged = managedLayers(session.managedDirectory(), layout);
 		List<List<SettingsLayer>> otherManaged = new ArrayList<>();
-		Path remote = session.configurationDirectory().resolve(ClaudeRelease.REMOTE_SETTINGS);
+		Path remote = session.configurationDirectory().resolve(layout.remoteSettings());
 		if (Files.exists(remote))
 			otherManaged.add(List.of(fileLayer(SettingsScope.MANAGED, remote, session.configurationDirectory())));
 		for (Path directory : session.otherManagedDirectories())
 		{
-			List<SettingsLayer> layers = managedLayers(directory);
+			List<SettingsLayer> layers = managedLayers(directory, layout);
 			if (!layers.isEmpty())
 				otherManaged.add(layers);
 		}
@@ -267,7 +323,7 @@ public final class ClaudePolicyReader
 				uncertain.add(fileManaged);
 			uncertain.addAll(otherManaged);
 		}
-		certain.addAll(scopedLayers(session, commandLine));
+		certain.addAll(scopedLayers(session, commandLine, layout));
 
 		Set<Path> sources = new LinkedHashSet<>();
 		for (SettingsLayer layer : certain)
@@ -307,9 +363,10 @@ public final class ClaudePolicyReader
 					layers.addAll(uncertain.get(i));
 			}
 			// A stable sort keeps the order of the layers within a scope
-			layers.sort(Comparator.comparing(SettingsLayer::scope));
+			layers.sort(Comparator.comparingInt((SettingsLayer layer) ->
+				layout.scopesHighestFirst().indexOf(layer.scope().name().toLowerCase(Locale.ROOT))));
 			ClaudePolicyComputation.Computed computed = ClaudePolicyComputation.compute(layers, commandLine, session,
-				platform, confined);
+				platform, confined, differences);
 			portLimitedDomains.addAll(computed.portLimitedDomains());
 			if (policy == null)
 				policy = computed.policy();
@@ -318,7 +375,7 @@ public final class ClaudePolicyReader
 		}
 		assert policy != null;
 		for (Path source : sources)
-			policy.requireTrusted(source);
+			policy.requireTrustedDespiteUnreadWrites(source);
 		return new ClaudePolicyReading(policy, start, sources, portLimitedDomains);
 	}
 
@@ -326,14 +383,16 @@ public final class ClaudePolicyReader
 	 * Returns the managed settings of a folder.
 	 *
 	 * @param directory the folder
+	 * @param layout    where the session's release finds its settings
 	 * @return the settings, from the highest precedence to the lowest
 	 * @throws IOException   if a file cannot be read
 	 * @throws PolicyRefusal if a file cannot be parsed
 	 */
-	private List<SettingsLayer> managedLayers(Path directory) throws IOException, PolicyRefusal
+	private List<SettingsLayer> managedLayers(Path directory, SettingsLayout layout)
+		throws IOException, PolicyRefusal
 	{
 		List<SettingsLayer> layers = new ArrayList<>();
-		Path dropIns = directory.resolve(ClaudeRelease.MANAGED_DROP_INS);
+		Path dropIns = directory.resolve(layout.managedDropIns());
 		if (Files.isDirectory(dropIns))
 		{
 			List<Path> files = new ArrayList<>();
@@ -347,7 +406,7 @@ public final class ClaudePolicyReader
 			for (Path file : files)
 				layers.add(fileLayer(SettingsScope.MANAGED, file, directory));
 		}
-		Path file = directory.resolve(ClaudeRelease.MANAGED_FILE);
+		Path file = directory.resolve(layout.managedFile());
 		if (Files.exists(file))
 			layers.add(fileLayer(SettingsScope.MANAGED, file, directory));
 		return layers;
@@ -358,12 +417,13 @@ public final class ClaudePolicyReader
 	 *
 	 * @param session     the session
 	 * @param commandLine the command line
+	 * @param layout      where the session's release finds its settings
 	 * @return the settings, from the highest precedence to the lowest
 	 * @throws IOException   if a file cannot be read
 	 * @throws PolicyRefusal if a file cannot be read or parsed
 	 */
-	private List<SettingsLayer> scopedLayers(ClaudeSession session, ClaudeCommandLine commandLine)
-		throws IOException, PolicyRefusal
+	private List<SettingsLayer> scopedLayers(ClaudeSession session, ClaudeCommandLine commandLine,
+		SettingsLayout layout) throws IOException, PolicyRefusal
 	{
 		List<SettingsLayer> layers = new ArrayList<>();
 		Path project = session.projectDirectory();
@@ -401,15 +461,14 @@ public final class ClaudePolicyReader
 		if (commandLine.restricted())
 			scopes.clear();
 		commandLine.settingSources().ifPresent(scopes::retainAll);
-		Path projectSettings = project.resolve(".claude");
 		if (scopes.contains(SettingsScope.LOCAL))
-			optionalLayer(layers, SettingsScope.LOCAL, projectSettings.resolve("settings.local.json"), project);
+			optionalLayer(layers, SettingsScope.LOCAL, project.resolve(layout.localSettings()), project);
 		if (scopes.contains(SettingsScope.PROJECT))
-			optionalLayer(layers, SettingsScope.PROJECT, projectSettings.resolve("settings.json"), project);
+			optionalLayer(layers, SettingsScope.PROJECT, project.resolve(layout.projectSettings()), project);
 		if (scopes.contains(SettingsScope.USER))
 		{
 			Path configuration = session.configurationDirectory();
-			optionalLayer(layers, SettingsScope.USER, configuration.resolve("settings.json"), configuration);
+			optionalLayer(layers, SettingsScope.USER, configuration.resolve(layout.userSettings()), configuration);
 		}
 		return layers;
 	}

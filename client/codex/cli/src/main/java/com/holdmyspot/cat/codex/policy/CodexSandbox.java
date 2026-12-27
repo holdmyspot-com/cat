@@ -2,9 +2,12 @@ package com.holdmyspot.cat.codex.policy;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts;
 import com.holdmyspot.cat.codex.policy.PermissionEntry.Access;
+import com.holdmyspot.cat.common.facts.FactSelection;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -21,37 +24,51 @@ import java.util.Set;
 /**
  * A Codex session's sandbox, as Codex resolves it from a permissions profile: file system entries and network access.
  *
- * @param sandboxed         {@code false} if Codex runs the commands without a sandbox
- * @param entries           the file system entries
- * @param hosts             the hosts that the commands may reach
- * @param allowLocalBinding {@code true} if the commands may listen on local network addresses
+ * @param sandboxed          {@code false} if Codex runs the commands without a sandbox
+ * @param entries            the file system entries
+ * @param hosts              the hosts that the commands may reach
+ * @param allowLocalBinding  {@code true} if the commands may listen on local network addresses
+ * @param deniesEveryRead    {@code true} if the commands may read nothing, whatever the entries grant
+ * @param writeUncertainties how the folders that the commands may write can differ from the {@code write} entries
  */
 public record CodexSandbox(boolean sandboxed, List<PermissionEntry> entries, HostAccess hosts,
-	boolean allowLocalBinding)
+	boolean allowLocalBinding, boolean deniesEveryRead, Set<WriteUncertainty> writeUncertainties)
 {
 	/**
 	 * A session without a sandbox.
 	 */
 	public static final CodexSandbox UNSANDBOXED = new CodexSandbox(false, List.of(), HostAccess.ALL, true);
-	/**
-	 * The folders inside each writable root that Codex keeps its sandboxed commands from writing, so that they cannot
-	 * change the checkout's history or Codex's and other agents' project configuration.
-	 */
-	private static final List<String> PROTECTED_NAMES = List.of(".git", ".codex", ".agents", ".aws");
 
 	/**
 	 * Creates a sandbox.
 	 *
-	 * @param sandboxed         {@code false} if Codex runs the commands without a sandbox
-	 * @param entries           the file system entries
-	 * @param hosts             the hosts that the commands may reach
-	 * @param allowLocalBinding {@code true} if the commands may listen on local network addresses
-	 * @throws NullPointerException if any argument is null
+	 * @param sandboxed          {@code false} if Codex runs the commands without a sandbox
+	 * @param entries            the file system entries
+	 * @param hosts              the hosts that the commands may reach
+	 * @param allowLocalBinding  {@code true} if the commands may listen on local network addresses
+	 * @param deniesEveryRead    {@code true} if the commands may read nothing, whatever the entries grant
+	 * @param writeUncertainties how the folders that the commands may write can differ from the {@code write} entries
+	 * @throws NullPointerException if any argument is null, or a collection contains null
 	 */
 	public CodexSandbox
 	{
 		entries = List.copyOf(entries);
 		requireThat(hosts, "hosts").isNotNull();
+		writeUncertainties = Set.copyOf(writeUncertainties);
+	}
+
+	/**
+	 * Creates a sandbox whose entries say what the commands may read and write.
+	 *
+	 * @param sandboxed         {@code false} if Codex runs the commands without a sandbox
+	 * @param entries           the file system entries
+	 * @param hosts             the hosts that the commands may reach
+	 * @param allowLocalBinding {@code true} if the commands may listen on local network addresses
+	 * @throws NullPointerException if any argument is null, or {@code entries} contains null
+	 */
+	public CodexSandbox(boolean sandboxed, List<PermissionEntry> entries, HostAccess hosts, boolean allowLocalBinding)
+	{
+		this(sandboxed, entries, hosts, allowLocalBinding, false, Set.of());
 	}
 
 	/**
@@ -63,12 +80,19 @@ public record CodexSandbox(boolean sandboxed, List<PermissionEntry> entries, Hos
 	 * <p>
 	 * The most specific entry decides a path, and of two entries for the same path {@code deny} wins over
 	 * {@code write}, and {@code write} over {@code read}. A path that no entry covers can be neither read nor written.
+	 * The policy also denies writes to the folders that the sandbox of the session's release protects inside each
+	 * writable root, so that commands cannot change the checkout's history or agents' project configuration. A sandbox
+	 * that denies every read denies the file system's roots and re-allows no path. The policy carries the sandbox's
+	 * write uncertainties.
 	 *
+	 * @param selection the facts to read the session by
 	 * @return the policy
-	 * @throws IOException if a symbolic link in a path cannot be read
+	 * @throws NullPointerException if {@code selection} is null
+	 * @throws IOException          if a symbolic link in a path cannot be read
 	 */
-	public ParentPolicy toParentPolicy() throws IOException
+	public ParentPolicy toParentPolicy(FactSelection selection) throws IOException
 	{
+		requireThat(selection, "selection").isNotNull();
 		if (!sandboxed)
 			return ParentPolicy.UNSANDBOXED;
 		Map<Path, Access> accessByPath = new LinkedHashMap<>();
@@ -87,7 +111,7 @@ public record CodexSandbox(boolean sandboxed, List<PermissionEntry> entries, Hos
 				case WRITE ->
 				{
 					writeRoots.add(path);
-					for (String name : PROTECTED_NAMES)
+					for (String name : selection.values(CodexReleaseFacts.FOLDER_WRITE_DENIALS))
 						writeDenials.add(path.resolve(name));
 				}
 				case DENY -> readDenials.add(path);
@@ -99,7 +123,7 @@ public record CodexSandbox(boolean sandboxed, List<PermissionEntry> entries, Hos
 			if (entry.getValue() != Access.DENY && path.getNameCount() == 0)
 				rootReadable = true;
 		}
-		if (!rootReadable)
+		if (!rootReadable || deniesEveryRead)
 		{
 			for (Path root : FileSystems.getDefault().getRootDirectories())
 				readDenials.add(root);
@@ -117,14 +141,13 @@ public record CodexSandbox(boolean sandboxed, List<PermissionEntry> entries, Hos
 		for (Entry<Path, Access> entry : accessByPath.entrySet())
 		{
 			Path path = entry.getKey();
-			if (entry.getValue() != Access.DENY && isStrictlyInsideAny(path, readDenials) &&
-				!holdsDenial(path, accessByPath))
-			{
+			boolean readableInsideDenial = entry.getValue() != Access.DENY && isStrictlyInsideAny(path, readDenials);
+			if (readableInsideDenial && !deniesEveryRead && !holdsDenial(path, accessByPath))
 				readReallowances.add(path);
-			}
 		}
 		return new ParentPolicy(true, writeRoots, List.copyOf(writeDenials), List.copyOf(readDenials),
-			readReallowances, hosts, allowLocalBinding, hosts instanceof HostAccess.AllHosts, List.of());
+			readReallowances, hosts, allowLocalBinding, hosts instanceof HostAccess.AllHosts, List.of(),
+			writeUncertainties);
 	}
 
 	/**

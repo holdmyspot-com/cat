@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WriteGrant;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -389,7 +390,8 @@ public final class ClaudeWriteGrantsTest
 			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
 				"{\"allowWrite\":[\"rel\"]}}}");
 			Session session = new Session(fixture.userHome, fixture.config, List.of(inner, fixture.project), false,
-				Optional.empty(), Optional.empty(), List.of(managed), List.of(), Optional.empty(), Platform.current());
+				Optional.empty(), Optional.empty(), List.of(managed), List.of(), Optional.empty(), Optional.empty(),
+				Platform.current());
 
 			SandboxWrites writes = ClaudeWriteGrants.read(session);
 
@@ -770,7 +772,7 @@ public final class ClaudeWriteGrantsTest
 			Path unreadable = fixture.write(fixture.root.resolve("preferences.plist"), "<plist/>");
 			Session session = new Session(fixture.userHome, fixture.config, List.of(fixture.project), true,
 				Optional.empty(), Optional.empty(), List.of(), List.of(unreadable), Optional.of(Fixture.NO_OPTIONS),
-				Platform.current());
+				Optional.empty(), Platform.current());
 
 			SandboxWrites writes = ClaudeWriteGrants.read(session);
 
@@ -918,25 +920,39 @@ public final class ClaudeWriteGrantsTest
 			Path tools = fixture.root.resolve("tools");
 			String settings = "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" + Fixture.json(tools) +
 				"],\"denyWrite\":5}}}";
-			Launch launch = Fixture.NO_OPTIONS;
-			switch (scope)
-			{
-				case "user" -> fixture.write(fixture.config.resolve("settings.json"), settings);
-				case "project" -> fixture.write(fixture.project.resolve(".claude/settings.json"), settings);
-				case "local" -> fixture.write(fixture.project.resolve(".claude/settings.local.json"), settings);
-				case "file" ->
-				{
-					Path file = fixture.write(fixture.root.resolve("flags/flag.json"), settings);
-					launch = new Launch(List.of(), Optional.of(file.toString()), Optional.empty(), List.of(), false);
-				}
-				case "json" -> launch = new Launch(List.of(), Optional.of(settings), Optional.empty(), List.of(), false);
-				default -> throw new AssertionError(scope);
-			}
+			Launch launch = fixture.writeScope(scope, settings).launch();
 
 			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known(launch));
 
 			requireThat(writes.grants(), "grants").withContext(scope, "scope").isEmpty();
 			requireThat(writes.problems(), "problems").withContext(scope, "scope").isEmpty();
+		}
+	}
+
+	/**
+	 * A release that CAT has not scanned may read a settings file that the scanned releases ignore, so the reading
+	 * says that its list of folders is incomplete, and names the settings and the setting that CAT cannot read. A
+	 * scanned release ignores the file, so its list is complete.
+	 *
+	 * @param scope the file that holds the rejected value
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "settingsFiles")
+	public void saysIgnoredFileLeavesListIncomplete(String scope) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			String settings = "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"denyWrite\":5}}}";
+			Written written = fixture.writeScope(scope, settings);
+
+			SandboxWrites unscanned = ClaudeWriteGrants.read(fixture.released("2.1.358", written.launch()));
+			SandboxWrites scanned = ClaudeWriteGrants.read(fixture.released("2.1.337", written.launch()));
+
+			requireThat(String.join("\n", unscanned.problems()), "problems").withContext(scope, "scope").
+				contains("this list of folders may be incomplete").contains("sandbox.filesystem.denyWrite").
+				contains("2.1.358").contains(written.source());
+			requireThat(scanned.problems(), "problems").withContext(scope, "scope").isEmpty();
 		}
 	}
 
@@ -1255,7 +1271,7 @@ public final class ClaudeWriteGrantsTest
 			Path fallback = Files.createDirectories(fixture.root.resolve("tmp/claude-1000"));
 			Session session = new Session(fixture.userHome, fixture.config, List.of(fixture.project), true,
 				Optional.empty(), Optional.of(fallback), List.of(), List.of(), Optional.of(Fixture.NO_OPTIONS),
-				Platform.current());
+				Optional.empty(), Platform.current());
 
 			SandboxWrites writes = ClaudeWriteGrants.read(session);
 
@@ -1488,6 +1504,176 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
+	 * The protected paths follow the release: before 2.1.337 Claude Code protects the whole {@code .claude} folder of
+	 * each folder that commands may write and its whole configuration folder, and nothing above the working folder.
+	 *
+	 * @param release the release of Claude Code
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "releasesBeforeProtectionChange")
+	public void olderReleaseProtectsWholeFolders(String release) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.released(release));
+
+			requireThat(writes.denials(), "denials").contains(fixture.project.resolve(".claude")).
+				contains(fixture.config).doesNotContain(fixture.project.resolve(".mcp.json")).
+				doesNotContain(fixture.root.resolve(".mcp.json"));
+		}
+	}
+
+	/**
+	 * Supplies releases that protect whole folders.
+	 *
+	 * @return the releases, one below the oldest scanned one included
+	 */
+	@DataProvider
+	public Object[][] releasesBeforeProtectionChange()
+	{
+		return new Object[][]{{"2.1.300"}, {"2.1.318"}, {"2.1.336"}};
+	}
+
+	/**
+	 * From 2.1.337 on, Claude Code protects single paths of the {@code .claude} folder, and {@code .mcp.json} in the
+	 * working folder and its ancestors.
+	 *
+	 * @param release the release of Claude Code
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "releasesAfterProtectionChange")
+	public void newerReleaseProtectsSinglePaths(String release) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.released(release));
+
+			requireThat(writes.denials(), "denials").doesNotContain(fixture.project.resolve(".claude")).
+				doesNotContain(fixture.config).contains(fixture.project.resolve(".mcp.json")).
+				contains(fixture.root.resolve(".mcp.json")).contains(fixture.config.resolve("hooks"));
+		}
+	}
+
+	/**
+	 * Supplies releases that protect single paths.
+	 *
+	 * @return the releases, one above the newest scanned one included
+	 */
+	@DataProvider
+	public Object[][] releasesAfterProtectionChange()
+	{
+		return new Object[][]{{"2.1.337"}, {"2.1.358"}};
+	}
+
+	/**
+	 * While unsandboxed commands are forbidden, the user's {@code true} outranks a local {@code false} from 2.1.337
+	 * on, and an older release skips only a project's {@code false}.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void sandboxSwitchFollowsRelease() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			fixture.write(managed.resolve("managed-settings.json"),
+				"{\"sandbox\":{\"allowUnsandboxedCommands\":false}}");
+			Platform platform = Platform.current();
+			Path local = fixture.write(fixture.project.resolve(".claude/settings.local.json"),
+				"{\"sandbox\":{\"enabled\":false}}");
+			requireThat(ClaudeWriteGrants.read(fixture.released("2.1.318", List.of(managed), platform)).grants(),
+				"oldLocal").isEmpty();
+			requireThat(ClaudeWriteGrants.read(fixture.released("2.1.337", List.of(managed), platform)).grants(),
+				"newLocal").isNotEmpty();
+
+			Files.delete(local);
+			fixture.write(fixture.project.resolve(".claude/settings.json"), "{\"sandbox\":{\"enabled\":false}}");
+
+			requireThat(ClaudeWriteGrants.read(fixture.released("2.1.318", List.of(managed), platform)).grants(),
+				"oldProject").isNotEmpty();
+		}
+	}
+
+	/**
+	 * Before 2.1.337, Claude Code runs no sandbox on native Windows and reads no {@code sandbox.enabledPlatforms}.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void platformsFollowRelease() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.released("2.1.318", List.of(),
+				Platform.WINDOWS_X64)), "oldWindows").isFalse();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.released("2.1.337", List.of(),
+				Platform.WINDOWS_X64)), "newWindows").isTrue();
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabledPlatforms\":[]}}");
+
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.released("2.1.318", List.of(managed),
+				Platform.LINUX_X64)), "oldList").isTrue();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.released("2.1.337", List.of(managed),
+				Platform.LINUX_X64)), "newList").isFalse();
+		}
+	}
+
+	/**
+	 * Before 2.1.337, Claude Code drops a managed {@code sandbox} or {@code sandbox.filesystem} that is not an object,
+	 * so the user's {@code sandbox.filesystem.disabled} lets commands write everywhere; from 2.1.337 on, the managed
+	 * value keeps the filesystem sandbox on.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void managedNonObjectLocksFollowRelease() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"),
+				"{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"disabled\":true}}}");
+			Path sandbox = Files.createDirectories(fixture.root.resolve("sandbox"));
+			fixture.write(sandbox.resolve("managed-settings.json"), "{\"sandbox\":\"on\"}");
+			Path filesystem = Files.createDirectories(fixture.root.resolve("filesystem"));
+			fixture.write(filesystem.resolve("managed-settings.json"), "{\"sandbox\":{\"filesystem\":\"all\"}}");
+			Path everything = fixture.root.getRoot();
+
+			for (Path managed : List.of(sandbox, filesystem))
+			{
+				SandboxWrites old = ClaudeWriteGrants.read(fixture.released("2.1.318", List.of(managed),
+					Platform.LINUX_X64));
+				SandboxWrites current = ClaudeWriteGrants.read(fixture.released("2.1.337", List.of(managed),
+					Platform.LINUX_X64));
+				requireThat(fixture.grants(old, everything), "oldGrants").withContext(managed, "managed").isNotEmpty();
+				requireThat(current.grants(), "newGrants").withContext(managed, "managed").isNotEmpty();
+				requireThat(fixture.grants(current, everything), "newRoot").withContext(managed, "managed").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Settings that a test gave to a session.
+	 *
+	 * @param launch the options that the session was started with
+	 * @param source the text that names the settings: their file, or the option that holds them
+	 */
+	private record Written(Launch launch, String source)
+	{
+	}
+
+	/**
 	 * Test data: a project, a configuration folder and a home folder in one temporary folder.
 	 */
 	private static final class Fixture
@@ -1561,7 +1747,8 @@ public final class ClaudeWriteGrantsTest
 		private Session known(List<Path> managedDirectories)
 		{
 			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
-				managedDirectories, List.of(), Optional.of(NO_OPTIONS), Platform.current());
+				managedDirectories, List.of(), Optional.of(NO_OPTIONS), Optional.empty(),
+				Platform.current());
 		}
 
 		/**
@@ -1575,7 +1762,7 @@ public final class ClaudeWriteGrantsTest
 		private Session known(List<Path> managedDirectories, Platform platform)
 		{
 			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
-				managedDirectories, List.of(), Optional.of(NO_OPTIONS), platform);
+				managedDirectories, List.of(), Optional.of(NO_OPTIONS), Optional.empty(), platform);
 		}
 
 		/**
@@ -1614,7 +1801,76 @@ public final class ClaudeWriteGrantsTest
 		private Session session(List<Path> projects, boolean projectKnown, Optional<Launch> launch, Platform platform)
 		{
 			return new Session(userHome, config, projects, projectKnown, Optional.empty(), Optional.empty(),
-				List.of(), List.of(), launch, platform);
+				List.of(), List.of(), launch, Optional.empty(), platform);
+		}
+
+		/**
+		 * Returns a session of one release of Claude Code, whose project folder and command line are known.
+		 *
+		 * @param release            the release of Claude Code
+		 * @param managedDirectories the folders that may hold managed settings
+		 * @param platform           the platform that Claude Code runs on
+		 * @return the session
+		 */
+		private Session released(String release, List<Path> managedDirectories, Platform platform)
+		{
+			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
+				managedDirectories, List.of(), Optional.of(NO_OPTIONS), Optional.of(HarnessRelease.of(release)),
+				platform);
+		}
+
+		/**
+		 * Returns a session of one release of Claude Code on this platform, without managed settings.
+		 *
+		 * @param release the release of Claude Code
+		 * @return the session
+		 */
+		private Session released(String release)
+		{
+			return released(release, List.of(), Platform.current());
+		}
+
+		/**
+		 * Returns a session of one release of Claude Code on this platform, whose project folder is known and that was
+		 * started with options.
+		 *
+		 * @param release the release of Claude Code
+		 * @param launch  the options
+		 * @return the session
+		 */
+		private Session released(String release, Launch launch)
+		{
+			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(), List.of(),
+				List.of(), Optional.of(launch), Optional.of(HarnessRelease.of(release)), Platform.current());
+		}
+
+		/**
+		 * Gives settings that are not managed to a session.
+		 *
+		 * @param scope    where the settings are: one of {@link ClaudeWriteGrantsTest#settingsFiles()}
+		 * @param settings the settings
+		 * @return the options that give the session the settings, and the name of the settings
+		 * @throws IOException if a file cannot be written
+		 */
+		private Written writeScope(String scope, String settings) throws IOException
+		{
+			return switch (scope)
+			{
+				case "user" -> new Written(NO_OPTIONS, write(config.resolve("settings.json"), settings).toString());
+				case "project" -> new Written(NO_OPTIONS,
+					write(project.resolve(".claude/settings.json"), settings).toString());
+				case "local" -> new Written(NO_OPTIONS,
+					write(project.resolve(".claude/settings.local.json"), settings).toString());
+				case "file" ->
+				{
+					Path file = write(root.resolve("flags/flag.json"), settings);
+					yield new Written(new Launch(List.of(), Optional.of(file.toString()), Optional.empty(), List.of(),
+						false), file.toString());
+				}
+				case "json" -> new Written(new Launch(List.of(), Optional.of(settings), Optional.empty(), List.of(),
+					false), "Claude Code's option --settings");
+				default -> throw new AssertionError(scope);
+			};
 		}
 
 		/**

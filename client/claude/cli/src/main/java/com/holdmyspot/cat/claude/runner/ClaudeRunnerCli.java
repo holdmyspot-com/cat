@@ -39,6 +39,7 @@ import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -556,6 +557,9 @@ public final class ClaudeRunnerCli
 			List<Path> readOnlyEvidence = readOnlyEvidence(args);
 			String instructionFilesMode = instructionFilesMode(args);
 			Optional<ClaudeSessionRole> role = sessionRole(args);
+			// A Codex session's runner passes on the codex program that a request server checked, which the runners of the
+			// sessions that this session requests start instead of searching PATH
+			Path checkedProgram = CheckedProgramFile.read(args).orElse(null);
 			ChildPolicy bound = policyBound(scope.json(), options);
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
@@ -574,7 +578,7 @@ public final class ClaudeRunnerCli
 			{
 				HarnessCapacity capacity = capacityForMaximum.apply(options.maximumConcurrency());
 				serve(scope, options, agent, readOnlyEvidence, instructionFilesMode, role, bound, extraPermissions,
-					answerSchema, manager, input, output, environment, replacer, capacity, authentication);
+					answerSchema, manager, input, output, environment, replacer, capacity, authentication, checkedProgram);
 			}
 			finally
 			{
@@ -622,6 +626,8 @@ public final class ClaudeRunnerCli
 	 * @param replacer replaces the receipt
 	 * @param capacity the shared harness capacity
 	 * @param authentication the credential that the session takes from the launch's source home
+	 * @param checkedProgram the {@code codex} program that a request server checked, which the runners of the sessions
+	 *   that the session requests start, or {@code null} if none was checked
 	 * @throws IOException if bridge execution or retained-evidence writing fails
 	 */
 	private static void serve(ToolScope scope, HarnessRunnerOptions options, ClaudeAgentDefinition agent,
@@ -630,7 +636,7 @@ public final class ClaudeRunnerCli
 		ExtraPermissions extraPermissions, String answerSchema, NestedSessionManager manager,
 		Reader input, Writer output,
 		Map<String, String> environment, FileReplacer replacer,
-		HarnessCapacity capacity, ClaudeAuthentication authentication) throws IOException
+		HarnessCapacity capacity, ClaudeAuthentication authentication, Path checkedProgram) throws IOException
 	{
 		assert options != null;
 		assert instructionFilesMode != null;
@@ -653,8 +659,8 @@ public final class ClaudeRunnerCli
 				options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema);
 			HarnessRunnerBridge.serve(starter, manager, options, scope.json(), replacer, input, output,
 				(harness, arguments, directory) -> requestedRunner(scope, options.artifact(), harness, environment).
-					start(PolicyBoundFile.boundArguments(scope.json(), arguments, directory, policy.get()), directory,
-						MARKERS.without(environment)));
+					start(CheckedProgramFile.runnerArguments(PolicyBoundFile.boundArguments(scope.json(), arguments,
+						directory, policy.get()), directory, checkedProgram), directory, MARKERS.without(environment)));
 		}
 	}
 

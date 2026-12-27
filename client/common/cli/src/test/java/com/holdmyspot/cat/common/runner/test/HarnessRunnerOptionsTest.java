@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -488,6 +489,19 @@ public final class HarnessRunnerOptionsTest
 			"test-model", "--effort", "high"}, "harness", SESSION);
 
 		requireThat(result.slotId(), "slotId").isEqualTo("slot-1");
+	}
+
+	/**
+	 * Verifies that a launch may name the file that holds the program that a request server checked, which the runner
+	 * does not take for its prompt's input.
+	 */
+	@Test
+	public void parsesCheckedProgramFile()
+	{
+		HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch("--project", absolute("project"), "--results",
+			absolute("results"), CheckedProgramFile.OPTION, absolute("checked-program")), "harness", SESSION);
+
+		requireThat(result.input(), "input").isNull();
 	}
 
 	/**

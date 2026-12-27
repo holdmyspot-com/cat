@@ -2,6 +2,8 @@ package com.holdmyspot.cat.claude.installer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.facts.FactSelection;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import java.io.IOException;
@@ -19,17 +21,6 @@ import java.util.List;
  */
 public record PluginCommand(List<String> arguments, String absence)
 {
-	/**
-	 * Claude Code 2.1.337's answer, with exit status 1, to {@code plugin uninstall cat@cat} when CAT is not installed.
-	 * Its other answers that name CAT without finding it do not say that CAT is absent.
-	 */
-	private static final String PLUGIN_NOT_FOUND = "Plugin \"cat@cat\" not found in installed plugins";
-	/**
-	 * Claude Code 2.1.337's answer, with exit status 1, to {@code plugin marketplace remove cat} when the marketplace
-	 * is not added.
-	 */
-	private static final String MARKETPLACE_NOT_FOUND = "Marketplace 'cat' not found";
-
 	/**
 	 * Creates a command.
 	 *
@@ -83,17 +74,21 @@ public record PluginCommand(List<String> arguments, String absence)
 	 *
 	 * @param keepData true to pass {@code --keep-data}, because Claude Code's uninstall deletes the plugin's data
 	 *                 directory otherwise
+	 * @param release  the release of the Claude Code that runs the commands, or {@code null} if it is not known, which
+	 *                 decides the answers that say a plugin or marketplace is absent
 	 * @return the commands
 	 */
-	public static List<PluginCommand> unregistration(boolean keepData)
+	public static List<PluginCommand> unregistration(boolean keepData, HarnessRelease release)
 	{
 		List<String> uninstall;
 		if (keepData)
 			uninstall = List.of("plugin", "uninstall", "--keep-data", "cat@cat");
 		else
 			uninstall = List.of("plugin", "uninstall", "cat@cat");
-		return List.of(new PluginCommand(uninstall, PLUGIN_NOT_FOUND),
-			new PluginCommand(List.of("plugin", "marketplace", "remove", "cat"), MARKETPLACE_NOT_FOUND));
+		FactSelection facts = ClaudeReleaseFacts.select(release);
+		return List.of(new PluginCommand(uninstall, facts.values(ClaudeReleaseFacts.PLUGIN_ABSENCE_ANSWERS).getLast()),
+			new PluginCommand(List.of("plugin", "marketplace", "remove", "cat"),
+				facts.values(ClaudeReleaseFacts.MARKETPLACE_ABSENCE_ANSWERS).getLast()));
 	}
 
 	/**

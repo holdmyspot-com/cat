@@ -2,9 +2,12 @@ package com.holdmyspot.cat.codex.installer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts.ConfigurationLayout;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts.WorkspaceWrite;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WriteGrant;
+import com.holdmyspot.cat.common.facts.FactSelection;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -43,10 +46,6 @@ public final class CodexWriteGrants
 	 * Bounds a configuration file to 1 MiB.
 	 */
 	private static final int MAX_BYTES = 1024 * 1024;
-	/**
-	 * The names that Codex protects inside a write root.
-	 */
-	private static final List<String> PROTECTED_NAMES = List.of(".git", ".codex", ".agents", ".aws");
 	/**
 	 * The name of a profile whose file Codex reads.
 	 */
@@ -145,10 +144,11 @@ public final class CodexWriteGrants
 	 * @param slashTmp           the folder that Codex's {@code /tmp} grant names, if any
 	 * @param launch             the session's command line, or empty if CAT cannot read it
 	 * @param recorded           the policies that the session's rollouts record
+	 * @param selection          the facts to read the session by
 	 */
 	public record Session(CodexSystemFolder system, List<Path> managedPreferences, Path codexHome, Path userHome,
 		Path workingDirectory, Map<String, String> environment, Optional<Path> slashTmp, Optional<Launch> launch,
-		List<Recorded> recorded)
+		List<Recorded> recorded, FactSelection selection)
 	{
 		/**
 		 * Creates the session.
@@ -163,6 +163,7 @@ public final class CodexWriteGrants
 		 * @param slashTmp           the folder that Codex's {@code /tmp} grant names, if any
 		 * @param launch             the session's command line, or empty if CAT cannot read it
 		 * @param recorded           the policies that the session's rollouts record
+		 * @param selection          the facts to read the session by
 		 * @throws NullPointerException     if any argument is null
 		 * @throws IllegalArgumentException if a path is relative
 		 */
@@ -177,6 +178,7 @@ public final class CodexWriteGrants
 			requireThat(slashTmp, "slashTmp").isNotNull();
 			requireThat(launch, "launch").isNotNull();
 			recorded = List.copyOf(recorded);
+			requireThat(selection, "selection").isNotNull();
 		}
 	}
 
@@ -419,7 +421,7 @@ public final class CodexWriteGrants
 			List<Path> allDenials = new ArrayList<>(denials);
 			for (Path root : certainWorkspaceRoots)
 			{
-				for (String name : PROTECTED_NAMES)
+				for (String name : session.selection().values(CodexReleaseFacts.FOLDER_WRITE_DENIALS))
 					allDenials.add(root.resolve(name));
 			}
 			return new SandboxWrites(found, allDenials, new ArrayList<>(problems));
@@ -448,28 +450,29 @@ public final class CodexWriteGrants
 		private void addLayers()
 		{
 			Optional<Launch> launch = session.launch();
+			ConfigurationLayout layout = CodexReleaseFacts.layout(session.selection());
 			Path system = session.system().folder();
 			addFile(system.resolve("config.toml"), launchKnown, system);
 			boolean ignoreUser = launch.isPresent() && launch.get().ignoreUserConfig();
 			if (!ignoreUser)
-				addFile(session.codexHome().resolve("config.toml"), launchKnown, session.codexHome());
+				addFile(session.codexHome().resolve(layout.userConfiguration()), launchKnown, session.codexHome());
 			if (launch.isPresent())
 			{
 				if (launch.get().profile().isPresent())
 				{
 					String profile = launch.get().profile().get();
 					if (PROFILE_NAME.matcher(profile).matches())
-						addFile(session.codexHome().resolve(profile + ".config.toml"), true, session.codexHome());
+						addFile(session.codexHome().resolve(profile + layout.profileSuffix()), true, session.codexHome());
 					else
 						problems.add("Codex runs with the profile \"" + profile + "\", whose file CAT cannot find");
 				}
 			}
 			else
 				addEveryProfileFile();
-			Path userConfiguration = session.codexHome().resolve("config.toml").normalize();
+			Path userConfiguration = session.codexHome().resolve(layout.userConfiguration()).normalize();
 			for (Path folder = session.workingDirectory(); folder != null; folder = folder.getParent())
 			{
-				Path file = folder.resolve(".codex").resolve("config.toml");
+				Path file = folder.resolve(layout.projectConfiguration());
 				if (!file.normalize().equals(userConfiguration))
 				{
 					projectSources.add(file.toString());
@@ -492,7 +495,8 @@ public final class CodexWriteGrants
 		{
 			if (!Files.isDirectory(session.codexHome()))
 				return;
-			try (DirectoryStream<Path> files = Files.newDirectoryStream(session.codexHome(), "*.config.toml"))
+			String profileFiles = "*" + CodexReleaseFacts.layout(session.selection()).profileSuffix();
+			try (DirectoryStream<Path> files = Files.newDirectoryStream(session.codexHome(), profileFiles))
 			{
 				for (Path file : files)
 					addFile(file, false, session.codexHome());
@@ -604,27 +608,20 @@ public final class CodexWriteGrants
 		 */
 		private void addImplicitGrants()
 		{
-			addWorkspace(session.workingDirectory(), "the workspace-write mode's grant of the working directory", true);
-			boolean excludesSlashTmp = anyLayerMentions("exclude_slash_tmp");
-			boolean excludesTmpdir = anyLayerMentions("exclude_tmpdir_env_var");
-			session.slashTmp().ifPresent(folder -> addWorkspace(folder, "the workspace-write mode's grant of /tmp",
-				!excludesSlashTmp));
-			String tmpdir = session.environment().getOrDefault("TMPDIR", "");
-			if (!tmpdir.isBlank())
+			List<WorkspaceWrite> writes = session.selection().values(CodexReleaseFacts.WORKSPACE_WRITES);
+			if (writes.contains(WorkspaceWrite.WORKSPACE_ROOTS))
+				addWorkspace(session.workingDirectory(), "the workspace-write mode's grant of the working directory", true);
+			if (writes.contains(WorkspaceWrite.SLASH_TMP))
 			{
-				try
-				{
-					Path folder = Path.of(tmpdir);
-					if (folder.isAbsolute())
-					{
-						addWorkspace(folder.normalize(), "the workspace-write mode's grant of the TMPDIR folder",
-							!excludesTmpdir);
-					}
-				}
-				catch (InvalidPathException _)
-				{
-					// Codex ignores a TMPDIR that is not a path
-				}
+				boolean excluded = anyLayerMentions("exclude_slash_tmp");
+				session.slashTmp().ifPresent(folder -> addWorkspace(folder, "the workspace-write mode's grant of /tmp",
+					!excluded));
+			}
+			if (writes.contains(WorkspaceWrite.TMPDIR))
+			{
+				boolean excluded = anyLayerMentions("exclude_tmpdir_env_var");
+				tmpdir().ifPresent(folder -> addWorkspace(folder, "the workspace-write mode's grant of the TMPDIR folder",
+					!excluded));
 			}
 		}
 
@@ -799,9 +796,13 @@ public final class CodexWriteGrants
 		private void addBuiltInWorkspace()
 		{
 			String setting = "the built-in permissions profile :workspace";
-			add(session.workingDirectory(), setting, false);
-			session.slashTmp().ifPresent(folder -> add(folder, setting, false));
-			tmpdir().ifPresent(folder -> add(folder, setting, false));
+			List<WorkspaceWrite> writes = session.selection().values(CodexReleaseFacts.WORKSPACE_WRITES);
+			if (writes.contains(WorkspaceWrite.WORKSPACE_ROOTS))
+				add(session.workingDirectory(), setting, false);
+			if (writes.contains(WorkspaceWrite.SLASH_TMP))
+				session.slashTmp().ifPresent(folder -> add(folder, setting, false));
+			if (writes.contains(WorkspaceWrite.TMPDIR))
+				tmpdir().ifPresent(folder -> add(folder, setting, false));
 		}
 
 		/**

@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.layout.ClaudeInstallation;
+import com.holdmyspot.cat.codex.policy.test.CodexParentSession;
 import com.holdmyspot.cat.codex.installer.CodexIntegration;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
@@ -391,7 +392,7 @@ public final class MissingClaudeDenialsTest
 			CodexSession session = new CodexSession(List.of(), environment, home, project, Optional.empty(),
 				SESSION_ID);
 			CodexPolicyReader reader = new CodexPolicyReader(new CodexSystemFiles(CodexSystemFolder.at(system),
-				List.of(system.resolve("managed.plist")), slashTmp));
+				List.of(system.resolve("managed.plist")), slashTmp), CodexParentSession.codexReporting("0.160.0"));
 			return new ChildBound(CodexServedSession.policySource(reader, processes,
 				new ProcessIdentity(CODEX_PID, CODEX_START), session, plugin));
 		}

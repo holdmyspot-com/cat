@@ -5,6 +5,7 @@ import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
 import com.holdmyspot.cat.claude.policy.ClaudeSession;
 import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -66,6 +67,10 @@ final class ClaudeSessionFixture implements AutoCloseable
 	 * The arguments of the fake process.
 	 */
 	final List<String> arguments = new ArrayList<>();
+	/**
+	 * The version of Claude Code that runs the session, or null if CAT cannot tell it.
+	 */
+	HarnessRelease version;
 	/**
 	 * The instant that the fake process reports as its start.
 	 */
@@ -170,8 +175,8 @@ final class ClaudeSessionFixture implements AutoCloseable
 	 */
 	ClaudeSession session()
 	{
-		return new ClaudeSession(PROCESS_ID, project, home, configuration, Optional.empty(), managed,
-			List.of(otherManaged), List.of(unreadableManaged));
+		return new ClaudeSession(PROCESS_ID, Optional.ofNullable(version), project, home, configuration, Optional.empty(),
+			managed, List.of(otherManaged), List.of(unreadableManaged));
 	}
 
 	/**

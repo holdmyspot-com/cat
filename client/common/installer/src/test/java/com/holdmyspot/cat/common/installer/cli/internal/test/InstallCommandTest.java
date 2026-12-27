@@ -930,6 +930,57 @@ public final class InstallCommandTest
 	}
 
 	/**
+	 * Each harness's sandbox is read with the program that CAT runs for it, whose release decides how its settings are
+	 * read: the replacement for the harness that install runs, and the program that another harness's installation
+	 * records, unless that program is gone or none is recorded, in which case CAT runs none.
+	 *
+	 * @param other what the other harness's installation records
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test(dataProvider = "otherPrograms")
+	public void replacementPassesHarnessPrograms(String other) throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-programs-")));
+			fixture.recordProgram();
+			Path replacement = fixture.replacementProgram();
+			fixture.goneProgram("missing");
+			RecordingIntegration sandboxed = new RecordingIntegration("harness-b");
+			fixture.others.add(sandboxed);
+			Path otherHome = Files.createDirectories(fixture.user.resolve("harness-b-home")).toRealPath();
+			Optional<String> expected = Optional.empty();
+			if (!other.equals("unrecorded"))
+			{
+				Path program = RecordingIntegration.program(fixture.root.resolve("harness-b-tools"));
+				fixture.recordOtherProgram(sandboxed, otherHome, program);
+				if (other.equals("gone"))
+					Files.delete(program);
+				else
+					expected = Optional.of(program.toString());
+			}
+
+			fixture.install();
+
+			requireThat(fixture.integration.askedPrograms(), "asked").
+				isEqualTo(List.of(Optional.of(replacement.toString())));
+			requireThat(sandboxed.askedPrograms(), "otherAsked").isEqualTo(List.of(expected));
+		}
+	}
+
+	/**
+	 * Returns what another harness's installation can record of its program.
+	 *
+	 * @return each case's name
+	 */
+	@DataProvider
+	public static Object[][] otherPrograms()
+	{
+		return new Object[][]{{"recorded"}, {"gone"}, {"unrecorded"}};
+	}
+
+	/**
 	 * A harness whose home the installer cannot find is not asked for its sandbox: its grant gives no warning, and its
 	 * settings are not read.
 	 *
@@ -1295,6 +1346,26 @@ public final class InstallCommandTest
 		}
 
 		/**
+		 * Records another harness's program in the policy of its installation, as that harness's install did.
+		 *
+		 * @param other   the other harness's integration
+		 * @param otherHome the other harness's home
+		 * @param program the program to record
+		 * @throws IOException    if the policy cannot be written
+		 * @throws TrustException if the policy is refused
+		 */
+		private void recordOtherProgram(RecordingIntegration other, Path otherHome, Path program)
+			throws IOException, TrustException
+		{
+			Path policy = other.installation(otherHome).policy();
+			Files.createDirectories(policy.getParent());
+			TrustPolicy.of(List.of(), URI.create("https://releases.example/cat"), ReleaseVersion.parse("1.0"), 1,
+				Map.of(other.harness(), otherHome), Map.of(other.harness(),
+					new HarnessCommand(List.of(program.toString()), command.environment()))).
+				write(policy, replacer());
+		}
+
+		/**
 		 * Puts another harness program first on the installer's search path.
 		 *
 		 * @return the program
@@ -1369,7 +1440,10 @@ public final class InstallCommandTest
 					return HarnessProgram.cli(arguments ->
 					{
 						if (arguments.equals(List.of("--version")))
+						{
 							versionAsked.add(recorded.command().getLast());
+							return new CommandResult(0, recorded.command().getLast());
+						}
 						return new CommandResult(0, "");
 					});
 				}, () -> false, migrations, new EntryCommand(Platform.current(), environment, null),

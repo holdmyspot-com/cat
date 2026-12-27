@@ -1,8 +1,10 @@
 package com.holdmyspot.cat.codex.policy;
 
 import com.holdmyspot.cat.codex.policy.PermissionEntry.Access;
+import com.holdmyspot.cat.common.facts.VersionDifferences;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.FileSystems;
@@ -22,11 +24,20 @@ import tools.jackson.databind.json.JsonMapper;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * Reads the sandbox that Codex 0.160.0 resolved for the latest turn of a thread, from the {@code permission_profile}
- * of the last {@code turn_context} record in the thread's rollout file.
+ * Reads the sandbox that Codex resolved for the latest turn of a thread, from the {@code permission_profile} of the
+ * last {@code turn_context} record in the thread's rollout file.
  * <p>
- * The reader refuses a record whose vocabulary it does not know, because an unknown entry could deny what the reader
- * would otherwise allow. It also reads the shell commands that the thread's model asked Codex to run.
+ * The reader refuses, at any release, a record whose permission profile type or file system type it does not know. It
+ * refuses another value that it does not know where the session's release is a scanned one or unknown, because an
+ * unknown entry could deny what the reader would otherwise allow. For another release it notes the value for the
+ * session's notice. A network state that it does not know leaves the network to the session's other sources. An
+ * entry with an unknown access denies its path, and the sandbox says that the commands may write more than its
+ * entries. An entry whose path type, special path kind, subpath or path the reader cannot read could govern any path,
+ * and so could an entry below the workspace roots where it cannot read a workspace root. Where such an entry's access
+ * is {@code deny}, the sandbox lets the commands read nothing and says that they may write less than its entries;
+ * where it is {@code read}, the sandbox says that they may write less; and where it is {@code write}, the entry is
+ * left out and the sandbox says that they may write more. The reader also reads the shell commands that the thread's
+ * model asked Codex to run.
  */
 public final class CodexRollout
 {
@@ -75,24 +86,49 @@ public final class CodexRollout
 	}
 
 	/**
+	 * The sandbox that a turn's record gives.
+	 *
+	 * @param sandbox      the sandbox, whose {@link CodexSandbox#writeUncertainties()} say how the folders that the
+	 *                     record lets the commands write can differ from its entries, and which allows every host where
+	 *                     the reader does not know the network state
+	 * @param networkKnown indicates whether the reader knows the record's network state
+	 */
+	public record TurnSandbox(CodexSandbox sandbox, boolean networkKnown)
+	{
+		/**
+		 * Creates a turn's sandbox.
+		 *
+		 * @param sandbox      the sandbox
+		 * @param networkKnown indicates whether the reader knows the record's network state
+		 * @throws NullPointerException if {@code sandbox} is null
+		 */
+		public TurnSandbox
+		{
+			requireThat(sandbox, "sandbox").isNotNull();
+		}
+	}
+
+	/**
 	 * Reads the sandbox of a thread's latest turn.
 	 *
 	 * @param rollout     the rollout file
 	 * @param environment the environment of the session's Codex process
 	 * @param slashTmp    the folder that Codex's {@code slash_tmp} special path names, or {@code null} if the machine
 	 *                    has none
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the sandbox, or empty if the rollout has no turn yet
 	 * @throws IOException   if the file cannot be read
-	 * @throws PolicyRefusal if the latest turn's record cannot be parsed or holds a value that the reader does not
-	 *                       know
+	 * @throws PolicyRefusal if the latest turn's record cannot be parsed, records an external sandbox, or holds a
+	 *                       permission profile type or file system type that the reader does not know; or, where the
+	 *                       release is scanned or unknown, holds another value that the reader does not know
 	 */
-	public static Optional<CodexSandbox> latestTurn(Path rollout, Map<String, String> environment, Path slashTmp)
-		throws IOException, PolicyRefusal
+	public static Optional<TurnSandbox> latestTurn(Path rollout, Map<String, String> environment, Path slashTmp,
+		VersionDifferences differences) throws IOException, PolicyRefusal
 	{
 		Optional<JsonNode> payload = latestTurnPayload(rollout);
 		if (payload.isEmpty())
 			return Optional.empty();
-		return Optional.of(sandbox(rollout, payload.get(), environment, slashTmp));
+		return Optional.of(sandbox(rollout, payload.get(), environment, slashTmp, differences));
 	}
 
 	/**
@@ -112,21 +148,22 @@ public final class CodexRollout
 	/**
 	 * Returns the reads that a thread's latest turn denies, as its {@code permission_profile} entries name them: the
 	 * path of each denied path, and the pattern of each denied glob pattern, with the project roots' prefix replaced
-	 * by each workspace root. Unlike {@link #latestTurn(Path, Map, Path)}, a pattern is named whether or not it
-	 * matches an existing path.
+	 * by each workspace root. Unlike {@link #latestTurn}, a pattern is named whether or not it matches an existing
+	 * path.
 	 *
 	 * @param rollout     the rollout file
 	 * @param environment the environment of the session's Codex process
 	 * @param slashTmp    the folder that Codex's {@code slash_tmp} special path names, or {@code null} if the machine
 	 *                    has none
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the denied paths and patterns, in the profile's order, or an empty list if the rollout has no turn yet
 	 *   or its latest turn's filesystem is not restricted
 	 * @throws IOException   if the file cannot be read
-	 * @throws PolicyRefusal if the latest turn's record cannot be parsed or holds a value that the reader does not
-	 *                       know
+	 * @throws PolicyRefusal if the latest turn's record cannot be parsed; or, where the release is scanned or unknown,
+	 *                       holds a value that the reader does not know
 	 */
-	public static List<String> latestDeniedReads(Path rollout, Map<String, String> environment, Path slashTmp)
-		throws IOException, PolicyRefusal
+	public static List<String> latestDeniedReads(Path rollout, Map<String, String> environment, Path slashTmp,
+		VersionDifferences differences) throws IOException, PolicyRefusal
 	{
 		Optional<JsonNode> payload = latestTurnPayload(rollout);
 		if (payload.isEmpty())
@@ -136,7 +173,7 @@ public final class CodexRollout
 			return List.of();
 		List<Path> workspaceRoots = new ArrayList<>();
 		for (JsonNode root : payload.get().path("workspace_roots"))
-			workspaceRoots.add(absolutePath(rollout, root.asString("")));
+			absolutePath(rollout, root.asString(""), differences).ifPresent(workspaceRoots::add);
 		List<String> denied = new ArrayList<>();
 		for (JsonNode entry : fileSystem.path("entries"))
 		{
@@ -145,13 +182,17 @@ public final class CodexRollout
 			JsonNode path = entry.path("path");
 			switch (path.path("type").asString(""))
 			{
-				case "path" -> denied.add(absolutePath(rollout, path.path("path").asString("")).toString());
+				case "path" -> absolutePath(rollout, path.path("path").asString(""), differences).
+					ifPresent(target -> denied.add(target.toString()));
 				case "glob_pattern" -> denied.addAll(projectRootPatterns(path.path("pattern").asString(""),
 					workspaceRoots));
 				default ->
 				{
-					for (Path special : specialPaths(rollout, path.path("value"), workspaceRoots, environment, slashTmp))
+					for (Path special : specialPaths(rollout, path.path("value"), workspaceRoots, environment, slashTmp,
+						differences))
+					{
 						denied.add(special.toString());
+					}
 				}
 			}
 		}
@@ -286,19 +327,32 @@ public final class CodexRollout
 		{
 			// Codex may be writing the file's last line
 			if (!latestIsLastLine || previous.isEmpty())
-				throw unknown(rollout, "a turn_context record that is not JSON: " + e.getOriginalMessage());
+				throw notJson(rollout, e);
 			try
 			{
 				record = JSON.readTree(previous);
 			}
 			catch (JacksonException e2)
 			{
-				throw unknown(rollout, "a turn_context record that is not JSON: " + e2.getOriginalMessage());
+				throw notJson(rollout, e2);
 			}
 		}
 		if (!record.path("type").asString("").equals("turn_context"))
 			return Optional.empty();
 		return Optional.of(record.path("payload"));
+	}
+
+	/**
+	 * Returns the refusal of a {@code turn_context} record that is not JSON.
+	 *
+	 * @param rollout the rollout file
+	 * @param cause   why the record cannot be parsed
+	 * @return the refusal
+	 */
+	private static PolicyRefusal notJson(Path rollout, JacksonException cause)
+	{
+		return new PolicyRefusal(describe(rollout, "a turn_context record that is not JSON: " +
+			cause.getOriginalMessage()), FIX);
 	}
 
 	/**
@@ -309,55 +363,67 @@ public final class CodexRollout
 	 * @param environment the environment of the session's Codex process
 	 * @param slashTmp    the folder that Codex's {@code slash_tmp} special path names, or {@code null} if the machine
 	 *                    has none
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the sandbox
-	 * @throws PolicyRefusal if the payload holds a value that the reader does not know
+	 * @throws PolicyRefusal if the record names an external sandbox, or holds a permission profile type or file system
+	 *                       type that the reader does not know; or, where the release is scanned or unknown, holds
+	 *                       another value that the reader does not know
 	 */
-	private static CodexSandbox sandbox(Path rollout, JsonNode payload, Map<String, String> environment,
-		Path slashTmp) throws PolicyRefusal
+	private static TurnSandbox sandbox(Path rollout, JsonNode payload, Map<String, String> environment,
+		Path slashTmp, VersionDifferences differences) throws PolicyRefusal
 	{
 		JsonNode profile = payload.path("permission_profile");
 		String type = profile.path("type").asString("");
-		switch (type)
+		if (type.equals("disabled"))
+			return new TurnSandbox(CodexSandbox.UNSANDBOXED, true);
+		if (type.equals("external"))
 		{
-			case "disabled" ->
-			{
-				return CodexSandbox.UNSANDBOXED;
-			}
-			case "managed" ->
-			{
-			}
-			case "external" -> throw new PolicyRefusal("Codex records that an external sandbox runs this session's " +
-				"commands, whose policy CAT cannot read", "Start Codex with its own sandbox, then start a new Codex " +
-				"session");
-			default -> throw unknown(rollout, "the permission_profile type \"" + type + "\"");
+			throw new PolicyRefusal("Codex records that an external sandbox runs this session's commands, whose " +
+				"policy CAT cannot read", "Start Codex with its own sandbox, then start a new Codex session");
 		}
+		if (!type.equals("managed"))
+			throw differences.refusal(describe(rollout, "the permission_profile type \"" + type + "\""), FIX);
 		String network = profile.path("network").asString("");
-		if (!CodexAssumptions.ROLLOUT_NETWORK_STATES.contains(network))
-			throw unknown(rollout, "the network state \"" + network + "\"");
+		boolean networkKnown = CodexAssumptions.ROLLOUT_NETWORK_STATES.contains(network);
+		if (!networkKnown)
+			refuseOrNote(rollout, "the network state \"" + network + "\"", differences);
+		// A network state that the reader does not know leaves the network to the session's other sources
+		HostAccess hosts = HostAccess.ALL;
+		if (network.equals("restricted"))
+			hosts = HostAccess.NONE;
+		ProfileEntries entries = new ProfileEntries();
 		List<Path> workspaceRoots = new ArrayList<>();
-		for (JsonNode root : payload.path("workspace_roots"))
-			workspaceRoots.add(absolutePath(rollout, root.asString("")));
+		JsonNode rootList = payload.path("workspace_roots");
+		if (!rootList.isArray() && !differences.selection().keepsRefusals())
+		{
+			refuseOrNote(rollout, "a turn without a workspace_roots list", differences);
+			entries.addUnreadableWorkspaceRoot();
+		}
+		for (JsonNode root : rootList)
+		{
+			absolutePath(rollout, root.asString(""), differences).
+				ifPresentOrElse(workspaceRoots::add, entries::addUnreadableWorkspaceRoot);
+		}
 
 		JsonNode fileSystem = profile.path("file_system");
 		String fileSystemType = fileSystem.path("type").asString("");
-		List<PermissionEntry> entries = new ArrayList<>();
 		switch (fileSystemType)
 		{
 			case "unrestricted" ->
 			{
 				for (Path root : FileSystems.getDefault().getRootDirectories())
-					entries.add(new PermissionEntry(root, Access.WRITE));
+					entries.add(root, Access.WRITE);
 			}
 			case "restricted" ->
 			{
 				for (JsonNode entry : fileSystem.path("entries"))
-					addEntry(rollout, entry, workspaceRoots, environment, slashTmp, entries);
+					addEntry(rollout, entry, workspaceRoots, environment, slashTmp, differences, entries);
 			}
-			default -> throw unknown(rollout, "the file_system type \"" + fileSystemType + "\"");
+			default -> throw differences.refusal(describe(rollout, "the file_system type \"" + fileSystemType + "\""),
+				FIX);
 		}
-		if (network.equals("enabled"))
-			return new CodexSandbox(true, entries, HostAccess.ALL, true);
-		return new CodexSandbox(true, entries, HostAccess.NONE, false);
+		CodexSandbox recorded = entries.toSandbox(hosts, hosts.equals(HostAccess.ALL));
+		return new TurnSandbox(recorded, networkKnown);
 	}
 
 	/**
@@ -369,43 +435,125 @@ public final class CodexRollout
 	 * @param environment    the environment of the session's Codex process
 	 * @param slashTmp       the folder that Codex's {@code slash_tmp} special path names, or {@code null} if the
 	 *                       machine has none
+	 * @param differences    the facts to read the session by, which collects the differences from them
 	 * @param entries        the entries to add to
-	 * @throws PolicyRefusal if the entry holds a value that the reader does not know
+	 * @throws PolicyRefusal if the entry holds a value that the reader does not know, where the release is scanned or
+	 *                       unknown
 	 */
 	private static void addEntry(Path rollout, JsonNode entry, List<Path> workspaceRoots,
-		Map<String, String> environment, Path slashTmp, List<PermissionEntry> entries) throws PolicyRefusal
+		Map<String, String> environment, Path slashTmp, VersionDifferences differences, ProfileEntries entries)
+		throws PolicyRefusal
 	{
 		String accessName = entry.path("access").asString("");
 		Access access = null;
 		if (CodexAssumptions.ROLLOUT_ACCESS_MODES.contains(accessName))
 			access = Access.ofName(accessName);
 		if (access == null)
-			throw unknown(rollout, "the access \"" + accessName + "\"");
+		{
+			refuseOrNote(rollout, "the access \"" + accessName + "\"", differences);
+			access = Access.DENY;
+			// The access that CAT does not know could let the commands write
+			entries.addUncertainty(WriteUncertainty.MAY_WRITE_MORE);
+		}
 		boolean skipMissing = entry.path("missing_path_behavior").asString("").equals("skip");
 		JsonNode path = entry.path("path");
 		String pathType = path.path("type").asString("");
 		if (!CodexAssumptions.ROLLOUT_PATH_TYPES.contains(pathType))
-			throw unknown(rollout, "the path type \"" + pathType + "\"");
+		{
+			refuseOrNote(rollout, "the path type \"" + pathType + "\"", differences);
+			entries.addUnreadablePath(access);
+			return;
+		}
 		List<Path> targets = new ArrayList<>();
 		switch (pathType)
 		{
-			case "path" -> targets.add(absolutePath(rollout, path.path("path").asString("")));
+			case "path" ->
+			{
+				Optional<Path> target = absolutePath(rollout, path.path("path").asString(""), differences);
+				if (target.isPresent())
+					targets.add(target.get());
+				else
+					entries.addUnreadablePath(access);
+			}
 			case "glob_pattern" ->
 			{
-				String pattern = path.path("pattern").asString("");
 				if (access != Access.DENY)
 					return;
-				for (String expanded : projectRootPatterns(pattern, workspaceRoots))
-					targets.addAll(globMatches(rollout, expanded));
+				String pattern = path.path("pattern").asString("");
+				targets.addAll(deniedGlobMatches(rollout, pattern, workspaceRoots, differences, entries));
 			}
-			default -> targets.addAll(specialPaths(rollout, path.path("value"), workspaceRoots, environment, slashTmp));
+			default ->
+			{
+				JsonNode value = path.path("value");
+				if (!recordSpecialPath(rollout, value, access, differences, entries))
+					return;
+				targets.addAll(specialPaths(rollout, value, workspaceRoots, environment, slashTmp, differences));
+			}
 		}
 		for (Path target : targets)
 		{
 			if (skipMissing && access == Access.WRITE && !Files.exists(target))
 				continue;
-			entries.add(new PermissionEntry(target, access));
+			entries.add(target, access);
 		}
+	}
+
+	/**
+	 * Returns the existing paths that a turn's deny glob pattern matches.
+	 *
+	 * @param rollout        the rollout file
+	 * @param pattern        the pattern, which may start with the project roots' prefix
+	 * @param workspaceRoots the turn's workspace roots
+	 * @param differences    the facts to read the session by, which collects the differences from them
+	 * @param entries        the turn's entries, which record a pattern that the reader cannot read
+	 * @return the paths
+	 * @throws PolicyRefusal if a folder cannot be listed; or if the pattern is not absolute, where the release is
+	 *                       scanned or unknown
+	 */
+	private static List<Path> deniedGlobMatches(Path rollout, String pattern, List<Path> workspaceRoots,
+		VersionDifferences differences, ProfileEntries entries) throws PolicyRefusal
+	{
+		if (pattern.startsWith(CodexAssumptions.PROJECT_ROOTS_GLOB_PREFIX))
+			entries.addWorkspaceRootEntry(Access.DENY);
+		List<Path> matches = new ArrayList<>();
+		for (String expanded : projectRootPatterns(pattern, workspaceRoots))
+		{
+			if (!expanded.startsWith("/"))
+				entries.addUnreadablePath(Access.DENY);
+			matches.addAll(globMatches(rollout, expanded, differences));
+		}
+		return matches;
+	}
+
+	/**
+	 * Records what a special path entry leaves the reader unable to read: a kind that it does not know, a
+	 * {@code project_roots} subpath that is not text, or a workspace root.
+	 *
+	 * @param rollout     the rollout file
+	 * @param value       the special path's {@code value}
+	 * @param access      the access of the entry
+	 * @param differences the facts to read the session by, which collects the differences from them
+	 * @param entries     the turn's entries, which record what the reader cannot read
+	 * @return {@code false} if the subpath is not text, so that the entry names no path that the reader can apply
+	 * @throws PolicyRefusal if the subpath is not text, where the release is scanned or unknown
+	 */
+	private static boolean recordSpecialPath(Path rollout, JsonNode value, Access access,
+		VersionDifferences differences, ProfileEntries entries) throws PolicyRefusal
+	{
+		String kind = value.path("kind").asString("");
+		if (!CodexAssumptions.ROLLOUT_SPECIAL_KINDS.contains(kind))
+			entries.addUnreadablePath(access);
+		if (!kind.equals("project_roots"))
+			return true;
+		JsonNode subpath = value.path("subpath");
+		if (!subpath.isMissingNode() && !subpath.isNull() && !subpath.isString())
+		{
+			refuseOrNote(rollout, "a subpath that is not text", differences);
+			entries.addUnreadablePath(access);
+			return false;
+		}
+		entries.addWorkspaceRootEntry(access);
+		return true;
 	}
 
 	/**
@@ -416,15 +564,19 @@ public final class CodexRollout
 	 * @param workspaceRoots the turn's workspace roots
 	 * @param environment    the environment of the session's Codex process
 	 * @param slashTmp       the folder that the {@code slash_tmp} kind names, or {@code null} if the machine has none
-	 * @return the paths
-	 * @throws PolicyRefusal if the special path's kind is unknown
+	 * @param differences    the facts to read the session by, which collects the differences from them
+	 * @return the paths, or none for a kind that the reader does not know
+	 * @throws PolicyRefusal if the special path's kind is unknown, where the release is scanned or unknown
 	 */
 	private static List<Path> specialPaths(Path rollout, JsonNode value, List<Path> workspaceRoots,
-		Map<String, String> environment, Path slashTmp) throws PolicyRefusal
+		Map<String, String> environment, Path slashTmp, VersionDifferences differences) throws PolicyRefusal
 	{
 		String kind = value.path("kind").asString("");
 		if (!CodexAssumptions.ROLLOUT_SPECIAL_KINDS.contains(kind))
-			throw unknown(rollout, "the special path kind \"" + kind + "\"");
+		{
+			refuseOrNote(rollout, "the special path kind \"" + kind + "\"", differences);
+			return List.of();
+		}
 		List<Path> paths = new ArrayList<>();
 		switch (kind)
 		{
@@ -476,15 +628,21 @@ public final class CodexRollout
 	/**
 	 * Returns the existing paths that a deny glob matches.
 	 *
-	 * @param rollout the rollout file
-	 * @param pattern the pattern
-	 * @return the paths
-	 * @throws PolicyRefusal if the pattern is not absolute or a folder cannot be listed
+	 * @param rollout     the rollout file
+	 * @param pattern     the pattern
+	 * @param differences the facts to read the session by, which collects the differences from them
+	 * @return the paths, or none for a pattern that is not absolute
+	 * @throws PolicyRefusal if a folder cannot be listed; or if the pattern is not absolute, where the release is
+	 *                       scanned or unknown
 	 */
-	private static List<Path> globMatches(Path rollout, String pattern) throws PolicyRefusal
+	private static List<Path> globMatches(Path rollout, String pattern, VersionDifferences differences)
+		throws PolicyRefusal
 	{
 		if (!pattern.startsWith("/"))
-			throw unknown(rollout, "the relative glob pattern \"" + pattern + "\"");
+		{
+			refuseOrNote(rollout, "the relative glob pattern \"" + pattern + "\"", differences);
+			return List.of();
+		}
 		try
 		{
 			return GlobDenials.expand(pattern, Integer.MAX_VALUE);
@@ -500,36 +658,52 @@ public final class CodexRollout
 	/**
 	 * Parses an absolute path of a rollout.
 	 *
-	 * @param rollout the rollout file
-	 * @param text    the path
-	 * @return the path
-	 * @throws PolicyRefusal if the text is not an absolute path
+	 * @param rollout     the rollout file
+	 * @param text        the path
+	 * @param differences the facts to read the session by, which collects the differences from them
+	 * @return the path, or empty if the text is not an absolute path
+	 * @throws PolicyRefusal if the text is not an absolute path, where the release is scanned or unknown
 	 */
-	private static Path absolutePath(Path rollout, String text) throws PolicyRefusal
+	private static Optional<Path> absolutePath(Path rollout, String text, VersionDifferences differences)
+		throws PolicyRefusal
 	{
 		try
 		{
 			Path path = Path.of(text);
 			if (path.isAbsolute())
-				return path.normalize();
+				return Optional.of(path.normalize());
 		}
 		catch (InvalidPathException _)
 		{
-			// Refused below
+			// Refused or noted below
 		}
-		throw unknown(rollout, "the path \"" + text + "\", which is not absolute");
+		refuseOrNote(rollout, "the path \"" + text + "\", which is not absolute", differences);
+		return Optional.empty();
 	}
 
 	/**
-	 * Returns the refusal of a rollout value that the reader does not know.
+	 * Refuses or notes a rollout value that the reader does not know.
+	 *
+	 * @param rollout     the rollout file
+	 * @param value       a description of the value
+	 * @param differences the facts to read the session by, which collects the differences from them
+	 * @throws PolicyRefusal if the release is scanned or unknown
+	 */
+	private static void refuseOrNote(Path rollout, String value, VersionDifferences differences) throws PolicyRefusal
+	{
+		differences.refuseOrNote(describe(rollout, value), FIX);
+	}
+
+	/**
+	 * Returns what a refusal or notice says about a rollout value that the reader does not know.
 	 *
 	 * @param rollout the rollout file
 	 * @param value   a description of the value
-	 * @return the refusal
+	 * @return the description
 	 */
-	private static PolicyRefusal unknown(Path rollout, String value)
+	private static String describe(Path rollout, String value)
 	{
-		return new PolicyRefusal("Codex's record of the session's sandbox in " + rollout + " holds " + value +
-			", which CAT does not know", FIX);
+		return "Codex's record of the session's sandbox in " + rollout + " holds " + value + ", which CAT does not " +
+			"know";
 	}
 }

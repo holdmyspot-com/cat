@@ -2,6 +2,7 @@ package com.holdmyspot.cat.claude.installer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts.SandboxBehavior;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -10,7 +11,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Takes a settings document as Claude Code 2.1.337 takes it, for the settings that decide where the sandbox lets
+ * Takes a settings document as a release of Claude Code takes it, for the settings that decide where the sandbox lets
  * commands write.
  * <p>
  * Claude Code checks a settings document against its schema when it loads the document, and what it does with a value
@@ -24,19 +25,17 @@ import tools.jackson.databind.node.ObjectNode;
  *   {@code "true"} and {@code "false"} as those Booleans and any other value as its restrictive value:
  *   {@code sandbox.enabled}, {@code allowManagedPermissionRulesOnly} and
  *   {@code sandbox.network.allowManagedDomainsOnly} become {@code true}, and {@code sandbox.filesystem.disabled} and
- *   {@code sandbox.allowUnsandboxedCommands} become {@code false}. A {@code sandbox}, {@code sandbox.network} or
- *   {@code sandbox.filesystem} that is not an object holds those restrictive values in its place, apart from
- *   {@code sandbox.enabled}, which stays unset. Another setting that is not an object is dropped, and one that is not
- *   a list of strings is dropped too, or loses the elements that are not strings if some are. A
- *   {@code sandbox.filesystem.denyWrite} or {@code denyRead} that Claude Code could not read in full, and a
- *   {@code permissions.deny} or {@code ask} that it could not read at all, withhold the grants of their block:
- *   {@code allowWrite} and {@code allowRead}, or {@code allow} and {@code additionalDirectories}.</li>
+ *   {@code sandbox.allowUnsandboxedCommands} become {@code false}. A {@code sandbox.network} that is not an object
+ *   holds its restrictive value in its place, and so do a {@code sandbox} and a {@code sandbox.filesystem} of a
+ *   release that keeps their locks
+ *   ({@link SandboxBehavior#NON_OBJECT_SANDBOX_KEEPS_LOCKS}), apart from {@code sandbox.enabled}, which stays unset.
+ *   Another setting that is not an object is dropped, and one that is not a list of strings is dropped too, or loses
+ *   the elements that are not strings if some are. A {@code sandbox.filesystem.denyWrite} or {@code denyRead} that
+ *   Claude Code could not read in full, and a {@code permissions.deny} or {@code ask} that it could not read at all,
+ *   withhold the grants of their block: {@code allowWrite} and {@code allowRead}, or {@code allow} and
+ *   {@code additionalDirectories}.</li>
  * </ul>
  * A null value is an absent setting.
- * <p>
- * A managed source whose only settings are restrictive values that Claude Code put in place of values it could not
- * read does not displace the next managed source: the next one supplies the settings, and the restrictive values bind
- * beside them.
  */
 final class ClaudeSettingsDocument
 {
@@ -69,23 +68,25 @@ final class ClaudeSettingsDocument
 	/**
 	 * Takes a settings document as Claude Code does.
 	 *
-	 * @param document the document, which is not changed
-	 * @param managed  {@code true} if the document is a managed one
+	 * @param document  the document, which is not changed
+	 * @param managed   {@code true} if the document is a managed one
+	 * @param behaviors how the sandbox of the session's release treats a session
 	 * @return the settings that Claude Code uses, or empty if Claude Code takes the whole document out of effect
-	 * @throws NullPointerException     if {@code document} is null
+	 * @throws NullPointerException     if {@code document} or {@code behaviors} are null
 	 * @throws IllegalArgumentException if {@code document} is not a JSON object
 	 */
-	static Optional<ObjectNode> accept(JsonNode document, boolean managed)
+	static Optional<ObjectNode> accept(JsonNode document, boolean managed, List<SandboxBehavior> behaviors)
 	{
 		requireThat(document, "document").isNotNull();
 		requireThat(document.isObject(), "document.isObject()").isTrue();
+		requireThat(behaviors, "behaviors").isNotNull();
 		ObjectNode copy = ((ObjectNode) document).deepCopy();
 		if (managed)
 		{
-			readManaged(copy);
+			readManaged(copy, behaviors);
 			return Optional.of(copy);
 		}
-		if (isAccepted(copy))
+		if (findRejectedSetting(copy).isEmpty())
 			return Optional.of(copy);
 		return Optional.empty();
 	}
@@ -95,26 +96,44 @@ final class ClaudeSettingsDocument
 	 * read. When it does, the document's settings may be only such values, because CAT does not check the type of every
 	 * setting.
 	 *
-	 * @param document the managed document, which is not changed
+	 * @param document  the managed document, which is not changed
+	 * @param behaviors how the sandbox of the session's release treats a session
 	 * @return {@code true} if Claude Code puts a restrictive value in place of one of its values
-	 * @throws NullPointerException     if {@code document} is null
+	 * @throws NullPointerException     if {@code document} or {@code behaviors} are null
 	 * @throws IllegalArgumentException if {@code document} is not a JSON object
 	 */
-	static boolean substitutes(JsonNode document)
+	static boolean substitutes(JsonNode document, List<SandboxBehavior> behaviors)
 	{
 		requireThat(document, "document").isNotNull();
 		requireThat(document.isObject(), "document.isObject()").isTrue();
-		return readManaged(((ObjectNode) document).deepCopy());
+		requireThat(behaviors, "behaviors").isNotNull();
+		return readManaged(((ObjectNode) document).deepCopy(), behaviors);
 	}
 
 	/**
-	 * Indicates whether a document of a scope that is not managed passes Claude Code's schema, after it removes the
-	 * elements of the lists of permission rules that are not strings.
+	 * Returns a setting for which Claude Code takes a document of a scope that is not managed out of effect.
+	 *
+	 * @param document the document, which is not changed
+	 * @return the setting's dotted name, such as {@code sandbox.filesystem.denyWrite}, or empty if Claude Code keeps
+	 *         the document
+	 * @throws NullPointerException     if {@code document} is null
+	 * @throws IllegalArgumentException if {@code document} is not a JSON object
+	 */
+	static Optional<String> rejectedSetting(JsonNode document)
+	{
+		requireThat(document, "document").isNotNull();
+		requireThat(document.isObject(), "document.isObject()").isTrue();
+		return findRejectedSetting(((ObjectNode) document).deepCopy());
+	}
+
+	/**
+	 * Returns the first setting of a document of a scope that is not managed that Claude Code's schema rejects, after
+	 * it removes the elements of the lists of permission rules that are not strings.
 	 *
 	 * @param root the document, which this method changes
-	 * @return {@code true} if Claude Code keeps the document
+	 * @return the setting's dotted name, or empty if Claude Code keeps the document
 	 */
-	private static boolean isAccepted(ObjectNode root)
+	private static Optional<String> findRejectedSetting(ObjectNode root)
 	{
 		JsonNode permissions = root.path("permissions");
 		if (permissions.isObject())
@@ -125,48 +144,63 @@ final class ClaudeSettingsDocument
 					removeNonStrings((ArrayNode) permissions.path(key));
 			}
 		}
-		if (!isBooleanOrAbsent(root, "allowManagedPermissionRulesOnly") || !isObjectOrAbsent(root, "sandbox") ||
-			!isObjectOrAbsent(root, "permissions"))
-		{
-			return false;
-		}
+		if (!isBooleanOrAbsent(root, "allowManagedPermissionRulesOnly"))
+			return Optional.of("allowManagedPermissionRulesOnly");
+		if (!isObjectOrAbsent(root, "sandbox"))
+			return Optional.of("sandbox");
+		if (!isObjectOrAbsent(root, "permissions"))
+			return Optional.of("permissions");
 		JsonNode sandbox = root.path("sandbox");
 		if (isPresent(sandbox))
 		{
-			if (!isBooleanOrAbsent(sandbox, "enabled") || !isBooleanOrAbsent(sandbox, "allowUnsandboxedCommands") ||
-				!isObjectOrAbsent(sandbox, "network") || !isObjectOrAbsent(sandbox, "filesystem"))
-			{
-				return false;
-			}
+			if (!isBooleanOrAbsent(sandbox, "enabled"))
+				return Optional.of("sandbox.enabled");
+			if (!isBooleanOrAbsent(sandbox, "allowUnsandboxedCommands"))
+				return Optional.of("sandbox.allowUnsandboxedCommands");
+			if (!isObjectOrAbsent(sandbox, "network"))
+				return Optional.of("sandbox.network");
+			if (!isObjectOrAbsent(sandbox, "filesystem"))
+				return Optional.of("sandbox.filesystem");
 			JsonNode network = sandbox.path("network");
 			if (isPresent(network) && !isBooleanOrAbsent(network, "allowManagedDomainsOnly"))
-				return false;
+				return Optional.of("sandbox.network.allowManagedDomainsOnly");
 			JsonNode filesystem = sandbox.path("filesystem");
-			if (isPresent(filesystem) && (!isBooleanOrAbsent(filesystem, "disabled") ||
-				!isStringListOrAbsent(filesystem, "allowWrite") || !isStringListOrAbsent(filesystem, "denyWrite")))
+			if (isPresent(filesystem))
 			{
-				return false;
+				if (!isBooleanOrAbsent(filesystem, "disabled"))
+					return Optional.of("sandbox.filesystem.disabled");
+				if (!isStringListOrAbsent(filesystem, "allowWrite"))
+					return Optional.of("sandbox.filesystem.allowWrite");
+				if (!isStringListOrAbsent(filesystem, "denyWrite"))
+					return Optional.of("sandbox.filesystem.denyWrite");
 			}
 		}
-		return !isPresent(permissions) || isStringListOrAbsent(permissions, "additionalDirectories") &&
-			isStringListOrAbsent(permissions, "allow") && isStringListOrAbsent(permissions, "deny");
+		if (!isPresent(permissions))
+			return Optional.empty();
+		for (String key : List.of("additionalDirectories", "allow", "deny"))
+		{
+			if (!isStringListOrAbsent(permissions, key))
+				return Optional.of("permissions." + key);
+		}
+		return Optional.empty();
 	}
 
 	/**
 	 * Reads a managed document the way Claude Code does, which keeps the document in effect.
 	 *
-	 * @param root the document, which this method changes
+	 * @param root      the document, which this method changes
+	 * @param behaviors how the sandbox of the session's release treats a session
 	 * @return {@code true} if Claude Code puts a restrictive value in place of a value that it cannot read
 	 */
-	private static boolean readManaged(ObjectNode root)
+	private static boolean readManaged(ObjectNode root, List<SandboxBehavior> behaviors)
 	{
 		boolean substituted = restrictBoolean(root, "allowManagedPermissionRulesOnly", true);
 		JsonNode sandbox = root.path("sandbox");
 		if (isPresent(sandbox))
 		{
 			if (sandbox instanceof ObjectNode object)
-				substituted |= readManagedSandbox(object);
-			else
+				substituted |= readManagedSandbox(object, behaviors);
+			else if (behaviors.contains(SandboxBehavior.NON_OBJECT_SANDBOX_KEEPS_LOCKS))
 			{
 				// The locks of the sandbox take their restrictive values, apart from sandbox.enabled
 				ObjectNode locks = root.putObject("sandbox");
@@ -175,6 +209,8 @@ final class ClaudeSettingsDocument
 				locks.putObject("filesystem").put("disabled", false);
 				substituted = true;
 			}
+			else
+				root.remove("sandbox");
 		}
 		JsonNode permissions = root.path("permissions");
 		if (isPresent(permissions))
@@ -194,10 +230,11 @@ final class ClaudeSettingsDocument
 	/**
 	 * Reads the {@code sandbox} setting of a managed document.
 	 *
-	 * @param sandbox the setting, which this method changes
+	 * @param sandbox   the setting, which this method changes
+	 * @param behaviors how the sandbox of the session's release treats a session
 	 * @return {@code true} if Claude Code puts a restrictive value in place of a value that it cannot read
 	 */
-	private static boolean readManagedSandbox(ObjectNode sandbox)
+	private static boolean readManagedSandbox(ObjectNode sandbox, List<SandboxBehavior> behaviors)
 	{
 		boolean substituted = restrictBoolean(sandbox, "enabled", true);
 		substituted |= restrictBoolean(sandbox, "allowUnsandboxedCommands", false);
@@ -217,6 +254,11 @@ final class ClaudeSettingsDocument
 			return substituted;
 		if (!(filesystem instanceof ObjectNode object))
 		{
+			if (!behaviors.contains(SandboxBehavior.NON_OBJECT_SANDBOX_KEEPS_LOCKS))
+			{
+				sandbox.remove("filesystem");
+				return substituted;
+			}
 			sandbox.putObject("filesystem").put("disabled", false);
 			return true;
 		}

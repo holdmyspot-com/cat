@@ -247,7 +247,25 @@ public final class ClaudeRequestServerCli
 		Map<String, String> runner = new HashMap<>(ClaudeRunnerCli.MARKERS.without(environment));
 		runner.putAll(loginVariables);
 		Map<String, String> copy = Map.copyOf(runner);
-		return harness -> ClaudeRunnerCli.requestedRunner(scope, artifact, harness, copy).select(copy);
+		return harness -> ClaudeRunnerCli.requestedRunner(scope, artifact, harness, copy).
+			select(copy, programCheck(harness, copy));
+	}
+
+	/**
+	 * Returns the check of the harness program that the runner of a requested harness starts: for Codex, the check of
+	 * the {@code codex} on the runner's search path.
+	 *
+	 * @param harness     the requested harness
+	 * @param environment the environment of the runner
+	 * @return the check
+	 */
+	public static RequestedRunner.ProgramCheck programCheck(String harness, Map<String, String> environment)
+	{
+		requireThat(harness, "harness").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		if (harness.equals(ClaudeRunnerCli.CODEX_ID))
+			return RequestedRunner.ProgramCheck.onSearchPath("codex", environment);
+		return RequestedRunner.ProgramCheck.UNCHECKED;
 	}
 
 	/**
@@ -415,6 +433,18 @@ public final class ClaudeRequestServerCli
 		public String harnessName()
 		{
 			return ClaudePolicyReader.HARNESS_NAME;
+		}
+
+		@Override
+		public Optional<String> versionNotice() throws PolicyRefusal
+		{
+			return reader.versionNotice(sessions.session());
+		}
+
+		@Override
+		public List<String> laterVersionDifferences()
+		{
+			return reader.laterVersionDifferences();
 		}
 
 		@Override

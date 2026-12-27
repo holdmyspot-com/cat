@@ -4,15 +4,20 @@ import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
+import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
 import com.holdmyspot.cat.common.runner.HookComparisonResult;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
+import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -101,7 +106,7 @@ public final class ClaudeRequestServerCliTest
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
 			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
 
-			HookComparisonResult result = broker(root, bin, launch, json, expected);
+			HookComparisonResult result = broker(root, bin, launch, json, expected, ParentPolicy.UNSANDBOXED);
 
 			requireThat(result, "result").isEqualTo(expected);
 			JsonNode sent = json.readTree(launch.toByteArray());
@@ -133,7 +138,7 @@ public final class ClaudeRequestServerCliTest
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
 			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
 
-			HookComparisonResult result = broker(root, bin, launch, json, expected);
+			HookComparisonResult result = broker(root, bin, launch, json, expected, ParentPolicy.UNSANDBOXED);
 
 			requireThat(result, "result").isEqualTo(expected);
 			JsonNode sent = json.readTree(launch.toByteArray());
@@ -166,10 +171,47 @@ public final class ClaudeRequestServerCliTest
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
 			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
 
-			IOException refused = expectThrows(IOException.class, () -> broker(root, bin, launch, json, expected));
+			IOException refused = expectThrows(IOException.class, () -> broker(root, bin, launch, json, expected,
+				ParentPolicy.UNSANDBOXED));
 
 			requireThat(refused.getMessage(), "message").isEqualTo("Missing optional dependency " +
 				"@openai/codex-darwin-arm64. Reinstall Codex: npm install -g @openai/codex@latest");
+			requireThat(launch.size(), "launchedRunner").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Verifies that the server brokers no comparison for a session that may let its commands write more than CAT read,
+	 * naming the {@code codex} program, even where that session's policy protects the runner's installation.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesCodexThatUnreadWritesReach() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The server finds codex on PATH as Windows does, by its extension");
+		JsonMapper json = JsonMapper.builder().build();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("claude-codex-comparison-")).toRealPath();
+			Path bin = Files.createDirectory(root.resolve("bin"));
+			Path codex = Files.write(bin.resolve("codex"), new byte[]{0x7f, 'E', 'L', 'F', 0});
+			requireThat(codex.toFile().setExecutable(true), "setExecutable").isTrue();
+			Path artifact = root.resolve("artifact");
+			Files.createFile(Files.createDirectories(artifact.resolve("bin")).resolve("runner"));
+			Path runtime = FakeRelease.runtime(root.resolve("runtime"), Platform.current());
+			RuntimeBinding.write(artifact, runtime);
+			Path work = Files.createDirectory(root.resolve("work"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(work), List.of(), List.of(), List.of(), HostAccess.NONE,
+				false, List.of(artifact, runtime)).withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+			ByteArrayOutputStream launch = new ByteArrayOutputStream();
+			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
+
+			IOException refused = expectThrows(IOException.class,
+				() -> broker(root, bin, launch, json, expected, policy));
+
+			requireThat(refused.getMessage(), "message").contains("may change what CAT reads in " + codex + ".");
 			requireThat(launch.size(), "launchedRunner").isEqualTo(0);
 		}
 	}
@@ -183,12 +225,13 @@ public final class ClaudeRequestServerCliTest
 	 * @param launch   receives what the server writes to the runner's standard input
 	 * @param json     writes the runner's answer
 	 * @param expected the runner's answer
+	 * @param policy   the sandbox policy of the session that asks for the comparison
 	 * @return the comparison's result
 	 * @throws IOException          if the fixture cannot be written or the comparison fails
 	 * @throws InterruptedException if the comparison is interrupted
 	 */
 	private static HookComparisonResult broker(Path root, Path bin, ByteArrayOutputStream launch, JsonMapper json,
-		HookComparisonResult expected) throws IOException, InterruptedException
+		HookComparisonResult expected, ParentPolicy policy) throws IOException, InterruptedException
 	{
 		Path project = Files.createDirectory(root.resolve("project"));
 		Path transcript = Files.createFile(root.resolve("transcript.jsonl"));
@@ -213,7 +256,7 @@ public final class ClaudeRequestServerCliTest
 			@Override
 			public ParentPolicy read(Optional<String> askingThread)
 			{
-				return ParentPolicy.UNSANDBOXED;
+				return policy;
 			}
 		};
 		RequestedRunner.Selection selection = new RequestedRunner.Selection(root.resolve("artifact"), runner,
@@ -221,7 +264,7 @@ public final class ClaudeRequestServerCliTest
 			{
 				Files.write(directory.resolve("runner.stdout"), json.writeValueAsBytes(expected.document(json)));
 				return new RunnerProcess(launch);
-			});
+			}, RequestedRunner.ProgramCheck.UNCHECKED);
 
 		RequestServer.ComparisonHost host = ClaudeRequestServerCli.comparisonHost(Platform.MACOS_ARM64,
 			environment).orElseThrow();
@@ -229,6 +272,45 @@ public final class ClaudeRequestServerCliTest
 				new ProcessIdentity(1, "start"), root.resolve("configuration")), new ChildBound(owner), _ -> selection).
 			compare(new HookComparisonRequest(Files.createDirectory(root.resolve("inputs")).resolve("workspace"),
 				List.of()), Optional.empty(), scratch);
+	}
+
+	/**
+	 * Verifies that the Claude Code request server refuses to start a Codex session whose requesting session may change
+	 * the {@code codex} program that the runner would start, and starts one whose requesting session may not.
+	 *
+	 * @throws IOException   if fixture I/O fails
+	 * @throws PolicyRefusal if a session that cannot write the program is refused
+	 */
+	@Test
+	public void refusesWritableCodexProgram() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-program-")).toRealPath();
+			Path bin = Files.createDirectory(root.resolve("bin"));
+			Path work = Files.createDirectory(root.resolve("work"));
+			String name = "codex";
+			if (Platform.current().isWindows())
+				name += ".exe";
+			Path program = Files.write(bin.resolve(name), new byte[]{0x7f, 'E', 'L', 'F', 0});
+			requireThat(program.toFile().setExecutable(true), "executable").isTrue();
+
+			RequestedRunner.ProgramCheck check = ClaudeRequestServerCli.programCheck("codex",
+				Map.of("PATH", bin.toString(), "PATHEXT", ".EXE"));
+
+			check.requireTrusted(List.of(new ParentPolicy(true, List.of(work), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of())));
+			try
+			{
+				check.requireTrusted(List.of(new ParentPolicy(true, List.of(bin), List.of(), List.of(), List.of(),
+					HostAccess.NONE, false, List.of())));
+				throw new AssertionError("Expected a refusal");
+			}
+			catch (PolicyRefusal e)
+			{
+				requireThat(e.reason(), "reason").contains(program.toString());
+			}
+		}
 	}
 
 	/**

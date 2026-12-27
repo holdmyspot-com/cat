@@ -4,8 +4,10 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.MissingPermissionsException;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -86,6 +88,34 @@ public final class ChildPolicyTest
 				() -> ChildPolicy.intersect(parent, new ChildNeeds(sessionFolder, List.of(cache), List.of(), Set.of())));
 
 			requireThat(refusal.getMessage(), "message").contains(cache.toString());
+		}
+	}
+
+	/**
+	 * Verifies that write roots that the parent's commands may be unable to write give a child no write outside its
+	 * session folder, while write roots that they may write beyond still give one.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void grantsNoWriteOfUncertainRoots() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path cache = Files.createDirectory(root.resolve("cache"));
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			ParentPolicy parent = sandboxed(List.of(cache), List.of(), List.of(), List.of());
+			ChildNeeds needs = new ChildNeeds(sessionFolder, List.of(cache), List.of(), Set.of());
+
+			ParentPolicy more = parent.withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+			requireThat(ChildPolicy.intersect(more, needs).writeRoots(), "writeRoots").
+				isEqualTo(List.of(sessionFolder, cache));
+
+			ParentPolicy less = parent.withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_LESS));
+			MissingPermissionsException refusal = expectThrows(MissingPermissionsException.class,
+				() -> ChildPolicy.intersect(less, needs));
+			requireThat(refusal.writes(), "writes").isEqualTo(List.of(cache));
 		}
 	}
 

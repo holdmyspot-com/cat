@@ -270,8 +270,8 @@ Every agent of this session shares that one server. Leave it running when you ha
 reply, even when you started it, although you stop your other background commands then.
 
 Never pass `--policy-bound`, `--child-needs`,
-`--continue-after-failed-turn`, `--slot-id`, `--resume-slot`, `--inherited-deny-read`, `--inherited-source-home` or
-`--startup-permit`: only
+`--continue-after-failed-turn`, `--slot-id`, `--resume-slot`, `--inherited-deny-read`, `--inherited-source-home`,
+`--startup-permit` or `--checked-program-file`: only
 CAT itself passes them, and the launcher refuses them. The launcher
 exits with `0` when the session completed, `75` when no capacity was free, `2` when CAT refused to start the session,
 and `1` otherwise, and prints the reason for any status other than `0`. When the reason says that no request server

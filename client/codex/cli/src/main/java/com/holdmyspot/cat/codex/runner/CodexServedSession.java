@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.runner;
 import com.holdmyspot.cat.claude.layout.ClaudeInstallation;
 import com.holdmyspot.cat.codex.installer.CodexIntegration;
 import com.holdmyspot.cat.codex.installer.CodexParentProcess;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts;
 import com.holdmyspot.cat.codex.installer.DenialRepair;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.codex.policy.CodexCommandSession;
@@ -10,8 +11,10 @@ import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexRollout;
 import com.holdmyspot.cat.codex.policy.CodexSession;
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ShellQuoting;
+import com.holdmyspot.cat.common.facts.VersionDifferences;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.LauncherSpelling;
@@ -67,17 +70,21 @@ public final class CodexServedSession
 	/**
 	 * Returns the finder of the Codex session that runs this process.
 	 *
-	 * @param environment the process's environment
-	 * @param plugin      the absolute version folder of the process's CAT plugin, whose installer a refusal names
+	 * @param environment     the process's environment
+	 * @param plugin          the absolute version folder of the process's CAT plugin, whose installer a refusal names
+	 * @param versionLauncher runs {@code --version} of the session's Codex program
 	 * @return the finder
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static RequestServer.SessionFinder sessions(Map<String, String> environment, Path plugin)
+	public static RequestServer.SessionFinder sessions(Map<String, String> environment, Path plugin,
+		HarnessVersion.Launcher versionLauncher)
 	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(plugin, "plugin").isNotNull();
+		requireThat(versionLauncher, "versionLauncher").isNotNull();
 		return () -> sessions(environment, plugin, accountHome(), HarnessProcesses.system(),
-			HarnessProcesses.ancestorsOf(ProcessHandle.current()), new CodexPolicyReader(systemFiles(environment))).find();
+			HarnessProcesses.ancestorsOf(ProcessHandle.current()),
+			new CodexPolicyReader(systemFiles(environment), versionLauncher)).find();
 	}
 
 	/**
@@ -164,6 +171,18 @@ public final class CodexServedSession
 			{
 				requireThat(askingThread, "askingThread").isNotNull();
 				return reader.readForCommand(running(), askingThread);
+			}
+
+			@Override
+			public Optional<String> versionNotice() throws PolicyRefusal
+			{
+				return reader.versionNotice(running(), Optional.empty());
+			}
+
+			@Override
+			public List<String> laterVersionDifferences()
+			{
+				return reader.laterVersionDifferences();
 			}
 
 			@Override
@@ -404,7 +423,9 @@ public final class CodexServedSession
 		{
 			CodexCommandSession found = CodexCommandSession.find(environment, accountHome, List.of());
 			command = CodexRollout.latestCommandContaining(found.rollout(), server.getFileName().toString());
-			denied = CodexRollout.latestDeniedReads(found.rollout(), environment, slashTmp);
+			// The message only names what the session's permissions deny, so no release is needed to read them
+			denied = CodexRollout.latestDeniedReads(found.rollout(), environment, slashTmp,
+				new VersionDifferences(CodexReleaseFacts.select(null)));
 			profile = CodexRollout.latestProfile(found.rollout());
 		}
 		catch (IOException | PolicyRefusal _)

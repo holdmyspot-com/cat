@@ -12,10 +12,12 @@ import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WritablePathEntries.Finding;
+import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -61,8 +63,8 @@ public final class CodexPathCheck
 
 	/**
 	 * Indicates whether the probe of the {@code sandbox-status} command shows that the command ran without a sandbox:
-	 * it wrote its probe file, and the policy that Codex applies to the asking thread keeps commands from writing the
-	 * probe's folder.
+	 * it wrote its probe file, and the policy that Codex applies to the asking thread, read whole enough to name every
+	 * folder that its commands may write, keeps commands from writing the probe's folder.
 	 *
 	 * @param session      the session
 	 * @param reader       reads the session's sandbox
@@ -79,8 +81,9 @@ public final class CodexPathCheck
 		try
 		{
 			ParentPolicy policy = ParentPolicy.UNSANDBOXED.intersect(reader.readForCommand(session, askingThread));
+			boolean mayLeaveFolderOut = policy.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_MORE);
 			// A policy without a sandbox lets commands write every folder
-			return !policy.mayWrite(probe.folder());
+			return !mayLeaveFolderOut && !policy.mayWrite(probe.folder());
 		}
 		catch (IOException | PolicyRefusal _)
 		{
@@ -93,16 +96,20 @@ public final class CodexPathCheck
 	 * Returns the report of what the session's sandbox lets its commands do with each folder on {@code PATH}: it reads
 	 * the session's configuration, command line and recorded policy, and settles each folder that the reading leaves
 	 * uncertain with {@code codex sandbox}, which applies the permissions profile that the session selects. It runs no
-	 * test when no folder is uncertain. A session that selects its sandbox with the legacy {@code sandbox_mode}, or whose
-	 * launch or program CAT cannot read, is not tested, and its uncertain folders stay "may be writable" and name the
-	 * cause. On native Windows the report ends with the recommendation of Codex's {@code mxc} sandbox implementation when
-	 * Codex applies another one to the session.
+	 * test when no folder is uncertain. A session that selects its sandbox with the legacy {@code sandbox_mode}, whose
+	 * launch or program CAT cannot read, or whose commands may be able to write that program, is not tested, and its
+	 * uncertain folders stay "may be writable" and name the cause. On native Windows the report ends with the
+	 * recommendation of Codex's {@code mxc} sandbox implementation when Codex applies another one to the session.
 	 * <p>
 	 * The probe of the {@code sandbox-status} command decides first, as it decides the sandbox of a child that the same
 	 * command would ask for: a command that wrote its probe file, where the policy that Codex applies to the asking
 	 * thread keeps commands from writing the probe's folder, ran without a sandbox, and the report says so and checks no
 	 * folder. A command that could not write its file gets the report of the policy that Codex applies, as does one
-	 * whose probe proves nothing because that policy lets commands write the folder or cannot be read.
+	 * whose probe proves nothing because that policy lets commands write the folder, may leave out folders that they
+	 * may write, or cannot be read.
+	 * <p>
+	 * The report ends with what {@link CodexPolicyReader#versionNotice(CodexSession, Optional)} tells about the
+	 * session's release of Codex, if anything.
 	 *
 	 * @param session      the session, whose environment holds the {@code PATH} of its commands
 	 * @param reader       reads the session's sandbox
@@ -122,6 +129,25 @@ public final class CodexPathCheck
 		requireThat(platform, "platform").isNotNull();
 		requireThat(probe, "probe").isNotNull();
 		requireThat(tester, "tester").isNotNull();
+		String folders = folderReport(session, reader, askingThread, platform, probe, tester);
+		return reader.versionNotice(session, askingThread).map(notice -> folders + "\n" + notice).orElse(folders);
+	}
+
+	/**
+	 * Returns the part of the report that says what the session's sandbox lets its commands do with each folder on
+	 * {@code PATH}.
+	 *
+	 * @param session      the session
+	 * @param reader       reads the session's sandbox
+	 * @param askingThread the thread that asks, or empty for the session's main thread
+	 * @param platform     the platform that runs the session
+	 * @param probe        the outcome of the probe that the {@code sandbox-status} command ran
+	 * @param tester       starts the write test
+	 * @return the report on the folders
+	 */
+	private static String folderReport(CodexSession session, CodexPolicyReader reader, Optional<String> askingThread,
+		Platform platform, CommandProbe probe, Tester tester)
+	{
 		if (ranUnconfined(session, reader, askingThread, probe))
 			return WritablePathEntries.unconfinedReport(HARNESS_NAME);
 		SandboxWrites writes = reader.readWideWrites(session, askingThread);
@@ -149,6 +175,8 @@ public final class CodexPathCheck
 			untested = "CAT cannot find the program of the Codex process that runs this session among the processes " +
 				"that run the request server";
 		}
+		if (untested.isEmpty())
+			untested = untrustedProgram(session, reader, askingThread, codex.orElseThrow());
 		WritabilityProbe writeTest;
 		if (untested.isEmpty())
 		{
@@ -185,6 +213,36 @@ public final class CodexPathCheck
 				"session: " + e.getMessage();
 		}
 		return report + recommendation;
+	}
+
+	/**
+	 * Returns why the write test must not start the program of the session's Codex process, which the test runs
+	 * outside the session's sandbox.
+	 *
+	 * @param session      the session
+	 * @param reader       reads the session's sandbox
+	 * @param askingThread the thread that asks, or empty for the session's main thread
+	 * @param program      the program
+	 * @return the reason, or an empty string if the session's commands cannot have changed the program
+	 */
+	private static String untrustedProgram(CodexSession session, CodexPolicyReader reader,
+		Optional<String> askingThread, Path program)
+	{
+		String refused = "CAT does not run codex sandbox with the program " + program + ", because ";
+		try
+		{
+			RequestedRunner.requireTrustedProgram(program, session.environment(),
+				reader.readClaims(session, askingThread));
+			return "";
+		}
+		catch (IOException e)
+		{
+			return refused + "it could not check whether the session's commands can write it: " + e.getMessage();
+		}
+		catch (PolicyRefusal e)
+		{
+			return refused + e.reason();
+		}
 	}
 
 	/**

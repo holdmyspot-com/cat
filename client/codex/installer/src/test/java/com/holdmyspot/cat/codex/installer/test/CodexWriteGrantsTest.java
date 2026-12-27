@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.installer.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants.Launch;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants.Recorded;
@@ -560,7 +561,7 @@ public final class CodexWriteGrantsTest
 			fixture.write(fixture.systemFolder.resolve("config.toml"), "this is = = not toml");
 			Session session = new Session(CodexSystemFolder.at(fixture.systemFolder), List.of(preferences), fixture.codexHome,
 				fixture.userHome, fixture.project, fixture.environment(), Optional.of(fixture.slashTmp),
-				Optional.of(Fixture.NO_OPTIONS), List.of());
+				Optional.of(Fixture.NO_OPTIONS), List.of(), CodexReleaseFacts.select(null));
 
 			SandboxWrites writes = CodexWriteGrants.read(session);
 
@@ -1388,7 +1389,7 @@ public final class CodexWriteGrantsTest
 		private Session session(CodexSystemFolder system, Optional<Launch> launch, List<Recorded> recorded)
 		{
 			return new Session(system, List.of(), codexHome, userHome, project, environment(),
-				Optional.of(slashTmp), launch, recorded);
+				Optional.of(slashTmp), launch, recorded, CodexReleaseFacts.select(null));
 		}
 
 		/**

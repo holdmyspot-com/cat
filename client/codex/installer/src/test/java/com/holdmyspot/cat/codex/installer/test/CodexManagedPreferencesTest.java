@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.installer.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants.Launch;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants.Session;
@@ -631,7 +632,8 @@ public final class CodexManagedPreferencesTest
 		private Session session(List<Path> files, Optional<Launch> launch)
 		{
 			return new Session(CodexSystemFolder.at(systemFolder), files, codexHome, userHome, project,
-				Map.of("TMPDIR", tmpdir.toString()), Optional.of(slashTmp), launch, List.of());
+				Map.of("TMPDIR", tmpdir.toString()), Optional.of(slashTmp), launch, List.of(),
+				CodexReleaseFacts.select(null));
 		}
 
 		/**

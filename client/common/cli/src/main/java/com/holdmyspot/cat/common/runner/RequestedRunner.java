@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner;
 
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.BoundedInput;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -15,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -52,19 +54,21 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 	/**
 	 * A runner selected by the host, with its launch environment fixed.
 	 *
-	 * @param artifact the selected artifact
-	 * @param launcher the runner launcher
-	 * @param start starts the selected runner
+	 * @param artifact     the selected artifact
+	 * @param launcher     the runner launcher
+	 * @param start        starts the selected runner
+	 * @param programCheck checks the harness program that the runner starts
 	 */
-	public record Selection(Path artifact, Path launcher, Start start)
+	public record Selection(Path artifact, Path launcher, Start start, ProgramCheck programCheck)
 	{
 		/**
 		 * Creates a selected runner.
 		 *
-		 * @param artifact the absolute artifact path
-		 * @param launcher the absolute launcher path
-		 * @param start starts the selected runner
-		 * @throws NullPointerException if any argument is null
+		 * @param artifact     the absolute artifact path
+		 * @param launcher     the absolute launcher path
+		 * @param start        starts the selected runner
+		 * @param programCheck checks the harness program that the runner starts
+		 * @throws NullPointerException     if any argument is null
 		 * @throws IllegalArgumentException if a path is relative
 		 */
 		public Selection
@@ -72,6 +76,7 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 			requireThat(artifact, "artifact").isNotNull().isAbsolute();
 			requireThat(launcher, "launcher").isNotNull().isAbsolute();
 			requireThat(start, "start").isNotNull();
+			requireThat(programCheck, "programCheck").isNotNull();
 		}
 
 		/**
@@ -79,7 +84,7 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 		 *
 		 * @param readings the individual owner policies, before intersection
 		 * @throws IOException if the installation or its runtime cannot be validated
-		 * @throws PolicyRefusal if an owner policy may write the installation or its runtime
+		 * @throws PolicyRefusal if an owner policy may let the owner's commands change the installation or its runtime
 		 */
 		public void requireTrusted(List<ParentPolicy> readings) throws IOException, PolicyRefusal
 		{
@@ -164,18 +169,21 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 		 * @param path the path used by the launcher
 		 * @param policies the owner's sandbox policies
 		 * @throws IOException if a path cannot be resolved
-		 * @throws PolicyRefusal if any of the policies lets the owner write the path
+		 * @throws PolicyRefusal if any of the policies lets the owner write the path or a directory that holds one of its
+		 *   links, or may let the owner write more than CAT read while its protected sources hold neither
 		 */
 		private static void requireTrustedTree(Path path, List<ParentPolicy> policies)
 			throws IOException, PolicyRefusal
 		{
 			for (ParentPolicy policy : policies)
-				policy.requireTrustedTree(path);
-			for (Path part = path; part.getParent() != null; part = part.getParent())
 			{
-				if (Files.isSymbolicLink(part))
-					for (ParentPolicy policy : policies)
-						policy.requireTrusted(part.getParent());
+				policy.requireTrustedTree(path);
+				policy.requireTrustedDespiteUnreadWrites(path);
+			}
+			for (Path folder : RealPaths.findLinkFolders(path))
+			{
+				for (ParentPolicy policy : policies)
+					policy.requireTrustedDespiteUnreadWrites(folder);
 			}
 		}
 
@@ -186,15 +194,20 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 		 * @param root the canonical directory
 		 * @param policies the owner's sandbox policies
 		 * @throws IOException if a path cannot be resolved
-		 * @throws PolicyRefusal if any of the policies lets the owner write a link target
+		 * @throws PolicyRefusal if any of the policies may let the owner change a link target
 		 */
 		private static void requireTrustedLinks(Path root, List<ParentPolicy> policies) throws IOException, PolicyRefusal
 		{
 			try (Stream<Path> files = Files.walk(root))
 			{
 				for (Path link : files.filter(Files::isSymbolicLink).toList())
-					if (!RealPaths.resolve(link).startsWith(root))
+				{
+					// A link that returns into the directory through a link outside it can be pointed elsewhere there
+					boolean staysInside = RealPaths.resolve(link).startsWith(root) &&
+						RealPaths.findLinkFolders(link).stream().allMatch(folder -> folder.startsWith(root));
+					if (!staysInside)
 						requireTrustedTree(link, policies);
+				}
 			}
 			catch (UncheckedIOException e)
 			{
@@ -237,6 +250,87 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 	}
 
 	/**
+	 * Checks the harness program that a selected runner starts against the owner's sandbox.
+	 */
+	@FunctionalInterface
+	public interface ProgramCheck
+	{
+		/**
+		 * The check of a harness whose program CAT does not check.
+		 */
+		ProgramCheck UNCHECKED = _ -> Optional.empty();
+
+		/**
+		 * Checks the program.
+		 *
+		 * @param readings the individual owner policies, before intersection
+		 * @return the real path of the file that the check accepted, which the caller has the runner start without
+		 *   searching its path again, or empty if nothing was checked
+		 * @throws IOException   if the program cannot be resolved
+		 * @throws PolicyRefusal if an owner policy may let the owner's commands change the program
+		 */
+		Optional<Path> requireTrusted(List<ParentPolicy> readings) throws IOException, PolicyRefusal;
+
+		/**
+		 * Returns the check of the program that a server has a runner start, which it finds on the runner's search path.
+		 * When an owner policy has a sandbox, the check refuses a name of which the search finds no file by an absolute
+		 * path, since the runner would then resolve the name in a folder of its own.
+		 *
+		 * @param program     the program's name
+		 * @param environment the environment of the runner
+		 * @return the check, which refuses as {@link RequestedRunner#requireTrustedProgram} does
+		 * @throws NullPointerException if any of the arguments are null
+		 */
+		static ProgramCheck onSearchPath(String program, Map<String, String> environment)
+		{
+			requireThat(program, "program").isNotNull();
+			Map<String, String> copy = Map.copyOf(environment);
+			return readings ->
+			{
+				if (readings.stream().noneMatch(ParentPolicy::sandboxed))
+					return Optional.empty();
+
+				Path found = Path.of(Platform.current().findProgram(program, copy));
+				if (!found.isAbsolute())
+				{
+					throw new PolicyRefusal("CAT cannot tell which file " + program + " names, because no folder that " +
+						"PATH names by an absolute path holds it", "Put the folder that holds " + program + " on PATH by its " +
+						"absolute path, then start a new session");
+				}
+				requireTrustedProgram(found, copy, readings);
+				return Optional.of(found.toRealPath());
+			};
+		}
+	}
+
+	/**
+	 * Checks that the owner's commands cannot have changed a harness program that CAT starts: the path by which it is
+	 * reached, the folders that control the symbolic links in that path, and the files that the program runs from. A
+	 * policy under which the commands may write more than CAT read shows nothing, so it refuses too.
+	 *
+	 * @param program     the absolute path by which the program is reached
+	 * @param environment the environment of the process that starts the program
+	 * @param readings    the individual owner policies, before intersection
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code program} is relative and an owner policy has a sandbox
+	 * @throws IOException              if the program cannot be resolved
+	 * @throws PolicyRefusal            if an owner policy may let the owner's commands change the program
+	 */
+	public static void requireTrustedProgram(Path program, Map<String, String> environment,
+		List<ParentPolicy> readings) throws IOException, PolicyRefusal
+	{
+		requireThat(program, "program").isNotNull();
+		List<ParentPolicy> policies = readings.stream().filter(ParentPolicy::sandboxed).distinct().toList();
+		if (policies.isEmpty())
+			return;
+
+		Selection.requireTrustedTree(program, policies);
+		HarnessExecutable executable = HarnessExecutable.resolve(program, Platform.current(), environment);
+		for (ParentPolicy policy : policies)
+			policy.requireTrustedProgramDespiteUnreadWrites(executable);
+	}
+
+	/**
 	 * Selects the installed runner for a harness.
 	 */
 	@FunctionalInterface
@@ -261,13 +355,15 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 	/**
 	 * Binds this runner's host environment so the broker can reuse the same selected runner.
 	 *
-	 * @param environment the host environment
+	 * @param environment  the host environment
+	 * @param programCheck checks the harness program that the runner starts
 	 * @return the selected runner
 	 */
-	public Selection select(Map<String, String> environment)
+	public Selection select(Map<String, String> environment, ProgramCheck programCheck)
 	{
 		Map<String, String> copy = Map.copyOf(environment);
-		return new Selection(artifact, launcher, (arguments, directory) -> start(arguments, directory, copy));
+		return new Selection(artifact, launcher, (arguments, directory) -> start(arguments, directory, copy),
+			programCheck);
 	}
 
 	/**

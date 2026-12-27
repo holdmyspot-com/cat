@@ -48,6 +48,18 @@ public final class FakeParentPolicySource implements ParentPolicySource
 	 * Why the parent's harness cannot give a child the parent's type of sandbox, or empty if it can.
 	 */
 	private Optional<PolicyRefusal> selectionRefusal = Optional.empty();
+	/**
+	 * What the source tells the user about the version of the parent's harness, or empty if there is nothing to tell.
+	 */
+	private Optional<String> versionNotice = Optional.empty();
+	/**
+	 * Why the parent's version cannot be told, or empty if it can.
+	 */
+	private Optional<PolicyRefusal> versionRefusal = Optional.empty();
+	/**
+	 * The differences that readings detected and that the source has not told yet.
+	 */
+	private final List<String> untoldDifferences = new ArrayList<>();
 
 	/**
 	 * Creates a source.
@@ -142,6 +154,36 @@ public final class FakeParentPolicySource implements ParentPolicySource
 		synchronized (this)
 		{
 			selectionRefusal = Optional.of(refusal);
+		}
+	}
+
+	/**
+	 * Has the source tell the user something about the version of the parent's harness.
+	 *
+	 * @param notice what the source tells the user
+	 * @throws NullPointerException if {@code notice} is null
+	 */
+	public void noticeVersion(String notice)
+	{
+		requireThat(notice, "notice").isNotNull();
+		synchronized (this)
+		{
+			versionNotice = Optional.of(notice);
+		}
+	}
+
+	/**
+	 * Makes the source refuse to tell the version of the parent's harness while it still reads the policy.
+	 *
+	 * @param refusal the refusal
+	 * @throws NullPointerException if {@code refusal} is null
+	 */
+	public void refuseVersionNotice(PolicyRefusal refusal)
+	{
+		requireThat(refusal, "refusal").isNotNull();
+		synchronized (this)
+		{
+			versionRefusal = Optional.of(refusal);
 		}
 	}
 
@@ -264,6 +306,43 @@ public final class FakeParentPolicySource implements ParentPolicySource
 			if (selectionRefusal.isPresent())
 				throw selectionRefusal.get();
 			return selection;
+		}
+	}
+
+	@Override
+	public Optional<String> versionNotice() throws PolicyRefusal
+	{
+		synchronized (this)
+		{
+			if (versionRefusal.isPresent())
+				throw versionRefusal.get();
+			return versionNotice;
+		}
+	}
+
+	/**
+	 * Has a reading of the policy detect a difference between the session and the facts that it is read by.
+	 *
+	 * @param message what the source tells the user about the difference
+	 * @throws NullPointerException if {@code message} is null
+	 */
+	public void detectDifference(String message)
+	{
+		requireThat(message, "message").isNotNull();
+		synchronized (this)
+		{
+			untoldDifferences.add(message);
+		}
+	}
+
+	@Override
+	public List<String> laterVersionDifferences()
+	{
+		synchronized (this)
+		{
+			List<String> differences = List.copyOf(untoldDifferences);
+			untoldDifferences.clear();
+			return differences;
 		}
 	}
 

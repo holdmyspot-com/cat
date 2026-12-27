@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -88,6 +89,43 @@ public final class CodexSandboxStatusTest
 	}
 
 	/**
+	 * A session whose sandbox lets its commands write the Codex program that runs it gets no write test, which would
+	 * start that program outside the sandbox: its uncertain folder stays "may be writable" and the report says why.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void writableProgramRunsNoTest() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory(
+				"codex-sandbox-status-")));
+			Path tools = session.folder("other/tools");
+			Path toolsBin = Files.createDirectories(tools.resolve("bin"));
+			Path install = CodexParentSession.CODEX_PROGRAM.getParent();
+			session.write("home/.codex/config.toml", """
+				default_permissions = "p"
+				[permissions.p]
+				extends = ":workspace"
+				[permissions.p.filesystem]
+				%s = "write"
+				%s = "write"
+				[profiles.dev]
+				model = "o3"
+				""".formatted(CodexParentSession.toml(tools), CodexParentSession.toml(install)));
+			Recorder recorder = new Recorder(Result.Created.INSTANCE);
+
+			String report = session.sandboxStatus(toolsBin.toString(), recorder, "-p", "dev", "exec", "task");
+
+			requireThat(recorder.programs, "programs").isEmpty();
+			requireThat(report, "report").contains("- " + toolsBin + ": may be writable, because").
+				contains("; could not test: CAT does not run codex sandbox").
+				contains("lets its commands write " + CodexParentSession.CODEX_PROGRAM);
+		}
+	}
+
+	/**
 	 * A session that selects its sandbox with the legacy {@code sandbox_mode} is not tested, because
 	 * {@code codex sandbox} applies only a permissions profile: its uncertain folder stays "may be writable" and the
 	 * report names the setting.
@@ -128,6 +166,35 @@ public final class CodexSandboxStatusTest
 			requireThat(report, "report").contains("- " + toolsBin + ": may be writable, because").
 				contains("; could not test: the session selects its sandbox with " +
 					"sandbox_mode, not with a permissions profile");
+		}
+	}
+
+	/**
+	 * The report of a session of a version that CAT has not scanned ends with the notice that names the version and the
+	 * option that no fact covers, and the report of a session of the scanned version has no such notice.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportOfUnscannedVersionEndsWithNotice() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory(
+				"codex-sandbox-status-")));
+			Path bin = session.folder("other/bin");
+			CodexPathCheck.Tester tester = (program, replayed) ->
+			{
+				throw new AssertionError("No folder of this session is uncertain");
+			};
+
+			String scanned = session.sandboxStatus(bin.toString(), tester, "exec", "task");
+			session.runs(CodexParentSession.codexReporting("0.172.0"));
+			String unscanned = session.sandboxStatus(bin.toString(), tester, "--mystery-option", "exec", "task");
+
+			requireThat(scanned, "scanned").doesNotContain("CAT has not scanned");
+			requireThat(unscanned, "unscanned").contains("CAT has not scanned Codex 0.172.0").
+				contains("--mystery-option");
 		}
 	}
 
@@ -249,6 +316,58 @@ public final class CodexSandboxStatusTest
 			String granted = session.sandboxStatus(bin.toString(), recorder, new CommandProbe(session.probes(), true),
 				"exec", "task");
 			requireThat(granted, "granted").contains("- " + bin + ": writable").doesNotContain("ran without a sandbox");
+		}
+	}
+
+	/**
+	 * Returns configurations of an unscanned version's session from which CAT cannot tell every path that the sandbox
+	 * lets commands write.
+	 *
+	 * @return the configuration
+	 */
+	@DataProvider
+	public Object[][] uncertainWrites()
+	{
+		String profile = """
+			default_permissions = "p"
+			[permissions.p]
+			extends = ":read-only"
+			[permissions.p.network]
+			enabled = true
+			[permissions.p.filesystem]
+			""";
+		return new Object[][]
+		{
+			{"sandbox_mode = \"isolated\"\n"},
+			{"default_permissions = \":isolated\"\n"},
+			{profile + "\"relative/out\" = \"write\"\n"},
+			{profile + "\"/opt\" = \"append\"\n"}
+		};
+	}
+
+	/**
+	 * Verifies that a written probe file does not report a command as run without a sandbox where CAT cannot tell
+	 * every path that the sandbox lets commands write, since the sandbox may have let the command write it.
+	 *
+	 * @param configuration the session's configuration
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "uncertainWrites")
+	public void uncertainWritesProveNothing(String configuration) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory(
+				"codex-sandbox-status-")));
+			Path bin = session.folder("other/bin");
+			session.write("home/.codex/config.toml", configuration);
+			session.runs(CodexParentSession.codexReporting("0.172.0"));
+			Recorder recorder = new Recorder(Result.Created.INSTANCE);
+
+			String report = session.sandboxStatus(bin.toString(), recorder, new CommandProbe(session.probes(), true),
+				"exec", "task");
+
+			requireThat(report, "report").doesNotContain("ran without a sandbox");
 		}
 	}
 

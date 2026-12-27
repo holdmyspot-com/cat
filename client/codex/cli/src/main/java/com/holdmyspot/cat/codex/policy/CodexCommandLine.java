@@ -1,40 +1,30 @@
 package com.holdmyspot.cat.codex.policy;
 
+import com.holdmyspot.cat.codex.policy.CodexOption.Arity;
+import com.holdmyspot.cat.codex.policy.CodexOption.Effect;
+import com.holdmyspot.cat.codex.policy.CodexOptionFacts.CodexCommand;
+import com.holdmyspot.cat.codex.policy.CodexOptionFacts.CommandKind;
+import com.holdmyspot.cat.common.facts.FactSelection;
+import com.holdmyspot.cat.common.facts.VersionDifferences;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * Reads the options of a Codex 0.160.0 command line that decide the session's sandbox policy.
+ * Reads the options of a Codex command line that decide the session's sandbox policy, with the options and commands
+ * that the facts of the session's release list.
  * <p>
- * The reader knows every option of the {@code codex}, {@code exec}, {@code resume} and {@code fork} commands. It
- * refuses an option it does not know, because Codex could give that option an effect on the sandbox.
+ * The facts list every option of the {@code codex}, {@code exec}, {@code resume} and {@code fork} commands. An option
+ * that they do not list is refused when the release is a scanned one or unknown, because Codex could give that option
+ * an effect on the sandbox. Otherwise it is noted for the session's notice.
  */
 public final class CodexCommandLine
 {
-	/**
-	 * The number of values that each option takes, by the option's names.
-	 */
-	private static final Map<String, Arity> OPTIONS = options();
-	/**
-	 * The commands whose sessions the reader reads, below the top-level command.
-	 */
-	private static final Set<String> SESSION_COMMANDS = Set.of("exec", "e", "resume", "fork");
-	/**
-	 * The commands below {@code exec} whose sessions the reader reads.
-	 */
-	private static final Set<String> EXEC_COMMANDS = Set.of("resume", "fork");
-	/**
-	 * The other commands of the top-level command, which run no session that the reader reads.
-	 */
-	private static final Set<String> OTHER_COMMANDS = Set.of("agents", "tcp-tunnel", "review", "login", "logout",
-		"mcp", "mcp-server", "plugin", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug",
-		"execpolicy", "apply", "a", "queue", "archive", "delete", "migrate-rollouts", "unarchive", "cloud",
-		"cloud-tasks", "responses-api-proxy", "stdio-to-uds", "exec-server", "features", "help");
 	/**
 	 * The fix of a refusal of the command line.
 	 */
@@ -52,25 +42,6 @@ public final class CodexCommandLine
 	private static final String SHARED_SERVER_FIX = "Start Codex with --no-daemon, then start a new Codex session";
 
 	/**
-	 * The number of values that an option takes.
-	 */
-	private enum Arity
-	{
-		/**
-		 * The option takes no value.
-		 */
-		FLAG,
-		/**
-		 * The option takes one value.
-		 */
-		VALUE,
-		/**
-		 * The option takes one or more values, up to the next option.
-		 */
-		VALUES
-	}
-
-	/**
 	 * Prevents instantiation.
 	 */
 	private CodexCommandLine()
@@ -78,45 +49,20 @@ public final class CodexCommandLine
 	}
 
 	/**
-	 * Returns the options' arities.
-	 *
-	 * @return the arity of each option, by its names
-	 */
-	private static Map<String, Arity> options()
-	{
-		Map<String, Arity> options = new HashMap<>();
-		for (String name : List.of("-c", "--config", "-p", "--profile", "-s", "--sandbox", "-C", "--cd", "--add-dir",
-			"--enable", "--disable", "-m", "--model", "--local-provider", "-a", "--ask-for-approval", "--remote",
-			"--remote-auth-token-env", "--thread-source", "--output-schema", "--color", "-o", "--output-last-message"))
-		{
-			options.put(name, Arity.VALUE);
-		}
-		options.put("-i", Arity.VALUES);
-		options.put("--image", Arity.VALUES);
-		for (String name : List.of("--build-info", "--strict-config", "--oss", "--approve-for-me", "--not-so-yolo",
-			"--dangerously-bypass-approvals-and-sandbox", "--yolo", "--dangerously-bypass-hook-trust", "--worktree",
-			"--search", "--no-alt-screen", "--no-daemon", "-h", "--help", "-V", "--version", "--skip-git-repo-check",
-			"--ephemeral", "--ignore-user-config", "--ignore-rules", "--json", "--experimental-json", "--last", "--all",
-			"--include-non-interactive"))
-		{
-			options.put(name, Arity.FLAG);
-		}
-		return Map.copyOf(options);
-	}
-
-	/**
 	 * Indicates whether a command line runs Codex's shared background server, which serves more than one session
 	 * and outlives each of its clients.
 	 *
 	 * @param arguments the arguments of the Codex process after its executable
+	 * @param selection the facts to read the session by
 	 * @return {@code true} if the reader refuses the command line because it runs the shared server; {@code false}
 	 *         if it reads, or refuses it for another reason
+	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static boolean runsSharedServer(List<String> arguments)
+	public static boolean runsSharedServer(List<String> arguments, FactSelection selection)
 	{
 		try
 		{
-			parse(arguments);
+			parse(arguments, new VersionDifferences(selection));
 			return false;
 		}
 		catch (PolicyRefusal e)
@@ -127,14 +73,30 @@ public final class CodexCommandLine
 
 	/**
 	 * Reads a command line.
+	 * <p>
+	 * An argument that does not fit the facts of the session's release is refused when the release is a scanned one or
+	 * unknown. Otherwise the release may accept it, so it is noted in {@code differences} and read as follows: an
+	 * option that the facts do not list takes no value unless it is written {@code --name=value}; and an option that
+	 * takes no value but is given one, and an option without its value, have no effect, and the returned launch records
+	 * whether such an option decides the sandbox. The sandbox mode is returned as the command line gives it, whether or
+	 * not the facts know it.
 	 *
-	 * @param arguments the arguments of the Codex process after its executable
+	 * @param arguments   the arguments of the Codex process after its executable
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the options that decide the sandbox policy
-	 * @throws PolicyRefusal if the command line has an option that the reader does not know, runs against a remote
-	 *                       server, or runs Codex's shared background server or another command that runs no session
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws PolicyRefusal        if the command line runs against a remote server, or runs Codex's shared background
+	 *                              server or another command that runs no session; or, where the release is scanned or
+	 *                              unknown, has an argument that does not fit its facts
 	 */
-	public static CodexLaunch parse(List<String> arguments) throws PolicyRefusal
+	public static CodexLaunch parse(List<String> arguments, VersionDifferences differences) throws PolicyRefusal
 	{
+		requireThat(arguments, "arguments").isNotNull();
+		requireThat(differences, "differences").isNotNull();
+		FactSelection selection = differences.selection();
+		Map<String, CodexOption> options = options(selection);
+		Map<String, CommandKind> commands = commands(selection.values(CodexOptionFacts.COMMANDS));
+		Map<String, CommandKind> execCommands = commands(selection.values(CodexOptionFacts.EXEC_COMMANDS));
 		List<Level> levels = new ArrayList<>();
 		Level level = new Level();
 		levels.add(level);
@@ -148,19 +110,23 @@ public final class CodexCommandLine
 			{
 				if (depth == 2)
 					continue;
-				String command = subcommand(argument, depth);
-				if (command.isEmpty())
+				Map<String, CommandKind> subcommands = commands;
+				String shown = argument;
+				if (depth == 1)
+				{
+					subcommands = execCommands;
+					shown = "exec " + argument;
+				}
+				CommandKind kind = subcommands.get(argument);
+				if (kind == null)
 				{
 					// The prompt: later words are positional arguments of the same command
 					depth = 2;
 					continue;
 				}
+				depth = depthBelow(kind, shown);
 				level = new Level();
 				levels.add(level);
-				if (command.equals("exec") || command.equals("e"))
-					depth = 1;
-				else
-					depth = 2;
 				continue;
 			}
 			if (argument.equals("--"))
@@ -168,37 +134,62 @@ public final class CodexCommandLine
 				onlyPositionals = true;
 				continue;
 			}
-			index = readOption(arguments, index, level);
+			index = readOption(arguments, index, options, level, differences);
 		}
 		return combine(levels);
 	}
 
 	/**
-	 * Returns the subcommand that a positional argument selects.
+	 * Returns the options of a session's release.
 	 *
-	 * @param argument the argument
-	 * @param depth    0 at the top-level command, 1 below {@code exec}
-	 * @return the subcommand, or an empty string if the argument is the prompt
-	 * @throws PolicyRefusal if the argument selects Codex's shared background server or a command that runs no
-	 *                       session
+	 * @param selection the facts to read the session by
+	 * @return the options, by each of their spellings
 	 */
-	private static String subcommand(String argument, int depth) throws PolicyRefusal
+	private static Map<String, CodexOption> options(FactSelection selection)
 	{
-		if (depth == 1)
+		Map<String, CodexOption> options = new HashMap<>();
+		for (CodexOption option : selection.values(CodexOptionFacts.OPTIONS))
 		{
-			if (EXEC_COMMANDS.contains(argument))
-				return argument;
-			if (argument.equals("review"))
-				throw unsupportedCommand("exec review");
-			return "";
+			for (String name : option.names())
+			{
+				CodexOption previous = options.put(name, option);
+				assert previous == null : name;
+			}
 		}
-		if (SESSION_COMMANDS.contains(argument))
-			return argument;
-		if (argument.equals(CodexAssumptions.SHARED_SERVER_SUBCOMMAND))
-			throw new PolicyRefusal(SHARED_SERVER_REASON, SHARED_SERVER_FIX);
-		if (OTHER_COMMANDS.contains(argument))
-			throw unsupportedCommand(argument);
-		return "";
+		return options;
+	}
+
+	/**
+	 * Returns what each command runs.
+	 *
+	 * @param commands the commands
+	 * @return what each runs, by the word that selects it
+	 */
+	private static Map<String, CommandKind> commands(List<CodexCommand> commands)
+	{
+		Map<String, CommandKind> kinds = new HashMap<>();
+		for (CodexCommand command : commands)
+			kinds.put(command.name(), command.kind());
+		return kinds;
+	}
+
+	/**
+	 * Returns where a command leaves the parsing of the command line.
+	 *
+	 * @param kind  what the command runs
+	 * @param shown the command, as a refusal names it
+	 * @return 1 if the command takes the commands below {@code exec}, or 2 if it takes no further subcommand
+	 * @throws PolicyRefusal if the command runs Codex's shared background server or no session
+	 */
+	private static int depthBelow(CommandKind kind, String shown) throws PolicyRefusal
+	{
+		return switch (kind)
+		{
+			case EXEC -> 1;
+			case SESSION -> 2;
+			case SHARED_SERVER -> throw new PolicyRefusal(SHARED_SERVER_REASON, SHARED_SERVER_FIX);
+			case UNSUPPORTED -> throw unsupportedCommand(shown);
+		};
 	}
 
 	/**
@@ -216,14 +207,17 @@ public final class CodexCommandLine
 	/**
 	 * Reads an option and its values.
 	 *
-	 * @param arguments the arguments
-	 * @param index     the index of the option
-	 * @param level     the options of the command that the option belongs to
+	 * @param arguments   the arguments
+	 * @param index       the index of the option
+	 * @param options     the options of the session's release, by each of their spellings
+	 * @param level       the options of the command that the option belongs to
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the index of the option's last value, or of the option if it takes none
-	 * @throws PolicyRefusal if the reader does not know the option, the option lacks a value, or it selects a remote
-	 *                       server
+	 * @throws PolicyRefusal if the option selects a remote server; or, where the release is scanned or unknown, the
+	 *                       facts do not list the option in the form given, or it lacks a value
 	 */
-	private static int readOption(List<String> arguments, int index, Level level) throws PolicyRefusal
+	private static int readOption(List<String> arguments, int index, Map<String, CodexOption> options, Level level,
+		VersionDifferences differences) throws PolicyRefusal
 	{
 		String argument = arguments.get(index);
 		String name;
@@ -244,15 +238,18 @@ public final class CodexCommandLine
 			name = argument;
 			attached = Optional.empty();
 		}
-		Arity arity = OPTIONS.get(name);
-		if (arity == null || (arity == Arity.FLAG && attached.isPresent()))
+		CodexOption option = options.get(name);
+		if (option == null || (option.arity() == Arity.FLAG && attached.isPresent()))
 		{
-			throw new PolicyRefusal("Codex runs with the option \"" + argument + "\", which CAT does not know, so " +
+			differences.refuseOrNote("Codex runs with the option \"" + argument + "\", which CAT does not know, so " +
 				"CAT cannot tell whether it changes the session's sandbox", START_PLAINLY);
+			if (option != null)
+				level.unread(option.effect());
+			return index;
 		}
-		if (arity == Arity.FLAG)
+		if (option.arity() == Arity.FLAG)
 		{
-			level.flag(name);
+			level.flag(option.effect());
 			return index;
 		}
 		int next = index;
@@ -264,13 +261,17 @@ public final class CodexCommandLine
 			next = index + 1;
 			if (next >= arguments.size())
 			{
-				throw new PolicyRefusal("Codex runs with the option \"" + name + "\" without its value",
+				differences.refuseOrNote("Codex runs with the option \"" + name + "\" without its value",
 					START_PLAINLY);
+				if (option.effect() == Effect.REMOTE_SERVER)
+					throw remoteServer();
+				level.unread(option.effect());
+				return index;
 			}
 			value = arguments.get(next);
 		}
-		level.value(name, value);
-		if (arity == Arity.VALUES)
+		level.value(option.effect(), value);
+		if (option.arity() == Arity.VALUES)
 		{
 			while (next + 1 < arguments.size() && !arguments.get(next + 1).startsWith("-"))
 				++next;
@@ -279,18 +280,29 @@ public final class CodexCommandLine
 	}
 
 	/**
+	 * Returns the refusal of a session that runs against a remote server.
+	 *
+	 * @return the refusal
+	 */
+	private static PolicyRefusal remoteServer()
+	{
+		return new PolicyRefusal("Codex runs against a remote server (--remote), whose sandbox CAT cannot read",
+			"Start Codex without --remote, then start a new Codex session");
+	}
+
+	/**
 	 * Combines the options of the top-level command and its subcommands the way Codex does.
 	 *
 	 * @param levels the options of each command, the top-level command first
 	 * @return the combined options
-	 * @throws PolicyRefusal if a subcommand's sandbox choice is unknown
 	 */
-	private static CodexLaunch combine(List<Level> levels) throws PolicyRefusal
+	private static CodexLaunch combine(List<Level> levels)
 	{
 		List<String> overrides = new ArrayList<>();
 		Optional<String> profile = Optional.empty();
 		List<String> addDirs = new ArrayList<>();
 		boolean ignoreUserConfig = false;
+		boolean unreadSandboxOption = false;
 		// The deepest command that chooses a sandbox decides all of it: -s, --approve-for-me and the bypass flag
 		Level sandboxChoice = levels.getFirst();
 		for (Level level : levels)
@@ -301,6 +313,7 @@ public final class CodexCommandLine
 				profile = level.profile;
 			addDirs.addAll(level.addDirs);
 			ignoreUserConfig |= level.ignoreUserConfig;
+			unreadSandboxOption |= level.unreadSandboxOption;
 			if (level.choosesSandbox())
 				sandboxChoice = level;
 		}
@@ -310,15 +323,8 @@ public final class CodexCommandLine
 			overrides.add("approval_policy=\"on-request\"");
 			overrides.add("sandbox_mode=\"workspace-write\"");
 		}
-		Optional<String> sandboxMode = sandboxChoice.sandboxMode;
-		if (sandboxMode.isPresent() && !Set.of("read-only", "workspace-write", "danger-full-access").
-			contains(sandboxMode.get()))
-		{
-			throw new PolicyRefusal("Codex runs with the sandbox mode \"" + sandboxMode.get() + "\", which CAT does " +
-				"not know", START_PLAINLY);
-		}
-		return new CodexLaunch(overrides, profile, sandboxMode, sandboxChoice.bypassSandbox, addDirs,
-			ignoreUserConfig);
+		return new CodexLaunch(overrides, profile, sandboxChoice.sandboxMode, sandboxChoice.bypassSandbox, addDirs,
+			ignoreUserConfig, unreadSandboxOption);
 	}
 
 	/**
@@ -334,6 +340,7 @@ public final class CodexCommandLine
 		private boolean approveForMe;
 		private boolean bypassSandbox;
 		private boolean ignoreUserConfig;
+		private boolean unreadSandboxOption;
 
 		/**
 		 * Creates the options of a command.
@@ -345,15 +352,15 @@ public final class CodexCommandLine
 		/**
 		 * Records a flag.
 		 *
-		 * @param name the flag's name
+		 * @param effect what the flag changes
 		 */
-		private void flag(String name)
+		private void flag(Effect effect)
 		{
-			switch (name)
+			switch (effect)
 			{
-				case "--approve-for-me", "--not-so-yolo" -> approveForMe = true;
-				case "--dangerously-bypass-approvals-and-sandbox", "--yolo" -> bypassSandbox = true;
-				case "--ignore-user-config" -> ignoreUserConfig = true;
+				case APPROVE_FOR_ME -> approveForMe = true;
+				case BYPASS -> bypassSandbox = true;
+				case IGNORE_USER_CONFIG -> ignoreUserConfig = true;
 				default ->
 				{
 					// The flag does not change the sandbox
@@ -364,28 +371,36 @@ public final class CodexCommandLine
 		/**
 		 * Records an option's value.
 		 *
-		 * @param name  the option's name
-		 * @param value the value
+		 * @param effect what the option changes
+		 * @param value  the value
 		 * @throws PolicyRefusal if the option selects a remote server
 		 */
-		private void value(String name, String value) throws PolicyRefusal
+		private void value(Effect effect, String value) throws PolicyRefusal
 		{
-			switch (name)
+			switch (effect)
 			{
-				case "-c", "--config" -> overrides.add(value);
-				case "--enable" -> toggles.add("features." + value + "=true");
-				case "--disable" -> toggles.add("features." + value + "=false");
-				case "-p", "--profile" -> profile = Optional.of(value);
-				case "-s", "--sandbox" -> sandboxMode = Optional.of(value);
-				case "--add-dir" -> addDirs.add(value);
-				case "--remote", "--remote-auth-token-env" -> throw new PolicyRefusal("Codex runs against a remote " +
-					"server (--remote), whose sandbox CAT cannot read", "Start Codex without --remote, then start " +
-					"a new Codex session");
+				case OVERRIDE -> overrides.add(value);
+				case ENABLE -> toggles.add("features." + value + "=true");
+				case DISABLE -> toggles.add("features." + value + "=false");
+				case PROFILE -> profile = Optional.of(value);
+				case SANDBOX_MODE -> sandboxMode = Optional.of(value);
+				case ADD_DIRECTORY -> addDirs.add(value);
+				case REMOTE_SERVER -> throw remoteServer();
 				default ->
 				{
 					// The option does not change the sandbox
 				}
 			}
+		}
+
+		/**
+		 * Records an option that CAT cannot read in the form given.
+		 *
+		 * @param effect what the option changes
+		 */
+		private void unread(Effect effect)
+		{
+			unreadSandboxOption |= effect != Effect.NONE;
 		}
 
 		/**

@@ -6,6 +6,7 @@ import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants.Launch;
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants.Session;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WriteGrant;
@@ -172,6 +173,34 @@ public final class ClaudeManagedPropertyListTest
 			requireThat(fixture.grants(writes, fixture.userHome.resolve("from-file")), "file").isNotEmpty();
 			requireThat(fixture.grantAt(writes, fixture.userHome.resolve("from-file")).possible(), "possible").isTrue();
 			requireThat(writes.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
+	 * A property list that holds only a substituted value displaces the managed settings file before 2.1.337, and binds
+	 * beside it from 2.1.337 on.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void substitutedListFollowsRelease() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.deviceList, Fixture.XML_HEADER + "<plist version=\"1.0\"><dict><key>sandbox</key>" +
+				"<dict><key>enabled</key><string>on</string></dict></dict></plist>");
+			fixture.write(fixture.managed.resolve("managed-settings.json"), "{\"sandbox\":{\"filesystem\":" +
+				"{\"allowWrite\":[\"~/from-file\"]}}}");
+			List<Path> lists = List.of(fixture.userList, fixture.deviceList);
+			Path fromFile = fixture.userHome.resolve("from-file");
+
+			SandboxWrites old = ClaudeWriteGrants.read(fixture.released("2.1.318", lists));
+			SandboxWrites current = ClaudeWriteGrants.read(fixture.released("2.1.337", lists));
+
+			requireThat(fixture.grants(old, fixture.project), "oldProject").isNotEmpty();
+			requireThat(fixture.grants(old, fromFile), "oldFile").isEmpty();
+			requireThat(fixture.grants(current, fromFile), "newFile").isNotEmpty();
 		}
 	}
 
@@ -607,7 +636,22 @@ public final class ClaudeManagedPropertyListTest
 		private Session session(List<Path> propertyLists)
 		{
 			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
-				List.of(managed), propertyLists, Optional.of(NO_OPTIONS), Platform.MACOS_ARM64);
+				List.of(managed), propertyLists, Optional.of(NO_OPTIONS), Optional.empty(),
+				Platform.MACOS_ARM64);
+		}
+
+		/**
+		 * Returns a session of one release of Claude Code on macOS, whose project folder and command line are known.
+		 *
+		 * @param release       the release of Claude Code
+		 * @param propertyLists the property lists that may hold managed settings
+		 * @return the session
+		 */
+		private Session released(String release, List<Path> propertyLists)
+		{
+			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
+				List.of(managed), propertyLists, Optional.of(NO_OPTIONS), Optional.of(HarnessRelease.of(release)),
+				Platform.MACOS_ARM64);
 		}
 
 		/**

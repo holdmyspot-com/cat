@@ -1970,7 +1970,8 @@ public final class IntegrationTest
 			Files.writeString(work.resolve(".codex/config.toml"), "[sandbox_workspace_write]\nwritable_roots = [" +
 				MAPPER.writeValueAsString(projectTools.toString()) + "]\n");
 
-			SandboxWrites writes = new CodexIntegration(CodexSystemFolder.at(system)).sandboxWrites(home, userHome, work);
+			SandboxWrites writes = new CodexIntegration(CodexSystemFolder.at(system)).
+				sandboxWrites(home, userHome, work, Optional.empty());
 
 			Map<Path, WriteGrant> byPath = new TreeMap<>();
 			for (WriteGrant grant : writes.grants())
@@ -2040,7 +2041,7 @@ public final class IntegrationTest
 			Files.writeString(windows.folder().resolve("managed_config.toml"), "[sandbox_workspace_write]\n" +
 				"writable_roots = [" + MAPPER.writeValueAsString(managedTools.toString()) + "]\n");
 
-			SandboxWrites writes = new CodexIntegration(windows).sandboxWrites(home, userHome, work);
+			SandboxWrites writes = new CodexIntegration(windows).sandboxWrites(home, userHome, work, Optional.empty());
 
 			Map<Path, WriteGrant> byPath = new TreeMap<>();
 			for (WriteGrant grant : writes.grants())
@@ -2077,7 +2078,7 @@ public final class IntegrationTest
 				MAPPER.writeValueAsString(userHome.resolve("project-tools").toString()) + "]\n");
 			CodexIntegration integration = new CodexIntegration(CodexSystemFolder.at(system));
 
-			SandboxWrites unset = integration.sandboxWrites(home, userHome, work);
+			SandboxWrites unset = integration.sandboxWrites(home, userHome, work, Optional.empty());
 
 			requireThat(unset.grants(), "unsetGrants").isEmpty();
 			requireThat(unset.problems(), "unsetProblems").isEmpty();
@@ -2088,7 +2089,8 @@ public final class IntegrationTest
 			Files.delete(system.resolve("config.toml"));
 			Files.delete(work.resolve(".codex/config.toml"));
 
-			requireThat(integration.sandboxWrites(home, userHome, work).grants(), "unrestrictedGrants").isEmpty();
+			requireThat(integration.
+				sandboxWrites(home, userHome, work, Optional.empty()).grants(), "unrestrictedGrants").isEmpty();
 		}
 	}
 
@@ -2108,11 +2110,12 @@ public final class IntegrationTest
 			Path system = Files.createDirectories(userHome.resolve("etc-codex"));
 			CodexIntegration integration = new CodexIntegration(CodexSystemFolder.at(system));
 
-			requireThat(integration.sandboxWrites(home, userHome, userHome).problems(), "missing").isEmpty();
+			requireThat(integration.
+				sandboxWrites(home, userHome, userHome, Optional.empty()).problems(), "missing").isEmpty();
 
 			Files.writeString(home.resolve("config.toml"), "writable_roots = [");
 
-			SandboxWrites malformed = integration.sandboxWrites(home, userHome, userHome);
+			SandboxWrites malformed = integration.sandboxWrites(home, userHome, userHome, Optional.empty());
 			requireThat(malformed.problems().size(), "problems").isEqualTo(1);
 			requireThat(malformed.problems().get(0), "problem").contains(home.resolve("config.toml").toString());
 		}

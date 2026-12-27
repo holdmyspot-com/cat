@@ -19,6 +19,7 @@ module com.holdmyspot.cat.common.cli.test
 		com.holdmyspot.cat.common.installer.test, com.holdmyspot.cat.claude.installer.test;
 	exports com.holdmyspot.cat.common.git.test to org.testng;
 	exports com.holdmyspot.cat.common.delegation.test to org.testng;
+	exports com.holdmyspot.cat.common.facts.test to org.testng;
 	exports com.holdmyspot.cat.common.build.test to org.testng;
 	exports com.holdmyspot.cat.common.history.test to org.testng;
 	exports com.holdmyspot.cat.common.installation.contract.test to com.holdmyspot.cat.claude.layout.test,

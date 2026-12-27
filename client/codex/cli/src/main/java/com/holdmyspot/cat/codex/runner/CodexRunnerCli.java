@@ -49,6 +49,7 @@ import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -74,6 +75,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -692,6 +694,10 @@ public final class CodexRunnerCli
 			Path cat = options.catArtifact(CodexRunner.MANIFEST);
 			CodexAgentDefinition agent = loadAgent(cat, agentName);
 			ChildPolicy bound = policyBound(scope.json(), options);
+			// A request server names the codex program that it checked. A later search of PATH can find another one, such
+			// as a program that the requesting session's commands created after the check.
+			Path checkedProgram = CheckedProgramFile.read(args).orElse(null);
+			String codex = Objects.toString(checkedProgram, "codex");
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())
@@ -723,15 +729,15 @@ public final class CodexRunnerCli
 						AtomicReference<ChildPolicy> policy = new AtomicReference<>();
 						List<TrialPluginInput> trialPlugins = options.trialPluginInputs(CodexRunner.MANIFEST);
 						HarnessRunnerBridge.serve(() -> new CodexRunner(process.waiting(), errors).start(cat, options.project(),
-							options.workspace(), trialPlugins, manager, "codex", environment, options.model(),
+							options.workspace(), trialPlugins, manager, codex, environment, options.model(),
 							options.effort(), options.installCat(), agent, options.readOnlyEvidence(),
 							options.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),
 							options.sessionRequests(), bound, policy::set, extraPermissions, options.resumeSlot(), login,
 							options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema),
 							manager, options, scope.json(), replacer, input, output, (harness, arguments, directory) ->
-							requestedRunner(scope, options.artifact(), harness, environment).start(PolicyBoundFile.
-								boundArguments(scope.json(), arguments, directory, policy.get()), directory,
-								MARKERS.without(environment)));
+							requestedRunner(scope, options.artifact(), harness, environment).start(CheckedProgramFile.
+								runnerArguments(PolicyBoundFile.boundArguments(scope.json(), arguments, directory, policy.get()),
+									directory, checkedProgram), directory, MARKERS.without(environment)));
 					}
 				}
 				finally

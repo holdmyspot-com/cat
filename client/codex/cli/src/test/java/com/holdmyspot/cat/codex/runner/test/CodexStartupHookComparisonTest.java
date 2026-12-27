@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.runner.HeartbeatTicker;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import com.holdmyspot.cat.common.test.NpmInstalls;
@@ -28,6 +29,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -158,6 +160,30 @@ public final class CodexStartupHookComparisonTest
 			IOException refused = expectThrows(IOException.class, () -> fixture.resolve(List.of(denied), List.of()));
 
 			requireThat(refused.getMessage(), "message").contains("cannot read").contains(denied.toString());
+			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
+		}
+	}
+
+	/**
+	 * Refuses a comparison whose owner's sandbox may let its commands write more than CAT read, so that they may have
+	 * changed the Codex that the comparison starts, before it starts any process.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesCodexThatUnreadWritesReach() throws IOException
+	{
+		try (Fixture fixture = new Fixture(true))
+		{
+			ParentPolicy policy = new ParentPolicy(true, List.of(fixture.home.getParent()), List.of(), List.of(),
+				List.of(), HostAccess.NONE, false, List.of()).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+
+			IOException refused = expectThrows(IOException.class,
+				() -> fixture.resolve(policy, Optional.empty(), Optional.empty()));
+
+			requireThat(refused.getMessage(), "message").
+				isEqualTo("Codex cannot prepare startup-hook comparisons using an untrusted launcher");
 			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
 		}
 	}
@@ -410,8 +436,22 @@ public final class CodexStartupHookComparisonTest
 		private void resolve(List<Path> denied, List<Path> allowed, Optional<CodexHookConfinement> confinement,
 			Optional<String> installedId) throws IOException, InterruptedException
 		{
-			ParentPolicy policy = new ParentPolicy(true, List.of(home.getParent()), List.of(), denied, allowed,
-				HostAccess.NONE, false, List.of());
+			resolve(new ParentPolicy(true, List.of(home.getParent()), List.of(), denied, allowed, HostAccess.NONE, false,
+				List.of()), confinement, installedId);
+		}
+
+		/**
+		 * Runs the comparison for an owner with the given sandbox policy until it tries to inspect native hook state.
+		 *
+		 * @param policy the owner's sandbox policy
+		 * @param confinement the sandbox that confines Codex, or empty for bubblewrap from the search path
+		 * @param installedId the identifier under which the owner installed the plugin, or empty for a path-only input
+		 * @throws IOException if the policy cannot be enforced or inspection reaches the recorded launch
+		 * @throws InterruptedException if setup is interrupted
+		 */
+		private void resolve(ParentPolicy policy, Optional<CodexHookConfinement> confinement,
+			Optional<String> installedId) throws IOException, InterruptedException
+		{
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(trial,
 				root.resolve("host"), "codex", Map.of("PATH", bin.toString()), policy, scope, confinement);
 			CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(source, installedId)), trial,

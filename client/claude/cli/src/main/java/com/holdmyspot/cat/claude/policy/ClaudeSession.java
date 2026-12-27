@@ -1,7 +1,11 @@
 package com.holdmyspot.cat.claude.policy;
 
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts;
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts.SettingsLayout;
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.facts.FactSelection;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -16,6 +20,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * A Claude Code session whose sandbox policy CAT reads, as a command of the session finds it.
  *
  * @param processId               the ID of the session's Claude Code process
+ * @param version                 the version of Claude Code that runs the session, or empty if it is not known
  * @param projectDirectory        the absolute project folder, which is the folder that the session started in
  * @param userHome                the user's absolute home folder
  * @param configurationDirectory  the absolute folder of Claude Code's configuration and user settings
@@ -26,14 +31,15 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  *                                configurations, so that their effect is uncertain
  * @param unreadableManagedSources the absolute files that may hold managed settings in a form that CAT cannot read
  */
-public record ClaudeSession(long processId, Path projectDirectory, Path userHome, Path configurationDirectory,
-	Optional<Path> temporaryDirectory, Path managedDirectory, List<Path> otherManagedDirectories,
-	List<Path> unreadableManagedSources)
+public record ClaudeSession(long processId, Optional<HarnessRelease> version, Path projectDirectory, Path userHome,
+	Path configurationDirectory, Optional<Path> temporaryDirectory, Path managedDirectory,
+	List<Path> otherManagedDirectories, List<Path> unreadableManagedSources)
 {
 	/**
 	 * Creates a session.
 	 *
 	 * @param processId                the ID of the session's Claude Code process
+	 * @param version                  the version of Claude Code that runs the session, or empty if it is not known
 	 * @param projectDirectory         the absolute project folder, which is the folder that the session started in
 	 * @param userHome                 the user's absolute home folder
 	 * @param configurationDirectory   the absolute folder of Claude Code's configuration and user settings
@@ -50,6 +56,7 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 	public ClaudeSession
 	{
 		requireThat(processId, "processId").isPositive();
+		requireThat(version, "version").isNotNull();
 		requireAbsolute(projectDirectory, "projectDirectory");
 		requireAbsolute(userHome, "userHome");
 		requireAbsolute(configurationDirectory, "configurationDirectory");
@@ -60,6 +67,16 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 		otherManagedDirectories.forEach(path -> requireAbsolute(path, "otherManagedDirectories"));
 		unreadableManagedSources = List.copyOf(unreadableManagedSources);
 		unreadableManagedSources.forEach(path -> requireAbsolute(path, "unreadableManagedSources"));
+	}
+
+	/**
+	 * Returns the facts to read the session by: those of its release of Claude Code.
+	 *
+	 * @return the selection
+	 */
+	public FactSelection facts()
+	{
+		return ClaudeReleaseFacts.select(version.orElse(null));
 	}
 
 	/**
@@ -83,20 +100,21 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 	 *
 	 * @param environment            the command's environment variables
 	 * @param processId              the identifier of the session's Claude Code process
+	 * @param version                the version of Claude Code that runs the session, or null if it is not known
 	 * @param projectDirectory       the session's absolute project folder
 	 * @param configurationDirectory the session's configuration folder, as
 	 *                               {@link #configurationDirectory(Map, Path)} returns it
 	 * @param userHome               the user's absolute home folder
 	 * @param userName               the user's login name
 	 * @return the session
-	 * @throws NullPointerException          if any of the arguments are null
+	 * @throws NullPointerException          if any of the arguments other than {@code version} are null
 	 * @throws IllegalArgumentException      if {@code processId} is not positive, or a folder is not absolute
 	 * @throws UnsupportedOperationException if CAT does not support the computer's operating system
 	 */
-	public static ClaudeSession of(Map<String, String> environment, long processId, Path projectDirectory,
-		Path configurationDirectory, Path userHome, String userName)
+	public static ClaudeSession of(Map<String, String> environment, long processId, HarnessRelease version,
+		Path projectDirectory, Path configurationDirectory, Path userHome, String userName)
 	{
-		return of(environment, processId, projectDirectory, configurationDirectory, userHome, userName,
+		return of(environment, processId, version, projectDirectory, configurationDirectory, userHome, userName,
 			Platform.current());
 	}
 
@@ -106,6 +124,7 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 	 *
 	 * @param environment            the command's environment variables
 	 * @param processId              the identifier of the session's Claude Code process
+	 * @param version                the version of Claude Code that runs the session, or null if it is not known
 	 * @param projectDirectory       the session's absolute project folder
 	 * @param configurationDirectory the session's configuration folder, as
 	 *                               {@link #configurationDirectory(Map, Path)} returns it
@@ -113,36 +132,38 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 	 * @param userName               the user's login name
 	 * @param platform               the platform that the session runs on
 	 * @return the session
-	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws NullPointerException     if any of the arguments other than {@code version} are null
 	 * @throws IllegalArgumentException if {@code processId} is not positive, or a folder is not absolute
 	 */
-	public static ClaudeSession of(Map<String, String> environment, long processId, Path projectDirectory,
-		Path configurationDirectory, Path userHome, String userName, Platform platform)
+	public static ClaudeSession of(Map<String, String> environment, long processId, HarnessRelease version,
+		Path projectDirectory, Path configurationDirectory, Path userHome, String userName, Platform platform)
 	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(userName, "userName").isNotNull();
 		requireThat(platform, "platform").isNotNull();
-		Optional<Path> temporaryDirectory = absolute(environment, ClaudeRelease.TEMPORARY_DIRECTORY_VARIABLE);
+		Optional<Path> temporaryDirectory = absolute(environment, ClaudeWriteGrants.TEMPORARY_DIRECTORY_VARIABLE);
+		SettingsLayout layout = ClaudeReleaseFacts.layout(ClaudeReleaseFacts.select(version));
 
 		Path managedDirectory;
 		List<Path> otherManagedDirectories = new ArrayList<>();
 		List<Path> unreadableManagedSources = new ArrayList<>();
 		if (platform.isMacos())
 		{
-			managedDirectory = ClaudeRelease.MACOS_MANAGED_DIRECTORY;
+			managedDirectory = layout.macosManagedDirectory();
 			// A property list that is not an absolute path on this machine's filesystem names no file here
 			unreadableManagedSources.addAll(ClaudeWriteGrants.managedPropertyLists(platform, userName).stream().
 				filter(Path::isAbsolute).toList());
 		}
 		else if (platform.isWindows())
-			managedDirectory = ClaudeRelease.WINDOWS_MANAGED_DIRECTORY;
+			managedDirectory = layout.windowsManagedDirectory();
 		else
 		{
-			managedDirectory = ClaudeRelease.LINUX_MANAGED_DIRECTORY;
-			otherManagedDirectories.add(ClaudeRelease.WSL_WINDOWS_MANAGED_DIRECTORY);
+			managedDirectory = layout.linuxManagedDirectory();
+			otherManagedDirectories.add(layout.wslWindowsManagedDirectory());
 		}
-		return new ClaudeSession(processId, projectDirectory, userHome, configurationDirectory, temporaryDirectory,
-			managedDirectory, otherManagedDirectories, unreadableManagedSources);
+		return new ClaudeSession(processId, Optional.ofNullable(version), projectDirectory, userHome,
+			configurationDirectory, temporaryDirectory, managedDirectory, otherManagedDirectories,
+			unreadableManagedSources);
 	}
 
 	/**
@@ -157,7 +178,7 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 	public static Optional<Path> fallbackTemporaryDirectory(Map<String, String> environment)
 	{
 		requireThat(environment, "environment").isNotNull();
-		return absolute(environment, ClaudeRelease.FALLBACK_TEMPORARY_DIRECTORY_VARIABLE);
+		return absolute(environment, ClaudeWriteGrants.FALLBACK_TEMPORARY_DIRECTORY_VARIABLE);
 	}
 
 	/**

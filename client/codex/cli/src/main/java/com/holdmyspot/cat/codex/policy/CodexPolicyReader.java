@@ -3,30 +3,42 @@ package com.holdmyspot.cat.codex.policy;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.codex.installer.CodexParentProcess;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts;
 import com.holdmyspot.cat.codex.installer.CodexWindowsSandbox;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.codex.optimizer.RolloutInterruptSignal;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
+import com.holdmyspot.cat.common.WriteGrant;
+import com.holdmyspot.cat.common.facts.FactSelection;
+import com.holdmyspot.cat.common.facts.DetectedDifferences;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
+import com.holdmyspot.cat.common.facts.VersionDifferences;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Reads the sandbox policy of the Codex 0.160.0 session that runs a hook.
+ * Reads the sandbox policy of the Codex session that runs a hook, by the facts of the release that the session's Codex
+ * program reports with {@code --version}.
  * <p>
  * The reader rebuilds the policy from the nearest Codex process's command line and Codex's configuration files. It
  * then narrows it by the policy that Codex recorded for the latest turn of the session and, when a subagent thread
@@ -34,7 +46,17 @@ import tools.jackson.databind.node.ObjectNode;
  * not name a thread of this session changes nothing.
  * <p>
  * Every file that the policy comes from must lie outside what the session's commands may write, so that they cannot
- * have changed it.
+ * have changed it. A sandbox mode, built-in profile, permission profile type or file system type that the reader does
+ * not know is refused at any release. Where the launch is sandboxed and an option that decides the sandbox is given in
+ * a form that the reader cannot read, the commands may write any of those files, so a session that has one is refused.
+ * <p>
+ * The same holds for the program that CAT runs to learn the release: the reader runs it once for each Codex process,
+ * and only when it reads what selects the sandbox and no reading of where that sandbox may let commands write holds the
+ * program. It also does not run the program where the launch is sandboxed, a reading says that the commands may write
+ * more than CAT read, and CAT cannot read all of a latest turn record; it then reads the session as one of an unscanned
+ * release. Otherwise it reads a session whose program it does not run as one of an unknown release.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
  */
 public final class CodexPolicyReader
 {
@@ -49,17 +71,29 @@ public final class CodexPolicyReader
 	private static final List<String> SANDBOX_SELECTION = List.of("windows.sandbox", "windows.allow_mxc",
 		"features.prefer_mxc");
 	private final CodexSystemFiles systemFiles;
+	private final HarnessVersion.Launcher versionLauncher;
+	/**
+	 * The differences that the readings have detected between a session and the facts that it is read by.
+	 */
+	private final DetectedDifferences detected = new DetectedDifferences();
+	/**
+	 * The facts that the session of each Codex process is read by. Its monitor guards it.
+	 */
+	private final Map<ProcessDescription, FactSelection> factsByProcess = new HashMap<>();
 
 	/**
 	 * Creates a reader.
 	 *
-	 * @param systemFiles the machine-wide files that Codex reads
-	 * @throws NullPointerException if {@code systemFiles} is null
+	 * @param systemFiles     the machine-wide files that Codex reads
+	 * @param versionLauncher runs {@code --version} of the session's Codex program
+	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public CodexPolicyReader(CodexSystemFiles systemFiles)
+	public CodexPolicyReader(CodexSystemFiles systemFiles, HarnessVersion.Launcher versionLauncher)
 	{
 		requireThat(systemFiles, "systemFiles").isNotNull();
+		requireThat(versionLauncher, "versionLauncher").isNotNull();
 		this.systemFiles = systemFiles;
+		this.versionLauncher = versionLauncher;
 	}
 
 	/**
@@ -80,9 +114,28 @@ public final class CodexPolicyReader
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(threadId, "threadId").isNotNull();
-		if (CodexCommandLine.runsSharedServer(codexArguments(session)))
-			return readSharedServer(session, threadId);
-		return read(session, threadId);
+		VersionDifferences differences = detected.reading(versionFacts(session, threadId));
+		return readSession(session, threadId, differences).requireNetwork();
+	}
+
+	/**
+	 * Returns each claim of what the session's commands may do, which a check of what CAT trusts applies one by one. A
+	 * session whose network is off is read too.
+	 *
+	 * @param session  the session
+	 * @param threadId the thread that asks, or empty for the session's main thread
+	 * @return the claims
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if a source of the policy cannot be read
+	 * @throws PolicyRefusal        if the policy cannot be established safely
+	 */
+	public List<ParentPolicy> readClaims(CodexSession session, Optional<String> threadId)
+		throws IOException, PolicyRefusal
+	{
+		requireThat(session, "session").isNotNull();
+		requireThat(threadId, "threadId").isNotNull();
+		VersionDifferences differences = detected.reading(versionFacts(session, threadId));
+		return List.copyOf(readSession(session, threadId, differences).claims());
 	}
 
 	/**
@@ -99,7 +152,51 @@ public final class CodexPolicyReader
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(threadId, "threadId").isNotNull();
-		return readPolicy(session, threadId);
+		VersionDifferences differences = detected.reading(versionFacts(session, threadId));
+		return readPolicy(session, threadId, differences).requireNetwork();
+	}
+
+	/**
+	 * Returns what CAT tells the user about the release of the Codex that runs a session: for a release other than a
+	 * scanned one, the releases that were scanned, the release whose facts CAT read the session by, and each difference
+	 * from those facts that reading the session's policy meets.
+	 *
+	 * @param session  the session
+	 * @param threadId the thread that asks, or empty for the session's main thread
+	 * @return the notice, or empty if the release is scanned or unknown
+	 * @throws NullPointerException if any argument is null
+	 */
+	public Optional<String> versionNotice(CodexSession session, Optional<String> threadId)
+	{
+		requireThat(session, "session").isNotNull();
+		requireThat(threadId, "threadId").isNotNull();
+		VersionDifferences differences = detected.noticeReading(versionFacts(session, threadId));
+		if (differences.selection().keepsRefusals())
+			return differences.notice();
+		try
+		{
+			readSession(session, threadId, differences);
+		}
+		catch (PolicyRefusal e)
+		{
+			differences.readingFailed(e.messageFor(CodexReleaseFacts.HARNESS));
+		}
+		catch (IOException e)
+		{
+			differences.readingFailed(e.toString());
+		}
+		return differences.notice();
+	}
+
+	/**
+	 * Returns a message about each difference that a reading of a session detected and that neither an earlier call of
+	 * this method nor {@link #versionNotice(CodexSession, Optional)} has named.
+	 *
+	 * @return the messages, in the order that the readings first detected the differences
+	 */
+	public List<String> laterVersionDifferences()
+	{
+		return detected.takeUntold();
 	}
 
 	/**
@@ -119,12 +216,13 @@ public final class CodexPolicyReader
 	public Map<String, String> readSandboxSelection(CodexSession session) throws IOException, PolicyRefusal
 	{
 		requireThat(session, "session").isNotNull();
+		VersionDifferences differences = detected.reading(versionFacts(session, Optional.empty()));
 		List<String> arguments = codexArguments(session);
-		if (CodexCommandLine.runsSharedServer(arguments))
+		if (CodexCommandLine.runsSharedServer(arguments, differences.selection()))
 			arguments = List.of();
-		CodexLaunch launch = CodexCommandLine.parse(arguments);
+		CodexLaunch launch = CodexCommandLine.parse(arguments, differences);
 		Path codexHome = CodexInstallation.resolveHome(session.environment(), session.accountHome(), session.cwd());
-		JsonNode merged = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch).merged();
+		JsonNode merged = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch, differences).merged();
 		Map<String, String> selection = new TreeMap<>();
 		for (String key : SANDBOX_SELECTION)
 		{
@@ -156,10 +254,11 @@ public final class CodexPolicyReader
 		Optional<CodexWriteGrants.Launch> launch = Optional.empty();
 		try
 		{
+			VersionDifferences differences = detected.reading(versionFacts(session, Optional.empty()));
 			List<String> arguments = codexArguments(session);
-			if (!CodexCommandLine.runsSharedServer(arguments))
+			if (!CodexCommandLine.runsSharedServer(arguments, differences.selection()))
 			{
-				CodexLaunch parsed = CodexCommandLine.parse(arguments);
+				CodexLaunch parsed = CodexCommandLine.parse(arguments, differences);
 				launch = Optional.of(new CodexWriteGrants.Launch(parsed.overrides(), parsed.profile(),
 					parsed.sandboxMode(), parsed.bypassSandbox(), parsed.addDirs(), parsed.ignoreUserConfig()));
 			}
@@ -218,12 +317,14 @@ public final class CodexPolicyReader
 	public WriteTestLaunch readWriteTestLaunch(CodexSession session) throws IOException, PolicyRefusal
 	{
 		requireThat(session, "session").isNotNull();
+		VersionDifferences differences = detected.reading(versionFacts(session, Optional.empty()));
 		List<String> arguments = codexArguments(session);
-		if (CodexCommandLine.runsSharedServer(arguments))
+		if (CodexCommandLine.runsSharedServer(arguments, differences.selection()))
 			arguments = List.of();
-		CodexLaunch launch = CodexCommandLine.parse(arguments);
+		CodexLaunch launch = CodexCommandLine.parse(arguments, differences);
 		Path codexHome = CodexInstallation.resolveHome(session.environment(), session.accountHome(), session.cwd());
-		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch);
+		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch,
+			differences);
 		String setting;
 		if (launch.sandboxMode().isPresent())
 			setting = "the --sandbox option of the session's command line";
@@ -255,15 +356,18 @@ public final class CodexPolicyReader
 	public boolean userConfigurationSelectsSandbox(CodexSession session) throws IOException, PolicyRefusal
 	{
 		requireThat(session, "session").isNotNull();
+		VersionDifferences differences = detected.reading(versionFacts(session, Optional.empty()));
 		List<String> arguments = codexArguments(session);
-		if (CodexCommandLine.runsSharedServer(arguments))
+		if (CodexCommandLine.runsSharedServer(arguments, differences.selection()))
 			return false;
-		CodexLaunch launch = CodexCommandLine.parse(arguments);
+		CodexLaunch launch = CodexCommandLine.parse(arguments, differences);
 		if (launch.sandboxMode().isPresent() || launch.bypassSandbox() || launch.ignoreUserConfig())
 			return false;
 		Path codexHome = CodexInstallation.resolveHome(session.environment(), session.accountHome(), session.cwd());
-		Optional<Path> userFile = Optional.of(codexHome.resolve("config.toml"));
-		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch);
+		String userFileName = CodexReleaseFacts.layout(differences.selection()).userConfiguration();
+		Optional<Path> userFile = Optional.of(codexHome.resolve(userFileName));
+		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch,
+			differences);
 		boolean selects = false;
 		for (CodexConfiguration.Layer layer : configuration.layers())
 		{
@@ -295,14 +399,27 @@ public final class CodexPolicyReader
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(threadId, "threadId").isNotNull();
+		return writeGrants(session, threadId, detected.reading(versionFacts(session, threadId)));
+	}
+
+	/**
+	 * Reads where the session's sandbox may let commands write, without running any program.
+	 *
+	 * @param session     the session
+	 * @param threadId    the thread that asks, or empty for the session's main thread
+	 * @param differences the facts to read the session by, which collects the differences from them
+	 * @return the grants, the denials that CAT is sure of, and the problems
+	 */
+	private SandboxWrites writeGrants(CodexSession session, Optional<String> threadId, VersionDifferences differences)
+	{
 		List<String> problems = new ArrayList<>();
 		Optional<CodexWriteGrants.Launch> launch = Optional.empty();
 		try
 		{
 			List<String> arguments = codexArguments(session);
-			if (!CodexCommandLine.runsSharedServer(arguments))
+			if (!CodexCommandLine.runsSharedServer(arguments, differences.selection()))
 			{
-				CodexLaunch parsed = CodexCommandLine.parse(arguments);
+				CodexLaunch parsed = CodexCommandLine.parse(arguments, differences);
 				launch = Optional.of(new CodexWriteGrants.Launch(parsed.overrides(), parsed.profile(),
 					parsed.sandboxMode(), parsed.bypassSandbox(), parsed.addDirs(), parsed.ignoreUserConfig()));
 			}
@@ -336,12 +453,17 @@ public final class CodexPolicyReader
 		{
 			try
 			{
-				Optional<CodexSandbox> turn = CodexRollout.latestTurn(rollout, session.environment(),
-					systemFiles.slashTmp());
+				Optional<CodexRollout.TurnSandbox> turn = CodexRollout.latestTurn(rollout, session.environment(),
+					systemFiles.slashTmp(), differences);
 				if (turn.isPresent())
 				{
-					ParentPolicy policy = turn.get().toParentPolicy();
+					ParentPolicy policy = turn.get().sandbox().toParentPolicy(differences.selection());
 					recorded.add(new CodexWriteGrants.Recorded(policy.sandboxed(), policy.writeRoots()));
+					if (policy.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_MORE))
+					{
+						problems.add("CAT could not read all of the policy that " + rollout + " records, so its commands " +
+							"may write folders that this list leaves out");
+					}
 				}
 			}
 			catch (IOException e)
@@ -357,24 +479,128 @@ public final class CodexPolicyReader
 		List<Path> preferences = CodexWriteGrants.managedPreferences(System.getProperty("user.name", ""),
 			session.accountHome());
 		SandboxWrites writes = CodexWriteGrants.read(new CodexWriteGrants.Session(systemFiles.system(), preferences,
-			codexHome, session.accountHome(), session.cwd(), session.environment(), slashTmp, launch, recorded));
+			codexHome, session.accountHome(), session.cwd(), session.environment(), slashTmp, launch, recorded,
+			differences.selection()));
 		problems.addAll(writes.problems());
 		return new SandboxWrites(writes.grants(), writes.denials(), problems);
 	}
 
 	/**
-	 * Reads the policy.
+	 * Selects the facts of the release of the Codex that runs a session: the one that the program of the nearest Codex
+	 * process reports with {@code --version}. The first call for a process decides.
 	 *
 	 * @param session  the session
-	 * @param threadId the thread that asks
+	 * @param threadId the thread that asks, or empty for the session's main thread
+	 * @return the facts; those of an unknown release if no ancestor is a Codex process with a known program, CAT cannot
+	 *         tell that the session's commands may not write the program, or the program does not report its release
+	 */
+	private FactSelection versionFacts(CodexSession session, Optional<String> threadId)
+	{
+		Optional<ProcessDescription> codex = CodexParentProcess.nearest(session.ancestors());
+		if (codex.isEmpty() || codex.get().command().isEmpty())
+			return CodexReleaseFacts.select(null);
+		String program = codex.get().command().get();
+		synchronized (factsByProcess)
+		{
+			FactSelection facts = factsByProcess.get(codex.get());
+			if (facts != null)
+				return facts;
+			Optional<SessionReadings> readings = readEveryClaim(session, threadId);
+			HarnessRelease release = null;
+			if (readings.isPresent() && isUnwritable(session, readings.get(), Path.of(program)))
+				release = CodexReleaseFacts.release(HarnessVersion.read(program, versionLauncher)).orElse(null);
+			facts = CodexReleaseFacts.select(release);
+			factsByProcess.put(codex.get(), facts);
+			return facts;
+		}
+	}
+
+	/**
+	 * Reads every claim of what the session's commands may do, by the facts of the newest scanned release. A difference
+	 * from those facts does not stop the reading.
+	 *
+	 * @param session  the session
+	 * @param threadId the thread that asks, or empty for the session's main thread
+	 * @return the readings, or empty if CAT cannot read the session's policy safely
+	 */
+	private Optional<SessionReadings> readEveryClaim(CodexSession session, Optional<String> threadId)
+	{
+		VersionDifferences differences = VersionDifferences.noting(CodexReleaseFacts.select(null));
+		try
+		{
+			PolicyReading reading = readSession(session, threadId, differences);
+			// A reading of the policy takes what it cannot tell as writing nothing; this one takes it as writing
+			SandboxWrites writes = writeGrants(session, threadId, differences);
+			return Optional.of(new SessionReadings(reading, new ParentPolicy(true,
+				writes.grants().stream().map(WriteGrant::path).toList(), writes.denials(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of())));
+		}
+		catch (IOException | PolicyRefusal _)
+		{
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Indicates whether CAT can tell that the session's commands may not write a program: no claim says that they may
+	 * write more than CAT read, and neither a claim nor the widest reading of where the sandbox may let commands write
+	 * holds the program or a file that it runs from.
+	 *
+	 * @param session  the session
+	 * @param readings the readings of the session
+	 * @param program  the program
+	 * @return {@code false} if the commands may write the program, or CAT cannot tell that they may not
+	 */
+	private static boolean isUnwritable(CodexSession session, SessionReadings readings, Path program)
+	{
+		if (!program.isAbsolute())
+			return false;
+		try
+		{
+			HarnessExecutable executable = HarnessExecutable.resolve(program, Platform.current(), session.environment());
+			for (ParentPolicy claim : readings.reading().claims())
+				claim.requireTrustedProgramDespiteUnreadWrites(executable);
+			readings.widestWrites().requireTrustedProgram(executable);
+			return true;
+		}
+		catch (IOException | PolicyRefusal _)
+		{
+			return false;
+		}
+	}
+
+	/**
+	 * Reads the policy of a session, which comes from its rollouts alone if Codex's shared background server runs it.
+	 *
+	 * @param session     the session
+	 * @param threadId    the thread that asks, or empty for the session's main thread
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the policy
 	 * @throws IOException   if a file cannot be read
-	 * @throws PolicyRefusal if the policy cannot be read safely, or the session's network is off
+	 * @throws PolicyRefusal if the policy cannot be read safely
 	 */
-	private ParentPolicy readPolicy(CodexSession session, Optional<String> threadId)
+	private PolicyReading readSession(CodexSession session, Optional<String> threadId, VersionDifferences differences)
 		throws IOException, PolicyRefusal
 	{
-		CodexLaunch launch = CodexCommandLine.parse(codexArguments(session));
+		if (CodexCommandLine.runsSharedServer(codexArguments(session), differences.selection()))
+			return readSharedServer(session, threadId, differences);
+		return readPolicy(session, threadId, differences);
+	}
+
+	/**
+	 * Reads the policy.
+	 *
+	 * @param session     the session
+	 * @param threadId    the thread that asks
+	 * @param differences the facts to read the session by, which collects the differences from them
+	 * @return the policy
+	 * @throws IOException   if a file cannot be read
+	 * @throws PolicyRefusal if the policy cannot be read safely
+	 */
+	private PolicyReading readPolicy(CodexSession session, Optional<String> threadId, VersionDifferences differences)
+		throws IOException, PolicyRefusal
+	{
+		CodexLaunch launch = CodexCommandLine.parse(codexArguments(session), differences);
 		for (Path preferences : systemFiles.managedPreferences())
 		{
 			if (Files.exists(preferences))
@@ -385,10 +611,13 @@ public final class CodexPolicyReader
 			}
 		}
 		Path codexHome = CodexInstallation.resolveHome(session.environment(), session.accountHome(), session.cwd());
-		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch);
+		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch,
+			differences);
 		CodexPermissions.Resolved resolved = CodexPermissions.resolve(configuration, launch, session.cwd(),
-			session.environment(), systemFiles.slashTmp());
-		ParentPolicy rebuilt = resolved.sandbox().toParentPolicy();
+			session.environment(), systemFiles.slashTmp(), differences);
+		ParentPolicy rebuilt = resolved.sandbox().toParentPolicy(differences.selection());
+		if (rebuilt.sandboxed() && launch.unreadSandboxOption())
+			rebuilt = rebuilt.withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
 
 		List<ParentPolicy> claims = new ArrayList<>();
 		claims.add(rebuilt);
@@ -398,11 +627,11 @@ public final class CodexPolicyReader
 		if (transcript.isPresent())
 		{
 			sources.add(transcript.get());
-			Optional<CodexSandbox> turn = CodexRollout.latestTurn(transcript.get(), session.environment(),
-				systemFiles.slashTmp());
+			Optional<CodexRollout.TurnSandbox> turn = CodexRollout.latestTurn(transcript.get(), session.environment(),
+				systemFiles.slashTmp(), differences);
 			if (turn.isPresent())
 			{
-				ParentPolicy recorded = turn.get().toParentPolicy();
+				ParentPolicy recorded = turn.get().sandbox().toParentPolicy(differences.selection());
 				claims.add(recorded);
 				policy = policy.intersect(recorded);
 			}
@@ -411,24 +640,37 @@ public final class CodexPolicyReader
 		if (threadRollout.isPresent())
 		{
 			sources.add(threadRollout.get());
-			Optional<CodexSandbox> turn = CodexRollout.latestTurn(threadRollout.get(), session.environment(),
-				systemFiles.slashTmp());
+			Optional<CodexRollout.TurnSandbox> turn = CodexRollout.latestTurn(threadRollout.get(), session.environment(),
+				systemFiles.slashTmp(), differences);
 			if (turn.isPresent())
 			{
-				ParentPolicy recorded = turn.get().toParentPolicy();
+				ParentPolicy recorded = turn.get().sandbox().toParentPolicy(differences.selection());
 				claims.add(recorded);
 				policy = policy.intersect(recorded);
 			}
 		}
-		// Each claim describes what the session's commands may write; a source that any of them may write is suspect
+		requireTrustedSources(sources, claims);
+		return new PolicyReading(policy, claims, resolved.profile());
+	}
+
+	/**
+	 * Checks that the session's commands cannot have changed the files that CAT read the policy from. Each claim
+	 * describes what the commands may write, so a file that any of them may write is suspect, and so is every file
+	 * where a claim says that the commands may write more than CAT read.
+	 *
+	 * @param sources the files
+	 * @param claims  the claims of the session's policy
+	 * @throws IOException   if a symbolic link in a path cannot be read
+	 * @throws PolicyRefusal if the commands may write one of the files
+	 */
+	private static void requireTrustedSources(List<Path> sources, List<ParentPolicy> claims)
+		throws IOException, PolicyRefusal
+	{
 		for (ParentPolicy claim : claims)
 		{
 			for (Path source : sources)
-				claim.requireTrusted(source);
+				claim.requireTrustedDespiteUnreadWrites(source);
 		}
-		if (policy.sandboxed() && reachesNoHost(policy.hosts()))
-			throw networkOff(resolved.profile());
-		return policy;
 	}
 
 	/**
@@ -436,16 +678,16 @@ public final class CodexPolicyReader
 	 * configuration describe none of the sessions that it serves, so the policy is the latest turn policy that the
 	 * asking thread's rollout records, narrowed by the latest one that the session's rollout records.
 	 *
-	 * @param session  the session
-	 * @param threadId the thread that asks, or empty for the session's main thread
+	 * @param session     the session
+	 * @param threadId    the thread that asks, or empty for the session's main thread
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the policy
 	 * @throws IOException   if a rollout cannot be read
-	 * @throws PolicyRefusal if the asking thread's rollout records no turn policy, the policy cannot be parsed, a
-	 *                       rollout is one that the policy lets the session's commands write, or the session's network
-	 *                       is off
+	 * @throws PolicyRefusal if the asking thread's rollout records no turn policy that CAT can read, the policy cannot
+	 *                       be parsed, or a rollout is one that the policy lets the session's commands write
 	 */
-	private ParentPolicy readSharedServer(CodexSession session, Optional<String> threadId)
-		throws IOException, PolicyRefusal
+	private PolicyReading readSharedServer(CodexSession session, Optional<String> threadId,
+		VersionDifferences differences) throws IOException, PolicyRefusal
 	{
 		Path codexHome = CodexInstallation.resolveHome(session.environment(), session.accountHome(), session.cwd());
 		List<Path> sources = new ArrayList<>();
@@ -462,19 +704,18 @@ public final class CodexPolicyReader
 		ParentPolicy policy = null;
 		for (Path source : sources)
 		{
-			Optional<CodexSandbox> turn = CodexRollout.latestTurn(source, session.environment(),
-				systemFiles.slashTmp());
-			if (turn.isEmpty())
+			Optional<CodexRollout.TurnSandbox> turn = CodexRollout.latestTurn(source, session.environment(),
+				systemFiles.slashTmp(), differences);
+			// No configuration stands behind a shared server's session, so the asking thread's turn must be read whole
+			if (source.equals(asking.get()) && !turn.map(CodexRollout.TurnSandbox::networkKnown).orElse(false))
 			{
-				if (source.equals(asking.get()))
-				{
-					throw new PolicyRefusal("the session runs in Codex's shared background server, whose command " +
-						"line does not give its sandbox, and its rollout " + source + " records no turn policy",
-						"Start a new Codex session");
-				}
-				continue;
+				throw new PolicyRefusal("the session runs in Codex's shared background server, whose command " +
+					"line does not give its sandbox, and its rollout " + source + " records no turn policy that CAT " +
+					"can read", "Start a new Codex session");
 			}
-			ParentPolicy recorded = turn.get().toParentPolicy();
+			if (turn.isEmpty())
+				continue;
+			ParentPolicy recorded = turn.get().sandbox().toParentPolicy(differences.selection());
 			claims.add(recorded);
 			if (policy == null)
 				policy = recorded;
@@ -482,14 +723,8 @@ public final class CodexPolicyReader
 				policy = policy.intersect(recorded);
 		}
 		assert policy != null;
-		for (ParentPolicy claim : claims)
-		{
-			for (Path source : sources)
-				claim.requireTrusted(source);
-		}
-		if (policy.sandboxed() && reachesNoHost(policy.hosts()))
-			throw networkOff(Optional.empty());
-		return policy;
+		requireTrustedSources(sources, claims);
+		return new PolicyReading(policy, claims, Optional.empty());
 	}
 
 	/**
@@ -570,5 +805,66 @@ public final class CodexPolicyReader
 			"not reach its model", "Set sandbox_workspace_write.network_access = true in Codex's config.toml, or " +
 			"[permissions." + name + ".network] enabled = true if the session uses the permissions profile " + name +
 			", and start a new Codex session");
+	}
+
+	/**
+	 * A policy that the reader established, before it requires that the session can reach its model.
+	 *
+	 * @param policy  the policy
+	 * @param claims  the reading of each source that says what the session's commands may do, whose intersection is
+	 *                the policy
+	 * @param profile the user permissions profile that the session uses, or empty if none
+	 */
+	private record PolicyReading(ParentPolicy policy, List<ParentPolicy> claims, Optional<String> profile)
+	{
+		/**
+		 * Creates a reading.
+		 *
+		 * @param policy  the policy
+		 * @param claims  the reading of each source
+		 * @param profile the user permissions profile that the session uses, or empty
+		 * @throws NullPointerException if any argument is null
+		 */
+		private PolicyReading
+		{
+			requireThat(policy, "policy").isNotNull();
+			claims = List.copyOf(claims);
+			requireThat(profile, "profile").isNotNull();
+		}
+
+		/**
+		 * Returns the policy of a session that can reach its model.
+		 *
+		 * @return the policy
+		 * @throws PolicyRefusal if the session's network is off
+		 */
+		ParentPolicy requireNetwork() throws PolicyRefusal
+		{
+			if (policy.sandboxed() && reachesNoHost(policy.hosts()))
+				throw networkOff(profile);
+			return policy;
+		}
+	}
+
+	/**
+	 * What CAT reads of a session before it knows the release of the session's Codex.
+	 *
+	 * @param reading      the policy and its claims
+	 * @param widestWrites the widest reading of where the sandbox may let commands write
+	 */
+	private record SessionReadings(PolicyReading reading, ParentPolicy widestWrites)
+	{
+		/**
+		 * Creates the readings.
+		 *
+		 * @param reading      the policy and its claims
+		 * @param widestWrites the widest reading of where the sandbox may let commands write
+		 * @throws NullPointerException if any argument is null
+		 */
+		private SessionReadings
+		{
+			requireThat(reading, "reading").isNotNull();
+			requireThat(widestWrites, "widestWrites").isNotNull();
+		}
 	}
 }

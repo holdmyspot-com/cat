@@ -153,6 +153,30 @@ public final class MissingPermissionsException extends SessionRefusedException
 	}
 
 	/**
+	 * Returns the message that the launcher answers a request with when CAT cannot read all of the requesting session's
+	 * sandbox policy, so that no setting of the requesting session would give the missing writes.
+	 *
+	 * @param harnessName the display name of the requesting session's harness
+	 * @param entries     the instruction that says which of the settings of the harness to add the {@link #hosts()} to,
+	 *                    or empty if there are none; a clause without a final period
+	 * @return the reason, as sentences with a final period
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public String messageForUnreadPolicy(String harnessName, String entries)
+	{
+		requireThat(harnessName, "harnessName").isNotNull();
+		requireThat(entries, "entries").isNotNull();
+		List<String> fixes = new ArrayList<>();
+		if (!entries.isEmpty())
+			fixes.add(entries);
+		fixes.add("remove what CAT reports it cannot read or update CAT to a release that reads it");
+		return "CAT cannot start the session: it cannot read all of this " + harnessName + " session's sandbox " +
+			"policy, so it gives the requested session no write outside its own session folder, but that session " +
+			"needs to " + needs(missingWrites, deniedWrites, missingHosts) + ". To allow this, " +
+			String.join(" and ", fixes) + ", then start a new " + harnessName + " session.";
+	}
+
+	/**
 	 * Returns the message that the launcher answers a request with.
 	 *
 	 * @param harnessName the display name of the requesting session's harness

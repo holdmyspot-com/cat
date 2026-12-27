@@ -2,12 +2,14 @@ package com.holdmyspot.cat.claude.policy.test;
 
 import com.holdmyspot.cat.claude.policy.ClaudeCommandSession;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +68,52 @@ public final class ClaudeCommandSessionTest
 			requireThat(found.session().projectDirectory(), "project").isEqualTo(fixture.project);
 			requireThat(found.session().processId(), "processId").isEqualTo(PROCESS_ID);
 			requireThat(found.session().configurationDirectory(), "configuration").isEqualTo(fixture.configuration);
+		}
+	}
+
+	/**
+	 * Verifies that the session's version is that of the Claude Code that wrote the transcript's latest record that
+	 * names one, such as a newer Claude Code that resumed the session.
+	 *
+	 * @throws IOException   if the fixture cannot be written
+	 * @throws PolicyRefusal if the session is refused
+	 */
+	@Test
+	public void takesVersionFromLatestRecord() throws IOException, PolicyRefusal
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path transcript = fixture.transcript("-project", fixture.project, fixture.project);
+			Files.writeString(transcript, """
+				{"type":"user","version":"2.1.337","sessionId":"%s"}
+				{"type":"assistant","version":"2.1.358","sessionId":"%s"}
+				{"type":"user","message":{"content":"version","version":"9.9.9"},"sessionId":"%s"}
+				{"type":"mode","mode":"default","sessionId":"%s"}
+				""".formatted(SESSION_ID, SESSION_ID, SESSION_ID, SESSION_ID), StandardOpenOption.APPEND);
+
+			ClaudeCommandSession found = fixture.find(fixture.environment());
+
+			requireThat(found.session().version(), "version").
+				isEqualTo(Optional.of(HarnessRelease.of("2.1.358")));
+		}
+	}
+
+	/**
+	 * Verifies that the session's version is unknown when no record of its transcript names one.
+	 *
+	 * @throws IOException   if the fixture cannot be written
+	 * @throws PolicyRefusal if the session is refused
+	 */
+	@Test
+	public void versionIsUnknownWithoutRecord() throws IOException, PolicyRefusal
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.transcript("-project", fixture.project, fixture.project);
+
+			ClaudeCommandSession found = fixture.find(fixture.environment());
+
+			requireThat(found.session().version(), "version").isEqualTo(Optional.empty());
 		}
 	}
 

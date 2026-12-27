@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.HookComparisonLaunch;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
 import com.holdmyspot.cat.common.runner.RequestServer.ComparisonHost;
+import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.RequestedRunner.Selection;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -48,6 +49,7 @@ final class ClaudeCodexComparison
 			ParentPolicy policy = bound.parentPolicy(owner.askingThread(), probe, readings ->
 			{
 				selected.requireTrusted(readings);
+				RequestedRunner.requireTrustedProgram(executable, environment, readings);
 				for (Path source : sources)
 					Selection.requireTrustedSource(source, readings);
 				for (ParentPolicy reading : readings)
@@ -97,18 +99,19 @@ final class ClaudeCodexComparison
 	}
 
 	/**
-	 * Names only the original installations that the peer may use as approval sources.
+	 * Names what the runner starts or reads besides the Codex program: a sandbox launcher that differs from Codex, and
+	 * the original installations that the peer may use as approval sources, and no others.
 	 *
 	 * @param request the captured trial plugin inputs
 	 * @param installation the native home resolved by the broker
 	 * @param executable the native Codex executable
 	 * @param sandbox the program that starts the sandbox, which is {@code executable} off Linux
-	 * @return sources to authenticate before the runner starts
+	 * @return the files and folders to authenticate before the runner starts
 	 */
 	private static List<Path> sources(HookComparisonRequest request, CodexInstallation installation, Path executable,
 		Path sandbox)
 	{
-		List<Path> result = new ArrayList<>(List.of(executable));
+		List<Path> result = new ArrayList<>();
 		if (!sandbox.equals(executable))
 			result.add(sandbox);
 		for (TrialPluginInput plugin : request.plugins())

@@ -1,15 +1,23 @@
 package com.holdmyspot.cat.claude.policy;
 
 import com.holdmyspot.cat.claude.ClaudeSessionHarness;
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts;
 import com.holdmyspot.cat.common.SessionProject;
 import com.holdmyspot.cat.common.SessionRecordException;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -18,7 +26,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * The Claude Code session that runs a command, which a runner launcher identifies from sources that the session's
  * commands cannot change: the Claude Code process among the launcher's ancestors, which {@code CLAUDE_PID} names, and
  * the session's transcript, which {@value #SESSION_VARIABLE} names. The transcript's first record that names a working
- * directory gives the session's project folder.
+ * directory gives the session's project folder, and its latest record that names a version gives the release of Claude
+ * Code that runs the session.
  *
  * @param session    the session
  * @param transcript the absolute path of the session's transcript
@@ -40,8 +49,8 @@ public record ClaudeCommandSession(ClaudeSession session, Path transcript)
 	/**
 	 * The fix of a refusal whose sources a newer Claude Code gives.
 	 */
-	private static final String UPDATE_FIX = "Run the launcher from a session of Claude Code " + ClaudeRelease.VERSION +
-		" or later";
+	private static final String UPDATE_FIX = "Run the launcher from a session of Claude Code " +
+		ClaudeReleaseFacts.SCANNED.oldest() + " or later";
 
 	/**
 	 * Creates a session that runs a command.
@@ -96,8 +105,8 @@ public record ClaudeCommandSession(ClaudeSession session, Path transcript)
 		}
 		Path configuration = ClaudeSession.configurationDirectory(environment, userHome);
 		SessionProject record = record(configuration, sessionId, json);
-		return new ClaudeCommandSession(ClaudeSession.of(environment, processId, record.project(), configuration,
-			userHome, userName), record.transcript());
+		return new ClaudeCommandSession(ClaudeSession.of(environment, processId, release(record.transcript(), json),
+			record.project(), configuration, userHome, userName), record.transcript());
 	}
 
 	/**
@@ -155,5 +164,40 @@ public record ClaudeCommandSession(ClaudeSession session, Path transcript)
 			throw new PolicyRefusal(e.getMessage(), "Run the launcher from a Claude Code session that keeps its " +
 				"transcript, and remove any transcript that does not belong to the session");
 		}
+	}
+
+	/**
+	 * Finds the release of Claude Code that runs a session: the one that the latest record of its transcript to name a
+	 * version names, because the earlier records of a resumed session may name the releases that ran it before.
+	 *
+	 * @param transcript the session's transcript
+	 * @param json       parses the transcript's records
+	 * @return the release, or null if no record names one
+	 * @throws IOException if the transcript cannot be read
+	 */
+	private static HarnessRelease release(Path transcript, JsonMapper json) throws IOException
+	{
+		HarnessRelease latest = null;
+		// Claude Code may be writing the last record, so a character that it has written only in part must not end the read
+		try (BufferedReader reader = new BufferedReader(new InputStreamReader(Files.newInputStream(transcript),
+			StandardCharsets.UTF_8)))
+		{
+			for (String line = reader.readLine(); line != null; line = reader.readLine())
+			{
+				if (!line.contains("\"version\""))
+					continue;
+				try
+				{
+					JsonNode version = json.readTree(line).path("version");
+					if (version.isString())
+						latest = HarnessRelease.parse(version.stringValue()).orElse(latest);
+				}
+				catch (JacksonException _)
+				{
+					// A record that is not JSON, such as one that is still being written, names no release
+				}
+			}
+		}
+		return latest;
 	}
 }

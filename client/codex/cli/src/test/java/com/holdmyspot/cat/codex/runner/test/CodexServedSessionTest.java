@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.codex.runner.test;
 
+import com.holdmyspot.cat.codex.policy.test.CodexParentSession;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
@@ -536,7 +537,8 @@ public final class CodexServedSessionTest
 		 */
 		CodexPolicyReader reader()
 		{
-			return new CodexPolicyReader(new CodexSystemFiles(CodexSystemFolder.at(home.resolve("etc")), List.of(), null));
+			return new CodexPolicyReader(new CodexSystemFiles(CodexSystemFolder.at(home.resolve("etc")), List.of(), null),
+				CodexParentSession.codexReporting("0.160.0"));
 		}
 
 		/**

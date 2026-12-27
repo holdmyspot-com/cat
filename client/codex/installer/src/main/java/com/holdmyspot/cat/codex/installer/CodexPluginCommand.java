@@ -7,7 +7,6 @@ import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * A {@code codex plugin} command that the installer asks Codex to run, with how Codex's answer to it is read.
@@ -28,10 +27,6 @@ public record CodexPluginCommand(List<String> arguments, boolean acceptsAbsence)
 	 * The marketplace name in CAT's marketplace metadata.
 	 */
 	private static final String MARKETPLACE_NAME = "cat";
-	/**
-	 * Matches Codex's answers that CAT's plugin or marketplace is not registered.
-	 */
-	private static final Pattern NOT_REGISTERED = Pattern.compile("(?i)\\bnot (installed|configured|found)\\b");
 
 	/**
 	 * Creates a command.
@@ -91,7 +86,7 @@ public record CodexPluginCommand(List<String> arguments, boolean acceptsAbsence)
 		requireThat(result, "result").isNotNull();
 		if (result.exitCode() == 0)
 			return;
-		if (acceptsAbsence && NOT_REGISTERED.matcher(result.output()).find())
+		if (acceptsAbsence && answersNotRegistered(result.output()))
 			return;
 		throw new IOException("\"codex " + String.join(" ", arguments) + "\" failed with status " +
 			result.exitCode() + ": " + result.output().strip());
@@ -108,5 +103,18 @@ public record CodexPluginCommand(List<String> arguments, boolean acceptsAbsence)
 	{
 		requireThat(cli, "cli").isNotNull();
 		requireAccepted(cli.run(arguments));
+	}
+
+	/**
+	 * Indicates whether Codex's answer says that what the command removes is not registered.
+	 *
+	 * @param output what Codex printed
+	 * @return {@code true} if it does
+	 */
+	private static boolean answersNotRegistered(String output)
+	{
+		// The installer does not read the release of the Codex that it runs, so it reads the newest scanned answers
+		return CodexReleaseFacts.select(null).values(CodexReleaseFacts.ABSENCE_ANSWERS).stream().
+			anyMatch(answer -> answer.matcher(output).find());
 	}
 }

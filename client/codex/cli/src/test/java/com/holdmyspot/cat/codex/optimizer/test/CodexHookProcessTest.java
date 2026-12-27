@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -537,6 +538,30 @@ public final class CodexHookProcessTest
 
 			expectThrows(PolicyRefusal.class, () -> CodexHookProcess.prepare(fixture.builder(), fixture.scratch,
 				Optional.empty(), fixture.sandbox(Platform.WINDOWS_X64, Map.of()), policy, JSON));
+		}
+	}
+
+	/**
+	 * Verifies that a session whose sandbox may let its commands write more than CAT read, and so may change the
+	 * Codex executable, gets no hook sandbox, although no write root that CAT read holds the executable.
+	 *
+	 * @param platform the platform that the hook runs on
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "platforms")
+	public void refusesCodexThatUnreadWritesReach(Platform platform) throws IOException
+	{
+		requireSearchPathOnHost(platform);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			ParentPolicy policy = fixture.policy(List.of()).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+
+			PolicyRefusal refused = expectThrows(PolicyRefusal.class, () -> CodexHookProcess.prepare(fixture.builder(),
+				fixture.scratch, Optional.empty(), fixture.sandbox(platform, Map.of()), policy, JSON));
+
+			requireThat(refused.getMessage(), "message").contains(fixture.codex.toString());
 		}
 	}
 

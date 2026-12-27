@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner;
 
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import java.nio.file.Path;
@@ -26,12 +27,13 @@ public sealed interface LaunchRoute
 		"session, and none runs this command. Run this command from a Claude Code or Codex session.";
 	/**
 	 * The options that only CAT's own starters pass to a runner launcher. A harness session's launch may not name
-	 * them: each one would let the session choose what bounds the new session.
+	 * them: each one would let the session choose what bounds the new session, or which program its runner starts.
 	 */
 	List<String> INTERNAL_OPTIONS = List.of(PolicyBoundFile.OPTION, ChildNeedsReport.OPTION,
 		RunnerArguments.CONTINUE_AFTER_FAILED_TURN_OPTION, RunnerArguments.SLOT_ID_OPTION,
 		RunnerArguments.RESUME_SLOT_OPTION, RunnerArguments.STARTUP_PERMIT_OPTION,
-		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.INHERITED_SOURCE_HOME_OPTION);
+		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.INHERITED_SOURCE_HOME_OPTION,
+		CheckedProgramFile.OPTION);
 
 	/**
 	 * Returns the reason for refusing a launch that a harness session runs and that names an option that only CAT's

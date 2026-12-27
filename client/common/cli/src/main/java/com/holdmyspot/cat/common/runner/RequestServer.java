@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.runner.launcher.ProcessTable;
 import com.holdmyspot.cat.common.runner.launcher.RunnerChildNeeds;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
@@ -51,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -1029,7 +1031,9 @@ public final class RequestServer
 	 * @param session the session
 	 * @param site    the site that the broker serves
 	 * @param host    what the plugin gives the server
-	 * @param errors  receives a line once the server serves the session
+	 * @param errors  receives the notice about the harness's version, if there is one, then a line once the server
+	 *                serves the session, and each difference from the facts about that version that a later reading of
+	 *                the session's policy detects
 	 * @throws IOException if a request cannot be answered
 	 */
 	private static void serve(Session session, ServerSite site, Host host, PrintWriter errors) throws IOException
@@ -1038,13 +1042,56 @@ public final class RequestServer
 		{
 			// This server holds the session's lock, so the server that took an unanswered request has ended
 			broker.endRequestsOfEndedServer();
+			printVersionNotice(session.policy(), productName(host.harness()), errors);
 			errors.println("The request server serves this " + productName(host.harness()) +
 				" session's launches until the session ends.");
 			while (host.processes().isAlive(session.harness()))
 			{
 				broker.scan();
+				printLaterDifferences(session.policy(), errors);
 				host.pause().pause();
 			}
+		}
+		finally
+		{
+			// Requests that were still being answered when the broker closed have read the policy by now
+			printLaterDifferences(session.policy(), errors);
+		}
+	}
+
+	/**
+	 * Prints each difference between the session and the facts about its harness's version that readings of the policy
+	 * have detected since the version notice and that has not been printed.
+	 *
+	 * @param policy the session's policy source
+	 * @param errors receives the differences, one on each line
+	 */
+	private static void printLaterDifferences(ParentPolicySource policy, PrintWriter errors)
+	{
+		policy.laterVersionDifferences().forEach(errors::println);
+	}
+
+	/**
+	 * Prints what a session's policy source tells about the version of its harness. A check that fails is reported as
+	 * not made, with its cause, and does not stop the server, because the notice changes nothing that the server does.
+	 *
+	 * @param policy      the session's policy source
+	 * @param productName the name of the session's harness as its user knows it
+	 * @param errors      receives the notice, or why the version could not be checked
+	 */
+	private static void printVersionNotice(ParentPolicySource policy, String productName, PrintWriter errors)
+	{
+		try
+		{
+			policy.versionNotice().ifPresent(errors::println);
+		}
+		catch (PolicyRefusal e)
+		{
+			errors.println("CAT could not check the version of " + productName + ". " + e.messageFor(productName));
+		}
+		catch (IOException e)
+		{
+			errors.println("CAT could not check the version of " + productName + ": " + e);
 		}
 	}
 
@@ -1291,6 +1338,7 @@ public final class RequestServer
 			if (request.requestDepth() > 0)
 				options.addAll(List.of("--request-depth", String.valueOf(request.requestDepth())));
 			options.addAll(request.authentication().arguments());
+			AtomicReference<Path> checkedProgram = new AtomicReference<>();
 			ChildPolicy child = bound.bound(request.harness(), resultsFolder, request.deniedReads(),
 				request.extraPermissions(), askingThread, probe,
 				runnerNeeds(selected.start(), request.authentication(), request.harnessHome(), cleanup),
@@ -1298,9 +1346,12 @@ public final class RequestServer
 				{
 					if (!ownerHarness.equals(request.harness()))
 						selected.requireTrusted(policies);
+					selected.programCheck().requireTrusted(policies).ifPresent(checkedProgram::set);
 				});
 			Path folder = Files.createTempDirectory(Files.createDirectories(resultsFolder), ".policy-bound-");
-			List<String> added = PolicyBoundFile.boundArguments(JsonMapper.builder().build(), options, folder, child);
+			List<String> added = CheckedProgramFile.runnerArguments(
+				PolicyBoundFile.boundArguments(JsonMapper.builder().build(), options, folder, child), folder,
+				checkedProgram.get());
 			return (base, directory) ->
 			{
 				List<String> arguments = new ArrayList<>(base);

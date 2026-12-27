@@ -1,0 +1,52 @@
+package com.holdmyspot.cat.common.runner.policy.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
+
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import java.io.IOException;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.testng.annotations.Test;
+
+/**
+ * Tests {@link RealPaths}.
+ */
+public final class RealPathsTest
+{
+	/**
+	 * Creates the test.
+	 */
+	public RealPathsTest()
+	{
+	}
+
+	/**
+	 * Verifies that a path's link folders are found through 40 symbolic links and that a path that passes more, such as
+	 * one through a link to itself, is refused rather than answered with only some of them.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void findsLinkFoldersUpToLimit() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("real-paths-")).toRealPath();
+			Path target = Files.createFile(root.resolve("target"));
+			Path link = target;
+			for (int i = 1; i <= 40; ++i)
+				link = Files.createSymbolicLink(root.resolve("link-" + i), link);
+			Path atLimit = link;
+			Path pastLimit = Files.createSymbolicLink(root.resolve("link-41"), atLimit);
+			Path loop = Files.createSymbolicLink(root.resolve("loop"), root.resolve("loop"));
+
+			requireThat(RealPaths.findLinkFolders(atLimit), "folders").isEqualTo(List.of(root));
+			expectThrows(FileSystemException.class, () -> RealPaths.findLinkFolders(pastLimit));
+			expectThrows(FileSystemException.class, () -> RealPaths.findLinkFolders(loop));
+		}
+	}
+}

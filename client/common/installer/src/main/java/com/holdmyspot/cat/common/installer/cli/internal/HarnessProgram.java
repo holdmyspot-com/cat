@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WritablePathEntries.Writable;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
+import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.activation.SessionProgram;
@@ -352,7 +353,9 @@ public final class HarnessProgram
 
 	/**
 	 * Returns what install tells the user when it replaced a recorded program that is gone: both programs, and a
-	 * warning for each harness whose sandbox lets its commands write the replacement's folder.
+	 * warning for each harness whose sandbox lets its commands write the replacement's folder. Each harness's sandbox
+	 * is read by the release of the program that CAT runs for it: the replacement, and for another harness the program
+	 * that its installation records. CAT runs no other program to learn a release.
 	 *
 	 * @param recorded    the program that was recorded
 	 * @param replacement the program that replaces it
@@ -363,12 +366,13 @@ public final class HarnessProgram
 	 * @param environment the user's environment, which selects the other harnesses' homes
 	 * @param userHome    the user's home directory
 	 * @param workingDirectory the absolute folder that the user ran the installer from, or null if it is not known
+	 * @param cliFactory  runs the programs
 	 * @return the notice
-	 * @throws NullPointerException if any of the arguments are null
+	 * @throws NullPointerException if any of the arguments other than {@code workingDirectory} are null
 	 */
 	public static String replacementNotice(HarnessCommand recorded, HarnessCommand replacement, Path policyFile,
 		HarnessIntegration integration, Path home, List<HarnessIntegration> others, Map<String, String> environment,
-		Path userHome, Path workingDirectory)
+		Path userHome, Path workingDirectory, HarnessCliFactory cliFactory)
 	{
 		requireThat(recorded, "recorded").isNotNull();
 		requireThat(replacement, "replacement").isNotNull();
@@ -377,6 +381,7 @@ public final class HarnessProgram
 		requireThat(others, "others").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(userHome, "userHome").isNotNull();
+		requireThat(cliFactory, "cliFactory").isNotNull();
 		String product = integration.productName();
 		Path program = Path.of(replacement.command().getLast());
 		StringJoiner notice = new StringJoiner(" ");
@@ -400,7 +405,12 @@ public final class HarnessProgram
 			HarnessIntegration sandboxed = entry.getKey();
 			try
 			{
-				SandboxWrites writes = sandboxed.sandboxWrites(entry.getValue(), userHome, workingDirectory);
+				Optional<HarnessCli> installed;
+				if (sandboxed == integration)
+					installed = Optional.of(cliFactory.create(replacement, home));
+				else
+					installed = recordedCli(sandboxed, entry.getValue(), cliFactory);
+				SandboxWrites writes = sandboxed.sandboxWrites(entry.getValue(), userHome, workingDirectory, installed);
 				for (Writable writable : WritablePathEntries.find(folder.toString(), userHome, writes))
 				{
 					covered = true;
@@ -438,5 +448,33 @@ public final class HarnessProgram
 		if (covered)
 			notice.add(WritablePathEntries.COVERAGE);
 		return notice.toString();
+	}
+
+	/**
+	 * Returns what runs the program that a harness's installation records.
+	 *
+	 * @param integration the harness's integration
+	 * @param home        the harness home
+	 * @param cliFactory  runs the program
+	 * @return the runner, or empty if the installation records no program that still exists and can be executed, or its
+	 *   policy cannot be read
+	 */
+	private static Optional<HarnessCli> recordedCli(HarnessIntegration integration, Path home,
+		HarnessCliFactory cliFactory)
+	{
+		try
+		{
+			Path realHome = home.toRealPath();
+			HarnessCommand recorded = Install.recordedProgram(integration.installation(realHome).policy(),
+				integration.harness(), realHome);
+			if (recorded == null || isGone(recorded))
+				return Optional.empty();
+			return Optional.of(cliFactory.create(recorded, realHome));
+		}
+		catch (IOException | TrustException _)
+		{
+			// The reading of that harness's settings applies the facts of an unknown release, which needs no program
+			return Optional.empty();
+		}
 	}
 }

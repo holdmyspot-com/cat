@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReader;
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.runner.contract.test.ParentPolicySourceContract;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -91,6 +92,65 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 				sandboxFailure(), "started").isEmpty();
 			requireThat(ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
 				fixture.root.resolve("missing.jsonl"), Optional.empty()).sandboxFailure(), "missing").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the server tells the user that CAT has not scanned the version of Claude Code that runs its
+	 * session, and names the difference that it did not refuse.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void noticesUnscannedVersion() throws IOException, PolicyRefusal
+	{
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true}}""");
+			fixture.arguments.add("--bg-spare");
+			fixture.version = HarnessRelease.of("2.1.358");
+
+			Optional<String> notice = ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
+				fixture.root.resolve("transcript.jsonl"), Optional.empty()).versionNotice();
+
+			requireThat(notice.orElseThrow(), "notice").contains("Claude Code 2.1.358").contains("--bg-spare");
+		}
+	}
+
+	/**
+	 * Verifies that a difference that a settings edit brings to a session of a version that CAT has not scanned, after
+	 * the notice about the version, is told once, and that what the notice named is not told again.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void tellsLaterDifferenceOnce() throws IOException, PolicyRefusal
+	{
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true}}""");
+			fixture.arguments.add("--bg-spare");
+			fixture.version = HarnessRelease.of("2.1.358");
+			ParentPolicySource source = ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
+				fixture.root.resolve("transcript.jsonl"), Optional.empty());
+			source.versionNotice();
+			source.read(Optional.empty());
+			requireThat(source.laterVersionDifferences(), "beforeEdit").isEmpty();
+
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true, "filesystem": {"allowWrite": "/srv/cache"}}}""");
+			source.read(Optional.empty());
+			List<String> told = source.laterVersionDifferences();
+			source.read(Optional.empty());
+
+			requireThat(told, "told").size().isEqualTo(1);
+			requireThat(told.getFirst(), "message").contains("Claude Code 2.1.358").contains("the facts of 2.1.337").
+				contains("allowWrite").doesNotContain("--bg-spare");
+			requireThat(source.laterVersionDifferences(), "again").isEmpty();
 		}
 	}
 

@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.policy.test.CodexParentSession;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
@@ -128,6 +129,61 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 
 			requireThat(livePolicy.writeRoots(), "liveWriteRoots").contains(extra);
 			requireThat(livePolicy.writeRoots(), "liveWriteRoots").contains(fixture.project);
+		}
+	}
+
+	/**
+	 * Verifies that the notice of a session that a version of Codex that CAT has not scanned runs names the version
+	 * and the option that no fact covers, and that a session of the scanned version has no notice.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void noticeNamesUnscannedVersion() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory("codex-server-policy")));
+			ParentPolicySource unscanned = fixture.source(() -> Optional.of(CODEX_START),
+				List.of("--mystery-option"), "0.172.0");
+			ParentPolicySource scanned = fixture.source(Optional.of(CODEX_START));
+
+			requireThat(unscanned.read(Optional.empty()).writeRoots(), "writeRoots").contains(fixture.project);
+			requireThat(unscanned.versionNotice().orElse(""), "unscanned").contains("Codex 0.172.0").
+				contains("--mystery-option");
+			requireThat(scanned.versionNotice(), "scanned").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a difference that a settings edit brings to a session of a version that CAT has not scanned, after
+	 * the notice about the version, is told once, and that what the notice named is not told again.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void tellsLaterDifferenceOnce() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory("codex-server-policy")));
+			ParentPolicySource source = fixture.source(() -> Optional.of(CODEX_START), List.of("--mystery-option"),
+				"0.172.0");
+			source.versionNotice();
+			source.read(Optional.empty());
+			requireThat(source.laterVersionDifferences(), "beforeEdit").isEmpty();
+
+			fixture.unknownProfilePath();
+			source.read(Optional.empty());
+			List<String> told = source.laterVersionDifferences();
+			source.read(Optional.empty());
+
+			requireThat(told, "told").size().isEqualTo(1);
+			requireThat(told.getFirst(), "message").contains("Codex 0.172.0").contains("the facts of 0.160.0").
+				contains(":vault").doesNotContain("--mystery-option");
+			requireThat(source.laterVersionDifferences(), "again").isEmpty();
 		}
 	}
 
@@ -593,6 +649,25 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 		}
 
 		/**
+		 * Rewrites the session's configuration with a permissions profile whose entry has a special path that no fact
+		 * covers.
+		 *
+		 * @throws IOException if the file cannot be written
+		 */
+		void unknownProfilePath() throws IOException
+		{
+			Files.writeString(home.resolve(".codex/config.toml"), """
+				default_permissions = "dev"
+				[permissions.dev]
+				extends = ":workspace"
+				[permissions.dev.filesystem]
+				":vault" = "read"
+				[permissions.dev.network]
+				enabled = true
+				""");
+		}
+
+		/**
 		 * Replaces the session's configuration file with a folder, which cannot be read as a file.
 		 *
 		 * @throws IOException if the file cannot be replaced
@@ -661,13 +736,28 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 		}
 
 		/**
-		 * Returns the policy source with the supplied running-process arguments, independently of saved session ancestry.
+		 * Returns the policy source of a session of the scanned version of Codex with the supplied running-process
+		 * arguments.
 		 *
 		 * @param reportedStart returns the process start at each reading, or empty if it is no longer running
 		 * @param liveArguments arguments reported by the running Codex process
 		 * @return the source that reads the recorded session's live process policy
 		 */
 		private ParentPolicySource source(Supplier<Optional<String>> reportedStart, List<String> liveArguments)
+		{
+			return source(reportedStart, liveArguments, "0.160.0");
+		}
+
+		/**
+		 * Returns the policy source with the supplied running-process arguments, independently of saved session ancestry.
+		 *
+		 * @param reportedStart returns the process start at each reading, or empty if it is no longer running
+		 * @param liveArguments arguments reported by the running Codex process
+		 * @param version       the version that the session's Codex program reports
+		 * @return the source that reads the recorded session's live process policy
+		 */
+		private ParentPolicySource source(Supplier<Optional<String>> reportedStart, List<String> liveArguments,
+			String version)
 		{
 			HarnessProcesses processes = pid ->
 			{
@@ -680,7 +770,7 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 			CodexSession session = new CodexSession(List.of(), Map.of("HOME", home.toString()), home, project,
 				Optional.empty(), SESSION_ID);
 			CodexPolicyReader reader = new CodexPolicyReader(new CodexSystemFiles(CodexSystemFolder.at(system),
-				List.of(system.resolve("managed.plist")), slashTmp));
+				List.of(system.resolve("managed.plist")), slashTmp), CodexParentSession.codexReporting(version));
 			return CodexServedSession.policySource(reader, processes, new ProcessIdentity(CODEX_PID, CODEX_START),
 				session, project.resolveSibling("codex-plugin"));
 		}

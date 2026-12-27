@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.claude.policy;
 
 import com.holdmyspot.cat.claude.policy.ClaudeOption.Arity;
+import com.holdmyspot.cat.common.facts.VersionDifferences;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -28,10 +29,6 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 	 * The fix of a refusal that the command line causes.
 	 */
 	private static final String COMMAND_LINE_FIX = "Start Claude Code without that option, then start a new session";
-	/**
-	 * The options by each of their spellings.
-	 */
-	private static final Map<String, ClaudeOption> OPTIONS_BY_NAME = optionsByName();
 
 	/**
 	 * Creates a command line.
@@ -53,36 +50,27 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 	}
 
 	/**
-	 * Returns the options by each of their spellings.
+	 * Parses the arguments of a Claude Code process as Claude Code's command-line parser does, with the options that
+	 * the facts of the session's release list.
+	 * <p>
+	 * An argument that does not fit those facts is refused when the release is a scanned one or unknown. Otherwise
+	 * the release may list it, so it is noted in {@code differences} and read as follows: an option that the facts do
+	 * not list takes no value unless it is written {@code --name=value}; an option without its value has no effect;
+	 * of a repeated {@code --settings} or {@code --setting-sources}, the last one applies; and an unknown settings
+	 * source is left out.
 	 *
-	 * @return the options
-	 */
-	private static Map<String, ClaudeOption> optionsByName()
-	{
-		Map<String, ClaudeOption> byName = new HashMap<>();
-		for (ClaudeOption option : ClaudeRelease.OPTIONS)
-		{
-			for (String name : option.names())
-			{
-				ClaudeOption previous = byName.put(name, option);
-				assert previous == null : name;
-			}
-		}
-		return Map.copyOf(byName);
-	}
-
-	/**
-	 * Parses the arguments of a Claude Code process as the release's command-line parser does.
-	 *
-	 * @param arguments the arguments after the program
+	 * @param arguments   the arguments after the program
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the command line
-	 * @throws NullPointerException if {@code arguments} is null or contains null
-	 * @throws PolicyRefusal        if an argument is an option that the release does not list, an option whose effect
-	 *                              on the sandbox CAT cannot read, or an option without its value
+	 * @throws NullPointerException if any of the arguments are null, or {@code arguments} contains null
+	 * @throws PolicyRefusal        if an argument is an option whose effect on the sandbox CAT cannot read; or, where
+	 *                              the release is scanned or unknown, an option that the facts do not list, or an
+	 *                              option in a form that they do not allow
 	 */
-	static ClaudeCommandLine parse(List<String> arguments) throws PolicyRefusal
+	static ClaudeCommandLine parse(List<String> arguments, VersionDifferences differences) throws PolicyRefusal
 	{
-		Parser parser = new Parser(List.copyOf(arguments));
+		requireThat(differences, "differences").isNotNull();
+		Parser parser = new Parser(List.copyOf(arguments), differences);
 		parser.run();
 		return new ClaudeCommandLine(Optional.ofNullable(parser.settings), Optional.ofNullable(parser.settingSources),
 			parser.addDirectories, parser.restricted, parser.deniedTools);
@@ -97,6 +85,14 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 		 * The arguments.
 		 */
 		private final List<String> arguments;
+		/**
+		 * The facts to read the session by, which collects the differences from them.
+		 */
+		private final VersionDifferences differences;
+		/**
+		 * The options of the session's release, by each of their spellings.
+		 */
+		private final Map<String, ClaudeOption> options = new HashMap<>();
 		/**
 		 * The index of the next argument.
 		 */
@@ -125,11 +121,21 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 		/**
 		 * Creates a parser.
 		 *
-		 * @param arguments the arguments
+		 * @param arguments   the arguments
+		 * @param differences the facts to read the session by
 		 */
-		Parser(List<String> arguments)
+		Parser(List<String> arguments, VersionDifferences differences)
 		{
 			this.arguments = arguments;
+			this.differences = differences;
+			for (ClaudeOption option : differences.selection().values(ClaudeOptionFacts.OPTIONS))
+			{
+				for (String name : option.names())
+				{
+					ClaudeOption previous = this.options.put(name, option);
+					assert previous == null : name;
+				}
+			}
 		}
 
 		/**
@@ -147,28 +153,46 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 					return;
 				if (!argument.startsWith("-") || argument.equals("-"))
 					continue;
-				ClaudeOption option = OPTIONS_BY_NAME.get(argument);
+				ClaudeOption option = options.get(argument);
 				if (option != null)
 				{
 					apply(argument, option, null);
 					continue;
 				}
 				if (argument.startsWith("--"))
-				{
-					int equals = argument.indexOf('=');
-					if (equals < 0)
-						throw unknown(argument);
-					String name = argument.substring(0, equals);
-					option = OPTIONS_BY_NAME.get(name);
-					if (option == null)
-						throw unknown(name);
-					if (option.arity() == Arity.FLAG)
-						throw invalid(name, "takes no value, but the command line gives it one");
-					apply(name, option, argument.substring(equals + 1));
-					continue;
-				}
-				parseShortOptions(argument);
+					parseLongOption(argument);
+				else
+					parseShortOptions(argument);
 			}
+		}
+
+		/**
+		 * Parses an argument that gives a long option its value, such as {@code --name=value}, or names an option that
+		 * the facts do not list.
+		 *
+		 * @param argument the argument
+		 * @throws PolicyRefusal if the command line is refused
+		 */
+		private void parseLongOption(String argument) throws PolicyRefusal
+		{
+			int equals = argument.indexOf('=');
+			String name = argument;
+			if (equals >= 0)
+				name = argument.substring(0, equals);
+			ClaudeOption option = options.get(name);
+			if (option == null)
+			{
+				unlisted(name);
+				return;
+			}
+
+			String value = argument.substring(equals + 1);
+			if (option.arity() == Arity.FLAG)
+			{
+				invalid(name, "takes no value, but the command line gives it one");
+				value = null;
+			}
+			apply(name, option, value);
 		}
 
 		/**
@@ -183,9 +207,12 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 			for (int i = 1; i < argument.length(); ++i)
 			{
 				String name = "-" + argument.charAt(i);
-				ClaudeOption option = OPTIONS_BY_NAME.get(name);
+				ClaudeOption option = options.get(name);
 				if (option == null)
-					throw unknown(name);
+				{
+					unlisted(name);
+					continue;
+				}
 				if (option.arity() != Arity.FLAG && i + 1 < argument.length())
 				{
 					apply(name, option, argument.substring(i + 1));
@@ -217,10 +244,13 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 				{
 					if (inlineValue == null)
 					{
-						if (next >= arguments.size())
-							throw invalid(name, "has no value");
-						values.add(arguments.get(next));
-						++next;
+						if (next < arguments.size())
+						{
+							values.add(arguments.get(next));
+							++next;
+						}
+						else
+							invalid(name, "has no value");
 					}
 				}
 				case OPTIONAL_VALUE ->
@@ -239,8 +269,14 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 						++next;
 					}
 					if (values.isEmpty())
-						throw invalid(name, "has no value");
+						invalid(name, "has no value");
 				}
+			}
+			// An option without its value sets nothing
+			if (values.isEmpty() && (option.arity() == Arity.VALUE || option.arity() == Arity.VARIADIC) &&
+				option.effect() != ClaudeOption.Effect.UNSUPPORTED)
+			{
+				return;
 			}
 			switch (option.effect())
 			{
@@ -250,20 +286,20 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 				case SETTINGS ->
 				{
 					if (settings != null)
-						throw invalid(name, "appears more than once");
+						invalid(name, "appears more than once");
 					settings = values.getFirst();
 				}
 				case SETTING_SOURCES ->
 				{
 					if (settingSources != null)
-						throw invalid(name, "appears more than once");
+						invalid(name, "appears more than once");
 					settingSources = settingSources(name, values.getFirst());
 				}
 				case ADD_DIRECTORIES -> addDirectories.addAll(values);
 				case RESTRICTED -> restricted = true;
 				case DENIED_TOOLS ->
 				{
-					// The release splits each value at commas and spaces that lie outside parentheses
+					// Claude Code splits each value at commas and spaces that lie outside parentheses
 					for (String value : values)
 						deniedTools.addAll(splitRules(value));
 				}
@@ -278,9 +314,10 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 		 * @param name  the spelling of the option
 		 * @param value the value
 		 * @return the scopes
-		 * @throws PolicyRefusal if the value names a scope that the release does not know
+		 * @throws PolicyRefusal if the value names a scope that the facts do not list, where the release is scanned or
+		 *                       unknown
 		 */
-		private static Set<SettingsScope> settingSources(String name, String value) throws PolicyRefusal
+		private Set<SettingsScope> settingSources(String name, String value) throws PolicyRefusal
 		{
 			Set<SettingsScope> scopes = EnumSet.noneOf(SettingsScope.class);
 			for (String entry : value.split(","))
@@ -288,37 +325,37 @@ record ClaudeCommandLine(Optional<String> settings, Optional<Set<SettingsScope>>
 				String trimmed = entry.strip();
 				if (trimmed.isEmpty())
 					continue;
-				SettingsScope scope = ClaudeRelease.SETTING_SOURCE_NAMES.get(trimmed);
+				SettingsScope scope = ClaudeOptionFacts.SETTING_SOURCE_NAMES.get(trimmed);
 				if (scope == null)
-					throw invalid(name, "names the unknown settings source \"" + trimmed + "\"");
-				scopes.add(scope);
+					invalid(name, "names the unknown settings source \"" + trimmed + "\"");
+				else
+					scopes.add(scope);
 			}
 			return scopes;
 		}
 
 		/**
-		 * Returns the refusal of an option that the release does not list.
+		 * Handles an option that the facts do not list.
 		 *
 		 * @param name the spelling of the option
-		 * @return the refusal
+		 * @throws PolicyRefusal if the release is scanned or unknown
 		 */
-		private static PolicyRefusal unknown(String name)
+		private void unlisted(String name) throws PolicyRefusal
 		{
-			return new PolicyRefusal("Claude Code was started with " + name + ", an option that Claude Code " +
-				ClaudeRelease.VERSION + " does not list", COMMAND_LINE_FIX);
+			differences.refuseOrNote("Claude Code was started with " + name + ", an option that Claude Code " +
+				differences.selection().factsRelease() + " does not list", COMMAND_LINE_FIX);
 		}
 
 		/**
-		 * Returns the refusal of an option that the command line gives in a form that the release rejects or that
-		 * CAT cannot read.
+		 * Handles an option that the command line gives in a form that the facts do not allow.
 		 *
 		 * @param name    the spelling of the option
 		 * @param problem what is wrong, as a predicate whose subject is the option
-		 * @return the refusal
+		 * @throws PolicyRefusal if the release is scanned or unknown
 		 */
-		private static PolicyRefusal invalid(String name, String problem)
+		private void invalid(String name, String problem) throws PolicyRefusal
 		{
-			return new PolicyRefusal("Claude Code's option " + name + " " + problem, COMMAND_LINE_FIX);
+			differences.refuseOrNote("Claude Code's option " + name + " " + problem, COMMAND_LINE_FIX);
 		}
 	}
 

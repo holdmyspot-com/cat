@@ -15,11 +15,13 @@ import com.holdmyspot.cat.common.WriteGrant;
 import com.holdmyspot.cat.common.ShellQuoting;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.Waiting;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.EntryEffect;
 import com.holdmyspot.cat.common.installer.activation.EntryGroup;
+import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.activation.SessionProgram;
 import com.holdmyspot.cat.common.installer.engine.InstallerState;
@@ -623,7 +625,7 @@ public final class IntegrationTest
 	@Test
 	public void unregisterAcceptsAbsence() throws IOException
 	{
-		List<PluginCommand> commands = PluginCommand.unregistration(false);
+		List<PluginCommand> commands = PluginCommand.unregistration(false, null);
 
 		requireThat(commands.stream().map(PluginCommand::arguments).toList(), "arguments").isEqualTo(List.of(
 			List.of("plugin", "uninstall", "cat@cat"), List.of("plugin", "marketplace", "remove", "cat")));
@@ -643,7 +645,7 @@ public final class IntegrationTest
 	public void uninstallAbsenceIsNotInstalledOnly() throws IOException
 	{
 		// Requirement: R-I112
-		PluginCommand uninstall = PluginCommand.unregistration(false).getFirst();
+		PluginCommand uninstall = PluginCommand.unregistration(false, null).getFirst();
 		uninstall.requireAccepted(new CommandResult(1, PLUGIN_NOT_INSTALLED));
 		for (String answer : List.of(
 			"Plugin \"cat@cat\" not found in settings. Use plugin@marketplace format.\n",
@@ -657,13 +659,29 @@ public final class IntegrationTest
 	}
 
 	/**
+	 * Unregistration reads Claude Code's answer by the release that gives it: before 2.1.337, {@code not found} alone
+	 * says that CAT is not installed, and from 2.1.337 on only the answer that names the installed plugins does.
+	 *
+	 * @throws IOException if the answer of an older release is refused
+	 */
+	@Test
+	public void absenceAnswerFollowsRelease() throws IOException
+	{
+		CommandResult shortAnswer = new CommandResult(1, "✘ Failed to uninstall plugin: Plugin \"cat@cat\" not found\n");
+		PluginCommand.unregistration(false, HarnessRelease.of("2.1.318")).getFirst().requireAccepted(shortAnswer);
+
+		expectThrows(IOException.class, () -> PluginCommand.unregistration(false, HarnessRelease.of("2.1.337")).
+			getFirst().requireAccepted(shortAnswer));
+	}
+
+	/**
 	 * Unregistration that keeps the data asks Claude Code to keep the plugin's data directory, which its uninstall
 	 * deletes otherwise.
 	 */
 	@Test
 	public void unregisterKeepsData()
 	{
-		requireThat(PluginCommand.unregistration(true).stream().map(PluginCommand::arguments).toList(), "arguments").
+		requireThat(PluginCommand.unregistration(true, null).stream().map(PluginCommand::arguments).toList(), "arguments").
 			isEqualTo(List.of(List.of("plugin", "uninstall", "--keep-data", "cat@cat"),
 				List.of("plugin", "marketplace", "remove", "cat")));
 	}
@@ -678,7 +696,7 @@ public final class IntegrationTest
 		expectedExceptionsMessageRegExp = "(?s).*settings are locked.*")
 	public void unregisterFailsOnRefusal(int index) throws IOException
 	{
-		PluginCommand.unregistration(false).get(index).requireAccepted(new CommandResult(1, "✘ settings are locked"));
+		PluginCommand.unregistration(false, null).get(index).requireAccepted(new CommandResult(1, "✘ settings are locked"));
 	}
 
 	/**
@@ -2214,7 +2232,7 @@ public final class IntegrationTest
 				"permissions":{"additionalDirectories":["~/extra"]}}
 				""");
 
-			SandboxWrites writes = noManagedSettings().sandboxWrites(home, userHome, null);
+			SandboxWrites writes = noManagedSettings().sandboxWrites(home, userHome, null, Optional.empty());
 
 			WriteGrant tools = grant(writes, userHome.resolve("tools"));
 			requireThat(tools.possible(), "toolsPossible").isFalse();
@@ -2227,6 +2245,107 @@ public final class IntegrationTest
 			requireThat(writes.denials(), "denials").contains(userHome.resolve("tools/private"));
 			requireThat(writes.problems(), "problems").isEmpty();
 		}
+	}
+
+	/**
+	 * The reading applies the facts of the release that the installed Claude Code names: 2.1.318 lets the sandbox
+	 * write no folder of the user's home without a setting, and 2.1.337 lets it write {@code .npm/_logs}.
+	 *
+	 * @param release             the release that the program names
+	 * @param grantsNpmLogFolder {@code true} if the release's sandbox may write the folder without a setting
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test(dataProvider = "releasesByBuiltInWrites")
+	public void readsSandboxWritesByInstalledRelease(String release, boolean grantsNpmLogFolder) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(testDirectory()).toRealPath();
+			Path home = Files.createDirectories(userHome.resolve(".claude"));
+			Files.writeString(home.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+
+			SandboxWrites writes = noManagedSettings().sandboxWrites(home, userHome, null,
+				Optional.of(answering(new CommandResult(0, release + " (Claude Code)\n"))));
+
+			requireThat(writes.grants().stream().anyMatch(grant -> grant.path().equals(userHome.resolve(".npm/_logs"))),
+				"grantsNpmLogFolder").isEqualTo(grantsNpmLogFolder);
+		}
+	}
+
+	/**
+	 * Returns releases whose sandboxes differ in the folders that they let commands write without a setting.
+	 *
+	 * @return each release, and whether its sandbox may write {@code .npm/_logs}
+	 */
+	@DataProvider
+	public static Object[][] releasesByBuiltInWrites()
+	{
+		return new Object[][]{{"2.1.318", false}, {"2.1.337", true}};
+	}
+
+	/**
+	 * A program whose release cannot be read, because it fails, names none or cannot be run, leaves the reading to the
+	 * newest facts.
+	 *
+	 * @param answer the program's answer to {@code --version}, or empty if the program cannot be run
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test(dataProvider = "unreadableReleases")
+	public void readsWritesByNewestFactsWithoutRelease(Optional<CommandResult> answer) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(testDirectory()).toRealPath();
+			Path home = Files.createDirectories(userHome.resolve(".claude"));
+			Files.writeString(home.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+
+			SandboxWrites writes = noManagedSettings().sandboxWrites(home, userHome, null,
+				Optional.of(answering(answer.orElse(null))));
+
+			grant(writes, userHome.resolve(".npm/_logs"));
+		}
+	}
+
+	/**
+	 * Returns the answers that name no release.
+	 *
+	 * @return each answer
+	 */
+	@DataProvider
+	public static Object[][] unreadableReleases()
+	{
+		return new Object[][]
+		{
+			{Optional.of(new CommandResult(1, "2.1.318 (Claude Code)\n"))},
+			{Optional.of(new CommandResult(0, "Claude Code\n"))},
+			{Optional.empty()}
+		};
+	}
+
+	/**
+	 * Returns a program that gives one answer to every command.
+	 *
+	 * @param answer the answer, or {@code null} for a program that cannot be run
+	 * @return the program
+	 */
+	private static HarnessCli answering(CommandResult answer)
+	{
+		return new HarnessCli()
+		{
+			@Override
+			public CommandResult run(List<String> arguments) throws IOException
+			{
+				if (answer == null)
+					throw new IOException("The program cannot be run");
+				return answer;
+			}
+
+			@Override
+			public Process start(List<String> arguments) throws IOException
+			{
+				throw new IOException("The write reading starts no conversation");
+			}
+		};
 	}
 
 	/**
@@ -2257,7 +2376,7 @@ public final class IntegrationTest
 				json(userHome.resolve("from-project")) + "]}}}");
 
 			SandboxWrites writes = new Integration(Platform.LINUX_X64, List.of(managed)).
-				sandboxWrites(home, userHome, repository);
+				sandboxWrites(home, userHome, repository, Optional.empty());
 
 			requireThat(writes.grants(), "grants").isEmpty();
 			requireThat(writes.problems(), "problems").isEmpty();
@@ -2295,7 +2414,7 @@ public final class IntegrationTest
 			for (Platform platform : List.of(Platform.WINDOWS_X64, Platform.WINDOWS_ARM64))
 			{
 				SandboxWrites writes = new Integration(platform, List.of(managed)).
-					sandboxWrites(home, userHome, repository);
+					sandboxWrites(home, userHome, repository, Optional.empty());
 
 				requireThat(writes.grants().stream().map(WriteGrant::path).toList(), "paths").
 					withContext(platform, "platform").
@@ -2310,7 +2429,7 @@ public final class IntegrationTest
 			for (Platform platform : List.of(Platform.LINUX_X64, Platform.MACOS_ARM64))
 			{
 				SandboxWrites writes = new Integration(platform, List.of(managed)).
-					sandboxWrites(home, userHome, repository);
+					sandboxWrites(home, userHome, repository, Optional.empty());
 
 				requireThat(writes.grants().stream().map(WriteGrant::path).toList(), "paths").
 					withContext(platform, "platform").
@@ -2335,14 +2454,14 @@ public final class IntegrationTest
 			Path home = Files.createDirectories(userHome.resolve(".claude"));
 			Integration integration = noManagedSettings();
 
-			SandboxWrites missing = integration.sandboxWrites(home, userHome, null);
+			SandboxWrites missing = integration.sandboxWrites(home, userHome, null, Optional.empty());
 
 			requireThat(missing.grants(), "missingGrants").isEmpty();
 			requireThat(missing.problems(), "missingProblems").isEmpty();
 
 			Path settings = Files.writeString(home.resolve("settings.json"), "{not json");
 
-			SandboxWrites malformed = integration.sandboxWrites(home, userHome, null);
+			SandboxWrites malformed = integration.sandboxWrites(home, userHome, null, Optional.empty());
 
 			requireThat(malformed.grants(), "malformedGrants").isEmpty();
 			requireThat(String.join("\n", malformed.problems()), "malformedProblems").contains(settings.toString());
@@ -2379,7 +2498,7 @@ public final class IntegrationTest
 				json(userHome.resolve("from-project")) + "]}}}");
 
 			SandboxWrites writes = new Integration(Platform.LINUX_X64, List.of(managed)).
-				sandboxWrites(home, userHome, inner);
+				sandboxWrites(home, userHome, inner, Optional.empty());
 
 			WriteGrant fromManaged = grant(writes, userHome.resolve("from-managed"));
 			requireThat(fromManaged.possible(), "managedPossible").isFalse();
@@ -2415,7 +2534,7 @@ public final class IntegrationTest
 			Files.writeString(repository.resolve(".claude/settings.json"), "{\"sandbox\":{\"filesystem\":" +
 				"{\"allowWrite\":[" + json(userHome.resolve("from-repository")) + "]}}}");
 
-			SandboxWrites writes = noManagedSettings().sandboxWrites(home, userHome, repository);
+			SandboxWrites writes = noManagedSettings().sandboxWrites(home, userHome, repository, Optional.empty());
 
 			requireThat(writes.grants().stream().map(WriteGrant::path).toList(), "paths").
 				contains(userHome.resolve("from-repository")).doesNotContain(userHome.resolve("from-outer"));

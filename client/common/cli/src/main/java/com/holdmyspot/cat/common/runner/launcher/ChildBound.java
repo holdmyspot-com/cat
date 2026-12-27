@@ -4,7 +4,9 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.MissingPermissionsException;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -77,8 +79,10 @@ public final class ChildBound
 
 	/**
 	 * Reads the parent's policy now and returns a bound that this reading narrows. The returned bound refuses every
-	 * reading, this one included, that lets the parent's commands write {@code trusted}: CAT reads that path outside
-	 * the parent's sandbox, and the commands could otherwise change what CAT reads there to widen a child.
+	 * reading, this one included, that lets the parent's commands write {@code trusted} or a folder that holds a
+	 * symbolic link among its names: CAT reads that path outside the parent's sandbox, and the commands could otherwise
+	 * change what CAT reads there to widen a child. A reading that says the commands may write more than CAT read is
+	 * refused too, unless its protected sources hold the path and each such folder.
 	 *
 	 * @param trusted the absolute path of a file or folder that the parent's commands must not be able to write
 	 * @return the bound
@@ -130,8 +134,8 @@ public final class ChildBound
 	}
 
 	/**
-	 * Reads the parent's policy now, as {@link #bound} reads it: narrowed to the snapshots, and refused if it lets the
-	 * parent's commands write a trusted path.
+	 * Reads the parent's policy now, as {@link #bound} reads it: narrowed to the snapshots, and refused as
+	 * {@link #snapshot(Path)} describes for each trusted path.
 	 *
 	 * @param askingThread the identifier that the parent's harness gives the thread that asks for the child, or
 	 *                     empty for the parent's main thread
@@ -147,7 +151,7 @@ public final class ChildBound
 
 	/**
 	 * Reads the parent's policy now, as {@link #parentPolicy(Optional)} reads it, but returns each reading separately:
-	 * the snapshots and the current reading, each refused if it lets the parent's commands write a trusted path.
+	 * the snapshots and the current reading, each refused as {@link #snapshot(Path)} describes for each trusted path.
 	 *
 	 * @param askingThread the identifier that the parent's harness gives the thread that asks for the policy, or empty
 	 *                     for the parent's main thread
@@ -294,7 +298,8 @@ public final class ChildBound
 	 * the command that asks for the child deciding whether a sandbox confines the parent.
 	 * <p>
 	 * The probe counts only where every reading of the policy that would confine the parent's commands keeps them from
-	 * writing the probe's folder; otherwise it proves nothing, and the parent's policy decides as it does without a
+	 * writing the probe's folder, and, for a command that wrote its file, where every such reading holds every path
+	 * that the commands may write; otherwise it proves nothing, and the parent's policy decides as it does without a
 	 * probe. Where it counts, a command that wrote its file runs unconfined, and the child gets no sandbox, as the child
 	 * of a parent without one does; a command that could not write it runs in the parent's sandbox, and the child gets
 	 * that sandbox, bounded by the snapshots and the readings of the policy that confines the parent's commands, whatever
@@ -325,10 +330,18 @@ public final class ChildBound
 		requireThat(needs, "needs").isNotNull();
 		requireThat(check, "check").isNotNull();
 		List<ParentPolicy> policies = policies(askingThread, probe);
+		ParentPolicy policy;
 		try
 		{
 			check.requireTrusted(policies);
-			ParentPolicy policy = intersect(policies);
+			policy = intersect(policies);
+		}
+		catch (PolicyRefusal e)
+		{
+			throw refused(e);
+		}
+		try
+		{
 			ChildPolicy child = ChildPolicy.intersect(policy, needs.needs(harness, resultsFolder, deniedReads, policy).
 				with(extra));
 			// The child gets the same type of sandbox as its parent
@@ -342,10 +355,21 @@ public final class ChildBound
 		}
 		catch (MissingPermissionsException e)
 		{
+			// No entry gives the child a write from write roots that the parent may be unable to write
+			boolean unreadPolicy = !e.writes().isEmpty() &&
+				policy.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_LESS);
+			List<Path> addableWrites = e.writes();
+			if (unreadPolicy)
+				addableWrites = List.of();
 			String entries = "";
-			if (!e.writes().isEmpty() || !e.hosts().isEmpty())
-				entries = parent.permissionEntries(e.writes(), e.hosts());
-			throw new SessionRefusedException(e.messageFor(parent.harnessName(), entries), e);
+			if (!addableWrites.isEmpty() || !e.hosts().isEmpty())
+				entries = parent.permissionEntries(addableWrites, e.hosts());
+			String message;
+			if (unreadPolicy)
+				message = e.messageForUnreadPolicy(parent.harnessName(), entries);
+			else
+				message = e.messageFor(parent.harnessName(), entries);
+			throw new SessionRefusedException(message, e);
 		}
 	}
 
@@ -465,13 +489,15 @@ public final class ChildBound
 	}
 
 	/**
-	 * Checks that each reading of the parent's policy keeps the parent's commands from writing the trusted paths.
+	 * Checks that each reading of the parent's policy keeps the parent's commands from changing what CAT reads in the
+	 * trusted paths, as {@link #snapshot(Path)} describes.
 	 *
 	 * @param policies     the readings
 	 * @param trustedPaths the absolute paths that each reading must keep the parent's commands from writing
 	 * @param trustedFixes the fix that a refusal names for a trusted path, for each path that has one of its own
 	 * @return {@code policies}
-	 * @throws SessionRefusedException if a reading lets the commands write a trusted path, or a path cannot be resolved
+	 * @throws SessionRefusedException if a reading may let the commands change what CAT reads in a trusted path, or a
+	 *                                 path cannot be resolved
 	 */
 	private List<ParentPolicy> checked(List<ParentPolicy> policies, List<Path> trustedPaths,
 		Map<Path, String> trustedFixes) throws SessionRefusedException
@@ -483,10 +509,15 @@ public final class ChildBound
 				for (Path path : trustedPaths)
 				{
 					String fix = trustedFixes.get(path);
-					if (fix == null)
-						policy.requireTrusted(path);
-					else
-						policy.requireTrusted(path, fix);
+					List<Path> sources = new ArrayList<>(List.of(path));
+					sources.addAll(RealPaths.findLinkFolders(path));
+					for (Path source : sources)
+					{
+						// Without this first check, a refusal for a write that CAT read would lose the caller's fix
+						if (fix != null)
+							policy.requireTrusted(source, fix);
+						policy.requireTrustedDespiteUnreadWrites(source);
+					}
 				}
 			}
 			return List.copyOf(policies);
@@ -528,7 +559,8 @@ public final class ChildBound
 	/**
 	 * Returns what the probe of the command that asks shows of the sandbox that confines the parent's commands. The
 	 * probe counts only where every reading of the policy that would confine those commands keeps them from writing
-	 * the probe's folder, so that a command that wrote its file there runs without that sandbox.
+	 * the probe's folder, so that a command that wrote its file there runs without that sandbox. A command that wrote
+	 * its file proves nothing where a reading says that the sandbox may let commands write more than CAT read.
 	 *
 	 * @param askingThread the thread whose policy is read, or empty for the parent's main thread
 	 * @param probe        the outcome of the asking command's probe, or empty if it ran none whose outcome counts
@@ -554,6 +586,9 @@ public final class ChildBound
 			{
 				// A policy without a sandbox lets the commands write every folder
 				if (reading.mayWrite(outcome.folder()))
+					return Optional.empty();
+				// A sandbox that may let the commands write more than CAT read may have let this one write its file
+				if (outcome.written() && reading.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_MORE))
 					return Optional.empty();
 			}
 		}

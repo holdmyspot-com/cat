@@ -6,7 +6,9 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -15,7 +17,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 /**
  * Resolves the paths of a sandbox policy to the files that the operating system would reach through them, so that two
- * paths that name the same file through a symbolic link or a {@code ..} name compare equal.
+ * paths that name the same file through a symbolic link or a {@code ..} name compare equal, and finds the folders whose
+ * writers can change where such a link leads.
  */
 public final class RealPaths
 {
@@ -103,6 +106,48 @@ public final class RealPaths
 		for (Path path : paths)
 			resolved.add(resolve(path));
 		return List.copyOf(resolved);
+	}
+
+	/**
+	 * Returns the folders that hold the symbolic links that reaching a path passes, those that a link's target names
+	 * included. Whoever writes one of these folders can point its link elsewhere, and so change which file the path
+	 * reaches.
+	 *
+	 * @param path an absolute path
+	 * @return the folders, each once, in the order in which reaching the path passes their links, or none if it passes
+	 *   no link
+	 * @throws NullPointerException     if {@code path} is null
+	 * @throws IllegalArgumentException if {@code path} is relative
+	 * @throws IOException              if a symbolic link cannot be read, or more than 40 links are passed
+	 */
+	public static List<Path> findLinkFolders(Path path) throws IOException
+	{
+		requireThat(path, "path").isNotNull();
+		requireThat(path.isAbsolute(), "path.isAbsolute()").isTrue();
+		Set<Path> folders = new LinkedHashSet<>();
+		Deque<Path> names = new ArrayDeque<>();
+		path.forEach(names::add);
+		// Never names a link, so removing its last name, which ".." does, reaches the folder that holds it
+		Path reached = path.getRoot();
+		int linksPassed = 0;
+		while (!names.isEmpty())
+		{
+			Path next = reached.resolve(names.removeFirst()).normalize();
+			if (!Files.isSymbolicLink(next))
+			{
+				reached = next;
+				continue;
+			}
+			if (linksPassed >= MAX_LINKS)
+				throw new FileSystemException(path.toString(), null, "Too many levels of symbolic links");
+			++linksPassed;
+			folders.add(reached);
+			Path target = reached.resolve(Files.readSymbolicLink(next));
+			for (int i = target.getNameCount() - 1; i >= 0; --i)
+				names.addFirst(target.getName(i));
+			reached = target.getRoot();
+		}
+		return List.copyOf(folders);
 	}
 
 	/**

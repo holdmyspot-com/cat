@@ -2,6 +2,8 @@ package com.holdmyspot.cat.codex.installer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts.ConfigurationLayout;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts.WorkspaceWrite;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants.Launch;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants.Session;
 import com.holdmyspot.cat.common.WriteGrant;
@@ -87,10 +89,6 @@ final class CodexResolvedWrites
 	 * The mode that grants the working directory and the temporary folders.
 	 */
 	private static final String WORKSPACE_WRITE = "workspace-write";
-	/**
-	 * The special path that names the workspace roots.
-	 */
-	private static final String SPECIAL_WORKSPACE_ROOTS = ":workspace_roots";
 
 	/**
 	 * A configuration that Codex applies.
@@ -297,16 +295,17 @@ final class CodexResolvedWrites
 	{
 		Path system = session.system().folder();
 		Path codexHome = session.codexHome();
+		ConfigurationLayout layout = CodexReleaseFacts.layout(session.selection());
 		List<Layer> lower = new ArrayList<>();
 		if (!addFile(session.system().config(), system, lower))
 			return false;
-		if (!launch.ignoreUserConfig() && !addFile(codexHome.resolve("config.toml"), codexHome, lower))
+		if (!launch.ignoreUserConfig() && !addFile(codexHome.resolve(layout.userConfiguration()), codexHome, lower))
 			return false;
 		if (launch.profile().isPresent())
 		{
 			String profile = launch.profile().get();
 			if (!PROFILE_NAME.matcher(profile).matches() ||
-				!addFile(codexHome.resolve(profile + ".config.toml"), codexHome, lower))
+				!addFile(codexHome.resolve(profile + layout.profileSuffix()), codexHome, lower))
 			{
 				return false;
 			}
@@ -339,7 +338,8 @@ final class CodexResolvedWrites
 		layers.addAll(lower);
 		for (Path folder : trust.projectFolders())
 		{
-			Path dotCodex = folder.resolve(".codex");
+			Path configuration = folder.resolve(layout.projectConfiguration());
+			Path dotCodex = configuration.getParent();
 			if (!Files.isDirectory(dotCodex) || sameFile(dotCodex, codexHome))
 				continue;
 			boolean trusted = trust.trusts(folder);
@@ -347,7 +347,7 @@ final class CodexResolvedWrites
 			if (!trusted)
 				target = new ArrayList<>();
 			// A file that CAT cannot read leaves the reading open even in a project that Codex does not trust
-			if (!addFile(dotCodex.resolve("config.toml"), dotCodex, target))
+			if (!addFile(configuration, dotCodex, target))
 				return false;
 		}
 		layers.addAll(upper);
@@ -581,8 +581,12 @@ final class CodexResolvedWrites
 	{
 		JsonNode settings = merged.path(WORKSPACE_TABLE);
 		Path workingDirectory = session.workingDirectory();
-		add(workingDirectory, "the workspace-write mode's grant of the working directory", true);
-		protectedRoots.add(workingDirectory);
+		List<WorkspaceWrite> writes = session.selection().values(CodexReleaseFacts.WORKSPACE_WRITES);
+		if (writes.contains(WorkspaceWrite.WORKSPACE_ROOTS))
+		{
+			add(workingDirectory, "the workspace-write mode's grant of the working directory", true);
+			protectedRoots.add(workingDirectory);
+		}
 		Optional<Layer> rootsLayer = definingLayer(WORKSPACE_TABLE, "writable_roots");
 		if (rootsLayer.isPresent())
 		{
@@ -590,12 +594,12 @@ final class CodexResolvedWrites
 			for (JsonNode root : settings.path("writable_roots"))
 				addRoot(root.stringValue(), rootsLayer.get().base(), setting);
 		}
-		if (!settings.path("exclude_slash_tmp").asBoolean(false))
+		if (writes.contains(WorkspaceWrite.SLASH_TMP) && !settings.path("exclude_slash_tmp").asBoolean(false))
 		{
 			session.slashTmp().ifPresent(folder -> add(folder, "the workspace-write mode's grant of /tmp", true));
 			session.slashTmp().ifPresent(protectedRoots::add);
 		}
-		if (!settings.path("exclude_tmpdir_env_var").asBoolean(false))
+		if (writes.contains(WorkspaceWrite.TMPDIR) && !settings.path("exclude_tmpdir_env_var").asBoolean(false))
 		{
 			tmpdir().ifPresent(folder -> add(folder, "the workspace-write mode's grant of the TMPDIR folder", true));
 			tmpdir().ifPresent(protectedRoots::add);
@@ -637,11 +641,15 @@ final class CodexResolvedWrites
 	private void addBuiltInWorkspace() throws Unresolvable
 	{
 		String profile = "the :workspace permissions profile's grant of ";
-		add(session.workingDirectory(), profile + "the working directory", true);
+		List<WorkspaceWrite> writes = session.selection().values(CodexReleaseFacts.WORKSPACE_WRITES);
+		if (writes.contains(WorkspaceWrite.WORKSPACE_ROOTS))
+			add(session.workingDirectory(), profile + "the working directory", true);
 		for (String added : launch.addDirs())
 			add(resolve(added, session.workingDirectory()), "--add-dir", true);
-		session.slashTmp().ifPresent(folder -> add(folder, profile + "/tmp", true));
-		tmpdir().ifPresent(folder -> add(folder, profile + "the TMPDIR folder", true));
+		if (writes.contains(WorkspaceWrite.SLASH_TMP))
+			session.slashTmp().ifPresent(folder -> add(folder, profile + "/tmp", true));
+		if (writes.contains(WorkspaceWrite.TMPDIR))
+			tmpdir().ifPresent(folder -> add(folder, profile + "the TMPDIR folder", true));
 	}
 
 	/**
@@ -761,7 +769,7 @@ final class CodexResolvedWrites
 	 * @throws Unresolvable                  if {@code name} is a special name that CAT does not know
 	 * @throws CodexProfileEntries.Rejected if {@code name} is no profile at all
 	 */
-	private static Member builtIn(String name, String profile) throws Unresolvable, CodexProfileEntries.Rejected
+	private Member builtIn(String name, String profile) throws Unresolvable, CodexProfileEntries.Rejected
 	{
 		ObjectNode values = TomlText.table();
 		ObjectNode filesystem = values.putObject(FILESYSTEM);
@@ -771,9 +779,14 @@ final class CodexResolvedWrites
 			case ":workspace" ->
 			{
 				filesystem.put(":root", "read");
-				filesystem.putObject(SPECIAL_WORKSPACE_ROOTS).put(".", "write");
-				filesystem.put(":slash_tmp", "write");
-				filesystem.put(":tmpdir", "write");
+				for (WorkspaceWrite write : session.selection().values(CodexReleaseFacts.WORKSPACE_WRITES))
+				{
+					switch (write)
+					{
+						case WORKSPACE_ROOTS -> filesystem.putObject(write.specialPath()).put(".", "write");
+						case SLASH_TMP, TMPDIR -> filesystem.put(write.specialPath(), "write");
+					}
+				}
 			}
 			default ->
 			{

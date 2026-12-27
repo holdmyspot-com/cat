@@ -200,12 +200,14 @@ public interface HarnessIntegration
 	 * @param userHome         the user's absolute home directory
 	 * @param workingDirectory the absolute folder that the installer ran from, or null if it is not known; the
 	 *                         project is the folder that holds it
+	 * @param program          runs the harness's installed program, whose release decides which facts the reading
+	 *                         applies, or empty if the installer knows no program to run
 	 * @return the folders that the sandbox lets commands write, each with the setting that grants it; none when the
 	 *   harness has no such setting
-	 * @throws NullPointerException     if {@code home} or {@code userHome} are null
+	 * @throws NullPointerException     if {@code home}, {@code userHome} or {@code program} are null
 	 * @throws IllegalArgumentException if {@code home}, {@code userHome} or {@code workingDirectory} are relative
 	 */
-	default SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory)
+	default SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory, Optional<HarnessCli> program)
 	{
 		return SandboxWrites.NONE;
 	}

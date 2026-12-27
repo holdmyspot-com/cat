@@ -5,7 +5,7 @@ import java.util.List;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * A command-line option of the Claude Code release that CAT reads a session's sandbox policy for.
+ * A command-line option of Claude Code.
  *
  * @param names  the spellings of the option, such as {@code -p} and {@code --print}
  * @param arity  how many of the following arguments the option takes

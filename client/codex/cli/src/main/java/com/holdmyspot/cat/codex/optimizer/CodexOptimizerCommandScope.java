@@ -72,14 +72,12 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	}
 
 	static final String HOME_VARIABLE = "HOME";
-	private static final String EXECUTABLE = "codex";
 	private static final String SESSION_ID = "CODEX_THREAD_ID";
 	private static final List<Path> LOADER_CONFIGURATION = List.of(CodexInstallation.defaultConfiguration());
 	private final Map<String, String> environment;
 	private final Path artifact;
 	private final Path configurationDirectory;
 	private final HostInterruptSignal interrupts;
-	private final ProfileInventory profiles;
 	private final Path home;
 	private SessionPort sessions;
 	private final CodexOptimizerBoundary boundary;
@@ -126,12 +124,11 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 		this.configurationDirectory = configurationDirectory;
 		this.home = home;
 		this.boundary = new CodexOptimizerBoundary(artifact, directory,
-			CodexServedSession.sessions(environment, artifact),
+			CodexServedSession.sessions(environment, artifact, HarnessVersion.process(executableFiles())),
 			() -> CodexServedSession.sandboxed(
 				artifact.resolve("bin/prompt-optimizer"), environment).replace("request server", "prompt optimizer"),
 			environment);
 		this.interrupts = interrupts(environment, configurationDirectory, clock());
-		this.profiles = new CodexProfileInventory(EXECUTABLE, HarnessVersion.process(executableFiles()));
 	}
 
 	/**
@@ -159,6 +156,12 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	}
 
 	@Override
+	protected String harnessProgram()
+	{
+		return boundary.codexProgram();
+	}
+
+	@Override
 	protected Optional<HookPairResolver> nativeHookComparison(Harness harness, Path project, String prompt)
 	{
 		Platform platform = Platform.current();
@@ -178,7 +181,7 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 						platform, environment, owner.policy(), owner.sandboxSelection(), owner.harness())));
 				}
 				CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(project,
-					configurationDirectory, EXECUTABLE, environment, owner.policy(), runner, confinement);
+					configurationDirectory, boundary.codexProgram(), environment, owner.policy(), runner, confinement);
 				return CodexStartupHookComparison.resolve(context, inputs, production, trial, trialHome, prompt);
 			}
 			catch (PolicyRefusal e)
@@ -247,7 +250,7 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	public ProfileInventory profiles()
 	{
 		ensureOpen();
-		return profiles;
+		return new CodexProfileInventory(boundary.codexProgram(), HarnessVersion.process(executableFiles()));
 	}
 
 	@Override

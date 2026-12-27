@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.policy;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +14,13 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * The sandbox policy of a parent session's commands, independent of the harness that enforces it. It bounds every
  * child session that CAT starts for the parent: a child never gets an access that this policy does not give.
+ * <p>
+ * Where CAT cannot read all that decides which paths a harness's sandbox lets commands write, the write roots and write
+ * denials hold what CAT read, and {@code writeUncertainties} says how the commands' writes may differ from them. Checks
+ * that keep commands from changing what CAT trusts use the write roots as they are, except
+ * {@link #requireTrustedDespiteUnreadWrites(Path)}, which also refuses where the commands may write more; a child gets
+ * no write from write roots that the commands may be unable to write; and a command's probe proves nothing where they
+ * may write more.
  * <p>
  * A command may write a path that lies inside a write root unless the path also lies inside a write denial. It may
  * read a path that lies inside a read re-allowance, and every other path that lies inside no read denial; a
@@ -31,10 +39,12 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  *                           session bus on Linux and the Keychain's service on macOS
  * @param protectedSources   the absolute files or folders, possibly inside the write roots, that the harness keeps
  *                           the commands from changing, such as its own settings files
+ * @param writeUncertainties how the paths that the commands may write can differ from {@code writeRoots} and
+ *                           {@code writeDenials}; empty if CAT read all that decides them
  */
 public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> writeDenials, List<Path> readDenials,
 	List<Path> readReallowances, HostAccess hosts, boolean allowLocalBinding, boolean allowLocalServices,
-	List<Path> protectedSources)
+	List<Path> protectedSources, Set<WriteUncertainty> writeUncertainties)
 {
 	/**
 	 * The policy of a parent whose commands are unrestricted.
@@ -56,7 +66,9 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	 * @param allowLocalServices {@code true} if the commands may reach the operating system's local services
 	 * @param protectedSources   the absolute files or folders, possibly inside the write roots, that the harness keeps
 	 *                           the commands from changing, such as its own settings files
-	 * @throws NullPointerException     if any of the arguments are null, or a list contains null
+	 * @param writeUncertainties how the paths that the commands may write can differ from {@code writeRoots} and
+	 *                           {@code writeDenials}; empty if CAT read all that decides them
+	 * @throws NullPointerException     if any of the arguments are null, or a collection contains null
 	 * @throws IllegalArgumentException if a path is not absolute
 	 */
 	public ParentPolicy
@@ -67,6 +79,33 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		readReallowances = absolutePaths(readReallowances, "readReallowances");
 		requireThat(hosts, "hosts").isNotNull();
 		protectedSources = absolutePaths(protectedSources, "protectedSources");
+		requireThat(writeUncertainties, "writeUncertainties").isNotNull();
+		writeUncertainties = Set.copyOf(writeUncertainties);
+	}
+
+	/**
+	 * Creates a policy whose write roots and write denials CAT read whole.
+	 *
+	 * @param sandboxed          {@code true} if the harness limits the commands; {@code false} if the commands are
+	 *                           unrestricted, in which case every other component is ignored
+	 * @param writeRoots         the absolute folders that the commands may write
+	 * @param writeDenials       the absolute paths inside the write roots that the commands may not write
+	 * @param readDenials        the absolute paths that the commands may not read
+	 * @param readReallowances   the absolute paths inside read denials that the commands may read nonetheless
+	 * @param hosts              the network hosts that the commands may reach
+	 * @param allowLocalBinding  {@code true} if the commands may listen on local network addresses
+	 * @param allowLocalServices {@code true} if the commands may reach the operating system's local services
+	 * @param protectedSources   the absolute files or folders, possibly inside the write roots, that the harness keeps
+	 *                           the commands from changing, such as its own settings files
+	 * @throws NullPointerException     if any of the arguments are null, or a list contains null
+	 * @throws IllegalArgumentException if a path is not absolute
+	 */
+	public ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> writeDenials, List<Path> readDenials,
+		List<Path> readReallowances, HostAccess hosts, boolean allowLocalBinding, boolean allowLocalServices,
+		List<Path> protectedSources)
+	{
+		this(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts, allowLocalBinding,
+			allowLocalServices, protectedSources, Set.of());
 	}
 
 	/**
@@ -162,7 +201,8 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		return new ParentPolicy(true, List.copyOf(commonWriteRoots), union(first.writeDenials, second.writeDenials),
 			union(first.readDenials, second.readDenials), List.copyOf(commonReallowances),
 			commonHosts(first.hosts, second.hosts), first.allowLocalBinding && second.allowLocalBinding,
-			first.allowLocalServices && second.allowLocalServices, union(first.protectedSources, second.protectedSources));
+			first.allowLocalServices && second.allowLocalServices, union(first.protectedSources, second.protectedSources),
+			union(first.writeUncertainties, second.writeUncertainties));
 	}
 
 	/**
@@ -175,7 +215,27 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	{
 		return new ParentPolicy(sandboxed, RealPaths.resolveAll(writeRoots), RealPaths.resolveAll(writeDenials),
 			RealPaths.resolveAll(readDenials), RealPaths.resolveAll(readReallowances), hosts, allowLocalBinding,
-			allowLocalServices, RealPaths.resolveAll(protectedSources));
+			allowLocalServices, RealPaths.resolveAll(protectedSources), writeUncertainties);
+	}
+
+	/**
+	 * Returns this policy with the writes of its commands uncertain in further ways.
+	 *
+	 * @param added the further ways that the commands' writes may differ from the write roots and write denials
+	 * @return the policy; a sandboxed policy with no write roots and no other limits if this one is not sandboxed,
+	 *   because an unrestricted policy holds no uncertainty
+	 * @throws NullPointerException if {@code added} is null or contains null
+	 */
+	public ParentPolicy withWriteUncertainties(Set<WriteUncertainty> added)
+	{
+		requireThat(added, "added").isNotNull();
+		if (!sandboxed)
+		{
+			return new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(), HostAccess.ALL, true, true,
+				List.of(), added);
+		}
+		return new ParentPolicy(true, writeRoots, writeDenials, readDenials, readReallowances, hosts, allowLocalBinding,
+			allowLocalServices, protectedSources, union(writeUncertainties, added));
 	}
 
 	/**
@@ -190,6 +250,21 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		Set<Path> union = new LinkedHashSet<>(first);
 		union.addAll(second);
 		return List.copyOf(union);
+	}
+
+	/**
+	 * Returns the ways of two sets in which writes are uncertain.
+	 *
+	 * @param first  the first set
+	 * @param second the second set
+	 * @return the ways of both
+	 */
+	private static Set<WriteUncertainty> union(Set<WriteUncertainty> first, Set<WriteUncertainty> second)
+	{
+		Set<WriteUncertainty> union = EnumSet.noneOf(WriteUncertainty.class);
+		union.addAll(first);
+		union.addAll(second);
+		return Set.copyOf(union);
 	}
 
 	/**
@@ -357,6 +432,24 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	}
 
 	/**
+	 * Checks that the parent's commands cannot have changed the harness program that CAT starts, as
+	 * {@link #requireTrustedProgram} does, and, when the policy says that the commands may write more than its write
+	 * roots and write denials, refuses every program outside the protected sources.
+	 *
+	 * @param program the harness program
+	 * @throws NullPointerException if {@code program} is null
+	 * @throws IOException          if a symbolic link in a path cannot be read
+	 * @throws PolicyRefusal        if the parent's commands may write the program or a file of its package
+	 */
+	public void requireTrustedProgramDespiteUnreadWrites(HarnessExecutable program) throws IOException, PolicyRefusal
+	{
+		requireTrustedProgram(program);
+		requireTrustedDespiteUnreadWrites(program.program());
+		if (program.packageFolder().isPresent())
+			requireTrustedDespiteUnreadWrites(program.packageFolder().orElseThrow());
+	}
+
+	/**
 	 * Checks that the parent's commands cannot have changed a file that CAT reads to establish the parent's policy or
 	 * to exchange data with it, such as a settings file or a state folder. The file is trusted when it lies outside the
 	 * parent's writable paths, or inside one of {@link #protectedSources()}; every file is trusted when the parent is
@@ -373,6 +466,30 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		requireThat(source, "source").isNotNull();
 		requireTrusted(source, "Remove " + source + " from the paths that the session's sandbox lets its commands " +
 			"write, then start a new session");
+	}
+
+	/**
+	 * Checks that the parent's commands cannot have changed a file that CAT reads, for a reader that cannot tell all
+	 * that they may write: as {@link #requireTrusted(Path)} does, and, when the policy says that the commands may write
+	 * more than its write roots and write denials, refuses every file outside the protected sources.
+	 *
+	 * @param source the absolute path of the file or folder
+	 * @throws NullPointerException     if {@code source} is null
+	 * @throws IllegalArgumentException if {@code source} is not absolute
+	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 * @throws PolicyRefusal            if the parent's commands may write {@code source}
+	 */
+	public void requireTrustedDespiteUnreadWrites(Path source) throws IOException, PolicyRefusal
+	{
+		requireTrusted(source);
+		if (!sandboxed || !writeUncertainties.contains(WriteUncertainty.MAY_WRITE_MORE))
+			return;
+		if (!RealPaths.isInsideAny(RealPaths.resolve(source), RealPaths.resolveAll(protectedSources)))
+		{
+			throw new PolicyRefusal("CAT cannot read all of what the session's sandbox lets its commands write, so " +
+				"they may change what CAT reads in " + source, "Start the session with sandbox settings and options " +
+				"that CAT knows, then start a new session", source);
+		}
 	}
 
 	/**

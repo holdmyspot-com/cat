@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -55,6 +56,44 @@ public final class ParentPolicyTest
 	}
 
 	/**
+	 * Verifies that combining two policies of one parent keeps every way in which the writes of either one's commands
+	 * may differ from its write roots.
+	 *
+	 * @throws IOException if a path cannot be resolved
+	 */
+	@Test
+	public void keepsUncertaintiesOfBothPolicies() throws IOException
+	{
+		ParentPolicy less = policy(List.of()).withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_LESS));
+		ParentPolicy more = policy(List.of()).withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+
+		requireThat(less.intersect(more).writeUncertainties(), "both").
+			isEqualTo(Set.of(WriteUncertainty.MAY_WRITE_LESS, WriteUncertainty.MAY_WRITE_MORE));
+		requireThat(ParentPolicy.UNSANDBOXED.intersect(less).writeUncertainties(), "unsandboxedFirst").
+			isEqualTo(Set.of(WriteUncertainty.MAY_WRITE_LESS));
+		requireThat(more.intersect(ParentPolicy.UNSANDBOXED).writeUncertainties(), "unsandboxedSecond").
+			isEqualTo(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+	}
+
+	/**
+	 * Verifies that an unrestricted parent whose writes CAT cannot read counts as a sandboxed one that writes nothing,
+	 * with every read and host.
+	 */
+	@Test
+	public void confinesUncertainUnsandboxedWrites()
+	{
+		ParentPolicy policy = ParentPolicy.UNSANDBOXED.
+			withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_LESS));
+
+		requireThat(policy.sandboxed(), "sandboxed").isTrue();
+		requireThat(policy.writeRoots(), "writeRoots").isEmpty();
+		requireThat(policy.readDenials(), "readDenials").isEmpty();
+		requireThat(policy.hosts(), "hosts").isEqualTo(HostAccess.ALL);
+		requireThat(policy.writeUncertainties(), "writeUncertainties").
+			isEqualTo(Set.of(WriteUncertainty.MAY_WRITE_LESS));
+	}
+
+	/**
 	 * Verifies that a file that the parent's commands may write is refused as a source of the parent's policy.
 	 *
 	 * @throws IOException   if the fixture cannot be created
@@ -99,6 +138,54 @@ public final class ParentPolicyTest
 			parent.requireTrusted(project.resolve(".harness/settings.json"));
 			parent.requireTrusted(denied.resolve("settings.json"));
 			parent.requireTrusted(root.resolve("user/settings.json"));
+		}
+	}
+
+	/**
+	 * Verifies that a reader that cannot tell all that the parent's commands may write refuses a file that the harness
+	 * does not protect, although it lies outside every write root that the reader could read.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the source is refused, as expected
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*cannot read all of what.*settings\\.json.*")
+	public void refusesSourceThatUnreadWritesMayReach() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			ParentPolicy parent = policy(List.of(root.resolve("project"))).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+
+			parent.requireTrustedDespiteUnreadWrites(root.resolve("managed/settings.json"));
+		}
+	}
+
+	/**
+	 * Verifies that such a reader trusts a file that the harness protects, and a file outside the write roots where
+	 * the parent is unsandboxed, or where its commands can at most write less than the reader could read.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if a source is refused
+	 */
+	@Test
+	public void trustsSourcesUnreadWritesCannotReach() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path harnessConfig = root.resolve("project/.harness");
+			Path outside = root.resolve("managed/settings.json");
+			ParentPolicy protecting = new ParentPolicy(true, List.of(root.resolve("project")), List.of(), List.of(),
+				List.of(), HostAccess.NONE, false, List.of(harnessConfig)).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+			ParentPolicy writingLess = policy(List.of()).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_LESS));
+
+			protecting.requireTrustedDespiteUnreadWrites(harnessConfig.resolve("settings.json"));
+			writingLess.requireTrustedDespiteUnreadWrites(outside);
+			ParentPolicy.UNSANDBOXED.requireTrustedDespiteUnreadWrites(outside);
 		}
 	}
 

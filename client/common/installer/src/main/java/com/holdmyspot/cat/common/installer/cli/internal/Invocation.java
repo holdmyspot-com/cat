@@ -1539,7 +1539,7 @@ public final class Invocation
 			List<HarnessIntegration> others = integrations.stream().
 				filter(provider -> !provider.harness().equals(own)).toList();
 			String notice = HarnessProgram.replacementNotice(command, replacement, policyFile, integration,
-				managed.home(), others, environment, userHome, workingDirectory);
+				managed.home(), others, environment, userHome, workingDirectory, cliFactory);
 			HarnessSession session = new HarnessSession(integration, cliFactory.create(replacement, managed.home()),
 				replacer);
 			Managed replaced = new Managed(changed, managed.activation(), managed.home(), session, null);

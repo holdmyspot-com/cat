@@ -4,10 +4,12 @@ import static com.holdmyspot.cat.codex.policy.test.CodexParentSession.toml;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.codex.installer.CodexParentProcess;
+import com.holdmyspot.cat.codex.installer.CodexReleaseFacts;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSandbox;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.facts.FactSelection;
 import com.holdmyspot.cat.common.runner.login.KeyringReach;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -108,11 +110,12 @@ public final class CodexPolicyReaderTest
 	public void noNetworkNoLocalServices() throws IOException
 	{
 		// Requirement: R-I19
-		requireThat(new CodexSandbox(true, List.of(), HostAccess.NONE, false).toParentPolicy().allowLocalServices(),
-			"off").isFalse();
-		requireThat(new CodexSandbox(true, List.of(), HostAccess.ALL, false).toParentPolicy().allowLocalServices(),
-			"full").isTrue();
-		requireThat(CodexSandbox.UNSANDBOXED.toParentPolicy().allowLocalServices(), "unsandboxed").isTrue();
+		FactSelection facts = CodexReleaseFacts.select(null);
+		requireThat(new CodexSandbox(true, List.of(), HostAccess.NONE, false).toParentPolicy(facts).
+			allowLocalServices(), "off").isFalse();
+		requireThat(new CodexSandbox(true, List.of(), HostAccess.ALL, false).toParentPolicy(facts).
+			allowLocalServices(), "full").isTrue();
+		requireThat(CodexSandbox.UNSANDBOXED.toParentPolicy(facts).allowLocalServices(), "unsandboxed").isTrue();
 	}
 
 	/**

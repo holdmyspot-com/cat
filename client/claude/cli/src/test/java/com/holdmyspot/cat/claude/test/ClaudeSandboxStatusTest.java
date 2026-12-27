@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WritabilityProbe.Result;
 import com.holdmyspot.cat.common.WritablePathEntries;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
@@ -251,6 +252,35 @@ public final class ClaudeSandboxStatusTest
 	}
 
 	/**
+	 * A written probe file proves nothing where CAT cannot read all of a list that grants writes, in a session of a
+	 * version that it has not scanned, because the sandbox may let commands write the probe's folder, so the settings
+	 * decide and the report checks the folders.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void unreadableGrantLeavesStatusToSettings() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path granted = Files.createDirectories(fixture.root.resolve("granted"));
+			fixture.settings("{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				json(granted.toString()) + "]}}}");
+			Path projectSettings = Files.createDirectories(fixture.project.resolve(".claude"));
+			Files.writeString(projectSettings.resolve("settings.json"),
+				"{\"sandbox\":{\"filesystem\":{\"allowWrite\":[{\"folder\":" + json(fixture.root.toString()) + "}]}}}");
+			fixture.version = HarnessRelease.of("2.1.358");
+			fixture.start = Optional.of("start");
+
+			String report = fixture.report(Platform.LINUX_X64, granted);
+
+			requireThat(report, "report").doesNotContain("ran without a sandbox").
+				contains("- " + granted + ": writable, granted by").contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
 	 * On native Windows the probe alone decides: a denied write reports Claude Code's Windows sandbox on, whose folders
 	 * CAT cannot read, even where the settings turn it off, and a written file reports no sandbox even where they turn
 	 * it on. Neither names a folder or runs a test.
@@ -281,6 +311,62 @@ public final class ClaudeSandboxStatusTest
 				contains(WritablePathEntries.COVERAGE);
 			requireThat(off, "off").contains("ran without a sandbox").doesNotContain(bin.toString()).
 				contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
+	 * A session of a version of Claude Code that CAT has not scanned, with an option that the facts it used do not
+	 * list, is checked, and the report names the version, the scanned range, the version whose facts it used and the
+	 * option.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void unscannedVersionIsNamed() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path granted = Files.createDirectories(fixture.root.resolve("granted"));
+			fixture.settings("{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				json(granted.toString()) + "]}}}");
+			fixture.arguments = List.of("--bg-spare");
+			fixture.version = HarnessRelease.of("2.1.358");
+			fixture.start = Optional.of("start");
+			// The probe could not write its file, so a sandbox confines the session's commands
+			fixture.written = false;
+
+			String report = fixture.report(Platform.LINUX_X64, granted);
+
+			requireThat(report, "report").contains("- " + granted + ": writable, granted by").
+				contains("CAT has not scanned Claude Code 2.1.358, only Claude Code 2.1.318 to 2.1.337").
+				contains("the facts of 2.1.337").contains("--bg-spare").doesNotContain("CAT could not read");
+		}
+	}
+
+	/**
+	 * The report of a session whose version CAT cannot tell says so, and that of a session of a scanned version says
+	 * nothing about its version.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void unknownVersionIsNamed() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path bin = Files.createDirectories(fixture.root.resolve("bin"));
+			fixture.settings("{\"sandbox\":{\"enabled\":true}}");
+
+			String unknown = fixture.report(Platform.LINUX_X64, bin);
+
+			fixture.version = HarnessRelease.of("2.1.337");
+
+			String scanned = fixture.report(Platform.LINUX_X64, bin);
+
+			requireThat(unknown, "unknown").contains("CAT cannot tell which version of Claude Code runs this session");
+			requireThat(scanned, "scanned").doesNotContain("version of Claude Code").doesNotContain("scanned");
 		}
 	}
 
@@ -330,6 +416,10 @@ public final class ClaudeSandboxStatusTest
 		private final Path claude;
 		private List<String> arguments = List.of();
 		private boolean running = true;
+		/**
+		 * The version of Claude Code that runs the session, or null if CAT cannot tell it.
+		 */
+		private HarnessRelease version;
 		/**
 		 * The start of the session's Claude Code process, or empty if the system does not report it, which keeps CAT
 		 * from reading the session's policy.
@@ -384,7 +474,7 @@ public final class ClaudeSandboxStatusTest
 			for (Path folder : folders)
 				entries.add(folder.toString());
 			Map<String, String> environment = Map.of("PATH", String.join(File.pathSeparator, entries));
-			ClaudeSession session = ClaudeSession.of(Map.of(), PROCESS_ID, project, configuration, home, "user");
+			ClaudeSession session = ClaudeSession.of(Map.of(), PROCESS_ID, version, project, configuration, home, "user");
 			HarnessProcesses processes = processId ->
 			{
 				if (!running || processId != PROCESS_ID)

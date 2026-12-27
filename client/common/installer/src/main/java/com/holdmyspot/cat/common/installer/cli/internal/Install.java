@@ -249,7 +249,7 @@ public final class Install
 		if (replaced)
 		{
 			entries = entries.withWarning(HarnessProgram.replacementNotice(recorded, command, policyFile, integration,
-				home, others, environment, userHome, workingDirectory));
+				home, others, environment, userHome, workingDirectory, cliFactory));
 		}
 		else if (recorded != null)
 		{
@@ -365,7 +365,7 @@ public final class Install
 	 * @throws TrustException if the policy is a link, is malformed or records another harness
 	 * @throws IOException    if the policy cannot be read
 	 */
-	private static HarnessCommand recordedProgram(Path policyFile, String harness, Path home)
+	static HarnessCommand recordedProgram(Path policyFile, String harness, Path home)
 		throws TrustException, IOException
 	{
 		if (!Files.exists(policyFile, NOFOLLOW_LINKS))

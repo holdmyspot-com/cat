@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.ShellQuoting;
+import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
@@ -348,23 +349,27 @@ public final class Integration implements HarnessIntegration
 
 	/**
 	 * Reads where the settings that Claude Code may apply to a session let the sandbox's commands write, with the
-	 * overestimating reading of {@link ClaudeWriteGrants}: the user's settings, the managed settings of the machine,
-	 * and the settings of the project that holds {@code workingDirectory}. The project is the folders from the working
-	 * directory up to the nearest folder that holds a {@code .git} entry, and its settings give possible grants,
-	 * because the installer cannot tell that a session's project is that folder. On native Windows, Claude Code runs
-	 * its sandbox only when a switch outside its settings is on, so the grants may apply there too.
+	 * overestimating reading of {@link ClaudeWriteGrants}: the user's settings, the managed settings of the machine, and
+	 * the settings of the project that holds {@code workingDirectory}. The facts that the reading applies are those of
+	 * the release that {@code program} names, or the newest ones when it names none or cannot be run. The project is the
+	 * folders from the working directory up to the nearest folder that holds a {@code .git} entry, and its settings give
+	 * possible grants, because the installer cannot tell that a session's project is that folder. On native Windows,
+	 * Claude Code runs its sandbox only when a switch outside its settings is on, so the grants may apply there too.
 	 *
 	 * @param home             the absolute Claude Code configuration directory
 	 * @param userHome         the user's absolute home directory
 	 * @param workingDirectory the absolute folder that the installer runs in, or {@code null} if it names no project
+	 * @param program          runs the installed {@code claude} program, or empty if the installer knows none
 	 * @return the grants, the denials that are certain and what could not be read
+	 * @throws NullPointerException     if {@code program} is null
 	 * @throws IllegalArgumentException if {@code home}, {@code userHome} or {@code workingDirectory} are relative
 	 */
 	@Override
-	public SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory)
+	public SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory, Optional<HarnessCli> program)
 	{
 		requireThat(home, "home").isAbsolute();
 		requireThat(userHome, "userHome").isAbsolute();
+		requireThat(program, "program").isNotNull();
 		List<Path> projects = new ArrayList<>();
 		if (workingDirectory != null)
 		{
@@ -383,7 +388,26 @@ public final class Integration implements HarnessIntegration
 		return ClaudeWriteGrants.read(new ClaudeWriteGrants.Session(userHome, home, projects, false,
 			Optional.empty(), Optional.empty(), managedDirectories,
 			ClaudeWriteGrants.managedPropertyLists(platform, System.getProperty("user.name", "")),
-			Optional.empty(), platform));
+			Optional.empty(), program.flatMap(Integration::installedRelease), platform));
+	}
+
+	/**
+	 * Returns the release of the installed Claude Code.
+	 *
+	 * @param program runs the installed program
+	 * @return the release that {@code claude --version} names, or empty if it names none or the program cannot be run
+	 */
+	private static Optional<HarnessRelease> installedRelease(HarnessCli program)
+	{
+		try
+		{
+			return programRelease(program);
+		}
+		catch (IOException _)
+		{
+			// An unreadable release is an unknown one, whose reading applies the newest facts
+			return Optional.empty();
+		}
 	}
 
 	/**
@@ -586,14 +610,29 @@ public final class Integration implements HarnessIntegration
 	{
 		requireThat(home, "home").isAbsolute();
 		requireThat(cli, "cli").isNotNull();
-		for (PluginCommand command : PluginCommand.unregistration(keepData))
+		for (PluginCommand command : PluginCommand.unregistration(keepData, programRelease(cli).orElse(null)))
 			command.run(cli);
+	}
+
+	/**
+	 * Returns the release of the recorded {@code claude} program, which decides how its answers are read.
+	 *
+	 * @param cli runs the recorded {@code claude} program
+	 * @return the release that {@code claude --version} names, or empty if it names none
+	 * @throws IOException if the program cannot be run
+	 */
+	private static Optional<HarnessRelease> programRelease(HarnessCli cli) throws IOException
+	{
+		CommandResult version = cli.run(List.of("--version"));
+		if (version.exitCode() != 0)
+			return Optional.empty();
+		return HarnessRelease.parse(version.output().strip().split(" ", 2)[0]);
 	}
 
 	@Override
 	public List<String> describeUninstallWithoutPolicy(Path home, boolean keepData)
 	{
-		List<String> commands = PluginCommand.unregistration(keepData).stream().
+		List<String> commands = PluginCommand.unregistration(keepData, null).stream().
 			map(command -> programName() + " " + String.join(" ", command.arguments())).toList();
 		return List.of("CAT skipped plugin and marketplace unregistration because policy.json is missing and CAT " +
 			"has no record of the Claude Code program. Set CLAUDE_CONFIG_DIR to " + home + " and run " +

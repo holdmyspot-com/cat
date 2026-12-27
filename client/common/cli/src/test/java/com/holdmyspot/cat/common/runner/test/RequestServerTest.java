@@ -48,6 +48,7 @@ import com.holdmyspot.cat.common.runner.launcher.test.FakeParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.test.FakeProcessTable;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
@@ -78,6 +79,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -442,6 +444,82 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server shows what its session's policy source tells about the harness's version before it says
+	 * that it serves the session, so that a reader who waits for that line has the notice.
+	 *
+	 * @throws IOException          if the fixture cannot be created or the server cannot serve
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void printsVersionNotice() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.policy.noticeVersion("CAT has not scanned version 9.9 of the session's harness.");
+			try (Fixture.Running server = fixture.start())
+			{
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+
+				String errors = server.errors().toString().replace(System.lineSeparator(), "\n");
+				requireThat(errors, "errors").contains("""
+					CAT has not scanned version 9.9 of the session's harness.
+					The request server serves this""");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server prints once a difference that a reading of its session's policy detects after the
+	 * server has said that it serves the session.
+	 *
+	 * @throws IOException          if the fixture cannot be created or the server cannot serve
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void printsLaterDifferenceOnce() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			String difference = "CAT detected another difference: the setting is new.";
+			try (Fixture.Running server = fixture.start())
+			{
+				fixture.policy.detectDifference(difference);
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+
+				List<String> lines = server.errors().toString().lines().toList();
+				requireThat(Collections.frequency(lines, difference), "times").isEqualTo(1);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server serves its session when the harness's version cannot be checked, and says that it was
+	 * not checked and why.
+	 *
+	 * @throws IOException          if the fixture cannot be created or the server cannot serve
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void servesWhenVersionCheckFails() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.policy.refuseVersionNotice(new PolicyRefusal("the session cannot be identified",
+				"Start a new session"));
+			try (Fixture.Running server = fixture.start())
+			{
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+
+				requireThat(server.errors().toString(), "errors").contains("CAT could not check the version").
+					contains("the session cannot be identified").contains("The request server serves this");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server serves a launch that a client packs into the session's requests: the requested session
 	 * starts in a nested session of its own, bounded by the intersection of the session's policy and what the new session
 	 * needs, and the server removes that run once it has answered, leaving the client the response.
@@ -561,6 +639,42 @@ public final class RequestServerTest
 					requireThat(content.contains(secret), "holdsServiceVariable").withContext(file, "file").isFalse();
 			}
 			requireThat(Files.exists(service.socket()), "socketRemains").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the server passes the program that its check found to the runner that it starts, which then starts
+	 * that file.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void givesRunnerCheckedProgram() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path program = fixture.root.resolve("program");
+			fixture.programCheck = _ -> Optional.of(program);
+			var started = new AtomicReference<Optional<Path>>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				started.set(CheckedProgramFile.read(arguments.toArray(String[]::new)));
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+				child.set(process);
+				return process;
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest());
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(started.get(), "started").isEqualTo(Optional.of(program));
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
 		}
 	}
 
@@ -701,6 +815,32 @@ public final class RequestServerTest
 		}
 	}
 
+
+	/**
+	 * Verifies that a request for a session of the server's own harness is refused, with no runner started, when the
+	 * check of the harness program that the selected runner starts refuses.
+	 *
+	 * @throws IOException if the fixture cannot be created or a request cannot be served
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesOwnHarnessProgram() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.programCheck = _ ->
+			{
+				throw new PolicyRefusal("the harness program is writable", "Remove the grant");
+			};
+			fixture.child = _ -> new ExitedProcess(new ProcessBuilder(), 1, "", "");
+			try (Fixture.Running server = fixture.startForRequest())
+			{
+				JsonNode response = server.request(fixture.manifest());
+				requireThat(fixture.needsCalls.get(), "needsCalls").withContext(response, "response").isEqualTo(0);
+				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("the harness program is writable");
+			}
+		}
+	}
 
 	/**
 	 * Verifies that a writable directory in the installed peer prevents the broker from starting its runner.
@@ -3500,6 +3640,10 @@ public final class RequestServerTest
 		private Pause pause = Thread::yield;
 		private Optional<Path> peer = Optional.empty();
 		/**
+		 * The check of the harness program that each selected runner starts.
+		 */
+		private RequestedRunner.ProgramCheck programCheck = RequestedRunner.ProgramCheck.UNCHECKED;
+		/**
 		 * The configuration folder of the session's harness, whose plugin data folder holds the folder in which the server
 		 * reads the files of its session's sandbox probes. By default the session's commands cannot create files there,
 		 * as a sandbox that denies them the folder keeps them from doing.
@@ -3742,7 +3886,8 @@ public final class RequestServerTest
 						peerSelections.incrementAndGet();
 						artifact = peer.get();
 					}
-					return new RequestedRunner.Selection(artifact, artifact.resolve("bin/runner"), starter);
+					return new RequestedRunner.Selection(artifact, artifact.resolve("bin/runner"), starter,
+						programCheck);
 				}, processes, pause, platform, probe -> sandboxStatus.get().report(probe));
 		}
 

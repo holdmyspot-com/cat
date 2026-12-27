@@ -80,7 +80,7 @@ public final class CodexStartupHookComparison
 		try
 		{
 			context.policy().requireTrusted(sandbox);
-			context.policy().requireTrustedProgram(codex);
+			context.policy().requireTrustedProgramDespiteUnreadWrites(codex);
 		}
 		catch (PolicyRefusal e)
 		{

@@ -190,7 +190,10 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 				anyNeedsLocalBinding(needs.hosts()), Map.of(), List.of(), List.of());
 		}
 
-		List<Path> parentWriteRoots = RealPaths.resolveAll(parent.writeRoots());
+		// A root that the parent may be unable to write does not show that the child may write it
+		List<Path> parentWriteRoots = List.of();
+		if (!parent.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_LESS))
+			parentWriteRoots = RealPaths.resolveAll(parent.writeRoots());
 		List<Path> parentWriteDenials = RealPaths.resolveAll(parent.writeDenials());
 		List<Path> missingWrites = new ArrayList<>();
 		Map<Path, Path> deniedWrites = new LinkedHashMap<>();

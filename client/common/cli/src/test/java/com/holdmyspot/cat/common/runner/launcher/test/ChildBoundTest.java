@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.launcher.test;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.launcher.ChildNeedsSource;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -10,6 +11,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -205,6 +207,68 @@ public final class ChildBoundTest
 				"other.example, zeta.example, which the requested session needs. To allow this, add \"" + cache +
 				"\" to the writes and \"other.example\", \"zeta.example\" to the hosts in the settings of " +
 				HARNESS_NAME + ", then start a new " + HARNESS_NAME + " session.");
+		}
+	}
+
+	/**
+	 * Verifies that a launch that needs a write of a root that the parent may be unable to write is refused, saying that
+	 * CAT cannot read all of the parent's sandbox policy instead of asking for a settings entry that would not help.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesWriteOfUncertainRoots() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			Path cache = root.resolve("cache");
+			ParentPolicy policy = sandboxed(List.of(cache), List.of(), Set.of()).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_LESS));
+			ChildBound bound = new ChildBound(parent(policy));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> bound.bound("codex", sessionFolder, List.of(), ExtraPermissions.NONE, Optional.empty(),
+					needing(List.of(cache))));
+
+			requireThat(refusal.getMessage(), "message").isEqualTo("CAT cannot start the session: it cannot read all " +
+				"of this " + HARNESS_NAME + " session's sandbox policy, so it gives the requested session no write " +
+				"outside its own session folder, but that session needs to write " + cache + ". To allow this, " +
+				"remove what CAT reports it cannot read or update CAT to a release that reads it, then start a new " +
+				HARNESS_NAME + " session.");
+		}
+	}
+
+	/**
+	 * Verifies that a command that wrote its probe file does not unconfine a child when the parent's sandbox may let
+	 * commands write more than CAT read, while the same probe unconfines a child of a fully read sandbox.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void ignoresProbeWhenWritesUncertain() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			CommandProbe probe = new CommandProbe(Files.createDirectory(root.resolve("probes")), true);
+			ParentPolicy policy = sandboxed(List.of(project), List.of(), Set.of());
+
+			ChildPolicy read = new ChildBound(parent(policy)).bound("codex", sessionFolder, List.of(),
+				ExtraPermissions.NONE, Optional.empty(), Optional.of(probe), needing(List.of()), _ ->
+				{
+				});
+			requireThat(read.sandboxed(), "read").isFalse();
+
+			ParentPolicy uncertain = policy.withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+			ChildPolicy child = new ChildBound(parent(uncertain)).bound("codex", sessionFolder, List.of(),
+				ExtraPermissions.NONE, Optional.empty(), Optional.of(probe), needing(List.of()), _ ->
+				{
+				});
+			requireThat(child.sandboxed(), "uncertain").isTrue();
 		}
 	}
 
@@ -464,6 +528,90 @@ public final class ChildBoundTest
 				"this " + HARNESS_NAME + " session's sandbox policy safely: the session's sandbox lets its commands " +
 				"write " + state + ", so they could change what CAT reads there. Remove " + state + " from the paths " +
 				"that the session's sandbox lets its commands write, then start a new session.");
+		}
+	}
+
+	/**
+	 * Returns the ways in which a trusted folder outside the sandbox's protection is reached.
+	 *
+	 * @return the folder itself, or a link in an unprotected folder to a protected one
+	 */
+	@DataProvider
+	public Object[][] trustedNames()
+	{
+		return new Object[][]{{"itself"}, {"through a link"}};
+	}
+
+	/**
+	 * Verifies that a reading of a policy under which the parent's commands may write more than CAT read is refused for
+	 * a trusted folder, naming the folder that lies outside the protected sources, or the folder that holds a link to a
+	 * protected one.
+	 *
+	 * @param reached how the trusted folder is reached
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "trustedNames")
+	public void refusesUnreadWritesOnTrusted(String reached) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			Path state = Files.createDirectory(root.resolve("state"));
+			Path links = Files.createDirectory(root.resolve("links"));
+			Path trusted;
+			List<Path> protectedSources;
+			Path refused;
+			if (reached.equals("itself"))
+			{
+				trusted = state;
+				protectedSources = List.of();
+				refused = state;
+			}
+			else
+			{
+				trusted = Files.createSymbolicLink(links.resolve("state"), state);
+				protectedSources = List.of(state);
+				refused = links;
+			}
+			ParentPolicy policy = new ParentPolicy(true, List.of(sessionFolder), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, protectedSources);
+			new ChildBound(parent(policy)).snapshot(trusted);
+			ChildBound unread = new ChildBound(parent(policy.withWriteUncertainties(
+				Set.of(WriteUncertainty.MAY_WRITE_MORE))));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () -> unread.snapshot(trusted));
+
+			requireThat(refusal.getMessage(), "message").contains("may change what CAT reads in " + refused + ".");
+		}
+	}
+
+	/**
+	 * Verifies that a trusted folder reached through a link in a folder that the parent's commands may write is
+	 * refused, naming that folder, because the commands could point the link elsewhere. The refusal names the fix that
+	 * the caller gave for the trusted folder.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesTrustedLinkInWritableFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();
+			Path state = Files.createDirectory(root.resolve("state"));
+			Path links = Files.createDirectory(root.resolve("links"));
+			Path trusted = Files.createSymbolicLink(links.resolve("state"), state);
+			ChildBound bound = new ChildBound(parent(sandboxed(List.of(links), List.of(), Set.of())));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> bound.snapshot(trusted));
+			SessionRefusedException fixed = expectThrows(SessionRefusedException.class,
+				() -> bound.snapshot(trusted, "Run the installed copy"));
+
+			requireThat(refusal.getMessage(), "message").contains("lets its commands write " + links + ",");
+			requireThat(fixed.getMessage(), "message").contains("lets its commands write " + links + ",").
+				contains("Run the installed copy.");
 		}
 	}
 

@@ -1,12 +1,17 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,7 +19,9 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -27,6 +34,141 @@ public final class RequestedRunnerTest
 	 */
 	public RequestedRunnerTest()
 	{
+	}
+
+	/**
+	 * Returns the ways in which a source outside the sandbox's protection is reached.
+	 *
+	 * @return the source itself, or a link in an unprotected folder to a protected source
+	 */
+	@DataProvider
+	public Object[][] sourceNames()
+	{
+		return new Object[][]{{"itself"}, {"through a link"}};
+	}
+
+	/**
+	 * Verifies that a source is refused when the session's commands may write more than CAT read, naming the source
+	 * that lies outside the protected sources, or the folder that holds a link to a protected one, and is accepted when
+	 * CAT read all that the commands may write.
+	 *
+	 * @param reached how the source is reached
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the source is refused although CAT read every write
+	 */
+	@Test(dataProvider = "sourceNames")
+	public void refusesUnreadWritesOnSource(String reached) throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("requested-runner-")).toRealPath();
+			Path work = Files.createDirectory(root.resolve("work"));
+			Path target = Files.createFile(root.resolve("source"));
+			Path links = Files.createDirectory(root.resolve("links"));
+			Path source;
+			List<Path> protectedSources;
+			Path refused;
+			if (reached.equals("itself"))
+			{
+				source = target;
+				protectedSources = List.of();
+				refused = target;
+			}
+			else
+			{
+				source = Files.createSymbolicLink(links.resolve("source"), target);
+				protectedSources = List.of(target);
+				refused = links;
+			}
+			ParentPolicy policy = new ParentPolicy(true, List.of(work), List.of(), List.of(), List.of(), HostAccess.NONE,
+				false, protectedSources);
+			RequestedRunner.Selection.requireTrustedSource(source, List.of(policy));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class, () -> RequestedRunner.Selection.requireTrustedSource(
+				source, List.of(policy.withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE)))));
+
+			requireThat(refusal.reason(), "reason").endsWith("may change what CAT reads in " + refused);
+		}
+	}
+
+	/**
+	 * Returns the ways in which a source is reached through two symbolic links, the second of which lies in a folder
+	 * that the sandbox lets its commands write.
+	 *
+	 * @return the target of the first link and the path of the second, both relative to the fixture
+	 */
+	@DataProvider
+	public Object[][] linkChains()
+	{
+		// The first link's target is the second link, by its absolute path or by a path relative to the first link's
+		// folder, or passes through the second link, which is a linked folder
+		return new Object[][]{{true, "writable/second"}, {false, "writable/second"}, {true, "writable/second/source"}};
+	}
+
+	/**
+	 * Verifies that a source is refused when the sandbox lets its commands write the folder of a link that the source
+	 * is reached through, although that link is named only by another link's target.
+	 *
+	 * @param absolute    {@code true} if the first link's target is an absolute path
+	 * @param firstTarget the target of the first link, relative to the fixture
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "linkChains")
+	public void refusesWritableLaterLink(boolean absolute, String firstTarget) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("requested-runner-")).toRealPath();
+			Path writable = Files.createDirectory(root.resolve("writable"));
+			Path links = Files.createDirectory(root.resolve("links"));
+			Path installed = Files.createDirectory(root.resolve("installed"));
+			Path target = Files.createFile(installed.resolve("source"));
+			if (firstTarget.endsWith("/source"))
+				Files.createSymbolicLink(writable.resolve("second"), installed);
+			else
+				Files.createSymbolicLink(writable.resolve("second"), target);
+			Path first = links.resolve("first");
+			if (absolute)
+				Files.createSymbolicLink(first, root.resolve(firstTarget));
+			else
+				Files.createSymbolicLink(first, Path.of("..").resolve(firstTarget));
+			ParentPolicy policy = new ParentPolicy(true, List.of(writable), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> RequestedRunner.Selection.requireTrustedSource(first, List.of(policy)));
+
+			requireThat(refusal.reason(), "reason").startsWith("the session's sandbox lets its commands write " +
+				writable + ",");
+		}
+	}
+
+	/**
+	 * Verifies that a source directory is refused when one of its links returns into it through a link that lies in a
+	 * folder that the sandbox lets its commands write, because they can point that link outside the directory.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesWritableLinkBackIntoSource() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("requested-runner-")).toRealPath();
+			Path writable = Files.createDirectory(root.resolve("writable"));
+			Path installed = Files.createDirectory(root.resolve("installed"));
+			Path target = Files.createFile(installed.resolve("source"));
+			Path back = Files.createSymbolicLink(writable.resolve("back"), target);
+			Files.createSymbolicLink(installed.resolve("inner"), back);
+			ParentPolicy policy = new ParentPolicy(true, List.of(writable), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> RequestedRunner.Selection.requireTrustedSource(installed, List.of(policy)));
+
+			requireThat(refusal.reason(), "reason").startsWith("the session's sandbox lets its commands write " +
+				writable + ",");
+		}
 	}
 
 	/**

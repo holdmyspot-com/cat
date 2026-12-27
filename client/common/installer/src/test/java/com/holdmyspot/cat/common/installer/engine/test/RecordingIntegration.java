@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.installer.fakes.test.HarnessProgram;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -137,6 +138,11 @@ public final class RecordingIntegration implements HarnessIntegration
 	 * write.
 	 */
 	private final List<Path> askedWorkingDirectories = new ArrayList<>();
+	/**
+	 * What the program that the installer passed, each time it asked where this harness's sandbox lets its commands
+	 * write, answered to {@code --version}, or empty where the installer passed none.
+	 */
+	private final List<Optional<String>> askedPrograms = new ArrayList<>();
 	/**
 	 * The recommendation on the harness's sandbox that this harness gives at install, or empty for none.
 	 */
@@ -674,10 +680,41 @@ public final class RecordingIntegration implements HarnessIntegration
 	}
 
 	@Override
-	public SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory)
+	public SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory, Optional<HarnessCli> program)
 	{
 		askedWorkingDirectories.add(workingDirectory);
+		askedPrograms.add(program.map(RecordingIntegration::versionAnswer));
 		return writes;
+	}
+
+	/**
+	 * Returns what a program answers to {@code --version}.
+	 *
+	 * @param program runs the program
+	 * @return the output
+	 * @throws UncheckedIOException if the program cannot be run
+	 */
+	private static String versionAnswer(HarnessCli program)
+	{
+		try
+		{
+			return program.run(List.of("--version")).output();
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Returns what the program that the installer passed, each time it asked where this harness's sandbox lets its
+	 * commands write, answered to {@code --version}.
+	 *
+	 * @return the answers, each empty where the installer passed no program
+	 */
+	public List<Optional<String>> askedPrograms()
+	{
+		return Collections.unmodifiableList(askedPrograms);
 	}
 
 	@Override

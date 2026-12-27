@@ -1,18 +1,25 @@
 package com.holdmyspot.cat.claude.policy;
 
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts;
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts.SandboxBehavior;
+import com.holdmyspot.cat.claude.installer.ClaudeReleaseFacts.SettingsLayout;
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
 import com.holdmyspot.cat.claude.installer.LinkedWorkTree;
 import com.holdmyspot.cat.claude.policy.ClaudePaths.Syntax;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.facts.FactSelection;
+import com.holdmyspot.cat.common.facts.VersionDifferences;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,8 +38,51 @@ import static com.holdmyspot.cat.claude.policy.SettingsScope.USER;
 
 /**
  * Computes the sandbox policy that a Claude Code session's settings and command line give its commands, as the
- * release merges and applies them. Where the release's behavior is not certain, the computed policy is narrower than
- * the session's, never wider.
+ * session's release of Claude Code merges and applies them by {@link ClaudeReleaseFacts}. Where the behavior of a
+ * scanned release is not certain, the computed policy is narrower than the session's, never wider.
+ * <p>
+ * A release that was not scanned is read with the facts of a scanned one, which may not all hold for it, so its policy
+ * may be wider or narrower than the computed one. A setting whose form those facts do not list is refused where the
+ * release is scanned or unknown. Otherwise it is noted, and read so that the setting never widens the policy:
+ * <ul>
+ *   <li>A switch takes its narrower value.</li>
+ *   <li>An element of a list that grants access is left out. Where the list grants writes, the policy also says that
+ *   commands may write more than its write roots ({@link WriteUncertainty#MAY_WRITE_MORE}).</li>
+ *   <li>Where CAT cannot read all of {@code sandbox.network.deniedDomains}, commands reach no host.</li>
+ *   <li>Where it cannot read all of {@code sandbox.filesystem.denyWrite}, the policy says that commands may be unable
+ *   to write any of its write roots ({@link WriteUncertainty#MAY_WRITE_LESS}).</li>
+ *   <li>An object of {@code sandbox.filesystem.denyRead} that has a path denies reading the path.</li>
+ * </ul>
+ * <p>
+ * A list that may keep commands from reading a file is the exception: where CAT cannot tell every path or rule that
+ * {@code sandbox.filesystem.denyRead}, {@code sandbox.credentials.files} or {@code permissions.deny} lists, it
+ * refuses the session of every release.
+ * <p>
+ * The bundled program leaves these facts open, because Claude Code decides them while it runs:
+ * <ul>
+ *   <li>Which further paths the sandbox keeps commands from writing. It names some only while it runs, such as paths
+ *   in {@code .claude} and in the configuration folder and, inside a Git repository's folders, more than the hooks
+ *   and the configuration. The policy therefore protects the whole {@code .claude} folder of each protected folder
+ *   and the whole configuration folder, but protects no Git path other than
+ *   {@link ClaudeReleaseFacts#GIT_WRITE_DENIALS} in each protected folder and, in a linked worktree that holds the
+ *   working folder or a write root, its {@code .git} file, its {@code commondir} file, and the hooks and the
+ *   configuration of the folder that it shares with its main worktree.</li>
+ *   <li>Whether the sandbox runs on native Windows. It runs there only while a switch that an environment variable or
+ *   Claude Code's servers set is on, so CAT refuses a session on native Windows whose settings turn the sandbox on,
+ *   unless the managed {@code sandbox.enabledPlatforms} leaves Windows out.</li>
+ *   <li>Which write roots get {@link ClaudeReleaseFacts#FOLDER_WRITE_DENIALS} and
+ *   {@link ClaudeReleaseFacts#GIT_WRITE_DENIALS}. The program applies the first to the working folder, its ancestors,
+ *   the user's home folder and the added folders, and the second to the repository of the working folder; CAT applies
+ *   both to every write root as well.</li>
+ *   <li>Whether a built-in rule keeps commands from reading a folder of
+ *   {@link ClaudeReleaseFacts#BUILT_IN_HOME_WRITES}, which would take it away.</li>
+ *   <li>Whether Claude Code's servers set the sandbox switches {@code disableNoSandbox},
+ *   {@code forbidUnsandboxedCommands} and {@code requireSandboxedAttempt}. The program's reader of them is stubbed in
+ *   2.1.337 and returns no switch, so CAT models none of them; a later release may fill it in.</li>
+ *   <li>Where the system's temporary folder of Claude Code's process is. The sandbox lets commands write
+ *   {@code claude-<uid>} in it when the temporary folder inside {@code CLAUDE_CODE_TMPDIR} has a path longer than 44
+ *   bytes; only {@link ClaudeWriteGrants#FALLBACK_TEMPORARY_DIRECTORY_VARIABLE} may name it.</li>
+ * </ul>
  */
 final class ClaudePolicyComputation
 {
@@ -80,9 +130,30 @@ final class ClaudePolicyComputation
 	 */
 	private final Set<String> portLimitedDomains = new LinkedHashSet<>();
 	/**
+	 * How the paths that commands may write can differ from the policy's, because CAT cannot read all of a list that
+	 * grants or denies writes.
+	 */
+	private final Set<WriteUncertainty> writeUncertainties = EnumSet.noneOf(WriteUncertainty.class);
+	/**
+	 * {@code true} if CAT cannot read all of a list that keeps hosts from commands, which then reach none.
+	 */
+	private boolean unreadableHostDenial;
+	/**
 	 * {@code true} if a command of the session showed that the sandbox confines it.
 	 */
 	private final boolean confined;
+	/**
+	 * The facts to read the session by, which collects the differences from them.
+	 */
+	private final VersionDifferences differences;
+	/**
+	 * How the sandbox of the session's release treats the session.
+	 */
+	private final Set<SandboxBehavior> behaviors = EnumSet.noneOf(SandboxBehavior.class);
+	/**
+	 * Where the session's release finds its settings.
+	 */
+	private final SettingsLayout layout;
 
 	/**
 	 * Creates a computation.
@@ -93,10 +164,15 @@ final class ClaudePolicyComputation
 	 * @param platform    the platform that the session runs on
 	 * @param confined    {@code true} if a command of the session showed that the sandbox confines it, so that the
 	 *                    policy is the sandbox's whatever {@code sandbox.enabled} says
+	 * @param differences the facts to read the session by
 	 */
 	private ClaudePolicyComputation(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
-		Platform platform, boolean confined)
+		Platform platform, boolean confined, VersionDifferences differences)
 	{
+		FactSelection facts = differences.selection();
+		this.differences = differences;
+		this.behaviors.addAll(facts.values(ClaudeReleaseFacts.SANDBOX_BEHAVIORS));
+		this.layout = ClaudeReleaseFacts.layout(facts);
 		this.layers = layers;
 		this.confined = confined;
 		this.platform = platform;
@@ -115,17 +191,20 @@ final class ClaudePolicyComputation
 	 * @param confined    {@code true} for the policy of the sandbox that confines a command of the session, which a
 	 *                    command shows by its probe, whatever {@code sandbox.enabled} says; {@code false} for the
 	 *                    policy that the settings give, with the sandbox on only where they turn it on
+	 * @param differences the facts to read the session by, which collects the differences from them
 	 * @return the policy, and the allowed domains that it leaves out because they limit a host to one port; a policy
 	 *   without a sandbox where the sandbox is off, or where the managed settings keep it from running on the platform
 	 * @throws IOException   if a folder cannot be listed while matching a denied pattern
-	 * @throws PolicyRefusal if a setting has a value that CAT cannot read safely, or a git file of a work tree that
-	 *                       holds the project folder or a folder that commands may write cannot be read
+	 * @throws PolicyRefusal if a setting has a value that CAT cannot read safely, a setting has a form that the facts
+	 *                       of a scanned or unknown release do not list, CAT cannot read all of a list that may keep
+	 *                       commands from reading a file, or a git file of a work tree that holds the project folder or
+	 *                       a folder that commands may write cannot be read
 	 */
 	static Computed compute(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
-		Platform platform, boolean confined) throws IOException, PolicyRefusal
+		Platform platform, boolean confined, VersionDifferences differences) throws IOException, PolicyRefusal
 	{
 		ClaudePolicyComputation computation = new ClaudePolicyComputation(List.copyOf(layers), commandLine, session,
-			platform, confined);
+			platform, confined, differences);
 		ParentPolicy policy = computation.compute();
 		return new Computed(policy, Set.copyOf(computation.portLimitedDomains));
 	}
@@ -152,6 +231,46 @@ final class ClaudePolicyComputation
 	}
 
 	/**
+	 * The elements that a list setting may hold.
+	 */
+	private enum ListElements
+	{
+		/**
+		 * Strings.
+		 */
+		STRINGS,
+		/**
+		 * Paths as strings. The facts list no object among them, and an object that has a {@code path} string stands
+		 * for that path.
+		 */
+		DENIED_PATHS,
+		/**
+		 * Paths, each a string or an object that has a {@code path} string.
+		 */
+		CREDENTIAL_FILES
+	}
+
+	/**
+	 * A list setting as CAT reads it.
+	 *
+	 * @param strings  the strings that CAT can read
+	 * @param complete {@code true} if the settings leave the list out, or CAT can read everything that it lists
+	 */
+	private record ListedStrings(List<String> strings, boolean complete)
+	{
+		/**
+		 * Creates a list.
+		 *
+		 * @param strings  the strings that CAT can read
+		 * @param complete {@code true} if CAT can read everything that the setting lists
+		 */
+		private ListedStrings
+		{
+			strings = List.copyOf(strings);
+		}
+	}
+
+	/**
 	 * Computes the policy.
 	 *
 	 * @return the policy
@@ -162,14 +281,15 @@ final class ClaudePolicyComputation
 	{
 		for (SettingsLayer layer : layers)
 		{
-			if (bool(layer, ClaudeRelease.WSL_INHERITS_WINDOWS_SETTINGS).orElse(false))
+			if (bool(layer, false, layout.wslInheritsKey()).orElse(false))
 			{
-				throw new PolicyRefusal(layer.source() + " sets " + ClaudeRelease.WSL_INHERITS_WINDOWS_SETTINGS +
+				throw new PolicyRefusal(layer.source() + " sets " + layout.wslInheritsKey() +
 					", which applies Windows registry policies that CAT cannot read", SETTING_FIX);
 			}
 			for (String port : List.of("httpProxyPort", "socksProxyPort"))
 			{
-				if (!at(layer, "sandbox", "network", port).isMissingNode())
+				JsonNode proxy = at(layer, "sandbox", "network", port);
+				if (proxy != null && !proxy.isMissingNode())
 				{
 					throw new PolicyRefusal(layer.source() + " sets sandbox.network." + port + ", which sends the " +
 						"session's network traffic through a proxy whose rules CAT cannot read", SETTING_FIX);
@@ -184,7 +304,9 @@ final class ClaudePolicyComputation
 		// A command that the sandbox confines shows that the sandbox runs, whatever the settings say about turning it on,
 		// as when a self-relaunch holds it on
 		boolean enabled = sandboxEnabled(projectRestricted);
-		if (!(enabled || confined) || !platformEnabled())
+		boolean runsOnPlatform = confined || !platform.isWindows() ||
+			behaviors.contains(SandboxBehavior.NATIVE_WINDOWS);
+		if (!(enabled || confined) || !runsOnPlatform || !platformEnabled())
 			return ParentPolicy.UNSANDBOXED;
 
 		List<Path> writeRoots = new ArrayList<>();
@@ -202,7 +324,7 @@ final class ClaudePolicyComputation
 		}
 		addWrites(writeRoots, writeDenials, projectRestricted, managedRulesOnly || managedDomainsOnly);
 		addReads(readDenials, readReallowances);
-		for (String inside : ClaudeRelease.BUILT_IN_HOME_WRITES)
+		for (String inside : differences.selection().values(ClaudeReleaseFacts.BUILT_IN_HOME_WRITES))
 		{
 			Path folder = session.userHome().resolve(inside);
 			// Claude Code drops a folder that a setting keeps commands from reading. The policy drops it even when
@@ -210,11 +332,11 @@ final class ClaudePolicyComputation
 			if (!isInsideAny(folder, readDenials))
 				writeRoots.add(folder);
 		}
-		addWorkTreeDenials(writeRoots, writeDenials);
-		Path projectSettings = session.projectDirectory().resolve(".claude");
-		protectedSources.add(projectSettings.resolve("settings.json"));
-		protectedSources.add(projectSettings.resolve("settings.local.json"));
-		protectedSources.add(session.configurationDirectory().resolve("settings.json"));
+		if (behaviors.contains(SandboxBehavior.LINKED_WORK_TREE_PROTECTION))
+			addWorkTreeDenials(writeRoots, writeDenials);
+		protectedSources.add(session.projectDirectory().resolve(layout.projectSettings()));
+		protectedSources.add(session.projectDirectory().resolve(layout.localSettings()));
+		protectedSources.add(session.configurationDirectory().resolve(layout.userSettings()));
 		for (SettingsLayer layer : layers)
 		{
 			if (layer.scope() == FLAG && layer.file().isPresent())
@@ -222,7 +344,8 @@ final class ClaudePolicyComputation
 		}
 		return new ParentPolicy(true, distinct(writeRoots), distinct(writeDenials), distinct(readDenials),
 			distinct(readReallowances), hosts(projectRestricted, managedDomainsOnly, managedRulesOnly),
-			allowLocalBinding(projectRestricted), allowLocalServices(projectRestricted), distinct(protectedSources));
+			allowLocalBinding(projectRestricted), allowLocalServices(projectRestricted), distinct(protectedSources),
+			writeUncertainties);
 	}
 
 	/**
@@ -256,7 +379,9 @@ final class ClaudePolicyComputation
 	/**
 	 * Indicates whether the session's settings turn its sandbox on. The highest layer that sets {@code sandbox.enabled}
 	 * decides, except that the user's {@code true} outranks the local and project settings while the managed settings
-	 * or {@code --settings} may forbid unsandboxed commands and neither sets {@code sandbox.enabled}.
+	 * or {@code --settings} may forbid unsandboxed commands and neither sets {@code sandbox.enabled}; and, in a release
+	 * that skips a project's {@code false}, while they may forbid unsandboxed commands and a more trusted scope turns
+	 * the sandbox on, the project's {@code false} is passed over.
 	 *
 	 * @param projectRestricted {@code true} if the managed settings or {@code --settings} may forbid unsandboxed
 	 *                          commands
@@ -265,13 +390,19 @@ final class ClaudePolicyComputation
 	 */
 	private boolean sandboxEnabled(boolean projectRestricted) throws PolicyRefusal
 	{
-		if (projectRestricted && !trustedSetsEnabled() && anyTrue(Set.of(USER), "sandbox", "enabled"))
+		if (behaviors.contains(SandboxBehavior.USER_ENABLE_OUTRANKS_PROJECT) && projectRestricted &&
+			!trustedSetsEnabled() && anyTrue(Set.of(USER), "sandbox", "enabled"))
+		{
 			return true;
+		}
+		boolean skipsProjectDisable = behaviors.contains(SandboxBehavior.PROJECT_DISABLE_SKIPPED) &&
+			projectRestricted && anyTrue(Set.of(MANAGED, FLAG, USER), "sandbox", "enabled");
 		for (SettingsLayer layer : layers)
 		{
-			Optional<Boolean> enabled = bool(layer, "sandbox", "enabled");
-			if (enabled.isPresent())
-				return enabled.get();
+			Optional<Boolean> enabled = bool(layer, true, "sandbox", "enabled");
+			if (enabled.isEmpty() || (skipsProjectDisable && layer.scope() == PROJECT && !enabled.get()))
+				continue;
+			return enabled.get();
 		}
 		return false;
 	}
@@ -287,7 +418,10 @@ final class ClaudePolicyComputation
 	{
 		for (SettingsLayer layer : layers)
 		{
-			if ((layer.scope() == MANAGED || layer.scope() == FLAG) && !at(layer, "sandbox", "enabled").isMissingNode())
+			if (layer.scope() != MANAGED && layer.scope() != FLAG)
+				continue;
+			JsonNode enabled = at(layer, "sandbox", "enabled");
+			if (enabled != null && !enabled.isMissingNode())
 				return true;
 		}
 		return false;
@@ -297,13 +431,16 @@ final class ClaudePolicyComputation
 	 * Indicates whether the managed settings may let the sandbox run on the session's platform. Claude Code reads
 	 * {@code sandbox.enabledPlatforms} only from the managed source that it ranks first: when that source does not set
 	 * it, the sandbox may run on every platform, when it lists no platform, on none, and otherwise only on the
-	 * platforms that it lists. The files of one managed folder are one source.
+	 * platforms that it lists. The files of one managed folder are one source. A release that does not read the list runs
+	 * the sandbox whatever it says, and a list that CAT cannot read is taken to name the platform.
 	 *
 	 * @return {@code false} if every managed source sets a list that leaves out the session's platform
 	 * @throws PolicyRefusal if a managed source sets the list to a value that is not a list of strings
 	 */
 	private boolean platformEnabled() throws PolicyRefusal
 	{
+		if (!behaviors.contains(SandboxBehavior.ENABLED_PLATFORMS))
+			return true;
 		Set<String> names = ClaudeWriteGrants.enabledPlatformNames(platform);
 		// Whether each source lists the platform, or empty if it sets no list
 		Map<Path, Optional<Boolean>> sources = new LinkedHashMap<>();
@@ -312,9 +449,11 @@ final class ClaudePolicyComputation
 			if (layer.scope() != MANAGED)
 				continue;
 			Optional<Boolean> listed = sources.getOrDefault(layer.root(), Optional.empty());
-			if (!at(layer, "sandbox", "enabledPlatforms").isMissingNode())
+			JsonNode platforms = at(layer, "sandbox", "enabledPlatforms");
+			if (platforms == null || !platforms.isMissingNode())
 			{
-				boolean lists = strings(layer, "sandbox", "enabledPlatforms").stream().anyMatch(names::contains);
+				ListedStrings named = strings(layer, "sandbox", "enabledPlatforms");
+				boolean lists = !named.complete() || named.strings().stream().anyMatch(names::contains);
 				listed = Optional.of(listed.orElse(false) || lists);
 			}
 			sources.put(layer.root(), listed);
@@ -341,7 +480,10 @@ final class ClaudePolicyComputation
 		boolean managedFilesystem = false;
 		for (SettingsLayer layer : layers)
 		{
-			if (layer.scope() == MANAGED && !at(layer, "sandbox", "filesystem").isMissingNode())
+			if (layer.scope() != MANAGED)
+				continue;
+			JsonNode filesystem = at(layer, "sandbox", "filesystem");
+			if (filesystem == null || !filesystem.isMissingNode())
 				managedFilesystem = true;
 		}
 		Set<SettingsScope> scopes;
@@ -353,7 +495,7 @@ final class ClaudePolicyComputation
 		{
 			if (!scopes.contains(layer.scope()))
 				continue;
-			Optional<Boolean> disabled = bool(layer, "sandbox", "filesystem", "disabled");
+			Optional<Boolean> disabled = bool(layer, false, "sandbox", "filesystem", "disabled");
 			if (disabled.isPresent())
 				return disabled.get();
 		}
@@ -375,9 +517,12 @@ final class ClaudePolicyComputation
 	{
 		for (SettingsLayer layer : layers)
 		{
-			for (String entry : strings(layer, "sandbox", "filesystem", "denyWrite"))
+			ListedStrings deniedWrites = strings(layer, "sandbox", "filesystem", "denyWrite");
+			if (!deniedWrites.complete())
+				writeUncertainties.add(WriteUncertainty.MAY_WRITE_LESS);
+			for (String entry : deniedWrites.strings())
 				writeDenials.addAll(paths.denied(entry, Syntax.SANDBOX, layer.root(), layer.source()));
-			for (String rule : strings(layer, "permissions", "deny"))
+			for (String rule : denyRules(layer))
 				writeDenials.addAll(ruleDenials(rule, "Edit", layer.root(), layer.source()));
 		}
 		for (String rule : commandLine.deniedTools())
@@ -403,7 +548,7 @@ final class ClaudePolicyComputation
 			boolean grants = !managedRulesOnly || layer.scope() == MANAGED;
 			if (grants)
 			{
-				for (String entry : strings(layer, "permissions", "additionalDirectories"))
+				for (String entry : writeGrants(layer, "permissions", "additionalDirectories"))
 				{
 					Optional<Path> path = paths.granted(entry, Syntax.SANDBOX, layer.root());
 					if (path.isPresent())
@@ -412,7 +557,7 @@ final class ClaudePolicyComputation
 			}
 			if (layer.scope() == PROJECT && projectRestricted)
 				continue;
-			for (String entry : strings(layer, "sandbox", "filesystem", "allowWrite"))
+			for (String entry : writeGrants(layer, "sandbox", "filesystem", "allowWrite"))
 			{
 				Optional<Path> path = paths.granted(entry, Syntax.SANDBOX, layer.root());
 				// The release ignores a project entry that would reopen a denied path
@@ -421,7 +566,7 @@ final class ClaudePolicyComputation
 			}
 			if (!grants)
 				continue;
-			for (String rule : strings(layer, "permissions", "allow"))
+			for (String rule : writeGrants(layer, "permissions", "allow"))
 			{
 				Optional<String> specifier = specifier(rule, "Edit");
 				if (specifier.isPresent())
@@ -432,24 +577,28 @@ final class ClaudePolicyComputation
 				}
 			}
 		}
-		writeRoots.addAll(ClaudeRelease.BUILT_IN_WRITES);
+		writeRoots.addAll(differences.selection().values(ClaudeReleaseFacts.BUILT_IN_WRITES));
 		if (session.temporaryDirectory().isPresent())
 			writeRoots.add(session.temporaryDirectory().get());
 
 		List<Path> protectedFolders = new ArrayList<>(writeRoots);
-		// Claude Code also protects these paths in each ancestor of the working folder and of the user's home folder
-		for (Path folder = session.projectDirectory(); folder != null; folder = folder.getParent())
-			protectedFolders.add(folder);
-		for (Path folder = session.userHome(); folder != null; folder = folder.getParent())
-			protectedFolders.add(folder);
+		if (behaviors.contains(SandboxBehavior.ANCESTOR_PROTECTION))
+		{
+			// Claude Code also protects these paths in each ancestor of the working folder and of the user's home folder
+			for (Path folder = session.projectDirectory(); folder != null; folder = folder.getParent())
+				protectedFolders.add(folder);
+			for (Path folder = session.userHome(); folder != null; folder = folder.getParent())
+				protectedFolders.add(folder);
+		}
+		List<String> inFolderDenials = new ArrayList<>(differences.selection().values(
+			ClaudeReleaseFacts.FOLDER_WRITE_DENIALS));
+		inFolderDenials.addAll(differences.selection().values(ClaudeReleaseFacts.GIT_WRITE_DENIALS));
 		for (Path folder : distinct(protectedFolders))
 		{
 			// Claude Code also protects paths in .claude that it names only while it runs, such as the record of its
 			// own writes, so the policy protects the whole folder
 			writeDenials.add(folder.resolve(".claude"));
-			for (String inside : ClaudeRelease.FOLDER_WRITE_DENIALS)
-				writeDenials.add(folder.resolve(inside));
-			for (String inside : ClaudeRelease.GIT_WRITE_DENIALS)
+			for (String inside : inFolderDenials)
 				writeDenials.add(folder.resolve(inside));
 		}
 		writeDenials.add(session.configurationDirectory());
@@ -460,6 +609,35 @@ final class ClaudePolicyComputation
 			if (layer.scope() == FLAG && layer.file().isPresent())
 				writeDenials.add(layer.file().get());
 		}
+	}
+
+	/**
+	 * Returns a setting that lists what commands may write. Where CAT cannot read all of it, the policy says that
+	 * commands may write more than its write roots.
+	 *
+	 * @param layer the settings
+	 * @param keys  the keys of the setting
+	 * @return the strings that CAT can read
+	 * @throws PolicyRefusal if the setting has the wrong type and the session's release is scanned or unknown
+	 */
+	private List<String> writeGrants(SettingsLayer layer, String... keys) throws PolicyRefusal
+	{
+		ListedStrings grants = strings(layer, keys);
+		if (!grants.complete())
+			writeUncertainties.add(WriteUncertainty.MAY_WRITE_MORE);
+		return grants.strings();
+	}
+
+	/**
+	 * Returns the deny rules of the settings.
+	 *
+	 * @param layer the settings
+	 * @return the rules
+	 * @throws PolicyRefusal if CAT cannot read all of them, because a rule may keep commands from reading a file
+	 */
+	private List<String> denyRules(SettingsLayer layer) throws PolicyRefusal
+	{
+		return completeList(layer, ListElements.STRINGS, "permissions", "deny");
 	}
 
 	/**
@@ -476,11 +654,15 @@ final class ClaudePolicyComputation
 		for (SettingsLayer layer : layers)
 		{
 			List<Path> denials = new ArrayList<>();
-			for (String entry : strings(layer, "sandbox", "filesystem", "denyRead"))
+			List<String> deniedReads = completeList(layer, ListElements.DENIED_PATHS, "sandbox", "filesystem",
+				"denyRead");
+			List<String> credentialFiles = completeList(layer, ListElements.CREDENTIAL_FILES, "sandbox", "credentials",
+				"files");
+			for (String entry : deniedReads)
 				denials.addAll(paths.denied(entry, Syntax.SANDBOX, layer.root(), layer.source()));
-			for (String rule : strings(layer, "permissions", "deny"))
+			for (String rule : denyRules(layer))
 				denials.addAll(ruleDenials(rule, "Read", layer.root(), layer.source()));
-			for (String entry : credentialFiles(layer))
+			for (String entry : credentialFiles)
 				denials.addAll(paths.denied(entry, Syntax.SANDBOX, layer.root(), layer.source()));
 			readDenials.addAll(denials);
 			if (layer.scope() != PROJECT)
@@ -499,7 +681,7 @@ final class ClaudePolicyComputation
 		{
 			if (managedReadsOnly && layer.scope() != MANAGED)
 				continue;
-			for (String entry : strings(layer, "sandbox", "filesystem", "allowRead"))
+			for (String entry : strings(layer, "sandbox", "filesystem", "allowRead").strings())
 			{
 				Optional<Path> path = paths.granted(entry, Syntax.SANDBOX, layer.root());
 				// The release ignores a project entry that would reopen a more trusted scope's denial
@@ -527,8 +709,11 @@ final class ClaudePolicyComputation
 		List<String> deniedRules = new ArrayList<>(commandLine.deniedTools());
 		for (SettingsLayer layer : layers)
 		{
-			denied.addAll(strings(layer, "sandbox", "network", "deniedDomains"));
-			deniedRules.addAll(strings(layer, "permissions", "deny"));
+			ListedStrings deniedDomains = strings(layer, "sandbox", "network", "deniedDomains");
+			if (!deniedDomains.complete())
+				unreadableHostDenial = true;
+			denied.addAll(deniedDomains.strings());
+			deniedRules.addAll(denyRules(layer));
 		}
 		for (String rule : deniedRules)
 		{
@@ -543,7 +728,7 @@ final class ClaudePolicyComputation
 			else
 				deniesAll = true;
 		}
-		if (deniesAll)
+		if (deniesAll || unreadableHostDenial)
 			return HostAccess.NONE;
 
 		Set<String> allowed = new LinkedHashSet<>();
@@ -553,10 +738,10 @@ final class ClaudePolicyComputation
 				continue;
 			if (layer.scope() == PROJECT && (projectRestricted || strict))
 				continue;
-			allowed.addAll(strings(layer, "sandbox", "network", "allowedDomains"));
+			allowed.addAll(strings(layer, "sandbox", "network", "allowedDomains").strings());
 			if (managedRulesOnly && layer.scope() != MANAGED)
 				continue;
-			for (String rule : strings(layer, "permissions", "allow"))
+			for (String rule : strings(layer, "permissions", "allow").strings())
 			{
 				Optional<String> specifier = specifier(rule, "WebFetch");
 				if (specifier.isPresent() && specifier.get().startsWith("domain:"))
@@ -641,7 +826,7 @@ final class ClaudePolicyComputation
 	{
 		for (SettingsLayer layer : layers)
 		{
-			Optional<Boolean> allow = bool(layer, "sandbox", "network", "allowLocalBinding");
+			Optional<Boolean> allow = bool(layer, false, "sandbox", "network", "allowLocalBinding");
 			if (allow.isEmpty())
 				continue;
 			if (layer.scope() == PROJECT && allow.get() && projectRestricted)
@@ -670,7 +855,7 @@ final class ClaudePolicyComputation
 			return false;
 		for (SettingsLayer layer : layers)
 		{
-			Optional<Boolean> allow = bool(layer, "sandbox", "network", "allowAllUnixSockets");
+			Optional<Boolean> allow = bool(layer, false, "sandbox", "network", "allowAllUnixSockets");
 			if (allow.isEmpty())
 				continue;
 			if (layer.scope() == PROJECT && allow.get() && projectRestricted)
@@ -736,33 +921,6 @@ final class ClaudePolicyComputation
 	}
 
 	/**
-	 * Returns the credential files that the settings keep from commands.
-	 *
-	 * @param layer the settings
-	 * @return the paths of the files
-	 * @throws PolicyRefusal if the setting has the wrong type
-	 */
-	private static List<String> credentialFiles(SettingsLayer layer) throws PolicyRefusal
-	{
-		JsonNode files = at(layer, "sandbox", "credentials", "files");
-		if (files.isMissingNode())
-			return List.of();
-		if (!files.isArray())
-			throw wrongType(layer, "sandbox.credentials.files", "a list");
-		List<String> paths = new ArrayList<>();
-		for (JsonNode file : files.values())
-		{
-			JsonNode path = file;
-			if (file.isObject())
-				path = file.path("path");
-			if (!path.isString())
-				throw wrongType(layer, "sandbox.credentials.files", "a list of paths");
-			paths.add(path.stringValue());
-		}
-		return paths;
-	}
-
-	/**
 	 * Indicates whether a layer of some scopes sets a setting to {@code true}.
 	 *
 	 * @param scopes the scopes
@@ -774,7 +932,7 @@ final class ClaudePolicyComputation
 	{
 		for (SettingsLayer layer : layers)
 		{
-			if (scopes.contains(layer.scope()) && bool(layer, keys).orElse(false))
+			if (scopes.contains(layer.scope()) && bool(layer, true, keys).orElse(false))
 				return true;
 		}
 		return false;
@@ -792,7 +950,7 @@ final class ClaudePolicyComputation
 	{
 		for (SettingsLayer layer : layers)
 		{
-			if (scopes.contains(layer.scope()) && !bool(layer, keys).orElse(true))
+			if (scopes.contains(layer.scope()) && !bool(layer, false, keys).orElse(true))
 				return true;
 		}
 		return false;
@@ -803,17 +961,21 @@ final class ClaudePolicyComputation
 	 *
 	 * @param layer the settings
 	 * @param keys  the keys of the setting
-	 * @return the value, or a missing node if a key is absent or its value is null
-	 * @throws PolicyRefusal if a key's parent is not an object
+	 * @return the value, a missing node if a key is absent or its value is null, or {@code null} if a key's parent is
+	 *   not an object and the session's release is one that was not scanned
+	 * @throws PolicyRefusal if a key's parent is not an object and the session's release is scanned or unknown
 	 */
-	private static JsonNode at(SettingsLayer layer, String... keys) throws PolicyRefusal
+	private JsonNode at(SettingsLayer layer, String... keys) throws PolicyRefusal
 	{
 		JsonNode node = layer.settings();
 		StringBuilder name = new StringBuilder();
 		for (String key : keys)
 		{
 			if (!node.isObject())
-				throw wrongType(layer, name.toString(), "an object");
+			{
+				wrongType(layer, name.toString(), "an object");
+				return null;
+			}
 			if (!name.isEmpty())
 				name.append('.');
 			name.append(key);
@@ -829,18 +991,25 @@ final class ClaudePolicyComputation
 	/**
 	 * Returns a boolean setting.
 	 *
-	 * @param layer the settings
-	 * @param keys  the keys of the setting
-	 * @return the value, or empty if it is absent
-	 * @throws PolicyRefusal if the setting has the wrong type
+	 * @param layer     the settings
+	 * @param narrowest the value that gives commands the least, which stands for a value that CAT cannot read
+	 * @param keys      the keys of the setting
+	 * @return the value, empty if it is absent, or {@code narrowest} if CAT cannot read it and the session's release
+	 *   is one that was not scanned
+	 * @throws PolicyRefusal if the setting has the wrong type and the session's release is scanned or unknown
 	 */
-	private static Optional<Boolean> bool(SettingsLayer layer, String... keys) throws PolicyRefusal
+	private Optional<Boolean> bool(SettingsLayer layer, boolean narrowest, String... keys) throws PolicyRefusal
 	{
 		JsonNode node = at(layer, keys);
+		if (node == null)
+			return Optional.of(narrowest);
 		if (node.isMissingNode())
 			return Optional.empty();
 		if (!node.isBoolean())
-			throw wrongType(layer, String.join(".", keys), "true or false");
+		{
+			wrongType(layer, String.join(".", keys), "true or false");
+			return Optional.of(narrowest);
+		}
 		return Optional.of(node.booleanValue());
 	}
 
@@ -849,38 +1018,90 @@ final class ClaudePolicyComputation
 	 *
 	 * @param layer the settings
 	 * @param keys  the keys of the setting
-	 * @return the strings, empty if the setting is absent
-	 * @throws PolicyRefusal if the setting has the wrong type
+	 * @return the strings that CAT can read
+	 * @throws PolicyRefusal if the setting has the wrong type and the session's release is scanned or unknown
 	 */
-	private static List<String> strings(SettingsLayer layer, String... keys) throws PolicyRefusal
+	private ListedStrings strings(SettingsLayer layer, String... keys) throws PolicyRefusal
 	{
-		JsonNode node = at(layer, keys);
-		if (node.isMissingNode())
-			return List.of();
-		if (!node.isArray())
-			throw wrongType(layer, String.join(".", keys), "a list of strings");
-		List<String> strings = new ArrayList<>();
-		for (JsonNode element : node.values())
-		{
-			if (!element.isString())
-				throw wrongType(layer, String.join(".", keys), "a list of strings");
-			strings.add(element.stringValue());
-		}
-		return strings;
+		return list(layer, ListElements.STRINGS, keys);
 	}
 
 	/**
-	 * Returns the refusal of a setting whose value has the wrong type.
+	 * Returns a setting that lists strings, or paths that may be spelled as objects.
+	 *
+	 * @param layer    the settings
+	 * @param elements the elements that the setting may hold
+	 * @param keys     the keys of the setting
+	 * @return the strings that CAT can read, incomplete if the setting, or a setting that holds it, has a type that
+	 *   keeps CAT from reading all of it
+	 * @throws PolicyRefusal if the setting has the wrong type and the session's release is scanned or unknown
+	 */
+	private ListedStrings list(SettingsLayer layer, ListElements elements, String... keys) throws PolicyRefusal
+	{
+		JsonNode node = at(layer, keys);
+		if (node == null)
+			return new ListedStrings(List.of(), false);
+		if (node.isMissingNode())
+			return new ListedStrings(List.of(), true);
+		String name = String.join(".", keys);
+		String expected = "a list of strings";
+		if (elements == ListElements.CREDENTIAL_FILES)
+			expected = "a list of paths";
+		if (!node.isArray())
+		{
+			wrongType(layer, name, expected);
+			return new ListedStrings(List.of(), false);
+		}
+		List<String> strings = new ArrayList<>();
+		boolean complete = true;
+		for (JsonNode element : node.values())
+		{
+			JsonNode text = element;
+			if (element.isObject() && elements != ListElements.STRINGS)
+				text = element.path("path");
+			boolean hasListedForm = element.isString() ||
+				elements == ListElements.CREDENTIAL_FILES && text.isString();
+			if (!hasListedForm)
+				wrongType(layer, name, expected);
+			if (text.isString())
+				strings.add(text.stringValue());
+			else
+				complete = false;
+		}
+		return new ListedStrings(strings, complete);
+	}
+
+	/**
+	 * Returns a setting that lists what may keep commands from reading files.
+	 *
+	 * @param layer    the settings
+	 * @param elements the elements that the setting may hold
+	 * @param keys     the keys of the setting
+	 * @return everything that the setting lists
+	 * @throws PolicyRefusal if CAT cannot read all of the setting
+	 */
+	private List<String> completeList(SettingsLayer layer, ListElements elements, String... keys) throws PolicyRefusal
+	{
+		ListedStrings listed = list(layer, elements, keys);
+		if (!listed.complete())
+		{
+			throw differences.refusal("CAT cannot read all of the setting " + String.join(".", keys) + " in " +
+				layer.source() + ", which may keep commands from reading files", SETTING_FIX);
+		}
+		return listed.strings();
+	}
+
+	/**
+	 * Handles a setting whose value has the wrong type.
 	 *
 	 * @param layer    the settings
 	 * @param name     the name of the setting
-	 * @param expected the type that the release expects
-	 * @return the refusal
+	 * @param expected the type that Claude Code expects
+	 * @throws PolicyRefusal if the session's release is scanned or unknown
 	 */
-	private static PolicyRefusal wrongType(SettingsLayer layer, String name, String expected)
+	private void wrongType(SettingsLayer layer, String name, String expected) throws PolicyRefusal
 	{
-		return new PolicyRefusal("the setting " + name + " in " + layer.source() + " is not " + expected,
-			SETTING_FIX);
+		differences.refuseOrNote("the setting " + name + " in " + layer.source() + " is not " + expected, SETTING_FIX);
 	}
 
 	/**

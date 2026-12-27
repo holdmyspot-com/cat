@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.LaunchRoute;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -102,6 +103,19 @@ public final class LaunchRouteTest
 			"5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90"});
 
 		requireThat(refusal.orElse(""), "refusal").contains("--resume-slot");
+	}
+
+	/**
+	 * Verifies that a harness session's launch may not name the program that the runner starts, so that the runner
+	 * starts only a program that a server checked, or one that it finds on its own search path.
+	 */
+	@Test
+	public void refusesCheckedProgramOption()
+	{
+		Optional<String> refusal = LaunchRoute.internalOptionRefusal(new String[]{CheckedProgramFile.OPTION,
+			"/session/checked-program"});
+
+		requireThat(refusal.orElse(""), "refusal").contains(CheckedProgramFile.OPTION);
 	}
 
 	/**

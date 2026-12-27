@@ -14,6 +14,10 @@ module com.holdmyspot.cat.common.cli
 	exports com.holdmyspot.cat.common;
 	exports com.holdmyspot.cat.common.build to com.holdmyspot.cat.common.cli.test;
 	exports com.holdmyspot.cat.common.delegation to com.holdmyspot.cat.common.cli.test;
+	exports com.holdmyspot.cat.common.facts to com.holdmyspot.cat.claude.cli, com.holdmyspot.cat.claude.cli.test,
+		com.holdmyspot.cat.claude.installer, com.holdmyspot.cat.claude.installer.test, com.holdmyspot.cat.codex.cli,
+		com.holdmyspot.cat.codex.cli.test, com.holdmyspot.cat.codex.installer, com.holdmyspot.cat.codex.installer.test,
+		com.holdmyspot.cat.common.cli.test;
 	exports com.holdmyspot.cat.common.git to com.holdmyspot.cat.common.cli.test;
 	exports com.holdmyspot.cat.common.history;
 	exports com.holdmyspot.cat.common.installation;
