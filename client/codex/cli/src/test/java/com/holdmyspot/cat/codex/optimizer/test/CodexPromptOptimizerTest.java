@@ -13,6 +13,14 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.codex.optimizer.CodexOptimizerCommandScope;
 import com.holdmyspot.cat.codex.optimizer.CodexPromptOptimizer;
+import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
+import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
+import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
+import com.holdmyspot.cat.codex.policy.test.CodexParentSession;
+import com.holdmyspot.cat.codex.runner.CodexServedSession;
+import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import org.testng.SkipException;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeAccess;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeSecrets;
 import com.holdmyspot.cat.codex.test.CodexRollouts;
@@ -40,6 +48,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -233,6 +242,86 @@ public final class CodexPromptOptimizerTest
 			requireThat(report.path("message").stringValue(), "message").contains("install records").
 				contains(configuration.toString()).doesNotContain("secret-value");
 		}
+	}
+
+	/**
+	 * Verifies that {@code harness-info}, which starts programs without parsing a command, is refused for a sandboxed
+	 * Codex session that may write the {@code git} on its {@code PATH}, in a refusal that names that file. The command
+	 * runs outside the session's sandbox, so that {@code git} could do what the session's commands cannot.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesWritableGitBeforeHarnessInfo() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's program has no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("codex-harness-project")).toRealPath();
+			Path home = cleanup.add(Files.createTempDirectory("codex-harness-home")).toRealPath();
+			Path codexHome = Files.createDirectory(home.resolve(".codex"));
+			// The command validates only when it can write its installation, which shows that no sandbox confines it
+			Path artifact = Files.createDirectory(home.resolve("artifact"));
+			Path bin = Files.createDirectory(project.resolve("bin"));
+			Path git = Files.createFile(bin.resolve("git"));
+			requireThat(git.toFile().setExecutable(true), "setExecutable").isTrue();
+			Files.writeString(codexHome.resolve("config.toml"), """
+				sandbox_mode = "workspace-write"
+				[sandbox_workspace_write]
+				network_access = true
+				""");
+			writeSandboxedRollout(codexHome, project);
+			Map<String, String> environment = Map.of("CODEX_THREAD_ID", SESSION_ID, "CODEX_HOME", codexHome.toString(),
+				"PATH", bin.toString());
+			List<ProcessDescription> ancestors = List.of(new ProcessDescription(4200, Optional.of("1731067200"),
+				Optional.of("/opt/codex/bin/codex"), Optional.of("codex"), Optional.of(List.of())));
+			HarnessProcesses processes = id -> ancestors.stream().filter(process -> process.processId() == id).
+				findFirst();
+			// A machine without system-wide Codex configuration
+			CodexPolicyReader reader = new CodexPolicyReader(new CodexSystemFiles(
+				CodexSystemFolder.at(home.resolve("etc")), List.of(), null), CodexParentSession.codexReporting("0.160.0"));
+			String[] args = {"harness-info", "installed-plugins", project.toString(), "docs@fixture"};
+
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			int exit;
+			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+			{
+				exit = PromptOptimizerCli.run(args, _ ->
+					CodexOptimizerCommandScopeSecrets.getCodexOptimizerCommandScopeAccess().
+						newCodexOptimizerCommandScope(environment, home, project, artifact, Yielding.waiting(), ancestors,
+							_ -> CodexServedSession.sessions(environment, artifact, home, processes, ancestors, reader)),
+					ZoneOffset.UTC, out);
+			}
+
+			requireThat(exit, "exit").isEqualTo(1);
+			JsonNode report = JsonMapper.builder().build().readTree(bytes.toString(StandardCharsets.UTF_8));
+			requireThat(report.path("message").stringValue(), "message").contains(git.toString());
+		}
+	}
+
+	/**
+	 * Writes the rollout of the test's session, whose one turn may read everything and write the project.
+	 *
+	 * @param codexHome the Codex home directory
+	 * @param project   the session's project
+	 * @throws IOException if the rollout cannot be written
+	 */
+	private static void writeSandboxedRollout(Path codexHome, Path project) throws IOException
+	{
+		String folder = JsonMapper.builder().build().writeValueAsString(project.toString());
+		Path rollouts = Files.createDirectories(codexHome.resolve("sessions/2026/11/05"));
+		Files.writeString(rollouts.resolve("rollout-2026-11-05T12-00-00-" + SESSION_ID + ".jsonl"), """
+			{"timestamp":"2026-11-05T12:00:00.000Z","type":"session_meta","payload":{"session_id":"%1$s",\
+			"id":"%1$s","cwd":%2$s,"originator":"codex_exec","cli_version":"0.160.0","source":"exec"}}
+			{"timestamp":"2026-11-05T12:00:01.000Z","type":"turn_context","payload":{"turn_id":"t1",\
+			"cwd":%2$s,"workspace_roots":[%2$s],"approval_policy":"never","sandbox_policy":\
+			{"type":"workspace-write","network_access":true,"exclude_tmpdir_env_var":false,\
+			"exclude_slash_tmp":false},"permission_profile":{"type":"managed","file_system":\
+			{"type":"restricted","entries":[{"path":{"type":"special","value":{"kind":"root"}},\
+			"access":"read"},{"path":{"type":"path","path":%2$s},"access":"write"}]},\
+			"network":"enabled"},"model":"gpt-6.1-sol"}}
+			""".formatted(SESSION_ID, folder));
 	}
 
 	/**

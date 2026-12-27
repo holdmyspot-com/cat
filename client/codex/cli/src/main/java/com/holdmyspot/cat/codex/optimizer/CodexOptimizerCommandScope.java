@@ -27,6 +27,8 @@ import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.MainHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeAccess;
 import com.holdmyspot.cat.codex.CodexSessionHarness;
 import com.holdmyspot.cat.codex.runner.CodexConnectionConfiguration;
@@ -44,6 +46,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * The production scope of one {@code prompt-optimizer} command in Codex. This class alone reads the process
@@ -60,8 +63,17 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 			public CodexOptimizerCommandScope newCodexOptimizerCommandScope(Map<String, String> environment, Path home,
 				Path directory, Path artifact, Waiting waiting) throws IOException
 			{
+				return newCodexOptimizerCommandScope(environment, home, directory, artifact, waiting, List.of(),
+					versionLauncher -> CodexServedSession.sessions(environment, artifact, versionLauncher));
+			}
+
+			@Override
+			public CodexOptimizerCommandScope newCodexOptimizerCommandScope(Map<String, String> environment, Path home,
+				Path directory, Path artifact, Waiting waiting, List<ProcessDescription> ancestors,
+				Function<HarnessVersion.Launcher, RequestServer.SessionFinder> sessionFinder) throws IOException
+			{
 				return new CodexOptimizerCommandScope(environment, home, directory, artifact, waiting,
-					AuthenticationOptions.DEFAULT);
+					AuthenticationOptions.DEFAULT, ancestors, sessionFinder);
 			}
 
 			@Override
@@ -80,6 +92,11 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	private final Path configurationDirectory;
 	private final HostInterruptSignal interrupts;
 	private final Path home;
+	/**
+	 * The processes that started the command, the nearest first, among which a Codex process shows that the command
+	 * runs for a Codex session.
+	 */
+	private final List<ProcessDescription> ancestors;
 	private SessionPort sessions;
 	private final CodexOptimizerBoundary boundary;
 
@@ -94,9 +111,11 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	 */
 	CodexOptimizerCommandScope(Waiting waiting, AuthenticationOptions authentication) throws IOException
 	{
-		this(Platform.current().environment(System.getenv()), home(Platform.current().environment(System.getenv())),
-			Path.of("").toAbsolutePath(),
-			PluginDirectory.of(CodexOptimizerCommandScope.class), waiting, authentication);
+		Map<String, String> environment = Platform.current().environment(System.getenv());
+		Path artifact = PluginDirectory.of(CodexOptimizerCommandScope.class);
+		this(environment, home(environment), Path.of("").toAbsolutePath(), artifact, waiting, authentication,
+			HarnessProcesses.ancestorsOf(ProcessHandle.current()),
+			versionLauncher -> CodexServedSession.sessions(environment, artifact, versionLauncher));
 	}
 
 	/**
@@ -108,15 +127,21 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	 * @param artifact    the complete Codex artifact that nested sessions install
 	 * @param waiting     how the process waits between the attempts of a retried operation
 	 * @param authentication the command's choice of the source home
+	 * @param ancestors   the processes that started the command, the nearest first
+	 * @param sessionFinder returns the finder of the Codex session that runs the command, given what runs
+	 *   {@code --version} of that session's Codex program
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if Codex's home cannot be located as Codex locates it
 	 */
 	CodexOptimizerCommandScope(Map<String, String> environment, Path home, Path directory, Path artifact, Waiting waiting,
-		AuthenticationOptions authentication) throws IOException
+		AuthenticationOptions authentication, List<ProcessDescription> ancestors,
+		Function<HarnessVersion.Launcher, RequestServer.SessionFinder> sessionFinder) throws IOException
 	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(home, "home").isNotNull();
 		requireThat(artifact, "artifact").isNotNull();
+		requireThat(ancestors, "ancestors").isNotNull();
+		requireThat(sessionFinder, "sessionFinder").isNotNull();
 		Path configurationDirectory = CodexInstallation.resolveHome(environment, home, directory.toAbsolutePath());
 		super(Harness.CODEX, _ -> Optional.empty(), CodexSessionHarness.HARNESS, CodexRunnerCli.MARKERS,
 			environment, configurationDirectory, directory, LOADER_CONFIGURATION, waiting, authentication);
@@ -124,8 +149,9 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 		this.artifact = artifact;
 		this.configurationDirectory = configurationDirectory;
 		this.home = home;
+		this.ancestors = List.copyOf(ancestors);
 		this.boundary = new CodexOptimizerBoundary(artifact, directory,
-			CodexServedSession.sessions(environment, artifact, HarnessVersion.process(executableFiles())),
+			sessionFinder.apply(HarnessVersion.process(executableFiles())),
 			() -> CodexServedSession.sandboxed(
 				artifact.resolve("bin/prompt-optimizer"), environment).replace("request server", "prompt optimizer"),
 			environment);
@@ -165,7 +191,7 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	@Override
 	protected void validatePrograms() throws IOException
 	{
-		boundary.validatePrograms(HarnessProcesses.ancestorsOf(ProcessHandle.current()));
+		boundary.validatePrograms(ancestors);
 	}
 
 	@Override
