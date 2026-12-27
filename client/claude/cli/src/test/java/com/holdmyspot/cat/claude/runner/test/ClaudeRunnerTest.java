@@ -41,6 +41,7 @@ import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
 import java.io.File;
@@ -2630,6 +2631,52 @@ public final class ClaudeRunnerTest
 				}
 				requireThat(Files.readAllLines(runs).size(), "runs").isEqualTo(launch);
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose parent's commands may write the folder of the {@code bwrap} on the Claude process's
+	 * {@code PATH} is refused, with a {@link SessionRefusedException} that names that file, before the {@code bwrap}
+	 * runs and before the results folder holds a nested session.
+	 *
+	 * @throws IOException   if a fixture cannot be created
+	 * @throws SkipException if the platform is not Linux
+	 */
+	@Test
+	public void refusesBubblewrapParentMayWrite() throws IOException
+	{
+		// Requirement: R-I16
+		if (!Platform.current().isLinux())
+			throw new SkipException("Only Linux's sandbox is started by a program on the PATH");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-sandbox-writable-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path runs = root.resolve("bwrap-runs");
+			program(programs.resolve("bwrap"), "echo run >> '" + runs + "'\nexit 0\n");
+			program(programs.resolve("socat"), "exit 0\n");
+			Path home = SourceHomes.create(root, "source");
+			ClaudeAuthentication authentication = SourceHomes.keyHelper(home);
+			Map<String, String> environment = Map.of("PATH", programs.toString(),
+				Platform.current().homeVariable(), home.toString());
+			Path results = root.resolve("results");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			ChildPolicy bound = new ChildPolicy(List.of(project), List.of(), List.of(), List.of(), Set.of(), false).
+				withParentWrites(List.of(new ParentWrites(List.of(programs), List.of(), List.of(), Set.of())));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), project, null, List.of(),
+					manager, "claude", environment, "sonnet", "low", null, false, List.of(), List.of(), "", false, 0, bound,
+					_ ->
+					{
+					}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, null, authentication));
+
+			requireThat(refusal.getMessage(), "message").contains("CAT will not run " + programs.resolve("bwrap"));
+			requireThat(Files.exists(runs), "bubblewrapRan").isFalse();
+			requireThat(Files.exists(results), "results").isFalse();
 		}
 	}
 
