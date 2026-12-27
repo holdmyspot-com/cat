@@ -11273,6 +11273,12 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	8. A runner checks the child's settings once, then installs plugins and starts the harness; the settings, project copy
 		and plugins stay in the slot, which the parent can likely write in between.
 	9. Unconfirmed: the request's project, evidence and plugin inputs are checked once and reopened later.
+- **Ruling (user, 2026-12-27):** when the parent is sandboxed and the request server's Git fails the trust check, the
+  server refuses to start; it does not serve without Git.
+- **Also open (builder's report, 2026-12-27):** runners still start Git by name outside the parent's sandbox
+  (`NestedSessionManager` through `IgnoredProjectFiles.list`, and the nested session's worktree service in
+  `SessionRequestBroker`); runners were not audited further. Unconfirmed: `ClaudeRunner` finds `claude` by name, and
+  whether a Codex optimizer under a sandboxed parent reaches it outside the sandbox was not traced.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
 	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`; `NestedSessionLaunch`,
 	`SessionRequestBroker`, `RequestedRunner`, `RunnerInputFile` and the slot and response folders.
