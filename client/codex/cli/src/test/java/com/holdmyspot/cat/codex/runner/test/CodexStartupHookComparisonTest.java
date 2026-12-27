@@ -166,7 +166,8 @@ public final class CodexStartupHookComparisonTest
 
 	/**
 	 * Refuses a comparison whose owner's sandbox may let its commands write more than CAT read, so that they may have
-	 * changed the Codex that the comparison starts, before it starts any process.
+	 * changed the programs that the comparison starts, and names the program and the refusal, before it starts any
+	 * process.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -182,8 +183,8 @@ public final class CodexStartupHookComparisonTest
 			IOException refused = expectThrows(IOException.class,
 				() -> fixture.resolve(policy, Optional.empty(), Optional.empty()));
 
-			requireThat(refused.getMessage(), "message").
-				isEqualTo("Codex cannot prepare startup-hook comparisons using an untrusted launcher");
+			requireThat(refused.getMessage(), "message").contains(fixture.bin.resolve("bwrap").toString()).
+				contains(refused.getCause().getMessage());
 			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
 		}
 	}

@@ -124,21 +124,22 @@ public final class CodexProjectBuiltCatHooksTest
 
 	/**
 	 * A comparison is refused when the launcher's {@code PATH} names one of its programs through a link that the
-	 * session's commands can replace, although the link leads to a program that they cannot write.
+	 * session's commands can replace, although the link leads to a program that they cannot write, and the refusal
+	 * names the link and what to change.
 	 *
 	 * @param confinement the sandbox that confines Codex
 	 * @param program     the name of the program that the link stands for
-	 * @throws IOException          if the fixture cannot be written or the comparison is refused
-	 * @throws InterruptedException if the comparison is interrupted
+	 * @throws IOException if the fixture cannot be written
 	 */
-	@Test(dataProvider = "linkedPrograms", expectedExceptions = IOException.class,
-		expectedExceptionsMessageRegExp = "Codex cannot prepare startup-hook comparisons using an untrusted launcher")
-	public void refusesProgramThroughWritableLink(Confinement confinement, String program) throws IOException,
-		InterruptedException
+	@Test(dataProvider = "linkedPrograms")
+	public void refusesProgramThroughWritableLink(Confinement confinement, String program) throws IOException
 	{
 		try (Fixture fixture = new Fixture(CAT_REPOSITORY, confinement))
 		{
-			fixture.resolveThroughWritableLink(program);
+			IOException refusal = expectThrows(IOException.class, () -> fixture.resolveThroughWritableLink(program));
+
+			requireThat(refusal.getMessage(), "message").contains(fixture.root.resolve("tools").resolve(program).toString()).
+				contains(refusal.getCause().getMessage());
 		}
 	}
 
@@ -155,9 +156,27 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			IOException refusal = expectThrows(IOException.class, fixture::resolveUnderUnreadWrites);
 
-			requireThat(refusal.getMessage(), "message").
-				isEqualTo("Codex cannot prepare startup-hook comparisons using an untrusted launcher");
-			requireThat(refusal.getCause().getMessage(), "cause").contains(fixture.bin.resolve("bwrap").toString());
+			requireThat(refusal.getMessage(), "message").contains(fixture.bin.resolve("bwrap").toString()).
+				contains(refusal.getCause().getMessage());
+		}
+	}
+
+	/**
+	 * A comparison is refused its {@code bwrap} when the session's commands may write more than CAT read and the
+	 * {@code PATH} names it through a link that nothing keeps from them. The refusal names that {@code bwrap}, although
+	 * what nothing keeps from the commands is the folder that holds the link.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void namesBubblewrapBehindUnkeptLink() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			IOException refusal = expectThrows(IOException.class, fixture::resolveThroughUnkeptLink);
+
+			requireThat(refusal.getMessage(), "message").contains(fixture.root.resolve("tools/bwrap").toString()).
+				contains(refusal.getCause().getMessage());
 		}
 	}
 
@@ -1739,6 +1758,25 @@ public final class CodexProjectBuiltCatHooksTest
 			ParentPolicy policy = new ParentPolicy(true, List.of(comparison), List.of(), List.of(secret), List.of(),
 				HostAccess.NONE, false, false, List.of(bin.resolve("codex")), Set.of(WriteUncertainty.MAY_WRITE_MORE));
 			return resolve(bin.toString(), policy);
+		}
+
+		/**
+		 * Runs the comparison as a session does whose commands may write more than CAT read, which keeps the fixture's
+		 * programs from them, but not the folder that comes first on the launcher's {@code PATH} and holds a link to
+		 * {@code bwrap}.
+		 *
+		 * @return the comparison's hook inspection
+		 * @throws IOException          if the comparison fails
+		 * @throws InterruptedException if the comparison is interrupted
+		 */
+		private HookInspection resolveThroughUnkeptLink() throws IOException, InterruptedException
+		{
+			Path tools = Files.createDirectory(root.resolve("tools"));
+			Files.createSymbolicLink(tools.resolve("bwrap"), bin.resolve("bwrap"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(comparison), List.of(), List.of(secret), List.of(),
+				HostAccess.NONE, false, false, List.of(bin.resolve("bwrap"), bin.resolve("codex")),
+				Set.of(WriteUncertainty.MAY_WRITE_MORE));
+			return resolve(tools + File.pathSeparator + bin, policy);
 		}
 
 		/**

@@ -77,14 +77,17 @@ public final class CodexStartupHookComparison
 		HarnessExecutable codex = confinement.codex(context.executable(), context.environment());
 		Path executable = codex.program();
 		CodexHookInspection.requireReadableExecutables(context.policy(), sandbox, executable);
+		Path checkedProgram = sandbox;
 		try
 		{
 			context.policy().requireTrustedDespiteUnreadWrites(sandbox);
+			checkedProgram = executable;
 			context.policy().requireTrustedProgramDespiteUnreadWrites(codex);
 		}
 		catch (PolicyRefusal e)
 		{
-			throw new IOException("Codex cannot prepare startup-hook comparisons using an untrusted launcher", e);
+			throw new IOException("Codex cannot prepare startup-hook comparisons using " + checkedProgram + ": " +
+				e.getMessage(), e);
 		}
 		Map<String, String> pluginNames = new LinkedHashMap<>();
 		for (TrialPluginInput input : inputs)
