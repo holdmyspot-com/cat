@@ -111,21 +111,42 @@ public final class ClaudeRequestServerCli
 		int status;
 		try (JvmScope scope = new MainJvmScope(environment, Pause::sleeping))
 		{
-			RequestServer.Host host = new RequestServer.Host(HARNESS_ID, ClaudeRunnerCli.MARKERS.running(environment),
-				refusal(Platform.current(), environment), plugin,
-				ClaudeRunnerCli.installedCopies(environment),
-				() -> ClaudeServedSession.sandboxed(RequestServer.program(plugin), environment),
-				ClaudeServedSession.sessions(environment, plugin),
-				() -> ToolScope.forSession(environment, SessionHarness.installed(), scope.waiting()),
-				RequestServer.LoginServices.system(environment),
-				variables -> starter(scope, plugin, environment, variables),
-				new ProcessHandleTable(HarnessProcesses.system()),
-				Pause.sleeping(POLL), Platform.current(), sandboxStatus(scope, plugin, environment));
+			RequestServer.Host host = host(scope, environment, plugin, Pause.sleeping(POLL));
 			Optional<RequestServer.ComparisonHost> comparison = comparisonHost(Platform.current(), environment);
 			status = HarnessRunnerOptions.reportingFailures(() -> RequestServer.serve(args, host, errors(), comparison),
 				errors());
 		}
 		System.exit(status);
+	}
+
+	/**
+	 * Returns what the Claude Code plugin gives its request server.
+	 *
+	 * @param scope       the borrowed process scope, which starts each requested session's runner
+	 * @param environment the server's environment
+	 * @param plugin      the absolute folder of the plugin
+	 * @param pause       the wait between two checks of the server for its session's requests
+	 * @return what the plugin gives the server
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code plugin} is not absolute
+	 */
+	public static RequestServer.Host host(JvmScope scope, Map<String, String> environment, Path plugin, Pause pause)
+	{
+		requireThat(scope, "scope").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(pause, "pause").isNotNull();
+		return new RequestServer.Host(HARNESS_ID, ClaudeRunnerCli.MARKERS.running(environment),
+			refusal(Platform.current(), environment), plugin,
+			ClaudeRunnerCli.installedCopies(environment),
+			() -> ClaudeServedSession.sandboxed(RequestServer.program(plugin), environment),
+			ClaudeServedSession.sessions(environment, plugin),
+			() -> ToolScope.forSession(environment, SessionHarness.installed(), scope.waiting()),
+			RequestServer.LoginServices.system(environment),
+			variables -> starter(scope, plugin, environment, variables),
+			new ProcessHandleTable(HarnessProcesses.system()),
+			pause, Platform.current(), sandboxStatus(scope, plugin, environment),
+			RequestedRunner.ProgramCheck.onSearchPath("git", environment));
 	}
 
 	/**

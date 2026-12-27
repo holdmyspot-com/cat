@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.runner.RequestArchive.LaunchRequest;
@@ -252,11 +253,14 @@ public final class RequestServer
 	 * @param platform          the platform that runs the server, whose launcher's name its messages give
 	 * @param sandboxStatus     reports what the session's sandbox lets its commands do with each folder on
 	 *                          {@code PATH}
+	 * @param git               checks the Git program that the server starts against the policy of the thread of the
+	 *                          session that asked for what Git does. Under a sandboxed policy the server starts the
+	 *                          file that the check accepts, and no Git program if the check refuses
 	 */
 	public record Host(String harness, Set<String> running, Optional<String> refusal, Path plugin,
 		InstalledCopies installed, Supplier<String> sandboxed, SessionFinder sessions, Supplier<ToolScope> scopes,
 		LoginServices logins, Function<Map<String, String>, RequestedRunner.Resolver> starter, ProcessTable processes,
-		Pause pause, Platform platform, SandboxStatus sandboxStatus)
+		Pause pause, Platform platform, SandboxStatus sandboxStatus, RequestedRunner.ProgramCheck git)
 	{
 		/**
 		 * Creates what a plugin gives its server.
@@ -277,6 +281,7 @@ public final class RequestServer
 		 * @param platform          the platform that runs the server
 		 * @param sandboxStatus     reports what the session's sandbox lets its commands do with each folder on
 		 *                          {@code PATH}
+		 * @param git               checks the Git program that the server starts
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code harness} is blank or {@code plugin} is not absolute
 		 */
@@ -296,6 +301,7 @@ public final class RequestServer
 			requireThat(pause, "pause").isNotNull();
 			requireThat(platform, "platform").isNotNull();
 			requireThat(sandboxStatus, "sandboxStatus").isNotNull();
+			requireThat(git, "git").isNotNull();
 		}
 	}
 
@@ -862,7 +868,12 @@ public final class RequestServer
 				errors.println(e.getMessage());
 				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 			}
-			SessionDirectory directory = tools.requireSessionDirectory();
+			SessionDirectory directory;
+			// Opening a new session directory asks Git what the project ignores
+			try (Git.ProgramChoice _ = startupGit(host, bound, session.askingThread(), errors))
+			{
+				directory = tools.requireSessionDirectory();
+			}
 			Optional<ExclusiveFileLock> lock = lock(directory.directory().resolve(LOCK_FILE), tools, host.pause());
 			if (lock.isEmpty())
 			{
@@ -879,6 +890,49 @@ public final class RequestServer
 			}
 		}
 		return 0;
+	}
+
+	/**
+	 * Chooses the Git program that the server starts while it opens the session's directory: the one that the check of
+	 * the session's policy accepts, or none if the check refuses, which it reports.
+	 *
+	 * @param host         what the plugin gives the server
+	 * @param bound        reads the session's policy
+	 * @param askingThread the identifier of the thread that runs the server, or empty for the session's main thread
+	 * @param errors       receives the refusal
+	 * @return the choice
+	 */
+	private static Git.ProgramChoice startupGit(Host host, ChildBound bound, Optional<String> askingThread,
+		PrintWriter errors)
+	{
+		AtomicReference<Path> checked = new AtomicReference<>();
+		try
+		{
+			bound.parentPolicy(askingThread, readings -> host.git().requireTrusted(readings).ifPresent(checked::set));
+		}
+		catch (IOException e)
+		{
+			String reason = String.valueOf(e.getMessage());
+			errors.println("The request server starts no Git program, so it leaves the project's .gitignore as it is and " +
+				"refuses worktree requests. " + reason);
+			return Git.refuseProgram(reason);
+		}
+		return useGit(checked.get());
+	}
+
+	/**
+	 * Chooses the Git program that a check accepted.
+	 *
+	 * @param checked the file that the check accepted, or null if it checked nothing
+	 * @return the choice, which changes nothing if nothing was checked
+	 */
+	private static Git.ProgramChoice useGit(Path checked)
+	{
+		if (checked == null)
+			return () ->
+			{
+			};
+		return Git.useProgram(checked);
 	}
 
 	/**
@@ -1019,7 +1073,7 @@ public final class RequestServer
 			RequestedRunner.Resolver runners = host.starter().apply(logins.runnerVariables());
 			ServerSite site = new ServerSite(requests, responses, slots, fileLocks, bound, session.askingThread(),
 				directory, new WorktreeService(new GitWorktreeRegistrar()), host.harness(), runners, cleanup,
-				comparison.map(service -> service.open(session, bound, runners)), host.sandboxStatus(), probes);
+				comparison.map(service -> service.open(session, bound, runners)), host.sandboxStatus(), probes, host.git());
 			serve(session, site, host, errors);
 		}
 	}
@@ -1175,11 +1229,13 @@ public final class RequestServer
 	 * @param hookComparison the authenticated hook comparison service, when available
 	 * @param status       reports what the session's sandbox lets its commands do with each folder on {@code PATH}
 	 * @param probes       the folder in which the session's commands create the files of their sandbox probes
+	 * @param git          checks the Git program that carries out each worktree request
 	 */
 	private record ServerSite(Path requests, Path responses, SessionSlots slots, FileLocks fileLocks, ChildBound bound,
 		Optional<String> askingThread, SessionDirectory session, WorktreeService worktrees,
 		String ownerHarness, RequestedRunner.Resolver runners, TemporaryDirectories cleanup,
-		Optional<SessionRequestBroker.HookComparisonService> hookComparison, SandboxStatus status, Path probes)
+		Optional<SessionRequestBroker.HookComparisonService> hookComparison, SandboxStatus status, Path probes,
+		RequestedRunner.ProgramCheck git)
 		implements SessionRequestBroker.Site
 	{
 		/**
@@ -1212,7 +1268,7 @@ public final class RequestServer
 		/**
 		 * Carries out a worktree request on a campaign of the session's own {@code optimizer} directory, once the
 		 * policy that the requesting command's probe selects shows that the session's commands cannot write the
-		 * repository's configuration or hooks.
+		 * repository's configuration or hooks, with the Git program that the check accepts under that policy.
 		 *
 		 * @param request the request
 		 * @param probe   the outcome of the requesting command's sandbox probe
@@ -1221,16 +1277,21 @@ public final class RequestServer
 		@Override
 		public WorktreeResponse worktree(WorktreeRequest request, Optional<CommandProbe> probe)
 		{
+			AtomicReference<Path> checked = new AtomicReference<>();
 			ParentPolicy policy;
 			try
 			{
-				policy = bound.parentPolicy(askingThread, probe);
+				policy = bound.parentPolicy(askingThread, probe,
+					readings -> git.requireTrusted(readings).ifPresent(checked::set));
 			}
-			catch (SessionRefusedException e)
+			catch (IOException e)
 			{
 				return WorktreeResponse.refused(String.valueOf(e.getMessage()));
 			}
-			return worktrees.serve(request, session.projectRoot(), session.campaigns(), Optional.of(policy));
+			try (Git.ProgramChoice _ = useGit(checked.get()))
+			{
+				return worktrees.serve(request, session.projectRoot(), session.campaigns(), Optional.of(policy));
+			}
 		}
 
 		/**

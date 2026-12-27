@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -3566,6 +3567,112 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server opens a new session directory with the Git program that its check of the session's policy
+	 * accepts, and does not start the {@code git} that its {@code PATH} names.
+	 *
+	 * @throws IOException if the fixture cannot be created or the server does not serve
+	 */
+	@Test(timeOut = 60_000)
+	public void startsCheckedGitForSessionDirectory() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.repository();
+			Path ignore = fixture.project.resolve(".gitignore");
+			Files.delete(ignore);
+			fixture.serverGit = SessionIgnore.GIT_PROCESS;
+			// The accepted program does not exist, so CAT cannot start Git and leaves the project as it is
+			Path checked = fixture.root.resolve("checked/git");
+			fixture.gitCheck = _ -> Optional.of(checked);
+			try (Fixture.Running _ = fixture.start())
+			{
+				requireThat(Files.exists(ignore), "ignoreExists").isFalse();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server carries out a worktree operation with the Git program that its check of the session's
+	 * policy accepts, and does not start the {@code git} that its {@code PATH} names.
+	 *
+	 * @throws IOException if the fixture cannot be created or a request cannot be served
+	 */
+	@Test(timeOut = 60_000)
+	public void startsCheckedGitForWorktree() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.repository();
+			fixture.policy.allow(fixture.protectingGit());
+			Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
+			Path checked = fixture.root.resolve("checked/git");
+			fixture.gitCheck = _ -> Optional.of(checked);
+			try (Fixture.Running server = fixture.start())
+			{
+				String message = failure(() -> server.client().add(fixture.project, campaign));
+
+				requireThat(message, "message").contains(checked.toString());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server starts no Git program that the session's commands may write: it says so when it opens the
+	 * session directory, leaves the project's {@code .gitignore} alone, goes on serving, and refuses a worktree request.
+	 *
+	 * @throws IOException if the fixture cannot be created or a request cannot be served
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesGitThatSessionMayWrite() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.repository();
+			fixture.policy.allow(fixture.protectingGit());
+			Path ignore = fixture.project.resolve(".gitignore");
+			Files.delete(ignore);
+			fixture.serverGit = SessionIgnore.GIT_PROCESS;
+			Path tools = Files.createDirectory(fixture.project.resolve("tools"));
+			String name = "git";
+			if (Platform.current().isWindows())
+				name += ".exe";
+			Path writable = Files.writeString(tools.resolve(name), "");
+			requireThat(writable.toFile().setExecutable(true), "executable").isTrue();
+			fixture.gitCheck = RequestedRunner.ProgramCheck.onSearchPath("git",
+				Map.of("PATH", tools.toString(), "PATHEXT", ".EXE"));
+			try (Fixture.Running server = fixture.start())
+			{
+				requireThat(server.errors().toString(), "errors").contains(writable.toString());
+				requireThat(Files.exists(ignore), "ignoreExists").isFalse();
+
+				Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
+				String message = refusal(() -> server.client().add(fixture.project, campaign));
+
+				requireThat(message, "message").contains(writable.toString());
+			}
+		}
+	}
+
+	/**
+	 * Runs a worktree operation that must fail.
+	 *
+	 * @param operation the operation
+	 * @return the failure's message
+	 */
+	private static String failure(WorktreeOperation operation)
+	{
+		try
+		{
+			operation.run();
+		}
+		catch (IOException e)
+		{
+			return String.valueOf(e.getMessage());
+		}
+		throw new AssertionError("The worktree operation succeeded");
+	}
+
+	/**
 	 * Runs a worktree operation that must be refused.
 	 *
 	 * @param operation the operation
@@ -3804,6 +3911,14 @@ public final class RequestServerTest
 		 */
 		private RequestedRunner.ProgramCheck programCheck = RequestedRunner.ProgramCheck.UNCHECKED;
 		/**
+		 * The check of the Git program that the server starts.
+		 */
+		private RequestedRunner.ProgramCheck gitCheck = RequestedRunner.ProgramCheck.UNCHECKED;
+		/**
+		 * Answers what Git ignores in the project of the session directory that the server opens.
+		 */
+		private SessionIgnore.GitQueries serverGit = GitProjects.IGNORING;
+		/**
 		 * The configuration folder of the session's harness, whose plugin data folder holds the folder in which the server
 		 * reads the files of its session's sandbox probes. By default the session's commands cannot create files there,
 		 * as a sandbox that denies them the folder keeps them from doing.
@@ -4028,8 +4143,8 @@ public final class RequestServerTest
 				if (sessionRefusal.isPresent())
 					throw sessionRefusal.get();
 				return new RequestServer.Session(policy, transcript, project, askingThread, harness, configuration);
-			}, () -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(),
-				GitProjects.IGNORING), (parent, topLevel) ->
+			}, () -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), serverGit),
+				(parent, topLevel) ->
 			{
 				topLevels.add(topLevel);
 				CodexLoginService service = CodexLoginService.start(List.of(parent, shortFolder()), topLevel,
@@ -4048,7 +4163,7 @@ public final class RequestServerTest
 					}
 					return new RequestedRunner.Selection(artifact, artifact.resolve("bin/runner"), starter,
 						programCheck);
-				}, processes, pause, platform, probe -> sandboxStatus.get().report(probe));
+				}, processes, pause, platform, probe -> sandboxStatus.get().report(probe), gitCheck);
 		}
 
 		/**

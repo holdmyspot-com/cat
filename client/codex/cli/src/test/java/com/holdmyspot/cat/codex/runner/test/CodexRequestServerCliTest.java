@@ -207,4 +207,40 @@ public final class CodexRequestServerCliTest
 			}
 		}
 	}
+
+	/**
+	 * Verifies that the Codex request server checks the {@code git} that its {@code PATH} names against the session's
+	 * policy, and refuses one that the session's commands may write.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void checksGitProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "request-server-git-")).
+				toRealPath();
+			Path bin = Files.createDirectory(root.resolve("bin"));
+			String name = "git";
+			if (Platform.current().isWindows())
+				name += ".exe";
+			Path git = Files.writeString(bin.resolve(name), "");
+			requireThat(git.toFile().setExecutable(true), "executable").isTrue();
+			RequestedRunner.ProgramCheck check = CodexRequestServerCli.host(jvm,
+				Map.of("PATH", bin.toString(), "PATHEXT", ".EXE"), root, Platform.current(), Thread::onSpinWait).git();
+
+			try
+			{
+				check.requireTrusted(List.of(new ParentPolicy(true, List.of(bin), List.of(), List.of(), List.of(),
+					HostAccess.NONE, false, List.of())));
+				throw new AssertionError("Expected a refusal");
+			}
+			catch (PolicyRefusal e)
+			{
+				requireThat(e.reason(), "reason").contains(git.toString());
+			}
+		}
+	}
 }

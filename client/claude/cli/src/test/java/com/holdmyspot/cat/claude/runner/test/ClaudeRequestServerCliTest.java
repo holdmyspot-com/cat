@@ -3,6 +3,7 @@ package com.holdmyspot.cat.claude.runner.test;
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
@@ -309,6 +310,43 @@ public final class ClaudeRequestServerCliTest
 			catch (PolicyRefusal e)
 			{
 				requireThat(e.reason(), "reason").contains(program.toString());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the Claude Code request server checks the {@code git} that its {@code PATH} names against the
+	 * session's policy, and refuses one that the session's commands may write.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void checksGitProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "request-server-git-")).
+				toRealPath();
+			Path bin = Files.createDirectory(root.resolve("bin"));
+			String name = "git";
+			if (Platform.current().isWindows())
+				name += ".exe";
+			Path git = Files.writeString(bin.resolve(name), "");
+			requireThat(git.toFile().setExecutable(true), "executable").isTrue();
+			RequestedRunner.ProgramCheck check = ClaudeRequestServerCli.host(jvm,
+				Map.of("PATH", bin.toString(), "PATHEXT", ".EXE", "HOME", root.toString(), "USERPROFILE", root.toString()),
+				root, Thread::onSpinWait).git();
+
+			try
+			{
+				check.requireTrusted(List.of(new ParentPolicy(true, List.of(bin), List.of(), List.of(), List.of(),
+					HostAccess.NONE, false, List.of())));
+				throw new AssertionError("Expected a refusal");
+			}
+			catch (PolicyRefusal e)
+			{
+				requireThat(e.reason(), "reason").contains(git.toString());
 			}
 		}
 	}

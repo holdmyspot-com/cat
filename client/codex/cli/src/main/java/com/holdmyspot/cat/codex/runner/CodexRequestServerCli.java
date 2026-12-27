@@ -118,7 +118,8 @@ public final class CodexRequestServerCli
 			variables -> starter(scope, plugin, environment, variables),
 			new ProcessHandleTable(HarnessProcesses.system()),
 			pause, platform,
-			sandboxStatus(scope, plugin, environment, platform));
+			sandboxStatus(scope, plugin, environment, platform),
+			RequestedRunner.ProgramCheck.onSearchPath("git", environment));
 	}
 
 	/**

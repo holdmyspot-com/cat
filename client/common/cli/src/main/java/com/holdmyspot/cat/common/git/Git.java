@@ -13,21 +13,21 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
- * Runs Git commands for one repository. Each command starts the {@code git} that the system finds on {@code PATH}, or
- * the program that {@link #useProgram(Path)} chose for the thread that runs the command.
+ * Runs Git commands for one repository. Each command starts the {@code git} that the system finds on {@code PATH},
+ * unless the thread that runs the command holds a choice: the program that {@link #useProgram(Path)} chose, or none,
+ * after {@link #refuseProgram(String)}.
  */
 public final class Git
 {
 	private static final int MAXIMUM_RETAINED_OUTPUT_BYTES = 64 * 1024 * 1024;
 	/**
-	 * The program that {@link #useProgram(Path)} chose for the current thread, which each {@code Git} object starts when
-	 * that thread runs a command, or null to start the {@code git} that the system finds on {@code PATH}. A new thread
-	 * holds the choice that its creating thread held when it created it.
+	 * What {@link #useProgram(Path)} or {@link #refuseProgram(String)} chose for the current thread, which each
+	 * {@code Git} object asks for its program when that thread runs a command, or null to start the {@code git} that the
+	 * system finds on {@code PATH}. A new thread holds the choice that its creating thread held when it created it.
 	 */
-	private static final InheritableThreadLocal<Path> PROGRAM = new InheritableThreadLocal<>();
+	private static final InheritableThreadLocal<ProgramSource> PROGRAM = new InheritableThreadLocal<>();
 
 	/**
 	 * Chooses the program that {@code Git} objects start on the calling thread, until the returned choice is closed. The
@@ -43,8 +43,39 @@ public final class Git
 	public static ProgramChoice useProgram(Path program)
 	{
 		requireThat(program, "program").isAbsolute();
-		Path previous = PROGRAM.get();
-		PROGRAM.set(program);
+		String command = program.toString();
+		return choose(() -> command);
+	}
+
+	/**
+	 * Keeps {@code Git} objects from starting any program on the calling thread, until the returned choice is closed, so
+	 * that each of their commands fails as when Git cannot start. The choice covers the same threads as the one that
+	 * {@link #useProgram(Path)} returns.
+	 *
+	 * @param reason the message of each failure
+	 * @return the choice, which the calling thread closes to go back to what it started before this call
+	 * @throws NullPointerException     if {@code reason} is null
+	 * @throws IllegalArgumentException if {@code reason} is blank
+	 */
+	public static ProgramChoice refuseProgram(String reason)
+	{
+		requireThat(reason, "reason").isNotBlank();
+		return choose(() ->
+		{
+			throw new IOException(reason);
+		});
+	}
+
+	/**
+	 * Opens a choice of the calling thread.
+	 *
+	 * @param source gives the program of each command
+	 * @return the choice
+	 */
+	private static ProgramChoice choose(ProgramSource source)
+	{
+		ProgramSource previous = PROGRAM.get();
+		PROGRAM.set(source);
 		return () -> PROGRAM.set(previous);
 	}
 
@@ -255,7 +286,11 @@ public final class Git
 	private Process start(Map<String, String> environment, String... arguments) throws IOException
 	{
 		List<String> command = new ArrayList<>(arguments.length + 1);
-		command.add(Objects.toString(PROGRAM.get(), "git"));
+		ProgramSource source = PROGRAM.get();
+		String program = "git";
+		if (source != null)
+			program = source.command();
+		command.add(program);
 		command.addAll(List.of(arguments));
 		ProcessBuilder builder = new ProcessBuilder(command).directory(repository.toFile()).redirectErrorStream(true);
 		if (this.environment == null)
@@ -331,14 +366,30 @@ public final class Git
 	}
 
 	/**
-	 * A thread's open choice of the Git program that {@link Git#useProgram(Path)} made.
+	 * Gives the program that a command of a thread with an open choice starts.
+	 */
+	@FunctionalInterface
+	private interface ProgramSource
+	{
+		/**
+		 * Returns the program.
+		 *
+		 * @return the program's path
+		 * @throws IOException if the thread may start no Git program
+		 */
+		String command() throws IOException;
+	}
+
+	/**
+	 * A thread's open choice of the Git program that {@link Git#useProgram(Path)} or
+	 * {@link Git#refuseProgram(String)} made.
 	 */
 	@FunctionalInterface
 	public interface ProgramChoice extends AutoCloseable
 	{
 		/**
-		 * Restores the closing thread's choice to what it was before {@link Git#useProgram(Path)} opened this one. Close
-		 * choices on the thread that opened them, the last opened first. Threads that inherited this choice keep it.
+		 * Restores the closing thread's choice to what it was before this one was opened. Close choices on the thread
+		 * that opened them, the last opened first. Threads that inherited this choice keep it.
 		 */
 		@Override
 		void close();
