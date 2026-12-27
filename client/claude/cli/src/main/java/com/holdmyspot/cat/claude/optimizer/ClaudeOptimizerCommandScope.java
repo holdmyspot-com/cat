@@ -12,6 +12,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.adapter.DeferredInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
@@ -77,6 +78,12 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	private final ProfileInventory profiles;
 	private final Path home;
 	private SessionPort sessions;
+	/**
+	 * The choice of the Git program that the command's trial owner passed, which {@link #close()} ends.
+	 */
+	private Git.ProgramChoice passedGit = () ->
+	{
+	};
 
 	/**
 	 * Creates the scope of the running process: its environment, its home directory, its working directory and the
@@ -162,7 +169,19 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	@Override
 	protected void validatePrograms()
 	{
-		// Claude Code runs the launcher inside the session's sandbox, which confines the programs that it starts
+		// Claude Code runs the launcher inside the session's sandbox, which confines the programs that it starts. A trial's
+		// owner of another harness starts it outside the owner's sandbox instead, and passes the Git that it checked, since
+		// a folder on PATH that the owner's session may write could hold another one
+		passedGit = Git.usePassedProgram(environment);
+	}
+
+	@Override
+	public void close()
+	{
+		try (Git.ProgramChoice _ = passedGit)
+		{
+			super.close();
+		}
 	}
 
 	@Override

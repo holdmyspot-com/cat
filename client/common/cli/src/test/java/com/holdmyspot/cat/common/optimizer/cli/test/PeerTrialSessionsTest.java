@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessMetadata;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessRuntime;
@@ -57,6 +58,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -171,6 +173,109 @@ public final class PeerTrialSessionsTest
 				JsonNode decision = json.readTree(messages.get(1));
 				requireThat(decision.path("type").asString(), "decisionType").isEqualTo("decision");
 				requireThat(decision.path("progress").path("ended_early").asBoolean(), "earlyDecision").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the installed harness's trial process receives the Git program that the owner chose, since the
+	 * harness starts Git itself, from the owner's process.
+	 *
+	 * @throws IOException          if the test's files or streams fail
+	 * @throws ExecutionException   if the harness exchange fails
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws TimeoutException     if the exchange does not end
+	 */
+	@Test
+	public void trialProcessReceivesChosenGit()
+		throws IOException, ExecutionException, InterruptedException, TimeoutException
+	{
+		String failed = """
+			{"type":"result","session":{"type":"failed","reason":"not run","windows":[]}}
+			""";
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			PeerHarnessProcess peer = new PeerHarnessProcess(failed))
+		{
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "peer-git-")).toRealPath();
+			Path git = project.resolve("checked/git");
+			Map<String, String> received = new ConcurrentHashMap<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+				Clock.systemUTC(), builder ->
+				{
+					received.putAll(builder.environment());
+					return peer;
+				});
+			try (TestJvmScope scope = new TestJvmScope(jvm.temporaryDirectory(), executables);
+				Git.ProgramChoice _ = Git.useProgram(git))
+			{
+				PeerTrialSessions sessions = new PeerTrialSessions(scope, project.resolve("installed-claude"), metadata(),
+					Route.SERVER, project.resolve("owner/requests"), project, project.resolve("results"), List::of,
+					HarnessCapacity.unlimited(),
+					new RetainedNestedSessionClient(Optional::empty, scope.json(), Thread::yield));
+				SessionRequest request = new SessionRequest(SessionRole.TRIAL, Part.DEVELOPMENT,
+					Files.createDirectory(project.resolve("staged")), List.of("first"), List.of(), Duration.ofSeconds(20),
+					new TrialProfile("model", "low"));
+
+				sessions.startTrial(request, UUID.randomUUID(), Optional.empty()).completion().toCompletableFuture().
+					get(10, TimeUnit.SECONDS);
+			}
+
+			try (Git.ProgramChoice _ = Git.usePassedProgram(received))
+			{
+				requireThat(Git.program(), "harnessGit").isEqualTo(git.toString());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the installed harness's process that expands stories receives the Git program that the owner chose.
+	 *
+	 * @throws IOException          if the test's files or streams fail
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void informationProcessReceivesChosenGit() throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "peer-git-")).toRealPath();
+			Path git = project.resolve("checked/git");
+			JsonMapper json = jvm.json();
+			Map<String, String> received = new ConcurrentHashMap<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+				Clock.systemUTC(), builder ->
+				{
+					received.putAll(builder.environment());
+					try
+					{
+						ObjectNode manifest = json.createObjectNode().put("format_version", 1).put("form", "peer-form-7");
+						manifest.putObject("activities");
+						manifest.putArray("refusals");
+						Files.writeString(Path.of(builder.command().get(4)), json.writeValueAsString(manifest));
+					}
+					catch (IOException e)
+					{
+						throw new UncheckedIOException(e);
+					}
+					return new PeerHarnessProcess("");
+				});
+			try (TestJvmScope scope = new TestJvmScope(jvm.temporaryDirectory(), executables);
+				Git.ProgramChoice _ = Git.useProgram(git))
+			{
+				PeerTrialSessions sessions = new PeerTrialSessions(scope, project.resolve("installed-claude"), metadata(),
+					Route.SERVER, project.resolve("owner/requests"), project, project.resolve("results"), List::of,
+					HarnessCapacity.unlimited(),
+					new RetainedNestedSessionClient(Optional::empty, scope.json(), Thread::yield));
+
+				sessions.expandStories(List.of(new IdentifiedStory("t1",
+					new TrialStory(List.of(List.of(new StoryStep.WriteMessage(null, "done")))))));
+			}
+
+			try (Git.ProgramChoice _ = Git.usePassedProgram(received))
+			{
+				requireThat(Git.program(), "harnessGit").isEqualTo(git.toString());
 			}
 		}
 	}

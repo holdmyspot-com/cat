@@ -172,6 +172,30 @@ public final class GitTest
 	}
 
 	/**
+	 * Verifies that a program that reads the environment prepared for it chooses the preparing thread's Git program, and
+	 * that preparing the same environment on a thread that holds no choice removes the passed program.
+	 */
+	@Test
+	public void passesChosenProgramToStartedProgram()
+	{
+		Path chosen = Path.of("/checked/git").toAbsolutePath();
+		Map<String, String> environment = new HashMap<>();
+		try (Git.ProgramChoice _ = Git.useProgram(chosen))
+		{
+			Git.passProgramTo(environment);
+		}
+		try (Git.ProgramChoice _ = Git.usePassedProgram(environment))
+		{
+			requireThat(Git.program(), "passed").isEqualTo(chosen.toString());
+		}
+
+		Git.passProgramTo(environment);
+
+		requireThat(environment, "environment").isEqualTo(Map.of());
+		requireThat(Git.program(), "afterClosing").isEqualTo("git");
+	}
+
+	/**
 	 * Verifies real delegate clones have separate repository state and exact snapshot bytes.
 	 *
 	 * @throws IOException if the repository fixture cannot be created or Git fails

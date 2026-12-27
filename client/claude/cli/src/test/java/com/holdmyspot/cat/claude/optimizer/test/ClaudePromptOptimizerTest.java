@@ -1,6 +1,11 @@
 package com.holdmyspot.cat.claude.optimizer.test;
 
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.FileLocks;
+import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
+import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
+import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
@@ -25,7 +30,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -39,6 +47,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -189,6 +198,53 @@ public final class ClaudePromptOptimizerTest
 			requireThat(report.path("status").stringValue(), "status").isEqualTo("invalid_input");
 			requireThat(report.path("message").stringValue(), "message").contains("docs").
 				contains("<plugin>@<marketplace>");
+		}
+	}
+
+	/**
+	 * Verifies that a Claude Code harness trial that an owner of another harness starts creates the trial's repository
+	 * with the Git program that the owner checked, not the one that {@code PATH} names, since the owner starts the trial
+	 * outside its session's sandbox. The choice ends with the peer's command.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test
+	public void peerTrialStartsOwnersGit() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Setup setup = setup(scope);
+			Path git = Files.writeString(setup.home().resolve("checked-git"), "checked");
+			requireThat(git.toFile().setExecutable(true), "setExecutable").isTrue();
+			Path project = Files.createDirectory(setup.home().resolve("trial-project"));
+			Map<String, String> environment = new HashMap<>(Map.of("CLAUDE_CONFIG_DIR",
+				setup.home().resolve("claude-configuration").toString()));
+			// What the owner does when it starts the peer, after checking Git
+			try (Git.ProgramChoice _ = Git.useProgram(git))
+			{
+				Git.passProgramTo(environment);
+			}
+			List<String> programs = new ArrayList<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+				Clock.systemUTC(), builder ->
+				{
+					programs.add(builder.command().getFirst());
+					return new SucceededGit();
+				});
+
+			try (ClaudeOptimizerCommandScope peer = ClaudeOptimizerCommandScopeSecrets.
+				getClaudeOptimizerCommandScopeAccess().newClaudeOptimizerCommandScope(environment, setup.home(),
+					setup.root(), setup.home().resolve("artifact"), Yielding.waiting()))
+			{
+				// The trial's record is refused after the scope has prepared the programs that a trial starts
+				HarnessTrialSecrets.getHarnessTrialAccess().run(peer,
+					new ByteArrayInputStream("{}\n".getBytes(StandardCharsets.UTF_8)), new ByteArrayOutputStream());
+				HarnessProjectRepository.initialize(setup.root(), project, setup.home().resolve("trial-session"),
+					Map.of("PATH", ""), executables, null);
+			}
+
+			requireThat(Set.copyOf(programs), "programs").isEqualTo(Set.of(git.toString()));
+			requireThat(Git.program(), "afterPeer").isEqualTo("git");
 		}
 	}
 
@@ -821,6 +877,49 @@ public final class ClaudePromptOptimizerTest
 			entries.remove("");
 			Collections.sort(entries);
 			return entries;
+		}
+	}
+
+	/**
+	 * A Git command that succeeds and prints one line, which stands for a configured identity value.
+	 */
+	private static final class SucceededGit extends Process
+	{
+		private final InputStream output = new ByteArrayInputStream("A User\n".getBytes(StandardCharsets.UTF_8));
+
+		@Override
+		public OutputStream getOutputStream()
+		{
+			return OutputStream.nullOutputStream();
+		}
+
+		@Override
+		public InputStream getInputStream()
+		{
+			return output;
+		}
+
+		@Override
+		public InputStream getErrorStream()
+		{
+			return InputStream.nullInputStream();
+		}
+
+		@Override
+		public int waitFor()
+		{
+			return 0;
+		}
+
+		@Override
+		public int exitValue()
+		{
+			return 0;
+		}
+
+		@Override
+		public void destroy()
+		{
 		}
 	}
 }

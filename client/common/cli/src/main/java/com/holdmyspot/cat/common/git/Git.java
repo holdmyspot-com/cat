@@ -23,6 +23,12 @@ public final class Git
 {
 	private static final int MAXIMUM_RETAINED_OUTPUT_BYTES = 64 * 1024 * 1024;
 	/**
+	 * The environment variable through which {@link #passProgramTo(Map)} gives a CAT program that this process starts
+	 * the absolute path of the chosen Git program, which {@link #usePassedProgram(Map)} reads. A process that holds no
+	 * choice leaves it unset.
+	 */
+	private static final String PROGRAM_VARIABLE = "CAT_GIT_PROGRAM";
+	/**
 	 * The program that {@link #useProgram(Path)} chose for the current thread, which each {@code Git} object starts when
 	 * that thread runs a command, or null to start the {@code git} that the system finds on {@code PATH}. A new thread
 	 * holds the choice that its creating thread held when it created it.
@@ -46,6 +52,57 @@ public final class Git
 		Path previous = PROGRAM.get();
 		PROGRAM.set(program);
 		return () -> PROGRAM.set(previous);
+	}
+
+	/**
+	 * Returns the Git program that the calling thread starts.
+	 *
+	 * @return the absolute path that {@link #useProgram(Path)} chose, or {@code git}, which the system finds on
+	 *   {@code PATH}, if the thread holds no choice
+	 */
+	public static String program()
+	{
+		return Objects.toString(PROGRAM.get(), "git");
+	}
+
+	/**
+	 * Prepares the environment of a CAT program that this process starts, so that the program can start the calling
+	 * thread's Git program by calling {@link #usePassedProgram(Map)}. If the thread holds no choice, a choice that the
+	 * environment already passes is removed.
+	 *
+	 * @param environment the environment that the started program receives, which this method changes
+	 * @throws NullPointerException if {@code environment} is null
+	 */
+	public static void passProgramTo(Map<String, String> environment)
+	{
+		requireThat(environment, "environment").isNotNull();
+		Path chosen = PROGRAM.get();
+		if (chosen == null)
+			environment.remove(PROGRAM_VARIABLE);
+		else
+			environment.put(PROGRAM_VARIABLE, chosen.toString());
+	}
+
+	/**
+	 * Chooses, as {@link #useProgram(Path)} does, the Git program that the process that started this one passed to it
+	 * with {@link #passProgramTo(Map)}.
+	 *
+	 * @param environment this process's environment
+	 * @return the choice, whose closing changes nothing if the environment passes no program
+	 * @throws NullPointerException     if {@code environment} is null
+	 * @throws IllegalArgumentException if the passed program is not an absolute path
+	 */
+	public static ProgramChoice usePassedProgram(Map<String, String> environment)
+	{
+		requireThat(environment, "environment").isNotNull();
+		String program = environment.get(PROGRAM_VARIABLE);
+		if (program == null)
+		{
+			return () ->
+			{
+			};
+		}
+		return useProgram(Path.of(program));
 	}
 
 	private final Path repository;
@@ -255,7 +312,7 @@ public final class Git
 	private Process start(Map<String, String> environment, String... arguments) throws IOException
 	{
 		List<String> command = new ArrayList<>(arguments.length + 1);
-		command.add(Objects.toString(PROGRAM.get(), "git"));
+		command.add(program());
 		command.addAll(List.of(arguments));
 		ProcessBuilder builder = new ProcessBuilder(command).directory(repository.toFile()).redirectErrorStream(true);
 		if (this.environment == null)

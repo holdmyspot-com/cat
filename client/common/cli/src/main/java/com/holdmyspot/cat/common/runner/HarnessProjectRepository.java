@@ -7,6 +7,7 @@ import static java.nio.file.StandardOpenOption.CREATE;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.StubDirectory;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
 
@@ -59,7 +60,7 @@ public final class HarnessProjectRepository
 	 * Makes a copied project a clean repository whose baseline is the copied fixture, apart from its stub directory, and
 	 * that never starts background maintenance. Its baseline and later commits use the source project's Git user name
 	 * and email, resolved with the parent environment. If either value is missing, both use
-	 * {@code CAT fixture <cat-fixture@example.invalid>}.
+	 * {@code CAT fixture <cat-fixture@example.invalid>}. It starts the Git program that {@link Git#program()} returns.
 	 * <p>
 	 * The stub programs stay in the project, but the baseline leaves their directory out, with any link that leads to
 	 * it, and the repository ignores them, so that Git neither tracks their files nor reports them as untracked: an agent
@@ -97,7 +98,7 @@ public final class HarnessProjectRepository
 		Path gitHome = sessionFolder.resolve("git-home");
 		Files.createDirectories(gitHome);
 		Map<String, String> environment = environment(parentEnvironment, gitHome);
-		HarnessCommand.execute(List.of("git", "init", "--quiet"), project, environment, executables);
+		HarnessCommand.execute(List.of(Git.program(), "init", "--quiet"), project, environment, executables);
 		// Before any file is added, so that the baseline commit cannot hold the directory
 		if (stubDirectory != null)
 			ignore(project, stubDirectory);
@@ -185,7 +186,7 @@ public final class HarnessProjectRepository
 	private static String readIdentity(Path sourceProject, Map<String, String> parentEnvironment,
 		ExecutableFiles executables, String key) throws IOException
 	{
-		List<String> command = List.of("git", "config", "--get", key);
+		List<String> command = List.of(Git.program(), "config", "--get", key);
 		try (Process process = HarnessProcessStarter.start(command, sourceProject, parentEnvironment, executables))
 		{
 			HarnessStandardError stderr = new HarnessStandardError(process.getErrorStream());
@@ -261,14 +262,15 @@ public final class HarnessProjectRepository
 	 */
 	private static List<List<String>> commands(String name, String email)
 	{
+		String git = Git.program();
 		return List.of(
 			// Detached maintenance outlives the command that starts it and races the deletion of the session folder
-			List.of("git", "config", "maintenance.auto", "false"),
-			List.of("git", "config", "gc.auto", "0"),
-			List.of("git", "config", "user.name", name),
-			List.of("git", "config", "user.email", email),
-			List.of("git", "add", "--all"),
-			List.of("git", "-c", "commit.gpgSign=false", "commit", "--quiet", "--allow-empty", "--no-verify", "-m",
+			List.of(git, "config", "maintenance.auto", "false"),
+			List.of(git, "config", "gc.auto", "0"),
+			List.of(git, "config", "user.name", name),
+			List.of(git, "config", "user.email", email),
+			List.of(git, "add", "--all"),
+			List.of(git, "-c", "commit.gpgSign=false", "commit", "--quiet", "--allow-empty", "--no-verify", "-m",
 				"CAT fixture baseline"));
 	}
 

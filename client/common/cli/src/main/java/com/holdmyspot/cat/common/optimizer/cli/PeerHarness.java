@@ -4,6 +4,7 @@ import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
 import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
@@ -280,6 +281,7 @@ final class PeerHarness
 		builder.environment().remove(SessionRequestAccess.REQUESTS_VARIABLE);
 		builder.environment().remove(SessionRequestAccess.LAUNCHER_VARIABLE);
 		builder.environment().remove(SessionRequestAccess.SHELL_VARIABLE);
+		Git.passProgramTo(builder.environment());
 
 		try (Process process = executable.run(builder))
 		{

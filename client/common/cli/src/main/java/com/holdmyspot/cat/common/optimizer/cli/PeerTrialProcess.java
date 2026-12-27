@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.cli.PeerTrialProtocol.Launch;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -73,6 +74,7 @@ final class PeerTrialProcess implements SessionHandle
 		builder.environment().remove(SessionRequestAccess.REQUESTS_VARIABLE);
 		builder.environment().remove(SessionRequestAccess.LAUNCHER_VARIABLE);
 		builder.environment().remove(SessionRequestAccess.SHELL_VARIABLE);
+		Git.passProgramTo(builder.environment());
 		PeerTrialProcess launched = new PeerTrialProcess(scope.executableFiles().run(builder), protocol, launch);
 		Thread.ofVirtual().name("optimizer-peer-trial").start(() -> launched.exchange(first));
 		return launched;

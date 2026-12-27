@@ -628,7 +628,8 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	/**
 	 * Checks the harness program and Git that a command which takes no parsed {@link Command}, namely
 	 * {@code harness-info}, {@code generate-tier-mapping} and {@code harness-trial}, starts, before it starts either, and
-	 * has it start the checked files. A harness whose launcher runs inside its session's sandbox checks nothing.
+	 * has it start the checked files. A harness whose launcher runs inside its session's sandbox checks nothing, and
+	 * starts the Git program that a trial's owner of another harness passed to it.
 	 *
 	 * @throws IOException if a program cannot be trusted
 	 */
