@@ -7,10 +7,8 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
-import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,7 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -107,11 +104,6 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 			if (platform.isWindows())
 				java += ".exe";
 			requireTrustedTree(runtime.resolve(PluginDirectory.BIN).resolve(java), policies);
-
-			requireTrustedLinks(realBin, policies);
-			Path realRuntime = runtime.toRealPath();
-			if (!realRuntime.startsWith(realBin))
-				requireTrustedLinks(realRuntime, policies);
 		}
 
 		/**
@@ -165,50 +157,20 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 		}
 
 		/**
-		 * Checks a path as reached, and the directories that control any symbolic links in its name.
+		 * Checks a path as reached, what the links in a directory lead to, and the directories that control any of these
+		 * links.
 		 *
 		 * @param path the path used by the launcher
 		 * @param policies the owner's sandbox policies
 		 * @throws IOException if a path cannot be resolved
-		 * @throws PolicyRefusal if any of the policies lets the owner write the path or a directory that holds one of its
-		 *   links, or may let the owner write more than CAT read while its protected sources hold neither
+		 * @throws PolicyRefusal if any of the policies lets the owner change the path or what a link in it leads to, or may
+		 *   let the owner write more than CAT read while its protected sources do not hold them
 		 */
 		private static void requireTrustedTree(Path path, List<ParentPolicy> policies)
 			throws IOException, PolicyRefusal
 		{
 			for (ParentPolicy policy : policies)
-			{
-				policy.requireTrustedTree(path);
-				policy.requireTrustedDespiteUnreadWrites(path);
-			}
-		}
-
-		/**
-		 * Checks targets of links below a real installation directory. Packaged Java or application files can be
-		 * reached through a link even when the containing installation is read-only.
-		 *
-		 * @param root the canonical directory
-		 * @param policies the owner's sandbox policies
-		 * @throws IOException if a path cannot be resolved
-		 * @throws PolicyRefusal if any of the policies may let the owner change a link target
-		 */
-		private static void requireTrustedLinks(Path root, List<ParentPolicy> policies) throws IOException, PolicyRefusal
-		{
-			try (Stream<Path> files = Files.walk(root))
-			{
-				for (Path link : files.filter(Files::isSymbolicLink).toList())
-				{
-					// A link that returns into the directory through a link outside it can be pointed elsewhere there
-					boolean staysInside = RealPaths.resolve(link).startsWith(root) &&
-						RealPaths.findLinkFolders(link).stream().allMatch(folder -> folder.startsWith(root));
-					if (!staysInside)
-						requireTrustedTree(link, policies);
-				}
-			}
-			catch (UncheckedIOException e)
-			{
-				throw e.getCause();
-			}
+				policy.requireTrustedTreeDespiteUnreadWrites(path);
 		}
 
 		/**
@@ -223,8 +185,6 @@ public record RequestedRunner(JvmScope scope, Path artifact, Path launcher, List
 			throws IOException, PolicyRefusal
 		{
 			requireTrustedTree(source, readings);
-			if (Files.isDirectory(source))
-				requireTrustedLinks(source.toRealPath(), readings);
 		}
 	}
 

@@ -563,6 +563,108 @@ public final class ParentPolicyTest
 	}
 
 	/**
+	 * Verifies that a trusted folder that holds a link is refused when the way from that link to its file passes a link
+	 * in a writable folder, although the file lies outside every write root.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the folder is refused, as expected
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*write \\S*project, which holds a symbolic link .*")
+	public void refusesTreeWithLinkThroughWritableFolder() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path trusted = Files.createDirectory(root.resolve("trusted"));
+			Path file = Files.writeString(root.resolve("helper"), "");
+			Path second = Files.createSymbolicLink(project.resolve("helper"), file);
+			Files.createSymbolicLink(trusted.resolve("helper"), second);
+
+			policy(List.of(project)).requireTrustedTree(trusted);
+		}
+	}
+
+	/**
+	 * Verifies that the links of a folder that a link in a trusted folder leads to count as the trusted folder's own.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the folder is refused, as expected
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*write \\S*modules/tool, so they could change what CAT reads there.*")
+	public void refusesLinkBelowLinkedFolderOfTree() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path trusted = Files.createDirectory(root.resolve("trusted"));
+			Path modules = Files.createDirectory(root.resolve("modules"));
+			Path file = Files.writeString(project.resolve("tool"), "");
+			Files.createSymbolicLink(modules.resolve("tool"), file);
+			Files.createSymbolicLink(trusted.resolve("modules"), modules);
+
+			policy(List.of(project)).requireTrustedTree(trusted);
+		}
+	}
+
+	/**
+	 * Verifies that a trusted folder is accepted when its links stay inside it, or lead through folders that the
+	 * parent's commands cannot write to files that they cannot write, including a link that leads back to the folder.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy refuses a folder that it trusts
+	 */
+	@Test
+	public void trustsTreeWithUnwritableLinks() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path trusted = Files.createDirectory(root.resolve("trusted"));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Files.writeString(trusted.resolve("file"), "");
+			Files.createSymbolicLink(trusted.resolve("inside"), Path.of("file"));
+			Files.createSymbolicLink(trusted.resolve("outward"), outside);
+			Files.createSymbolicLink(outside.resolve("back"), trusted);
+			Files.createSymbolicLink(trusted.resolve("missing"), root.resolve("absent"));
+
+			policy(List.of(project)).requireTrustedTree(trusted);
+		}
+	}
+
+	/**
+	 * Verifies that a reader that cannot tell all that the parent's commands may write refuses a harness program whose
+	 * package holds a link to a file that the harness does not protect, although the harness protects the package.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the program is refused, as expected
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*cannot read all of what.*change what CAT reads in \\S*helper\\..*")
+	public void refusesPackageLinkOfUnreadWrites() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path commands = root.resolve("bin");
+			Path packages = root.resolve("lib/node_modules");
+			NpmInstalls.Codex codex = NpmInstalls.codex(commands, packages, Platform.LINUX_X64);
+			HarnessExecutable program = HarnessExecutable.resolve(codex.command(), Platform.LINUX_X64, Map.of());
+			Path helper = Files.writeString(root.resolve("helper"), "");
+			Files.createSymbolicLink(codex.platform().resolve("helper"), helper);
+			ParentPolicy parent = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(), HostAccess.NONE,
+				false, List.of(commands, packages)).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+
+			parent.requireTrustedProgramDespiteUnreadWrites(program);
+		}
+	}
+
+	/**
 	 * Verifies that a harness program reached through a link in a writable folder is refused.
 	 *
 	 * @throws IOException   if the fixture cannot be created
