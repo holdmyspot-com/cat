@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.CodeLoadingVariables;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.delegation.Repositories;
 import com.holdmyspot.cat.common.delegation.SourceSnapshot;
@@ -226,6 +227,35 @@ public final class GitTest
 			requireThat(Files.readString(beta.resolve("source.txt")), "betaBytes").isEqualTo("dirty source");
 			requireThat(betaAlphaConfig, "betaDoesNotHaveAlphaConfig").isEqualTo(1);
 			requireThat(Files.readString(project.resolve("source.txt")), "parentBytes").isEqualTo("dirty source");
+		}
+	}
+
+	/**
+	 * Verifies that {@code git init} runs with hooks turned off, because Git 2.46 and later runs the
+	 * {@code reference-transaction} hook during it when {@code .git} holds hooks but no {@code HEAD}.
+	 *
+	 * @throws IOException if the fixture cannot be created or Git fails
+	 */
+	@Test
+	public void initRunsWithHooksTurnedOff() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-git-"));
+			AtomicReference<List<String>> observed = new AtomicReference<>();
+			Git git = new Git(directory, Map.of("GIT_CONFIG_NOSYSTEM", "1"), builder ->
+			{
+				observed.set(List.copyOf(builder.command()));
+				return builder.start();
+			});
+			// A hooks folder that holds no hook: Windows allows no file named "?"
+			String noHooks = "/dev/null";
+			if (Platform.current().isWindows())
+				noHooks = "?";
+
+			git.run("init", "--quiet");
+
+			requireThat(observed.get(), "command").contains("core.hooksPath=" + noHooks);
 		}
 	}
 

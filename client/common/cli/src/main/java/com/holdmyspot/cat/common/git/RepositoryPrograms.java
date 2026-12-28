@@ -41,7 +41,7 @@ final class RepositoryPrograms
 	/**
 	 * The commands that read no object, index or file content and run no hook, which run as given.
 	 */
-	private static final Set<String> COMMANDS_THAT_START_NOTHING = Set.of("config", "init", "version");
+	private static final Set<String> COMMANDS_THAT_START_NOTHING = Set.of("config", "version");
 	/**
 	 * The scopes, as {@code git config --show-scope} names them, of configuration that does not come from the repository.
 	 */
@@ -85,14 +85,6 @@ final class RepositoryPrograms
 		String subcommand = command.get(subcommandIndex);
 		if (COMMANDS_THAT_START_NOTHING.contains(subcommand))
 			return;
-		// A partial clone lacks objects that Git fetches when a command needs them, from a remote whose configuration can
-		// name the program that the fetch runs
-		builder.environment().put("GIT_NO_LAZY_FETCH", "1");
-		builder.environment().put("GIT_ALLOW_PROTOCOL", "");
-		boolean readsNoIndex = subcommand.equals("rev-parse") ||
-			(subcommand.equals("check-ignore") && command.contains("--no-index"));
-		if (readsNoIndex)
-			return;
 
 		List<String> settings = new ArrayList<>(List.of(command.getFirst(),
 			"-c", "core.fsmonitor=false",
@@ -102,6 +94,24 @@ final class RepositoryPrograms
 			// Otherwise a diff shows a changed submodule by running a diff in it, which converts its files with the
 			// programs that the submodule names
 			"-c", "diff.submodule=short"));
+		// "init" reads no object, index or file content, so it fetches nothing and runs no filter, but Git 2.46 and later
+		// runs the "reference-transaction" hook during it when ".git" holds no "HEAD"
+		if (subcommand.equals("init"))
+		{
+			settings.addAll(command.subList(1, command.size()));
+			builder.command(settings);
+			return;
+		}
+
+		// A partial clone lacks objects that Git fetches when a command needs them, from a remote whose configuration can
+		// name the program that the fetch runs
+		builder.environment().put("GIT_NO_LAZY_FETCH", "1");
+		builder.environment().put("GIT_ALLOW_PROTOCOL", "");
+		boolean readsNoIndex = subcommand.equals("rev-parse") ||
+			(subcommand.equals("check-ignore") && command.contains("--no-index"));
+		if (readsNoIndex)
+			return;
+
 		List<String> filterOverrides = List.of();
 		// "ls-files", in the forms that CAT runs it, reads no file content, so it runs no filter
 		if (!subcommand.equals("ls-files"))
