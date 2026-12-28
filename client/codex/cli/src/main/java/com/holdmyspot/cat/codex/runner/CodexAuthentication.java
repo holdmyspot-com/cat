@@ -603,7 +603,7 @@ public final class CodexAuthentication
 		 *
 		 * @param table           the command's table, with {@code command}, {@code args}, {@code cwd} and
 		 *                        {@code timeout_ms}
-		 * @param setting         the table's setting, which a refusal names
+		 * @param setting         the table's setting, which a refusal here or in the login service names
 		 * @param refreshInterval how long the command's output serves, in milliseconds
 		 * @return the plan
 		 * @throws SessionRefusedException if the table names no program or a negative interval
@@ -638,7 +638,7 @@ public final class CodexAuthentication
 			if (timeout <= 0)
 				timeout = DEFAULT_COMMAND_TIMEOUT_MS;
 			addCommandFiles(arguments);
-			return new CodexLoginPlan.Command(program, arguments, directory, timeout, refreshInterval,
+			return new CodexLoginPlan.Command(setting, program, arguments, directory, timeout, refreshInterval,
 				source.directory());
 		}
 

@@ -4,7 +4,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
-import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.SecretFile;
@@ -65,7 +64,8 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code credential_export} command, with the source home as its home folder, and keeps its output for the
  * provider's refresh interval, so that the sessions share one run per interval; and it registers a provider whose
  * secret travels in headers with its {@link CodexHeaderForwarder}. No log, refusal or answer other than a token holds
- * a secret.
+ * a secret. On Windows, {@link TokenCommandLine} refuses a command that is a batch file whose path or arguments
+ * {@code cmd.exe} would interpret.
  * <p>
  * Claude has no counterpart of this service. The {@code .credentials.json} that Claude Code's {@code /login} stores
  * held an empty access token and an expiry of 0 and kept only the refresh token (observed once, on one file, with
@@ -833,7 +833,7 @@ public final class CodexLoginService implements AutoCloseable
 	 *
 	 * @param command the command
 	 * @return the output, stripped of surrounding white space
-	 * @throws LoginRefusal if the command fails, times out or prints nothing
+	 * @throws LoginRefusal if {@link TokenCommandLine} refuses the command, or it fails, times out or prints nothing
 	 */
 	private String commandToken(CodexLoginPlan.Command command) throws LoginRefusal
 	{
@@ -863,27 +863,17 @@ public final class CodexLoginService implements AutoCloseable
 	 *
 	 * @param command the command
 	 * @return its output, stripped of surrounding white space
-	 * @throws LoginRefusal if the command fails, times out or prints nothing
+	 * @throws LoginRefusal if {@link TokenCommandLine} refuses the command, or it fails, times out or prints nothing
 	 */
 	private String run(CodexLoginPlan.Command command) throws LoginRefusal
 	{
-		List<String> line = new ArrayList<>();
-		line.add(command.program());
-		for (String argument : command.arguments())
-		{
-			// Java would pass an argument that holds a space or a quote to a Windows program without escaping its
-			// quotes, and an empty one as nothing
-			if (platform.isWindows())
-				line.add(CommandLineArguments.quote(argument));
-			else
-				line.add(argument);
-		}
-		ProcessBuilder builder = new ProcessBuilder(line).redirectError(ProcessBuilder.Redirect.DISCARD).
-			directory(command.directory().orElse(command.home()).toFile());
 		Map<String, String> variables = new HashMap<>(environment);
 		variables.put("HOME", command.home().toString());
 		if (platform.isWindows())
 			variables.put("USERPROFILE", command.home().toString());
+		ProcessBuilder builder = new ProcessBuilder(TokenCommandLine.words(command, platform, variables)).
+			redirectError(ProcessBuilder.Redirect.DISCARD).
+			directory(command.directory().orElse(command.home()).toFile());
 		builder.environment().clear();
 		builder.environment().putAll(variables);
 		String described = "The token command " + command.program() + " of the source home " + command.home();

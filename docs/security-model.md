@@ -487,7 +487,9 @@ commands:
 - A provider's token command and a `gateway_oauth` provider's `credential_export` command run in the server, with the
   source home as their home folder. The server keeps the token for the provider's `refresh_interval_ms`, or Codex's
   default of 300000 when it sets none, and runs the command for each request when it is 0. The session's settings and
-  environment do not name the command.
+  environment do not name the command. On Windows, CAT refuses to run a batch-file (`.cmd` or `.bat`) token command
+  whose path or arguments hold any of `% " & | < > ^ ,` or a line break, because `cmd.exe` reads a batch file's command
+  line again.
 - A provider's secret headers are added by a forwarder of the server that listens on a loopback address: the session
   sends its requests to the forwarder with a token of its own, and the forwarder passes them on to the provider's
   `base_url` with the headers and the bearer token added and the session's token removed.

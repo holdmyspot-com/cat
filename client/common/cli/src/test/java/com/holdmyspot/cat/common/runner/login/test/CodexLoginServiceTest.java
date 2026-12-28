@@ -581,8 +581,9 @@ public final class CodexLoginServiceTest
 		long timeoutMillis, String body)
 	{
 		String script = "printf x >> \"$1\"; printf '%s' \"$HOME\" > \"$2\"; " + body;
-		return new CodexLoginPlan.Command("sh", List.of("-c", script, "sh", counter.toString(), homeRecord.toString()),
-			Optional.empty(), timeoutMillis, interval, source.home());
+		return new CodexLoginPlan.Command("model_providers.fixture.auth", "sh",
+			List.of("-c", script, "sh", counter.toString(), homeRecord.toString()), Optional.empty(), timeoutMillis,
+			interval, source.home());
 	}
 
 	/**
@@ -699,6 +700,67 @@ public final class CodexLoginServiceTest
 					requireThat(refusal.getMessage(), "refusal").doesNotContain(printed).
 						contains(source.home().toString());
 				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that on Windows the service refuses a session's token request when the token command is a batch file with
+	 * an argument that {@code cmd.exe} would interpret.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void batchArgumentIsRefused() throws IOException
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Source source = source(cleanup);
+			Path file = Files.writeString(source.home().resolve("token.cmd"), "@echo off\r\n");
+			CodexLoginPlan.Command command = new CodexLoginPlan.Command("model_providers.fixture.auth", file.toString(),
+				List.of("%hidden%"), Optional.empty(), 30_000, 300_000, source.home());
+			Path server = cleanup.add(Files.createTempDirectory("login-server-"));
+			try (CodexLoginService service = CodexLoginService.start(List.of(server, shortFolder(cleanup)),
+				() -> ParentPolicy.UNSANDBOXED, new CodexLoginSource(new LoginFixtures.Keyring(null)),
+				Platform.WINDOWS_X64, Map.of(), () -> NOW))
+			{
+				CodexLoginClient.Opened opened = open(service, command);
+
+				LoginRefusal refusal = expectThrows(LoginRefusal.class,
+					() -> CodexLoginClient.token(service.socket(), opened.credential()));
+				requireThat(refusal.getMessage(), "refusal").contains("'%'").contains("argument 1").
+					contains("model_providers.fixture.auth.args").doesNotContain("hidden");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that on Windows a batch file in a folder whose name holds spaces and parentheses runs as a token command
+	 * and receives its arguments.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void batchCommandReceivesArguments() throws IOException
+	{
+		// Requirement: R-I19
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows runs a batch file");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Source source = source(cleanup);
+			Path folder = Files.createDirectory(source.home().resolve("Program Files (x86)"));
+			Path file = Files.writeString(folder.resolve("token.cmd"), "@echo off\r\necho [%~1][%~2][%~3]\r\n");
+			CodexLoginPlan.Command command = new CodexLoginPlan.Command("model_providers.fixture.auth", file.toString(),
+				List.of("a b", "", "(c)"), Optional.empty(), 30_000, 300_000, source.home());
+			try (CodexLoginService service = start(cleanup, () -> ParentPolicy.UNSANDBOXED,
+				new CodexLoginSource(new LoginFixtures.Keyring(null)), () -> NOW))
+			{
+				CodexLoginClient.Opened opened = open(service, command);
+
+				requireThat(CodexLoginClient.token(service.socket(), opened.credential()), "token").
+					withContext(file, "file").isEqualTo("[a b][][(c)]");
 			}
 		}
 	}

@@ -196,6 +196,8 @@ public sealed interface CodexLoginPlan
 	 * A source provider's own token command, or a {@code gateway_oauth} provider's {@code credential_export} command,
 	 * which the server alone runs with the source home as its home folder and whose output it keeps for the interval.
 	 *
+	 * @param setting         the config setting that holds the command, such as {@code model_providers.acme.auth}, which
+	 *                        a refusal names
 	 * @param program         the command's program
 	 * @param arguments       the program's arguments
 	 * @param directory       the folder that the command runs in, or empty for the source home
@@ -203,12 +205,13 @@ public sealed interface CodexLoginPlan
 	 * @param refreshInterval how long the command's output serves, in milliseconds; {@code 0} runs it for each request
 	 * @param home            the source home, the command's home folder
 	 */
-	record Command(String program, List<String> arguments, Optional<Path> directory, long timeoutMillis,
-		long refreshInterval, Path home) implements CodexLoginPlan
+	record Command(String setting, String program, List<String> arguments, Optional<Path> directory,
+		long timeoutMillis, long refreshInterval, Path home) implements CodexLoginPlan
 	{
 		/**
 		 * Creates a plan.
 		 *
+		 * @param setting         the config setting that holds the command
 		 * @param program         the command's program
 		 * @param arguments       the program's arguments
 		 * @param directory       the folder that the command runs in, or empty for the source home
@@ -216,11 +219,12 @@ public sealed interface CodexLoginPlan
 		 * @param refreshInterval how long the command's output serves, in milliseconds
 		 * @param home            the source home
 		 * @throws NullPointerException     if any of the arguments are null
-		 * @throws IllegalArgumentException if {@code program} is blank, {@code timeoutMillis} is not positive,
-		 *                                  {@code refreshInterval} is negative or {@code home} is not absolute
+		 * @throws IllegalArgumentException if {@code setting} or {@code program} are blank, {@code timeoutMillis} is not
+		 *                                  positive, {@code refreshInterval} is negative or {@code home} is not absolute
 		 */
 		public Command
 		{
+			requireThat(setting, "setting").isNotBlank();
 			requireThat(program, "program").isNotBlank();
 			arguments = List.copyOf(arguments);
 			requireThat(directory, "directory").isNotNull();
@@ -244,12 +248,13 @@ public sealed interface CodexLoginPlan
 			Optional<Path> directory = Optional.empty();
 			if (!node.path("cwd").asString("").isBlank())
 				directory = Optional.of(path(node, "cwd"));
+			String setting = node.path("setting").asString("");
 			String program = node.path("command").asString("");
 			long timeout = node.path("timeout_ms").asLong(0);
 			long interval = node.path("refresh_interval_ms").asLong(-1);
-			if (program.isBlank() || timeout <= 0 || interval < 0)
+			if (setting.isBlank() || program.isBlank() || timeout <= 0 || interval < 0)
 				throw new IOException("The login plan's command is incomplete");
-			return new Command(program, arguments, directory, timeout, interval, path(node, "home"));
+			return new Command(setting, program, arguments, directory, timeout, interval, path(node, "home"));
 		}
 
 		@Override
@@ -258,6 +263,7 @@ public sealed interface CodexLoginPlan
 			requireThat(json, "json").isNotNull();
 			ObjectNode node = json.createObjectNode();
 			node.put("kind", "command");
+			node.put("setting", setting);
 			node.put("command", program);
 			ArrayNode args = node.putArray("args");
 			for (String argument : arguments)
@@ -273,8 +279,9 @@ public sealed interface CodexLoginPlan
 		public String toString()
 		{
 			// The arguments may name a secret's file, but hold no secret themselves
-			return "Command{program=" + program + ", arguments=" + arguments + ", directory=" + directory +
-				", timeoutMillis=" + timeoutMillis + ", refreshInterval=" + refreshInterval + ", home=" + home + "}";
+			return "Command{setting=" + setting + ", program=" + program + ", arguments=" + arguments + ", directory=" +
+				directory + ", timeoutMillis=" + timeoutMillis + ", refreshInterval=" + refreshInterval + ", home=" + home +
+				"}";
 		}
 	}
 
