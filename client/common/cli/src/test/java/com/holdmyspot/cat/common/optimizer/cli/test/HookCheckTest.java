@@ -745,6 +745,7 @@ public final class HookCheckTest
 	public void failsEarlyExitWhileOutputIsHeld(List<Integer> held, boolean inTrial, String unfinished)
 		throws IOException, InterruptedException
 	{
+		// Requirement: R-I256
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));

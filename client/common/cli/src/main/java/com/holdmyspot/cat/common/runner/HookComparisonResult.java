@@ -40,11 +40,10 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 		"failures", "unfinished", "unapproved");
 	private static final Set<String> DIFFERENCE_FIELDS = Set.of("hook", "trial", "session");
 	/**
-	 * The fields that a stored slow read may have. A report that an earlier build of CAT stored can hold
-	 * {@code held_ms}, when the reader took hold of the pipe, which CAT accepts and ignores.
+	 * The fields that a stored slow read may have.
 	 */
 	private static final Set<String> SLOW_READ_FIELDS = Set.of("hook", "compared", "run", "stream", "limit_ms",
-		"held_ms", "exit_ms", "last_output_ms", "end_asked_ms", "end_ms", "ended_by", "waiting_for", "reader_state");
+		"exit_ms", "last_output_ms", "end_asked_ms", "end_ms", "ended_by", "waiting_for", "reader_state");
 
 	/**
 	 * Creates an immutable comparison result.
@@ -288,10 +287,6 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 	 */
 	private static HookRead.WaitingFor parseWaitingFor(JsonNode item) throws IOException
 	{
-		// A report that an earlier build of CAT stored can hold "pipe", for a reader that waited in a call for the JDK
-		// to finish reading the pipe
-		if (text(item, "waiting_for").equals("pipe"))
-			return HookRead.WaitingFor.CALL;
 		return constant(HookRead.WaitingFor.class, item, "waiting_for");
 	}
 
