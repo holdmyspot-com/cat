@@ -39,11 +39,9 @@ multi-step plan whose next work unit you choose.
 
 ### Delegating
 
-Before delegating work to a subagent, or when designing, updating, or executing a prompt-driven workflow that delegates
+Before delegating work to a subagent, including a relaunch that replaces a stopped agent, before continuing an agent's
+work or sending it follow-up work, or when designing, updating, or executing a prompt-driven workflow that delegates
 work, lazy load `../delegation.md`.
-
-Before launching a CAT agent, including a relaunch that replaces a stopped agent, and before continuing an agent's
-work or sending it follow-up work, lazy load `../delegation/agent-types.md`.
 
 When you are asked to start, or decide to start, runs that take their input from a file that another session wrote for
 them, such as trials on a file of trial records, lazy load `../agent-handoffs.md` before you inspect the

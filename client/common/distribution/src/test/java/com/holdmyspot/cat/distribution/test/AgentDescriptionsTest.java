@@ -45,19 +45,16 @@ public final class AgentDescriptionsTest
 	 */
 	private static final List<String> ROLE_FAMILIES = List.of("assertion-linter", "trial-failure-classifier");
 	/**
-	 * What a Claude agent's description adds when the agent reads and reports only, so that a parent that picks an
-	 * agent from the agent list gives a review and its fix to two different agents.
+	 * What a Claude reviewer's description says about a job that reviews and then fixes, so that a parent that picks an
+	 * agent from the agent list launches the reviewer before the executor.
 	 */
-	private static final String READS_ONLY = "; it reads and reports only, with no tool that writes or runs. " +
-		"Launch it first for the review part of a job that also fixes what it finds, and launch an executor-* agent " +
-		"after it returns for the fix.";
+	private static final String REVIEWS_FIRST = " For a review then a fix, launch it first, then executor-*.";
 	/**
-	 * What a Claude executor agent's description adds, so that a parent that picks an agent from the agent list sends
-	 * only the fix to an executor.
+	 * What a Claude executor agent's description adds, so that a parent that picks an agent from the agent list knows
+	 * that it is the agent that writes and runs, and that it comes after the review in a job that reviews and then fixes.
 	 */
-	private static final String WRITES_AND_RUNS = "; it writes files and runs commands. Launch it only for the " +
-		"fix part of a job, after the review has returned the findings to apply, and never to review or to do the " +
-		"review and the fix together.";
+	private static final String WRITES_AND_RUNS = "; writes files and runs commands, including runbooks, gates and " +
+		"test suites. For a review then a fix, launch it only after the review.";
 	/**
 	 * The folder, on the class path, of the rules whose questions choose an agent's tier.
 	 */
@@ -116,8 +113,8 @@ public final class AgentDescriptionsTest
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
 				String expected = capitalized + "-tier CAT researcher of the web or a local codebase.";
 				if (harness.equals("claude"))
-					expected = capitalized + "-tier CAT researcher of the web or a local codebase" + READS_ONLY +
-							chooseTier("research");
+					expected = capitalized + "-tier CAT researcher of the web or a local codebase, read-only. Send it all " +
+						"such research, including fact checks." + chooseTier("research");
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
 					isEqualTo(expected);
 			}
@@ -145,7 +142,8 @@ public final class AgentDescriptionsTest
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
 				String expected = capitalized + "-tier CAT design and plan drafter.";
 				if (harness.equals("claude"))
-					expected = capitalized + "-tier CAT design and plan drafter" + READS_ONLY + chooseTier("planner");
+					expected = capitalized + "-tier CAT design and plan drafter, read-only: drafts decisions, requirements, " +
+						"work items, gates and rulings." + chooseTier("planner");
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
 					isEqualTo(expected);
 				requireThat(definition, harness + "-" + name).contains("Drafter tier: " + tier + ".").
@@ -351,8 +349,9 @@ public final class AgentDescriptionsTest
 
 	/**
 	 * Verifies that each tier of the Claude executor agents and of the Claude reviewer agents says when to launch it:
-	 * an executor only for the fix of a job, after its review, and a reviewer first, for the review. Each also names the
-	 * rule whose questions choose its tier, which a parent must read before it launches one.
+	 * an executor for the writing and running, after the review of a job that fixes what it reviews, and a reviewer
+	 * first, read-only, for the review. Each also names the rule whose questions choose its tier, which a parent must
+	 * read before it launches one.
 	 *
 	 * @throws IOException        if an agent definition cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -373,7 +372,7 @@ public final class AgentDescriptionsTest
 			{
 				String name = family + "-" + tier;
 				requireThat(description(agents.get(name), name), name + ".description").
-					endsWith(READS_ONLY + chooseTier(family));
+					contains("read-only").endsWith(REVIEWS_FIRST + chooseTier(family));
 			}
 		}
 	}

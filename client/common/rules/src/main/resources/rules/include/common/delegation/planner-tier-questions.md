@@ -19,7 +19,7 @@
 
 ## Guidance
 
-Before you answer the tier questions below, split the task into segments as the agent-type rule directs and answer for
+Before you answer the tier questions below, split the task into segments as the delegation rule directs and answer for
 each segment's brief alone: a segment that a check accepts separately counts as a whole self-contained task.
 
 Choose the tier of each `planner-*` agent by answering these questions about each segment's brief, in order. A document that

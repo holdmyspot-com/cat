@@ -36,14 +36,14 @@
 CAT ships four executor agents in each harness's plugin. Their names end in `executor-low`, `executor-medium`,
 `executor-high` and `executor-xhigh`, in order of increasing cost and capability; each harness's agent definitions set
 the model and reasoning effort behind each name, so launch each with no model or effort setting of your own, as the
-agent-type rule directs for every CAT agent. A tier used for an earlier task, or recorded in your notes or a handoff,
+delegation rule directs for every CAT agent. A tier used for an earlier task, or recorded in your notes or a handoff,
 selects nothing: choose again for every task, however similar it looks to the last.
 
 Before each launch, check that the contract states every behavior that a user or a documented interface can observe. An
 `executor-xhigh` agent still implements a decided work item. When the contract leaves such a choice open, settle it
 yourself or have a planner draft it before you launch any executor agent.
 
-Before you answer the tier questions below, split the task into segments as the agent-type rule directs: a segment is a separate contract
+Before you answer the tier questions below, split the task into segments as the delegation rule directs: a segment is a separate contract
 when a check can accept its result without the other segments, such as an engine that a comparison script checks, rules
 that unit tests check, text that a checklist checks and a build or a leak scan. Do this each time you choose a tier,
 including when the delegation rule was read earlier in the session or its text was lost when your context was compacted.

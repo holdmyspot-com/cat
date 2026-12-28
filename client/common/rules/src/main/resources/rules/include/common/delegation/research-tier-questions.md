@@ -20,7 +20,7 @@
 
 ## Guidance
 
-Before you answer the tier questions below, split the task into segments as the agent-type rule directs and answer for
+Before you answer the tier questions below, split the task into segments as the delegation rule directs and answer for
 each segment's brief alone: a segment that a check accepts separately counts as a whole self-contained task.
 
 Your harness's rule for these agents, `./research-agents.md`, may name cases that are decided before the questions

@@ -61,7 +61,7 @@ work to you, to that agent, and do not send it to the executor agent. Dismiss a 
 not support, and state why when you report the result.
 
 A requirements review that already returned its verdict on the same commits is that review: do not request another.
-Before you launch a reviewer, lazy load `./agent-types.md`.
+Before you launch a reviewer, lazy load `../delegation.md`.
 
 A delegate never integrates its own result. The parent or an authoritative integration operation first rejects changed
 paths outside the allowlist, then integrates accepted results one at a time, runs the combined affected checks, and then
