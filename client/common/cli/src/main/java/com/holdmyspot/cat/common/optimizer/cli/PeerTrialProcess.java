@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.RetainedTrialUnresumableException;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -75,6 +76,7 @@ final class PeerTrialProcess implements SessionHandle
 		builder.environment().remove(SessionRequestAccess.LAUNCHER_VARIABLE);
 		builder.environment().remove(SessionRequestAccess.SHELL_VARIABLE);
 		Git.passProgramTo(builder.environment());
+		CheckedHarnessPrograms.passTo(builder.environment());
 		PeerTrialProcess launched = new PeerTrialProcess(scope.executableFiles().run(builder), protocol, launch);
 		Thread.ofVirtual().name("optimizer-peer-trial").start(() -> launched.exchange(first));
 		return launched;

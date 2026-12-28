@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -282,6 +283,7 @@ final class PeerHarness
 		builder.environment().remove(SessionRequestAccess.LAUNCHER_VARIABLE);
 		builder.environment().remove(SessionRequestAccess.SHELL_VARIABLE);
 		Git.passProgramTo(builder.environment());
+		CheckedHarnessPrograms.passTo(builder.environment());
 
 		try (Process process = executable.run(builder))
 		{

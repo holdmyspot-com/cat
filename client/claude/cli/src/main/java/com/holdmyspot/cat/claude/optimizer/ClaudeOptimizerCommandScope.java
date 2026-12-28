@@ -32,6 +32,7 @@ import com.holdmyspot.cat.claude.ClaudeSessionHarness;
 import com.holdmyspot.cat.claude.secrets.ClaudeOptimizerCommandScopeSecrets;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.claude.runner.ClaudeSessionSandbox;
 
 import java.io.IOException;
@@ -61,6 +62,12 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 			}
 
 			@Override
+			public String harnessProgram(ClaudeOptimizerCommandScope scope)
+			{
+				return scope.harnessProgram();
+			}
+
+			@Override
 			public HostInterruptSignal interrupts(Map<String, String> environment, Path configurationDirectory, Clock clock)
 			{
 				return ClaudeOptimizerCommandScope.interrupts(environment, configurationDirectory, clock);
@@ -82,6 +89,13 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	 * The choice of the Git program that the owner that started the command passed, which {@link #close()} ends.
 	 */
 	private Git.ProgramChoice passedGit = () ->
+	{
+	};
+	/**
+	 * The choice of the {@code claude} program that the owner that started the command passed, which {@link #close()}
+	 * ends. The runners that the command starts receive the chosen program.
+	 */
+	private CheckedHarnessPrograms.Choice passedClaude = () ->
 	{
 	};
 
@@ -170,16 +184,24 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	protected void validatePrograms()
 	{
 		// Claude Code runs the launcher inside the session's sandbox, which confines the programs that it starts. An owner
-		// of another harness starts a command outside the owner's sandbox instead, so it passes the Git that it checked:
-		// the command runs Git, for example to learn whether Git tracks an empty file that nobody may write, and a folder
-		// on PATH that the owner's session may write could hold another git
+		// of another harness starts a command outside the owner's sandbox instead, so it passes the Git and the claude
+		// that it checked: a folder on PATH that the owner's session may write could hold another git or claude
 		passedGit = Git.usePassedProgram(environment);
+		passedClaude = CheckedHarnessPrograms.usePassed(environment);
+	}
+
+	@Override
+	protected String harnessProgram()
+	{
+		return CheckedHarnessPrograms.passed(HARNESS_ID, environment).map(Path::toString).
+			orElseGet(super::harnessProgram);
 	}
 
 	@Override
 	public void close()
 	{
-		try (Git.ProgramChoice _ = passedGit)
+		try (Git.ProgramChoice _ = passedGit;
+			CheckedHarnessPrograms.Choice _ = passedClaude)
 		{
 			super.close();
 		}

@@ -281,6 +281,8 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	@Override
 	protected Path peerHarnessArtifact(Harness harness) throws IOException
 	{
+		if (harness == Harness.CLAUDE)
+			boundary.requireTrustedClaude();
 		return CodexRunnerCli.requestedRunner(this, artifact, harness.commandName(), environment).artifact();
 	}
 

@@ -34,6 +34,7 @@ import com.holdmyspot.cat.common.runner.ParentSandbox;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
@@ -479,6 +480,48 @@ public final class CodexRunnerCliTest
 
 			requireThat(program.get(), "program").isEqualTo(checked.toString());
 			requireThat(Git.program(), "afterLaunch").isEqualTo("git");
+		}
+	}
+
+	/**
+	 * Verifies that a runner passes the programs that it starts the {@code claude} that the process that started it
+	 * passed, so that a Claude runner for a nested session receives it, and that the choice ends with the launch.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void passesReceivedClaudeOn() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-")).toAbsolutePath();
+			Path checked = root.resolve("checked/claude");
+			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
+			try (CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.use("claude", checked))
+			{
+				CheckedHarnessPrograms.passTo(environment);
+			}
+			String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
+				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "gpt-6-luna",
+				"--effort", "low", "--policy-bound", policyBound(root).toString());
+			AtomicReference<Map<String, String>> nested = new AtomicReference<>();
+			Map<String, String> afterLaunch = new HashMap<>();
+
+			expectThrows(IllegalStateException.class, () -> CodexRunnerCli.serve(jvm, args, new StringReader(""),
+				new StringWriter(), new PrintWriter(Writer.nullWriter()), environment, _ ->
+				{
+					Map<String, String> received = new HashMap<>();
+					CheckedHarnessPrograms.passTo(received);
+					nested.set(received);
+					throw new IllegalStateException("Capacity requested");
+				}));
+			CheckedHarnessPrograms.passTo(afterLaunch);
+
+			requireThat(CheckedHarnessPrograms.passed("claude", nested.get()), "nested").
+				isEqualTo(Optional.of(checked));
+			requireThat(CheckedHarnessPrograms.passed("claude", afterLaunch), "afterLaunch").
+				isEqualTo(Optional.empty());
 		}
 	}
 

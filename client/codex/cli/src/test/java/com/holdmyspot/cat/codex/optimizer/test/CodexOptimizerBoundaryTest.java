@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.cli.Command;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -22,6 +23,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -407,6 +409,86 @@ public final class CodexOptimizerBoundaryTest
 				requireThat(otherHarness.codexProgram(), "otherHarnessProgram").isEqualTo("codex");
 				requireThat(noSandbox.codexProgram(), "unsandboxedProgram").isEqualTo("codex");
 			}
+		}
+	}
+
+	/**
+	 * The optimizer passes a Claude peer the file that its {@code claude} link on {@code PATH} led to when the
+	 * optimizer checked it, so that changing the link afterwards changes nothing. Closing the boundary ends that choice.
+	 *
+	 * @throws IOException if validation or fixture creation fails
+	 */
+	@Test
+	public void passesCheckedClaudeToPeers() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			Path installed = Files.createFile(root.resolve("installed-claude"));
+			requireThat(installed.toFile().setExecutable(true), "setExecutable").isTrue();
+			Files.createSymbolicLink(bin.resolve("claude"), installed);
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			RequestServer.Session session = session(root, project, policy);
+			Map<String, String> passedToPeer = new HashMap<>();
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed", Map.of("PATH", bin.toString())))
+			{
+				boundary.validatePrograms(List.of(process("codex")));
+
+				boundary.requireTrustedClaude();
+				CheckedHarnessPrograms.passTo(passedToPeer);
+			}
+			Map<String, String> passedAfterClosing = new HashMap<>();
+			CheckedHarnessPrograms.passTo(passedAfterClosing);
+
+			requireThat(CheckedHarnessPrograms.passed("claude", passedToPeer), "passed").
+				isEqualTo(Optional.of(installed));
+			requireThat(CheckedHarnessPrograms.passed("claude", passedAfterClosing), "afterClosing").
+				isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * A {@code claude} that the session may write does not stop a command that starts none, but is refused, by its
+	 * path, to a command that starts a Claude peer, and is not passed on.
+	 *
+	 * @throws IOException if validation or fixture creation fails
+	 */
+	@Test
+	public void refusesWritableClaudeToPeers() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-")).toRealPath();
+			Path bin = programs(root);
+			Path plugin = Files.createDirectory(root.resolve("plugin"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path writable = Files.createDirectory(project.resolve("bin"));
+			Path claude = Files.createFile(writable.resolve("claude"));
+			requireThat(claude.toFile().setExecutable(true), "setExecutable").isTrue();
+			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			RequestServer.Session session = session(root, project, policy);
+			Map<String, String> passedToPeer = new HashMap<>();
+			try (CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
+				() -> "sandboxed", Map.of("PATH", writable + File.pathSeparator + bin)))
+			{
+				boundary.validatePrograms(List.of(process("codex")));
+
+				IOException refused = expectThrows(IOException.class, boundary::requireTrustedClaude);
+				CheckedHarnessPrograms.passTo(passedToPeer);
+				requireThat(refused.getMessage(), "refusal").contains(claude.toString());
+			}
+
+			requireThat(CheckedHarnessPrograms.passed("claude", passedToPeer), "passed").isEqualTo(Optional.empty());
 		}
 	}
 

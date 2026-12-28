@@ -2,6 +2,7 @@ package com.holdmyspot.cat.claude.optimizer.test;
 
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
@@ -47,6 +48,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -242,6 +244,47 @@ public final class ClaudePromptOptimizerTest
 			}
 
 			requireThat(Git.program(), "afterPeer").isEqualTo("git");
+		}
+	}
+
+	/**
+	 * A peer that the owner of another harness starts uses the {@code claude} that the owner checked and passed to it,
+	 * not whatever its own {@code PATH} names, and passes it on to the CAT programs that it starts until it closes.
+	 *
+	 * @throws IOException if the fixture cannot be created, or the peer cannot read its input
+	 */
+	@Test
+	public void peerCommandStartsOwnersClaude() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Setup setup = setup(scope);
+			Path checked = setup.home().resolve("checked").resolve("claude");
+			Map<String, String> environment = new HashMap<>(Map.of("CLAUDE_CONFIG_DIR",
+				setup.home().resolve("claude-configuration").toString()));
+			// What the owner does when it starts the peer, after checking claude
+			try (CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.use("claude", checked))
+			{
+				CheckedHarnessPrograms.passTo(environment);
+			}
+			ClaudeOptimizerCommandScopeAccess access = ClaudeOptimizerCommandScopeSecrets.
+				getClaudeOptimizerCommandScopeAccess();
+
+			try (ClaudeOptimizerCommandScope peer = access.newClaudeOptimizerCommandScope(environment, setup.home(),
+				setup.root(), setup.home().resolve("artifact"), Yielding.waiting()))
+			{
+				// The trial's record is refused after the scope has prepared the programs that a command starts
+				HarnessTrialSecrets.getHarnessTrialAccess().run(peer,
+					new ByteArrayInputStream("{}\n".getBytes(StandardCharsets.UTF_8)), new ByteArrayOutputStream());
+				Map<String, String> passedOn = new HashMap<>();
+				CheckedHarnessPrograms.passTo(passedOn);
+				requireThat(CheckedHarnessPrograms.passed("claude", passedOn), "passedOn").
+					isEqualTo(Optional.of(checked));
+				requireThat(access.harnessProgram(peer), "program").isEqualTo(checked.toString());
+			}
+			Map<String, String> afterPeer = new HashMap<>();
+			CheckedHarnessPrograms.passTo(afterPeer);
+			requireThat(CheckedHarnessPrograms.passed("claude", afterPeer), "afterPeer").isEqualTo(Optional.empty());
 		}
 	}
 

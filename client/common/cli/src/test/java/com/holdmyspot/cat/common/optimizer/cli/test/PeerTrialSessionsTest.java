@@ -38,6 +38,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialResponse.HarnessSession;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Identity;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder.Route;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 
@@ -178,8 +179,8 @@ public final class PeerTrialSessionsTest
 	}
 
 	/**
-	 * Verifies that the installed harness's trial process receives the Git program that the owner chose, since the
-	 * harness starts Git itself, from the owner's process.
+	 * Verifies that the installed harness's trial process receives the Git program and the harness programs that the
+	 * owner chose, since the harness starts them itself, from the owner's process.
 	 *
 	 * @throws IOException          if the test's files or streams fail
 	 * @throws ExecutionException   if the harness exchange fails
@@ -187,7 +188,7 @@ public final class PeerTrialSessionsTest
 	 * @throws TimeoutException     if the exchange does not end
 	 */
 	@Test
-	public void trialProcessReceivesChosenGit()
+	public void trialProcessReceivesCheckedPrograms()
 		throws IOException, ExecutionException, InterruptedException, TimeoutException
 	{
 		String failed = """
@@ -199,6 +200,7 @@ public final class PeerTrialSessionsTest
 		{
 			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "peer-git-")).toRealPath();
 			Path git = project.resolve("checked/git");
+			Path program = project.resolve("checked/harness-a");
 			Map<String, String> received = new ConcurrentHashMap<>();
 			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
 				Clock.systemUTC(), builder ->
@@ -207,7 +209,8 @@ public final class PeerTrialSessionsTest
 					return peer;
 				});
 			try (TestJvmScope scope = new TestJvmScope(jvm.temporaryDirectory(), executables);
-				Git.ProgramChoice _ = Git.useProgram(git))
+				Git.ProgramChoice _ = Git.useProgram(git);
+				CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.use("harness-a", program))
 			{
 				PeerTrialSessions sessions = new PeerTrialSessions(scope, project.resolve("installed-claude"), metadata(),
 					Route.SERVER, project.resolve("owner/requests"), project, project.resolve("results"), List::of,
@@ -225,23 +228,27 @@ public final class PeerTrialSessionsTest
 			{
 				requireThat(Git.program(), "harnessGit").isEqualTo(git.toString());
 			}
+			requireThat(CheckedHarnessPrograms.passed("harness-a", received), "harnessProgram").
+				isEqualTo(Optional.of(program));
 		}
 	}
 
 	/**
-	 * Verifies that the installed harness's process that expands stories receives the Git program that the owner chose.
+	 * Verifies that the installed harness's process that expands stories receives the Git program and the harness
+	 * programs that the owner chose.
 	 *
 	 * @throws IOException          if the test's files or streams fail
 	 * @throws InterruptedException if the test is interrupted
 	 */
 	@Test
-	public void informationProcessReceivesChosenGit() throws IOException, InterruptedException
+	public void informationPeerReceivesCheckedPrograms() throws IOException, InterruptedException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "peer-git-")).toRealPath();
 			Path git = project.resolve("checked/git");
+			Path program = project.resolve("checked/harness-a");
 			JsonMapper json = jvm.json();
 			Map<String, String> received = new ConcurrentHashMap<>();
 			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
@@ -262,7 +269,8 @@ public final class PeerTrialSessionsTest
 					return new PeerHarnessProcess("");
 				});
 			try (TestJvmScope scope = new TestJvmScope(jvm.temporaryDirectory(), executables);
-				Git.ProgramChoice _ = Git.useProgram(git))
+				Git.ProgramChoice _ = Git.useProgram(git);
+				CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.use("harness-a", program))
 			{
 				PeerTrialSessions sessions = new PeerTrialSessions(scope, project.resolve("installed-claude"), metadata(),
 					Route.SERVER, project.resolve("owner/requests"), project, project.resolve("results"), List::of,
@@ -277,6 +285,8 @@ public final class PeerTrialSessionsTest
 			{
 				requireThat(Git.program(), "harnessGit").isEqualTo(git.toString());
 			}
+			requireThat(CheckedHarnessPrograms.passed("harness-a", received), "harnessProgram").
+				isEqualTo(Optional.of(program));
 		}
 	}
 

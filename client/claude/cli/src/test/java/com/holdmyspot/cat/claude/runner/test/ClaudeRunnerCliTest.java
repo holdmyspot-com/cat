@@ -31,6 +31,7 @@ import com.holdmyspot.cat.common.runner.RequestedSessionStarter;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
@@ -320,6 +321,129 @@ public final class ClaudeRunnerCliTest
 
 			requireThat(refusal.getMessage(), "message").contains(claude.toString());
 		}
+	}
+
+	/**
+	 * Verifies that a runner under a sandbox takes the {@code claude} that the process that started it passed, rather
+	 * than the one that {@code PATH} names, passes it on to the programs that it starts, and ends that choice with the
+	 * launch.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void passesReceivedClaudeOn() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-")).toRealPath();
+			Path checked = installClaude(Files.createDirectories(root.resolve("checked")));
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			installClaude(programs);
+			Map<String, String> environment = new HashMap<>(sourceHome(root));
+			environment.put("PATH", programs.toString());
+			try (CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.use("claude", checked))
+			{
+				CheckedHarnessPrograms.passTo(environment);
+			}
+			String[] args = withDigests("--artifact", root.resolve("artifact").toString(), "--project",
+				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "sonnet",
+				"--effort", "low", "--policy-bound", policyBound(root, List.of(root.resolve("written"))).toString());
+			AtomicReference<Optional<Path>> passedOn = new AtomicReference<>();
+
+			expectThrows(IllegalStateException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""),
+				new StringWriter(), environment, _ ->
+				{
+					passedOn.set(claudePassedOn());
+					throw new IllegalStateException("Capacity requested");
+				}));
+
+			requireThat(passedOn.get(), "passedOn").isEqualTo(Optional.of(checked));
+			requireThat(claudePassedOn(), "afterLaunch").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * Verifies that a runner under a sandbox passes the programs that it starts the file that the {@code claude} link on
+	 * {@code PATH} led to when the runner checked it, so that changing the link afterwards changes nothing.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void passesCheckedClaudeOn() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-")).toRealPath();
+			Path installed = installClaude(Files.createDirectories(root.resolve("installed")));
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			Files.createSymbolicLink(programs.resolve(installed.getFileName()), installed);
+			Map<String, String> environment = new HashMap<>(sourceHome(root));
+			environment.put("PATH", programs.toString());
+			String[] args = withDigests("--artifact", root.resolve("artifact").toString(), "--project",
+				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "sonnet",
+				"--effort", "low", "--policy-bound", policyBound(root, List.of(root.resolve("written"))).toString());
+			AtomicReference<Optional<Path>> passedOn = new AtomicReference<>();
+
+			expectThrows(IllegalStateException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""),
+				new StringWriter(), environment, _ ->
+				{
+					passedOn.set(claudePassedOn());
+					throw new IllegalStateException("Capacity requested");
+				}));
+
+			requireThat(passedOn.get(), "passedOn").isEqualTo(Optional.of(installed));
+		}
+	}
+
+	/**
+	 * Verifies that a runner under a sandbox refuses a passed {@code claude} that its own parent's commands may write,
+	 * naming the file, although {@code PATH} names one that they may not write.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesPassedClaudeThatParentMayWrite() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-")).toRealPath();
+			Path written = Files.createDirectories(root.resolve("written"));
+			Path passed = installClaude(written);
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			installClaude(programs);
+			Map<String, String> environment = new HashMap<>(sourceHome(root));
+			environment.put("PATH", programs.toString());
+			try (CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.use("claude", passed))
+			{
+				CheckedHarnessPrograms.passTo(environment);
+			}
+			String[] args = withDigests("--artifact", root.resolve("artifact").toString(), "--project",
+				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "sonnet",
+				"--effort", "low", "--policy-bound", policyBound(root, List.of(written)).toString());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), environment, _ ->
+				{
+					throw new IllegalStateException("Capacity requested");
+				}));
+
+			requireThat(refusal.getMessage(), "message").contains(passed.toString());
+		}
+	}
+
+	/**
+	 * Returns the {@code claude} that a CAT program which the calling thread starts receives.
+	 *
+	 * @return the program, or empty if it receives none
+	 */
+	private static Optional<Path> claudePassedOn()
+	{
+		Map<String, String> environment = new HashMap<>();
+		CheckedHarnessPrograms.passTo(environment);
+		return CheckedHarnessPrograms.passed("claude", environment);
 	}
 
 	/**

@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -21,6 +22,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.testng.annotations.DataProvider;
@@ -312,14 +314,15 @@ public final class RequestedRunnerTest
 	}
 
 	/**
-	 * Verifies that a requested session's runner receives the Git program that the thread that starts it chose, and that
-	 * a thread that chose none passes none on, even if the environment that it gives names one. The fake process
-	 * launcher stands for the operating system: it records the environment of the runner and starts nothing.
+	 * Verifies that a requested session's runner receives the Git program and the harness programs that the thread that
+	 * starts it chose, and that a thread that chose none passes none on, even if the environment that it gives names
+	 * them. The fake process launcher stands for the operating system: it records the environment of the runner and
+	 * starts nothing.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void passesChosenGitToRunner() throws IOException
+	public void passesCheckedProgramsToRunner() throws IOException
 	{
 		AtomicReference<Map<String, String>> received = new AtomicReference<>();
 		ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
@@ -337,8 +340,10 @@ public final class RequestedRunnerTest
 			RequestedRunner runner = RequestedRunner.resolved(jvm, "artifact=" + artifact + "\nrunner=" +
 				artifact.resolve("bin/harness-b-runner") + "\nsource=installed\n", List.of("serve"));
 			Path checked = folder.resolve("checked/git");
+			Path program = folder.resolve("checked/harness-a");
 			Path chosen = Files.createDirectory(folder.resolve("chosen"));
-			try (Git.ProgramChoice _ = Git.useProgram(checked))
+			try (Git.ProgramChoice _ = Git.useProgram(checked);
+				CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.use("harness-a", program))
 			{
 				expectThrows(IOException.class, () -> runner.start(List.of(), chosen, Map.of()));
 			}
@@ -347,6 +352,8 @@ public final class RequestedRunnerTest
 			{
 				requireThat(Git.program(), "passed").isEqualTo(checked.toString());
 			}
+			requireThat(CheckedHarnessPrograms.passed("harness-a", passed), "passedProgram").
+				isEqualTo(Optional.of(program));
 
 			Path unchosen = Files.createDirectory(folder.resolve("unchosen"));
 			expectThrows(IOException.class, () -> runner.start(List.of(), unchosen, passed));
@@ -354,6 +361,8 @@ public final class RequestedRunnerTest
 			{
 				requireThat(Git.program(), "unchosen").isEqualTo("git");
 			}
+			requireThat(CheckedHarnessPrograms.passed("harness-a", received.get()), "unchosenProgram").
+				isEqualTo(Optional.empty());
 		}
 	}
 }

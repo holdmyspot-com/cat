@@ -28,6 +28,17 @@ public interface ClaudeOptimizerCommandScopeAccess
 		Path directory, Path artifact, Waiting waiting);
 
 	/**
+	 * Returns the program by which a command of a scope starts {@code claude}, which is known once the command has
+	 * prepared the programs that it starts.
+	 *
+	 * @param scope the command's scope
+	 * @return the absolute path of the file that the owner that started the command checked and passed on, or the name
+	 *   {@code claude}, which the system looks up on {@code PATH}, when no owner passed one
+	 * @throws NullPointerException if {@code scope} is null
+	 */
+	String harnessProgram(ClaudeOptimizerCommandScope scope);
+
+	/**
 	 * Returns the signal that reports the host user's interrupts. The host session's transcript is located when
 	 * the signal is first polled, so commands that never poll it, such as {@code status}, do not need it.
 	 *

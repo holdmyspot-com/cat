@@ -51,6 +51,7 @@ import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
@@ -622,7 +623,9 @@ public final class CodexRunnerCli
 	 * the launch's denied reads, so that neither the session nor any session that it requests may read them.
 	 * <p>
 	 * The runner starts the Git program that the process that started it passed with
-	 * {@link Git#passProgramTo(Map)}, or the {@code git} that {@code PATH} names if it passed none.
+	 * {@link Git#passProgramTo(Map)}, or the {@code git} that {@code PATH} names if it passed none. It passes each
+	 * harness program that its starter passed with {@link CheckedHarnessPrograms#passTo(Map)} on to the runners that it
+	 * starts for the sessions that its session requests.
 	 *
 	 * @param process the process scope, whose lock coordinator and waiting the bridge uses
 	 * @param args the {@code serve} command and its options
@@ -642,7 +645,7 @@ public final class CodexRunnerCli
 	 *                                 program that a request server checked; or if the session's sandbox would not
 	 *                                 confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
-	 * @throws IllegalArgumentException  if the passed Git program is not an absolute path
+	 * @throws IllegalArgumentException  if the passed Git program or a passed harness program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
 	 *                                 I/O fails
 	 */
@@ -687,6 +690,7 @@ public final class CodexRunnerCli
 		requireThat(process, "process").isNotNull();
 		requireThat(capacityForMaximum, "capacityForMaximum").isNotNull();
 		try (Git.ProgramChoice _ = Git.usePassedProgram(environment);
+		     CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.usePassed(environment);
 		     ToolScope scope = toolScope(environment, process.waiting()))
 		{
 			// The source home decides before anything else, so that a refused launch reads no nested session

@@ -4,10 +4,12 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.codex.installer.CodexParentProcess;
 import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.cli.Command;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
+import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
@@ -31,6 +33,10 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 	 * The name of Codex's program, which the optimizer looks up on {@code PATH}.
 	 */
 	private static final String CODEX = "codex";
+	/**
+	 * The name of Claude Code's program, which the optimizer looks up on {@code PATH} for a Claude peer.
+	 */
+	private static final String CLAUDE = Harness.CLAUDE.commandName();
 	private final Path plugin;
 	private final Path directory;
 	private final RequestServer.SessionFinder sessions;
@@ -47,6 +53,16 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 	 * the optimizer's later Git commands start, or null when no validation checked one for such a session.
 	 */
 	private Git.ProgramChoice gitChoice;
+	/**
+	 * The validating thread's choice of the {@code claude} that the last validation checked for a sandboxed session,
+	 * which the processes that the thread then starts receive, or null when no validation checked one for such a session.
+	 */
+	private CheckedHarnessPrograms.Choice claudeChoice;
+	/**
+	 * Why the last validation refused {@code claude}, which {@link #requireTrustedClaude()} reports to a command that
+	 * starts a Claude peer, or null when it refused none.
+	 */
+	private IOException claudeRefusal;
 	private final Map<String, String> environment;
 
 	/**
@@ -131,8 +147,10 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 	 * Foreground commands inside the sandbox retain the host's enforcement.
 	 * <p>
 	 * When the session is sandboxed and the environment sets {@code PATH}, the {@link Git} commands of the calling
-	 * thread, and of the threads that it then creates, start the {@code git} that this validation checked, until the next
-	 * validation by this boundary or {@link #close()}.
+	 * thread, and of the threads that it then creates, start the {@code git} that this validation checked, and the
+	 * processes that those threads start receive the {@code claude} that it checked, until the next validation by this
+	 * boundary or {@link #close()}. A refusal of {@code claude} does not fail the validation:
+	 * {@link #requireTrustedClaude()} reports it.
 	 *
 	 * @param command the parsed command
 	 * @throws IOException if validation fails
@@ -162,7 +180,7 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 			session = owner;
 			validatedPolicy = policy;
 			if (policy.sandboxed())
-				programs.ifPresent(this::useCheckedPrograms);
+				programs.ifPresent(checked -> useCheckedPrograms(checked, policy));
 			else
 				checkedCodex = programs.map(CheckedPrograms::codex).orElse(null);
 		}
@@ -175,8 +193,9 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 	/**
 	 * Checks the {@code git} and {@code codex} that a command which takes no parsed {@link Command} starts, when the
 	 * launcher runs outside the sandbox of a Codex session, and then has the command start the checked files, as
-	 * {@link #validate(Command)} does. It checks nothing when the launcher runs inside a sandbox, when no Codex process
-	 * is among its ancestors, as when another harness started it, or when the Codex session is not sandboxed.
+	 * {@link #validate(Command)} does, {@code claude} included. It checks nothing when the launcher runs inside a
+	 * sandbox, when no Codex process is among its ancestors, as when another harness started it, or when the Codex
+	 * session is not sandboxed.
 	 *
 	 * @param ancestors the launcher's ancestor processes, nearest first
 	 * @throws IOException if the session cannot be identified or its policy cannot be read, the environment is unsafe, or
@@ -193,7 +212,7 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 			ParentPolicy policy = owner.policy().read(owner.askingThread());
 			if (!policy.sandboxed())
 				return;
-			validateEnvironment(environment, policy).ifPresent(this::useCheckedPrograms);
+			validateEnvironment(environment, policy).ifPresent(checked -> useCheckedPrograms(checked, policy));
 		}
 		catch (PolicyRefusal e)
 		{
@@ -202,8 +221,20 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 	}
 
 	/**
-	 * Drops what the last {@link #validate(Command)} established, including its choice of the {@code git} that the
-	 * calling thread starts. Call it on the thread that validated.
+	 * Refuses to start a Claude peer when the last validation, for a sandboxed session, found that the session's
+	 * commands may write the {@code claude} on {@code PATH}, or found no {@code claude} there.
+	 *
+	 * @throws IOException if the last validation refused {@code claude}
+	 */
+	public void requireTrustedClaude() throws IOException
+	{
+		if (claudeRefusal != null)
+			throw new IOException(claudeRefusal.getMessage(), claudeRefusal);
+	}
+
+	/**
+	 * Drops what the last {@link #validate(Command)} established, including its choices of the {@code git} that the
+	 * calling thread starts and of the {@code claude} that it passes on. Call it on the thread that validated.
 	 */
 	@Override
 	public void close()
@@ -215,11 +246,27 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 	 * Has the optimizer start the programs that were checked for a sandboxed session.
 	 *
 	 * @param programs the checked programs
+	 * @param policy   the sandboxed session's command policy
 	 */
-	private void useCheckedPrograms(CheckedPrograms programs)
+	private void useCheckedPrograms(CheckedPrograms programs, ParentPolicy policy)
 	{
 		checkedCodex = programs.codex();
 		gitChoice = Git.useProgram(programs.git());
+
+		// Only a command that starts a Claude peer needs claude, so a refusal waits for requireTrustedClaude()
+		try
+		{
+			claudeChoice = CheckedHarnessPrograms.use(CLAUDE, requireTrustedOnPath(CLAUDE, environment, policy).
+				toRealPath());
+		}
+		catch (IOException e)
+		{
+			claudeRefusal = e;
+		}
+		catch (PolicyRefusal e)
+		{
+			claudeRefusal = new IOException(e.messageFor("Codex"), e);
+		}
 	}
 
 	/**
@@ -234,6 +281,12 @@ public final class CodexOptimizerBoundary implements AutoCloseable
 		{
 			gitChoice.close();
 			gitChoice = null;
+		}
+		claudeRefusal = null;
+		if (claudeChoice != null)
+		{
+			claudeChoice.close();
+			claudeChoice = null;
 		}
 	}
 

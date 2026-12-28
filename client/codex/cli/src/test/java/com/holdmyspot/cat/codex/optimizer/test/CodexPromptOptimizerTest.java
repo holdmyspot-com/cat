@@ -10,6 +10,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.concurrent.atomic.AtomicInteger;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.codex.optimizer.CodexOptimizerCommandScope;
 import com.holdmyspot.cat.codex.optimizer.CodexPromptOptimizer;
@@ -26,6 +27,8 @@ import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeSecrets;
 import com.holdmyspot.cat.codex.test.CodexRollouts;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 import com.holdmyspot.cat.common.optimizer.cli.PromptOptimizerCli;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import org.testng.annotations.DataProvider;
@@ -34,7 +37,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -297,6 +302,62 @@ public final class CodexPromptOptimizerTest
 			requireThat(exit, "exit").isEqualTo(1);
 			JsonNode report = JsonMapper.builder().build().readTree(bytes.toString(StandardCharsets.UTF_8));
 			requireThat(report.path("message").stringValue(), "message").contains(git.toString());
+		}
+	}
+
+	/**
+	 * A command of a sandboxed session does not start a Claude peer when the session's commands may write the
+	 * {@code claude} on {@code PATH}, and reports that file.
+	 *
+	 * @throws IOException if the fixture cannot be created, or the command cannot read its input
+	 */
+	@Test
+	public void refusesWritableClaudeForPeer() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("codex-peer-project")).toRealPath();
+			Path home = cleanup.add(Files.createTempDirectory("codex-peer-home")).toRealPath();
+			Path codexHome = Files.createDirectory(home.resolve(".codex"));
+			// The command validates only when it can write its installation, which shows that no sandbox confines it
+			Path artifact = Files.createDirectory(home.resolve("artifact"));
+			Path trusted = Files.createDirectory(home.resolve("bin"));
+			Path writable = Files.createDirectory(project.resolve("bin"));
+			Path claude = writable.resolve("claude");
+			for (Path program : List.of(trusted.resolve("git"), trusted.resolve("codex"), claude))
+				requireThat(Files.createFile(program).toFile().setExecutable(true), "setExecutable").isTrue();
+			Files.writeString(codexHome.resolve("config.toml"), """
+				sandbox_mode = "workspace-write"
+				[sandbox_workspace_write]
+				network_access = true
+				""");
+			writeSandboxedRollout(codexHome, project);
+			Map<String, String> environment = Map.of("CODEX_THREAD_ID", SESSION_ID, "CODEX_HOME", codexHome.toString(),
+				"PATH", writable + File.pathSeparator + trusted);
+			List<ProcessDescription> ancestors = List.of(new ProcessDescription(4200, Optional.of("1731067200"),
+				Optional.of("/opt/codex/bin/codex"), Optional.of("codex"), Optional.of(List.of())));
+			HarnessProcesses processes = id -> ancestors.stream().filter(process -> process.processId() == id).
+				findFirst();
+			// A machine without system-wide Codex configuration
+			CodexPolicyReader reader = new CodexPolicyReader(new CodexSystemFiles(
+				CodexSystemFolder.at(home.resolve("etc")), List.of(), null), CodexParentSession.codexReporting("0.160.0"));
+
+			try (CodexOptimizerCommandScope scope = CodexOptimizerCommandScopeSecrets.
+				getCodexOptimizerCommandScopeAccess().newCodexOptimizerCommandScope(environment, home, project, artifact,
+					Yielding.waiting(), ancestors,
+					_ -> CodexServedSession.sessions(environment, artifact, home, processes, ancestors, reader)))
+			{
+				// The trial's record is refused after the scope has checked the programs that a command starts
+				HarnessTrialSecrets.getHarnessTrialAccess().run(scope,
+					new ByteArrayInputStream("{}\n".getBytes(StandardCharsets.UTF_8)), new ByteArrayOutputStream());
+
+				IOException refused = expectThrows(IOException.class,
+					() -> scope.peerInstalledPlugins(Harness.CLAUDE, project, "docs@fixture"));
+
+				requireThat(refused.getMessage(), "message").contains(claude.toString());
+			}
 		}
 	}
 
