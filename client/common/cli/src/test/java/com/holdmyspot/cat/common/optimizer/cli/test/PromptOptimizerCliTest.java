@@ -185,8 +185,34 @@ public final class PromptOptimizerCliTest
 
 			String message = refusedHarnessInfo(project, staged, settings);
 
-			requireThat(message, "message").contains("`settings/peer.json`").contains("(line 1, column ").
-				doesNotContain("private_fixture_value").doesNotContain(project.getFileName().toString());
+			requireThat(message, "message").startsWith(Harness.values()[0].productName() + " ").
+				contains("`settings/peer.json`").contains("(line 1, column ").doesNotContain("private_fixture_value").
+				doesNotContain(project.getFileName().toString());
+		}
+	}
+
+	/**
+	 * Verifies that the metadata command names, by its path in the project, a settings file that cannot be read.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	// Requirement: R-I258
+	@Test
+	public void namesUnreadableProjectSettingsFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-unreadable-"));
+			Path staged = cleanup.add(Files.createTempDirectory("prompt-optimizer-unreadable-staged-"));
+			Path settings = Path.of("settings/peer.json");
+			// A directory at the file's path is present, and no account can read it as a file
+			Files.createDirectories(project.resolve(settings));
+
+			String message = refusedHarnessInfo(project, staged, settings);
+
+			requireThat(message, "message").startsWith(Harness.values()[0].productName() + " ").
+				contains("`settings/peer.json`").contains("it cannot be read").
+				doesNotContain(project.getFileName().toString());
 		}
 	}
 
