@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -620,6 +621,12 @@ public final class CodexConnectionConfiguration
 	 * configuration applies to the session. On Windows, the session runs in the Windows sandbox implementation that the
 	 * policy's sandbox selection names. A policy without a sandbox runs the session's commands without one, as its
 	 * parent's run.
+	 * <p>
+	 * With a sandbox, the configuration marks the project untrusted, under the project's path and under its real path,
+	 * so that Codex applies none of the configuration, hooks and exec policies in the project's {@code .codex} folder,
+	 * such as the command of an MCP server, which Codex would run outside the session's sandbox. It also keeps Codex's
+	 * app server from recording the project as trusted when a thread starts in it. A policy without a sandbox records
+	 * no trust.
 	 *
 	 * @param source               the host configuration file
 	 * @param destination          the isolated configuration file
@@ -652,7 +659,8 @@ public final class CodexConnectionConfiguration
 	/**
 	 * Generates the session's current configuration and retains the native plugin registrations and trust from its
 	 * previous launch, if any. The runner stages the new configuration in the same home as the retained configuration
-	 * before replacing it.
+	 * before replacing it. With a sandbox, the policy's mark of the project as untrusted replaces any retained trust of
+	 * it.
 	 *
 	 * @param source                the host configuration file
 	 * @param destination           the staged configuration in the session's home
@@ -834,11 +842,11 @@ public final class CodexConnectionConfiguration
 		}
 		copied.append(connectionSettings);
 		TomlMapper mapper = TomlMapper.builder().build();
+		ObjectNode state = mapper.createObjectNode();
 		if (retainedConfiguration != null)
 		{
 			JsonNode previous = parse(retainedConfiguration, BoundedInput.readUtf8(retainedConfiguration,
 				MAXIMUM_CONFIGURATION_BYTES, "Codex configuration"), "retained configuration");
-			ObjectNode state = mapper.createObjectNode();
 			for (String table : List.of("plugins", "marketplaces", "projects"))
 			{
 				if (previous.has(table))
@@ -847,10 +855,12 @@ public final class CodexConnectionConfiguration
 			JsonNode hookState = previous.path("hooks").path("state");
 			if (hookState.isObject())
 				state.putObject("hooks").set("state", hookState);
-			// The mapper writes dotted keys, which belong at the root before any table header.
-			if (!state.isEmpty())
-				copied.append(System.lineSeparator()).append(mapper.writeValueAsString(state));
 		}
+		if (policy.sandboxed())
+			distrustProject(state, project, platform);
+		// The mapper writes dotted keys, which belong at the root before any table header.
+		if (!state.isEmpty())
+			copied.append(System.lineSeparator()).append(mapper.writeValueAsString(state));
 		List<Path> keptWrites = new ArrayList<>();
 		for (Path cache : caches.directories())
 		{
@@ -931,6 +941,56 @@ public final class CodexConnectionConfiguration
 		}
 		Files.createDirectories(destination.getParent());
 		Files.writeString(destination, copied.toString());
+	}
+
+	/**
+	 * Marks a project as untrusted in the state that a session's configuration holds, under each key by which Codex looks
+	 * the project up, replacing any trust that the state records for it.
+	 *
+	 * @param state    the tables of the session's trust and registrations, whose {@code projects} table this changes
+	 * @param project  the session's working directory, as the session receives it
+	 * @param platform the platform that the session runs on
+	 * @throws IOException if a symbolic link in the project's path cannot be read
+	 */
+	private static void distrustProject(ObjectNode state, Path project, Platform platform) throws IOException
+	{
+		// Codex looks up the real path of its working directory first, then the path that it received
+		Set<String> keys = new LinkedHashSet<>();
+		keys.add(projectKey(RealPaths.resolve(project.toAbsolutePath()).toString(), platform));
+		keys.add(projectKey(project.toString(), platform));
+		ObjectNode projects;
+		if (state.path("projects") instanceof ObjectNode retained)
+			projects = retained;
+		else
+			projects = state.putObject("projects");
+		// On Windows, a retained entry can spell the project's path in another case
+		List<String> replaced = projects.propertyNames().stream().
+			filter(name -> keys.contains(projectKey(name, platform))).
+			toList();
+		projects.remove(replaced);
+		for (String key : keys)
+			projects.putObject(key).put("trust_level", "untrusted");
+	}
+
+	/**
+	 * Returns a project's path as Codex compares it with the keys of its {@code projects} table.
+	 *
+	 * @param path     the project's path
+	 * @param platform the platform that Codex runs on
+	 * @return the path, with its ASCII letters in lowercase on Windows, where Codex ignores their case
+	 */
+	private static String projectKey(String path, Platform platform)
+	{
+		if (!platform.isWindows())
+			return path;
+		StringBuilder key = new StringBuilder(path);
+		for (int index = 0; index < key.length(); ++index)
+		{
+			char character = key.charAt(index);
+			if (character >= 'A' && character <= 'Z')
+				key.setCharAt(index, Character.toLowerCase(character));
+		}
+		return key.toString();
 	}
 
 	/**

@@ -28,6 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -36,6 +37,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.toml.TomlMapper;
 
 /**
@@ -44,8 +46,9 @@ import tools.jackson.dataformat.toml.TomlMapper;
 public final class CodexConnectionConfigurationTest
 {
 	/**
-	 * Verifies that refreshing an interrupted session keeps its own registrations and trust while replacing its former
-	 * connection and permissions with the current parent's settings.
+	 * Verifies that refreshing an interrupted session of a sandboxed requester keeps the session's own registrations,
+	 * hook approvals and trust in other folders, marks its project untrusted again even though the retained
+	 * configuration trusts it, and replaces the former connection and permissions with the current parent's settings.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -95,13 +98,15 @@ public final class CodexConnectionConfigurationTest
 				enabled = false
 				[projects.%s]
 				trust_level = "trusted"
+				[projects.%s]
+				trust_level = "trusted"
 				[permissions.cat-runner.network.domains]
 				"old-host.example" = "allow"
 				[shell_environment_policy.set]
 				CAT_OLD_REQUEST_TOKEN = "old-token"
 				""".formatted(json.writeValueAsString(home.resolve("plugins/cat-marketplace").toString()),
 				json.writeValueAsString(home.resolve("plugins/trial-marketplace").toString()), catHook, catHash, trialHook,
-				trialHash, json.writeValueAsString(project.toString())));
+				trialHash, json.writeValueAsString(project.toString()), json.writeValueAsString(root.toString())));
 			TomlMapper toml = TomlMapper.builder().build();
 			JsonNode prior = toml.readTree(Files.readString(destination));
 			Path secret = Files.writeString(root.resolve("secret"), "private");
@@ -132,8 +137,10 @@ public final class CodexConnectionConfigurationTest
 			JsonNode appliedCatTrust = toml.readTree(Files.readString(childConfiguration)).path("hooks").path("state");
 			requireThat(appliedCatTrust.path(catHook).path("trusted_hash").asString(), "catApproval").isEqualTo(catHash);
 			JsonNode refreshed = toml.readTree(Files.readString(destination));
-			for (String table : List.of("plugins", "marketplaces", "projects"))
+			for (String table : List.of("plugins", "marketplaces"))
 				requireThat(refreshed.path(table), table).isEqualTo(prior.path(table));
+			requireThat(refreshed.path("projects"), "projects").
+				isEqualTo(projectTrust(Map.of(project.toString(), "untrusted", root.toString(), "trusted")));
 			requireThat(refreshed.path("hooks").path("state"), "hookTrust").isEqualTo(prior.path("hooks").path("state"));
 			requireThat(refreshed.path("model").asString(), "model").isEqualTo("current-model");
 			requireThat(refreshed.path("tool_output_token_limit").asInt(), "toolOutputLimit").isEqualTo(42);
@@ -146,6 +153,112 @@ public final class CodexConnectionConfigurationTest
 				path(deniedRead.toString()).asString(), "additionalDenial").isEqualTo("deny");
 			requireThat(refreshed.path("shell_environment_policy").path("set").has("CAT_OLD_REQUEST_TOKEN"),
 				"oldRequestToken").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the session of a sandboxed requester marks its project untrusted, so that Codex neither loads the
+	 * project's {@code .codex} configuration nor records the project as trusted when a thread starts in it.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void distrustsProjectOfSandboxedRequester() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-untrusted-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path destination = root.resolve("home/config.toml");
+
+			copy(root.resolve("missing.toml"), destination, project, sandboxedPolicy(root));
+
+			requireThat(TomlMapper.builder().build().readTree(Files.readString(destination)).path("projects"), "projects").
+				isEqualTo(projectTrust(Map.of(project.toString(), "untrusted")));
+		}
+	}
+
+	/**
+	 * Verifies that a project reached through a symbolic link is untrusted under both paths that Codex looks up: the
+	 * working directory that it receives and that directory's real path.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void distrustsBothPathsOfLinkedProject() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-untrusted-link-")).toRealPath();
+			Path real = Files.createDirectory(root.resolve("real"));
+			Path project = Files.createSymbolicLink(root.resolve("project"), real);
+			Path destination = root.resolve("home/config.toml");
+
+			copy(root.resolve("missing.toml"), destination, project, sandboxedPolicy(root));
+
+			requireThat(TomlMapper.builder().build().readTree(Files.readString(destination)).path("projects"), "projects").
+				isEqualTo(projectTrust(Map.of(project.toString(), "untrusted", real.toString(), "untrusted")));
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, where Codex lowercases the path that it looks up, a retained entry that trusts the
+	 * project under another spelling of its case is replaced by an untrusted entry under the lowercase path.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void replacesWindowsTrustInAnotherCase() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-untrusted-case-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("Project"));
+			Path retained = Files.writeString(root.resolve("retained.toml"), """
+				[projects."%s"]
+				trust_level = "trusted"
+				""".formatted(toml(project)));
+			Path destination = root.resolve("home/config.toml");
+
+			CodexConnectionConfiguration.copy(root.resolve("missing.toml"), destination, project,
+				HarnessDependencyCaches.NONE, root.resolve("tmp"), 0, null, Platform.WINDOWS_X64,
+				CodexParentMultiAgentState.NONE, sandboxedPolicy(root), ExtraPermissions.NONE, retained);
+
+			requireThat(TomlMapper.builder().build().readTree(Files.readString(destination)).path("projects"), "projects").
+				isEqualTo(projectTrust(Map.of(project.toString().toLowerCase(Locale.ROOT), "untrusted")));
+		}
+	}
+
+	/**
+	 * Verifies that the session of a requester without a sandbox records no trust for its project, and keeps the trust
+	 * that its retained configuration records.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void keepsTrustOfUnsandboxedRequester() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-trust-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path retained = Files.writeString(root.resolve("retained.toml"), """
+				[projects."%s"]
+				trust_level = "trusted"
+				""".formatted(toml(project)));
+			Path started = root.resolve("started/config.toml");
+			Path resumed = root.resolve("resumed/config.toml");
+			ChildPolicy policy = sandboxedPolicy(root).unsandboxed();
+
+			copy(root.resolve("missing.toml"), started, project, policy);
+			CodexConnectionConfiguration.copy(root.resolve("missing.toml"), resumed, project,
+				HarnessDependencyCaches.NONE, root.resolve("tmp"), 0, null, Platform.LINUX_X64,
+				CodexParentMultiAgentState.NONE, policy, ExtraPermissions.NONE, retained);
+
+			TomlMapper mapper = TomlMapper.builder().build();
+			requireThat(mapper.readTree(Files.readString(started)).has("projects"), "startedProjects").isFalse();
+			requireThat(mapper.readTree(Files.readString(resumed)).path("projects"), "resumedProjects").
+				isEqualTo(projectTrust(Map.of(project.toString(), "trusted")));
 		}
 	}
 
@@ -1994,6 +2107,32 @@ public final class CodexConnectionConfigurationTest
 	{
 		CodexConnectionConfiguration.copy(source, destination, project, HarnessDependencyCaches.NONE,
 			destination.resolveSibling("tmp"), 0, null, Platform.LINUX_X64, CodexParentMultiAgentState.NONE, policy);
+	}
+
+	/**
+	 * Returns the policy of a session whose requester has a sandbox.
+	 *
+	 * @param root the folder that the session may write
+	 * @return the policy
+	 * @throws IOException if the folder cannot be resolved
+	 */
+	private static ChildPolicy sandboxedPolicy(Path root) throws IOException
+	{
+		return ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(root, List.of(), List.of(),
+			Set.of("api.openai.com")));
+	}
+
+	/**
+	 * Returns the {@code projects} table that records a trust level for each of some folders.
+	 *
+	 * @param levels the trust level of each folder's path
+	 * @return the table
+	 */
+	private static JsonNode projectTrust(Map<String, String> levels)
+	{
+		ObjectNode projects = JsonMapper.builder().build().createObjectNode();
+		levels.forEach((path, level) -> projects.putObject(path).put("trust_level", level));
+		return projects;
 	}
 
 	/**
