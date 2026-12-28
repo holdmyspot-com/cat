@@ -15,20 +15,17 @@ import java.util.List;
  *
  * @param checked     the number of hooks that ran
  * @param differences the hooks whose output differs between the two runs, in the order that they ran
- * @param uncompared  the hooks whose outputs could not be compared because part of one was not read, each as a
- *                    sentence fragment that names it, in the order that they ran
  * @param slowReads   the reads of a hook's output that ended slowly, in the order that the hooks ran
  */
-public record HookReport(int checked, List<HookDifference> differences, List<String> uncompared,
-	List<SlowRead> slowReads)
+public record HookReport(int checked, List<HookDifference> differences, List<SlowRead> slowReads)
 {
 	/**
 	 * The report of a campaign whose hooks were not run.
 	 */
-	public static final HookReport NONE = new HookReport(0, List.of(), List.of());
+	public static final HookReport NONE = new HookReport(0, List.of());
 
 	/**
-	 * Creates a report of hooks whose outputs were all compared and read quickly.
+	 * Creates a report of hooks whose outputs were all read quickly.
 	 *
 	 * @param checked     the number of hooks that ran
 	 * @param differences the hooks whose output differs between the two runs, in the order that they ran
@@ -41,38 +38,20 @@ public record HookReport(int checked, List<HookDifference> differences, List<Str
 	}
 
 	/**
-	 * Creates a report of hooks whose outputs were all read quickly.
-	 *
-	 * @param checked     the number of hooks that ran
-	 * @param differences the hooks whose output differs between the two runs, in the order that they ran
-	 * @param uncompared  the hooks whose outputs could not be compared, in the order that they ran
-	 * @throws NullPointerException     if {@code differences} or {@code uncompared} are null
-	 * @throws IllegalArgumentException if {@code checked} is less than the number of differences and uncompared hooks
-	 */
-	public HookReport(int checked, List<HookDifference> differences, List<String> uncompared)
-	{
-		this(checked, differences, uncompared, List.of());
-	}
-
-	/**
 	 * Creates a hook report.
 	 *
 	 * @param checked     the number of hooks that ran
 	 * @param differences the hooks whose output differs between the two runs, in the order that they ran
-	 * @param uncompared  the hooks whose outputs could not be compared, in the order that they ran
 	 * @param slowReads   the slow reads of the hooks' outputs
-	 * @throws NullPointerException     if {@code differences}, {@code uncompared} or {@code slowReads} are null
-	 * @throws IllegalArgumentException if {@code checked} is less than the number of differences and uncompared hooks
+	 * @throws NullPointerException     if {@code differences} or {@code slowReads} are null
+	 * @throws IllegalArgumentException if {@code checked} is less than the number of differences
 	 */
 	public HookReport
 	{
 		requireThat(differences, "differences").isNotNull();
-		requireThat(uncompared, "uncompared").isNotNull();
 		requireThat(slowReads, "slowReads").isNotNull();
-		int listed = differences.size() + uncompared.size();
-		requireThat(checked, "checked").isGreaterThanOrEqualTo(listed, "listed");
+		requireThat(checked, "checked").isGreaterThanOrEqualTo(differences.size(), "differences.size()");
 		differences = List.copyOf(differences);
-		uncompared = List.copyOf(uncompared);
 		slowReads = List.copyOf(slowReads);
 	}
 

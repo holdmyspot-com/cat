@@ -5347,7 +5347,8 @@ public final class OptimizerCore implements Core
 	 * @param staged    a staged source that holds every file of the fork
 	 * @param loaded    the prompt files that load in trials
 	 * @param harnesses the current native observations for explicitly selected harnesses
-	 * @return the reason to refuse the campaign if a hook succeeds in the user's sessions and fails in trials
+	 * @return the reason to refuse the campaign if a hook succeeds in the user's sessions and fails in trials, or if a
+	 *   hook's standard output or standard error did not reach its end in either place
 	 * @throws IOException          if a source cannot be staged or copied, a hook cannot be started or the result
 	 *                              cannot be stored
 	 * @throws InterruptedException if the thread is interrupted while it waits for a hook
@@ -5362,6 +5363,7 @@ public final class OptimizerCore implements Core
 		Map<Harness, HookReport> reports = new EnumMap<>(Harness.class);
 		Map<Harness, List<String>> unapproved = new EnumMap<>(Harness.class);
 		List<String> failures = new ArrayList<>();
+		List<String> unfinished = new ArrayList<>();
 		Path trialSource = null;
 		for (Harness harness : new TreeSet<>(selected))
 		{
@@ -5410,23 +5412,38 @@ public final class OptimizerCore implements Core
 			}
 			reports.put(harness, result.report());
 			result.unapproved().ifPresent(values -> unapproved.put(harness, values));
+			String label;
+			if (harnesses.isEmpty())
+				label = "";
+			else
+				label = harness.productName() + ": ";
 			for (String failure : result.failures())
-			{
-				if (harnesses.isEmpty())
-					failures.add(failure);
-				else
-					failures.add(harness.productName() + ": " + failure);
-			}
+				failures.add(label + failure);
+			for (String hook : result.unfinished())
+				unfinished.add(label + hook);
 		}
 		if (harnesses.isEmpty())
 			file.write(reports.get(scope.harness()), Optional.ofNullable(unapproved.get(scope.harness())));
 		else
 			file.writeByHarness(reports, unapproved);
-		if (failures.isEmpty())
+		List<String> reasons = new ArrayList<>(2);
+		if (!failures.isEmpty())
+		{
+			reasons.add("These hooks succeed in your sessions but fail in a trial's workspace, which holds only the " +
+				"files that trials receive: " + String.join("; ", failures) + ". Change each hook so that it reads only " +
+				"files that trials receive, such as the prompt system's files, then run `start` again.");
+		}
+		if (!unfinished.isEmpty())
+		{
+			reasons.add("CAT cannot tell what these hooks print, because it did not reach the end of their output within " +
+				"30 seconds after their time limit: " + String.join("; ", unfinished) + ". A process that a hook leaves " +
+				"running can hold the output open. Make each hook end such a process, or redirect that process's " +
+				"output away from the hook's, then run `start` again. " + directory.resolve(HookReportFile.NAME) +
+				" holds the times of each read.");
+		}
+		if (reasons.isEmpty())
 			return Optional.empty();
-		return Optional.of("These hooks succeed in your sessions but fail in a trial's workspace, which holds only " +
-			"the files that trials receive: " + String.join("; ", failures) + ". Change each hook so that " +
-			"it reads only files that trials receive, such as the prompt system's files, then run `start` again.");
+		return Optional.of(String.join(" ", reasons));
 	}
 
 	/**

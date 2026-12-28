@@ -35,15 +35,16 @@ public final class HookComparisonRequestTest
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	/**
-	 * Confirms that the runner's result document carries the hooks that could not be compared to the caller.
+	 * Confirms that the runner's result document carries the hooks whose output is unfinished to the caller.
 	 *
 	 * @throws IOException if the document cannot be parsed
 	 */
 	@Test
-	public void resultKeepsUncomparedHooks() throws IOException
+	public void resultKeepsUnfinishedHooks() throws IOException
 	{
-		HookComparisonResult result = new HookComparisonResult(new HookReport(1, List.of(), List.of("startup hook")),
-			List.of(), List.of(), List.of());
+		// Requirement: R-I254
+		HookComparisonResult result = new HookComparisonResult(new HookReport(1, List.of()), List.of(),
+			List.of("startup hook did not finish its standard output in a trial's workspace"), List.of());
 
 		HookComparisonResult parsed = HookComparisonResult.parse(result.document(JSON));
 
@@ -66,7 +67,7 @@ public final class HookComparisonRequestTest
 		HookRead abandoned = new HookRead(Optional.empty(), Duration.ofMillis(40), Optional.empty(),
 			Optional.of(Duration.ofMillis(5_000)), Duration.ofMillis(35_000), HookRead.EndedBy.ABANDONED,
 			Optional.of(HookRead.WaitingFor.PIPE), Optional.of("D"));
-		HookReport report = new HookReport(1, List.of(), List.of("startup hook"), List.of(
+		HookReport report = new HookReport(1, List.of(), List.of(
 			new HookReport.SlowRead("startup hook", false, HookReport.RunKind.SESSION, HookReport.StreamKind.OUTPUT,
 				Duration.ofSeconds(5), closed),
 			new HookReport.SlowRead("startup hook", false, HookReport.RunKind.TRIAL, HookReport.StreamKind.ERROR,

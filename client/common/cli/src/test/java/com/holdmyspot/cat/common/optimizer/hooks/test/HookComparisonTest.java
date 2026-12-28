@@ -220,7 +220,7 @@ public final class HookComparisonTest
 		requireThat(expected.report().slowReads(), "quickSlowReads").isEmpty();
 		requireThat(result.failures(), "failures").isEqualTo(expected.failures());
 		requireThat(result.report().differences(), "differences").isEqualTo(expected.report().differences());
-		requireThat(result.report().uncompared(), "uncompared").isEqualTo(expected.report().uncompared());
+		requireThat(result.unfinished(), "unfinished").isEmpty();
 		requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(
 			new HookReport.SlowRead("equal", true, RunKind.TRIAL, StreamKind.OUTPUT, TIMEOUT, SLOW),
 			new HookReport.SlowRead("differing", true, RunKind.SESSION, StreamKind.ERROR, TIMEOUT, SLOW)));

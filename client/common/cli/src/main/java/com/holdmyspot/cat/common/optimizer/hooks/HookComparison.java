@@ -12,9 +12,10 @@ import java.util.Optional;
 
 /**
  * Evaluates the hooks that run before the model acts from how each one ended in the user's sessions and in a trial's
- * workspace. A hook that succeeds in the user's sessions and fails in trials fails the check. Of the other hooks, the
- * proposal lists those whose output differs and those whose output could not be compared because part of it was not
- * read. A slow read of an output is recorded and does not change how the hook is evaluated.
+ * workspace. A hook that succeeds in the user's sessions and fails in trials fails the check. So does a hook whose
+ * standard output or standard error did not reach its end in either place, because what the hook prints is then
+ * unknown. Of the other hooks, the proposal lists those whose output differs. A slow read of an output is recorded and
+ * does not change how the hook is evaluated.
  */
 public final class HookComparison
 {
@@ -33,8 +34,8 @@ public final class HookComparison
 	/**
 	 * Compares how each hook ended in the user's sessions and in a trial's workspace. A difference shows at most three
 	 * lines of each output from the first line that differs; a failure names how the hook ended in trials and the last
-	 * three lines of its error output. A hook that does not fail the check, and whose output was not read whole in either
-	 * place, is reported as not compared.
+	 * three lines of its error output. Unfinished output names each stream that did not reach its end, and the place
+	 * where it did not. The output of a hook that fails the check is not compared.
 	 *
 	 * @param runs how each hook ended in both places, in the order that the hooks ran
 	 * @return the hooks that succeed in the user's sessions and fail in trials and the hooks whose output is
@@ -45,24 +46,20 @@ public final class HookComparison
 	{
 		requireThat(runs, "runs").isNotNull();
 		List<String> failures = new ArrayList<>();
+		List<String> unfinished = new ArrayList<>();
 		List<HookReport.HookDifference> differences = new ArrayList<>();
-		List<String> uncompared = new ArrayList<>();
 		List<HookReport.SlowRead> slowReads = new ArrayList<>();
 		for (Run run : runs)
 		{
 			boolean refused = run.session().succeeded() && !run.trial().succeeded();
-			boolean compared = !refused && run.session().isOutputRead() && run.trial().isOutputRead();
+			Optional<String> unfinishedOutput = describeUnfinished(run);
+			boolean compared = !refused && unfinishedOutput.isEmpty();
 			slowReads.addAll(slowReadsOf(run, compared));
+			unfinishedOutput.ifPresent(unfinished::add);
 			if (refused)
-			{
 				failures.add(run.hook() + " " + run.trial().describeFailure());
-				continue;
-			}
 			if (!compared)
-			{
-				uncompared.add(run.hook());
 				continue;
-			}
 			List<String> sessionLines = run.session().output().lines().toList();
 			List<String> trialLines = run.trial().output().lines().toList();
 			int first = 0;
@@ -77,7 +74,24 @@ public final class HookComparison
 					from(sessionLines, first)));
 			}
 		}
-		return new Verdict(failures, List.of(), new HookReport(runs.size(), differences, uncompared, slowReads));
+		return new Verdict(failures, unfinished, new HookReport(runs.size(), differences, slowReads));
+	}
+
+	/**
+	 * Describes the hook's output that did not reach its end.
+	 *
+	 * @param run how the hook ended in both places
+	 * @return a sentence fragment that names the hook, its unfinished streams and where they were unfinished, or empty if
+	 *   every stream reached its end
+	 */
+	private static Optional<String> describeUnfinished(Run run)
+	{
+		List<String> places = new ArrayList<>(2);
+		run.session().describeUnfinishedStreams().ifPresent(streams -> places.add(streams + " in your sessions"));
+		run.trial().describeUnfinishedStreams().ifPresent(streams -> places.add(streams + " in a trial's workspace"));
+		if (places.isEmpty())
+			return Optional.empty();
+		return Optional.of(run.hook() + " did not finish its " + String.join(", and its ", places));
 	}
 
 	/**
@@ -170,16 +184,21 @@ public final class HookComparison
 		}
 
 		/**
-		 * Indicates whether all of the hook's standard output was read.
+		 * Describes which of the hook's streams did not reach their end.
 		 *
-		 * @return {@code true} unless the read ended without its reader while the reader was not waiting for output
+		 * @return {@code standard output}, {@code standard error} or both, or empty if every process closed both
 		 */
-		private boolean isOutputRead()
+		private Optional<String> describeUnfinishedStreams()
 		{
-			// A read of an empty pipe returns as soon as output arrives, so a reader that was still in one had nothing
-			// to deliver. A reader that was held up anywhere else may not have got at the output yet.
-			return outputTimes.endedBy() != HookRead.EndedBy.ABANDONED ||
-				outputTimes.waitingFor().equals(Optional.of(HookRead.WaitingFor.OUTPUT));
+			boolean outputClosed = outputTimes.endedBy() == HookRead.EndedBy.CLOSED;
+			boolean errorClosed = errorTimes.endedBy() == HookRead.EndedBy.CLOSED;
+			if (outputClosed && errorClosed)
+				return Optional.empty();
+			if (errorClosed)
+				return Optional.of("standard output");
+			if (outputClosed)
+				return Optional.of("standard error");
+			return Optional.of("standard output and standard error");
 		}
 
 		/**
@@ -233,7 +252,7 @@ public final class HookComparison
 	 *
 	 * @param failures   each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
 	 * @param unfinished each hook whose output is unfinished, as a sentence fragment
-	 * @param report     the number of hooks that ran, those whose output differs and those not compared
+	 * @param report     the number of hooks that ran, those whose output differs and the slow reads
 	 */
 	public record Verdict(List<String> failures, List<String> unfinished, HookReport report)
 	{
@@ -242,7 +261,7 @@ public final class HookComparison
 		 *
 		 * @param failures   each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
 		 * @param unfinished each hook whose output is unfinished, as a sentence fragment
-		 * @param report     the number of hooks that ran, those whose output differs and those not compared
+		 * @param report     the number of hooks that ran, those whose output differs and the slow reads
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Verdict

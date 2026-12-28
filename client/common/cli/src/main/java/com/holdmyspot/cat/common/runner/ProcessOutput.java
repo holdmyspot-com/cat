@@ -35,7 +35,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * created by {@link #outlastingExit(Process, InputStream, LongSupplier)};</li>
  * <li>the pipe has ended, if the stream was created by {@link #endingWithPipe(Process, InputStream)} or
  * {@link #outlastingExit(Process, InputStream, LongSupplier)};</li>
- * <li>{@link #endAfterAvailable()} was called and everything that was in the pipe at that time has been read;</li>
+ * <li>{@link #endAfterAvailable()} was called and everything that was in the pipe at that time has been read. A stream
+ * that {@link #outlastingExit(Process, InputStream, LongSupplier)} created keeps reading until 30 seconds have passed
+ * since the first call of that method or of {@link #endAtExit()}, then reads what the pipe holds, and, if the process
+ * has exited, reads once more to find out whether every process closed the pipe;</li>
  * <li>{@link #close()} was called, which discards what was not read yet.</li>
  * </ul>
  * A stream that was created by the constructor does not see that a running process closed its output: it ends only once
@@ -73,7 +76,8 @@ public final class ProcessOutput extends InputStream
 	 */
 	private static final Duration PIPE_LOCK_WAIT = Duration.ofSeconds(1);
 	/**
-	 * How long after it was asked to end a stream that outlasts the exit waits for its thread.
+	 * How long after it was first asked to end a stream that outlasts the exit keeps reading its pipe and waiting for its
+	 * thread, so that a process that is about to close the pipe can still do so.
 	 */
 	private static final Duration WAIT_AFTER_END_ASKED = Duration.ofSeconds(30);
 	private static final int BUFFER_BYTES = 8192;
@@ -184,7 +188,7 @@ public final class ProcessOutput extends InputStream
 	/**
 	 * Creates a stream that does not end when the process exits, so that it delivers what a process that the process
 	 * started writes afterwards. It ends once every process has closed the pipe. A caller bounds the wait for that with
-	 * {@link #endAfterAvailable()}.
+	 * {@link #endAfterAvailable()}, after which the stream reads for at most 30 more seconds.
 	 * <p>
 	 * Call this right after starting the process. The stream holds the pipe once this returns, and what is written after
 	 * the exit of a process that exited before that is lost.
@@ -274,7 +278,7 @@ public final class ProcessOutput extends InputStream
 					++stuckLooks;
 				else
 					stuckLooks = 0;
-				if (stuckLooks >= LOOKS_BEFORE_GIVING_UP && isGivingUpDue())
+				if (stuckLooks >= LOOKS_BEFORE_GIVING_UP && isEndDue())
 				{
 					ended = true;
 					gaveUp = true;
@@ -356,9 +360,11 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
-	 * Ends the stream once what the pipe holds now has been read, without waiting for the process to exit or for the
-	 * pipe to end. A caller that could not stop the process, or that waited long enough, uses this to take in what was
-	 * written. Any thread may call this while another reads.
+	 * Asks the stream to end without waiting for the process to exit or for the pipe to end. A stream ends once what the
+	 * pipe holds now has been read, except one that {@link #outlastingExit(Process, InputStream, LongSupplier)}
+	 * created: it keeps reading until the pipe ends or 30 seconds have passed since it was first asked to end, and then
+	 * ends once what the pipe holds at that time has been read. A caller that could not stop the process, or that waited
+	 * long enough, uses this to take in what was written. Any thread may call this while another reads.
 	 */
 	public void endAfterAvailable()
 	{
@@ -376,8 +382,9 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
-	 * Makes a stream that {@link #outlastingExit(Process, InputStream, LongSupplier)} created end once the process has
-	 * exited, as a stream that the constructor created does. A caller that is about to stop the process uses this. Any
+	 * Asks a stream that {@link #outlastingExit(Process, InputStream, LongSupplier)} created to end once the process has
+	 * exited. It keeps reading until the pipe ends or 30 seconds have passed since it was first asked to end, and then
+	 * ends once what the pipe holds at that time has been read. A caller that is about to stop the process uses this. Any
 	 * thread may call this while another reads.
 	 */
 	public void endAtExit()
@@ -498,12 +505,13 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
-	 * Indicates whether a stream whose thread stays in one call may end without that thread. The stream has to end, and
-	 * the caller holds {@link #lock}.
+	 * Indicates whether a stream that has to end may stop waiting for its pipe. The stream has to end, and the caller
+	 * holds {@link #lock}.
 	 *
-	 * @return {@code true} if it may
+	 * @return {@code true} unless the stream outlasts the exit, its read has not ended and less than 30 seconds have
+	 *   passed since it was first asked to end
 	 */
-	private boolean isGivingUpDue()
+	private boolean isEndDue()
 	{
 		// A stream that outlasts the exit has to end only once it was asked to, or once its read ended, after which no
 		// request is noted
@@ -717,6 +725,9 @@ public final class ProcessOutput extends InputStream
 	{
 		// The number of bytes that may still be read once the stream has to end, or -1 before
 		int remaining = -1;
+		// Only a read tells whether every process closed the pipe, so a stream that outlasts the exit reads once more
+		// after those bytes
+		boolean lastReadTaken = false;
 		Duration pause = SHORTEST_PAUSE;
 		while (awaitDemand())
 		{
@@ -729,19 +740,25 @@ public final class ProcessOutput extends InputStream
 			if (remaining >= 0)
 				available = Math.min(available, remaining);
 
+			boolean outlastedExit = end == End.WITH_PIPE_AFTER_EXIT && exited;
+			boolean isLastRead = remaining == 0 && outlastedExit && !lastReadTaken;
+			boolean waitsForPipe = isLastRead ||
+				(remaining < 0 && (end == End.AT_EXIT_OR_WITH_PIPE || outlastedExit));
+
 			int count = 0;
 			if (available > 0)
 				count = pipe.read(buffer, 0, Math.min(buffer.length, available));
-			else if (remaining >= 0)
-				count = -1;
-			else if (end == End.AT_EXIT_OR_WITH_PIPE || end == End.WITH_PIPE_AFTER_EXIT && exited)
+			else if (waitsForPipe)
 			{
+				lastReadTaken = isLastRead;
 				startAwaitingOutput();
 				count = pipe.read(buffer, 0, buffer.length);
 			}
+			else if (remaining >= 0)
+				count = -1;
 			if (count == -1)
 			{
-				if (remaining < 0)
+				if (remaining < 0 || isLastRead)
 					recordEnd(HookRead.EndedBy.CLOSED);
 				else
 					recordEnd(HookRead.EndedBy.DRAINED);
@@ -797,7 +814,8 @@ public final class ProcessOutput extends InputStream
 		lock.lock();
 		try
 		{
-			return ending || endsAtExit && exited;
+			boolean askedToEnd = ending || (endsAtExit && exited);
+			return askedToEnd && isEndDue();
 		}
 		finally
 		{

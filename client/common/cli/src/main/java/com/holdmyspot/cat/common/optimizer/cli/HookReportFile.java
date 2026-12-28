@@ -104,7 +104,7 @@ final class HookReportFile
 	}
 
 	/**
-	 * Writes the count, differences, uncompared hooks and slow reads of a report.
+	 * Writes the count, differences and slow reads of a report.
 	 *
 	 * @param reportNode the document to describe the report in
 	 * @param report     the result of checking the hooks
@@ -128,8 +128,6 @@ final class HookReportFile
 			ArrayNode session = node.putArray("session");
 			difference.session().forEach(session::add);
 		}
-		ArrayNode uncompared = reportNode.putArray("uncompared");
-		report.uncompared().forEach(uncompared::add);
 		HookComparisonResult.writeSlowReads(reportNode.putArray(SLOW_READS), report.slowReads());
 	}
 
@@ -218,7 +216,6 @@ final class HookReportFile
 		}
 		int checked = 0;
 		List<HookReport.HookDifference> differences = new ArrayList<>();
-		List<String> uncompared = new ArrayList<>();
 		List<HookReport.SlowRead> slowReads = new ArrayList<>();
 		for (Map.Entry<Harness, HookReport> entry : reports.entrySet())
 		{
@@ -229,19 +226,17 @@ final class HookReportFile
 				differences.add(new HookReport.HookDifference(label + difference.hook(), difference.trial(),
 					difference.session()));
 			}
-			for (String hook : entry.getValue().uncompared())
-				uncompared.add(label + hook);
 			for (HookReport.SlowRead slow : entry.getValue().slowReads())
 			{
 				slowReads.add(new HookReport.SlowRead(label + slow.hook(), slow.compared(), slow.run(), slow.stream(),
 					slow.limit(), slow.read()));
 			}
 		}
-		return new HookReport(checked, differences, uncompared, slowReads);
+		return new HookReport(checked, differences, slowReads);
 	}
 
 	/**
-	 * Reads the count, differences, uncompared hooks and slow reads of a report in either format. A report without slow
+	 * Reads the count, differences and slow reads of a report in either format. A report without slow
 	 * reads holds none.
 	 *
 	 * @param root the report's document
@@ -259,7 +254,7 @@ final class HookReportFile
 		List<HookReport.SlowRead> slowReads = List.of();
 		if (root.has(SLOW_READS))
 			slowReads = HookComparisonResult.parseSlowReads(root.path(SLOW_READS));
-		return new HookReport(root.path("checked").asInt(), differences, strings(root.path("uncompared")), slowReads);
+		return new HookReport(root.path("checked").asInt(), differences, slowReads);
 	}
 
 	/**

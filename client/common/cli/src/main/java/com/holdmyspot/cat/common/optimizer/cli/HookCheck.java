@@ -205,10 +205,10 @@ public final class HookCheck
 	/**
 	 * Runs one hook as the harness runs it. What a process that the hook started prints after the hook exited counts
 	 * too: the outcome holds all output that is read before the read of it ends. CAT asks for that end when the hook's
-	 * time limit passes, or when it stops a hook that ran out of time, and a read whose thread is then still in a call
-	 * on the pipe may last up to 30 seconds longer, so output that arrives in that time can count too. Part of the output
-	 * may stay unread while a process outside the hook's process tree keeps writing to it. The outcome records how each
-	 * of the two reads ended and when each of its steps happened since the hook started.
+	 * time limit passes, or when it stops a hook that ran out of time, and then reads for up to 30 seconds longer, so
+	 * output that arrives in that time counts too. A stream that a process still holds open after that time has not
+	 * reached its end. The outcome records how each of the two reads ended and when each of its steps happened since the
+	 * hook started.
 	 *
 	 * @param launcher  starts the confined hook
 	 * @param hook      the hook
@@ -443,7 +443,7 @@ public final class HookCheck
 	 *
 	 * @param failures   each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
 	 * @param unfinished each hook whose output is unfinished, as a sentence fragment
-	 * @param report     the number of hooks that ran, those whose output differs and those not compared
+	 * @param report     the number of hooks that ran, those whose output differs and the slow reads
 	 * @param unapproved the native inspection's approval limitations, when observed
 	 */
 	public record Result(List<String> failures, List<String> unfinished, HookReport report,
@@ -454,7 +454,7 @@ public final class HookCheck
 		 *
 		 * @param failures   each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
 		 * @param unfinished each hook whose output is unfinished, as a sentence fragment
-		 * @param report     the number of hooks that ran, those whose output differs and those not compared
+		 * @param report     the number of hooks that ran, those whose output differs and the slow reads
 		 * @param unapproved the native inspection's approval limitations, when observed
 		 * @throws NullPointerException if any of the arguments are null
 		 */
