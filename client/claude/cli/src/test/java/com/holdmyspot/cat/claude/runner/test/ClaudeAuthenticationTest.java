@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Tests {@link ClaudeAuthentication}.
@@ -193,6 +194,59 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
+	 * Verifies that the helper that hands a session a token runs {@code cat} by the absolute path at which the runner's
+	 * {@code PATH} holds it, so that a {@code cat} that the session's {@code PATH} names first, such as one of a stub
+	 * folder, does not receive the key file.
+	 *
+	 * @throws IOException if the fixture cannot be written or read
+	 */
+	@Test
+	public void tokenHelperIgnoresStubOfCat() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("key-helper-")).toRealPath();
+			Path programs = helperPrograms(root.resolve("programs"));
+			Path source = SourceHomes.create(root, "source");
+			SourceHomes.catCredential(source, SourceHomes.SETUP_TOKEN);
+			Path claudeFolder = root.resolve("session/.claude");
+
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
+				environment(root, programs), Platform.current(), SourceHomes.PLUGIN);
+
+			requireThat(helper(authentication, claudeFolder), "helper").isEqualTo("'" +
+				program(programs, "cat") + "' '" + claudeFolder.resolve("cat-api-key") + "'");
+		}
+	}
+
+	/**
+	 * Verifies that the wrapper of the source's {@code apiKeyHelper} runs {@code env} and {@code sh} by the absolute
+	 * paths at which the runner's {@code PATH} holds them, so that a program of either name that the session's
+	 * {@code PATH} names first, such as one of a stub folder, does not run in its place.
+	 *
+	 * @throws IOException if the fixture cannot be written or read
+	 */
+	@Test
+	public void keyHelperIgnoresStubsOfEnvAndShell() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("key-helper-")).toRealPath();
+			Path programs = helperPrograms(root.resolve("programs"));
+			Path source = SourceHomes.create(root, "source");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "print-key"}
+				""");
+
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
+				environment(root, programs), Platform.current(), SourceHomes.PLUGIN);
+
+			requireThat(helper(authentication, root.resolve("session/.claude")), "helper").isEqualTo("'" +
+				program(programs, "env") + "' HOME='" + source + "' '" + program(programs, "sh") + "' -c 'print-key'");
+		}
+	}
+
+	/**
 	 * Requires a source home's authentication to be refused because of one secret file.
 	 *
 	 * @param source the source home
@@ -207,6 +261,53 @@ public final class ClaudeAuthenticationTest
 		requireThat(refusal.getMessage(), "message").contains(file.toString()).doesNotContain(SourceHomes.SECRET);
 		for (String reason : SourceHomes.readableByOthersReasons())
 			requireThat(refusal.getMessage(), "message").contains(reason);
+	}
+
+	/**
+	 * Creates a folder that holds stand-ins for the programs that the helper that CAT writes runs. No test runs them.
+	 *
+	 * @param folder the folder to create
+	 * @return the folder
+	 * @throws IOException if a program cannot be written
+	 */
+	private static Path helperPrograms(Path folder) throws IOException
+	{
+		Files.createDirectories(folder);
+		for (String name : List.of("env", "sh", "cat"))
+		{
+			// The zero byte makes the file read as a native program rather than a script that starts another one
+			Path program = Files.writeString(program(folder, name), "native\0");
+			requireThat(program.toFile().setExecutable(true), "executable").isTrue();
+		}
+		return folder;
+	}
+
+	/**
+	 * Returns the file that starts a program of a folder on this platform.
+	 *
+	 * @param folder the folder
+	 * @param name   the program's name
+	 * @return the file
+	 */
+	private static Path program(Path folder, String name)
+	{
+		if (Platform.current().isWindows())
+			return folder.resolve(name + ".exe");
+		return folder.resolve(name);
+	}
+
+	/**
+	 * Returns the {@code apiKeyHelper} that an authentication adds to a session's settings.
+	 *
+	 * @param authentication the authentication
+	 * @param claudeFolder   the session's Claude folder
+	 * @return the helper's command
+	 */
+	private static String helper(ClaudeAuthentication authentication, Path claudeFolder)
+	{
+		ObjectNode settings = JSON.createObjectNode();
+		authentication.addTo(settings, claudeFolder);
+		return settings.path("apiKeyHelper").asString();
 	}
 
 	/**
@@ -229,5 +330,19 @@ public final class ClaudeAuthenticationTest
 	private static Map<String, String> environment(Path root)
 	{
 		return Map.of("PATH", "", Platform.current().homeVariable(), root.resolve("runner").toString());
+	}
+
+	/**
+	 * Returns a runner's environment whose home folder holds no Claude authentication and whose {@code PATH} names one
+	 * folder.
+	 *
+	 * @param root     the test's folder
+	 * @param programs the folder that {@code PATH} names
+	 * @return the environment
+	 */
+	private static Map<String, String> environment(Path root, Path programs)
+	{
+		return Map.of("PATH", programs.toString(), Platform.current().homeVariable(),
+			root.resolve("runner").toString());
 	}
 }

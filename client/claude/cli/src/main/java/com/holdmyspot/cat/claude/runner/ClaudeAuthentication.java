@@ -49,6 +49,10 @@ import tools.jackson.databind.node.ObjectNode;
  * folder, so sessions never refresh, write or replace the user's login. Nothing else of the source home reaches the
  * session.
  * <p>
+ * The session's {@code apiKeyHelper} runs {@code cat}, or {@code env} and {@code sh}, by the absolute paths that the
+ * runner's {@code PATH} leads to, so that a program of the same name in a folder that a launch adds to the session's
+ * {@code PATH} does not replace them.
+ * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
 public final class ClaudeAuthentication
@@ -140,6 +144,11 @@ public final class ClaudeAuthentication
 	 * The source's {@code apiKeyHelper} when Claude Code's order selects it, or {@code null}.
 	 */
 	private final String helper;
+	/**
+	 * The programs that the session's {@code apiKeyHelper} runs, or {@code null} for a harness home, whose session
+	 * receives no helper from the runner.
+	 */
+	private final HelperPrograms programs;
 	private final String helperLifetime;
 	private final String modelHost;
 	private final List<Path> secretFiles;
@@ -164,6 +173,7 @@ public final class ClaudeAuthentication
 	 * @param helper          the source's {@code apiKeyHelper} when it is selected, or {@code null}
 	 * @param helperLifetime  the source's {@code CLAUDE_CODE_API_KEY_HELPER_TTL_MS} when the helper is selected, or
 	 *                        {@code null}
+	 * @param programs        the programs of the session's {@code apiKeyHelper}, or {@code null} for a harness home
 	 * @param modelHost       the host of the session's model provider
 	 * @param secretFiles     the source files that hold a secret
 	 * @param sourceFiles     the source files that the runner reads
@@ -171,7 +181,7 @@ public final class ClaudeAuthentication
 	 * @param deniedFiles     the source files that the session and every session that it requests must not read
 	 */
 	private ClaudeAuthentication(SourceHome source, Path settings, String baseUrl, String selected, String token,
-		String helper, String helperLifetime, String modelHost, List<Path> secretFiles,
+		String helper, String helperLifetime, HelperPrograms programs, String modelHost, List<Path> secretFiles,
 		List<Path> sourceFiles, List<Path> sourceHomeFiles, List<Path> deniedFiles)
 	{
 		this.source = source;
@@ -181,6 +191,7 @@ public final class ClaudeAuthentication
 		this.token = token;
 		this.helper = helper;
 		this.helperLifetime = helperLifetime;
+		this.programs = programs;
 		this.modelHost = modelHost;
 		this.secretFiles = secretFiles;
 		this.sourceFiles = sourceFiles;
@@ -307,7 +318,8 @@ public final class ClaudeAuthentication
 			selectedLifetime = helperLifetime;
 		}
 		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedHelper, selectedLifetime,
-			modelHost, secretFiles, List.copyOf(sourceFiles), sourceHomeFiles, List.copyOf(deniedFiles));
+			HelperPrograms.find(environment, platform), modelHost, secretFiles, List.copyOf(sourceFiles), sourceHomeFiles,
+			List.copyOf(deniedFiles));
 	}
 
 	/**
@@ -378,7 +390,7 @@ public final class ClaudeAuthentication
 				denied.add(file);
 		}
 		return new ClaudeAuthentication(new SourceHome(harnessHome, true), settings, baseUrl, HARNESS_HOME_PART, null,
-			null, null, modelHost(settings, baseUrl), List.of(), List.of(), List.of(), List.copyOf(denied));
+			null, null, null, modelHost(settings, baseUrl), List.of(), List.of(), List.of(), List.copyOf(denied));
 	}
 
 	/**
@@ -608,6 +620,10 @@ public final class ClaudeAuthentication
 	 * the token. When it selects the source's helper, that helper is copied, wrapped so that it runs with the source
 	 * home as its home folder, so that a {@code ~} in it names the same file as for the user, together with the helper's
 	 * key lifetime when the source sets one.
+	 * <p>
+	 * The helper names {@code cat}, {@code env} and {@code sh} by the absolute paths that the {@code PATH} of the runner
+	 * that {@linkplain #read read} this authentication leads to. It names a program by its bare name when that
+	 * {@code PATH} leads to no file of the program by an absolute path.
 	 *
 	 * @param sessionSettings the session's settings
 	 * @param claudeFolder    the session's Claude folder, which holds its key file
@@ -621,11 +637,12 @@ public final class ClaudeAuthentication
 			return;
 		if (token != null)
 		{
-			sessionSettings.put(HELPER, "cat " + shellQuoted(keyFile(claudeFolder).toAbsolutePath().toString()));
+			sessionSettings.put(HELPER, commandWord(programs.cat()) + " " +
+				shellQuoted(keyFile(claudeFolder).toAbsolutePath().toString()));
 			return;
 		}
-		sessionSettings.put(HELPER, "env HOME=" + shellQuoted(source.directory().toString()) + " sh -c " +
-			shellQuoted(helper));
+		sessionSettings.put(HELPER, commandWord(programs.env()) + " HOME=" +
+			shellQuoted(source.directory().toString()) + " " + commandWord(programs.sh()) + " -c " + shellQuoted(helper));
 		if (helperLifetime == null)
 			return;
 		JsonNode env = sessionSettings.path("env");
@@ -635,6 +652,19 @@ public final class ClaudeAuthentication
 		else
 			entries = sessionSettings.putObject("env");
 		entries.put(HELPER_LIFETIME, helperLifetime);
+	}
+
+	/**
+	 * Returns a program of the session's helper as the first word of a POSIX shell command.
+	 *
+	 * @param program the program's absolute path, or its bare name
+	 * @return an absolute path in single quotes, or the bare name, which the shell looks up on its {@code PATH}
+	 */
+	private static String commandWord(Path program)
+	{
+		if (program.isAbsolute())
+			return shellQuoted(program.toString());
+		return program.toString();
 	}
 
 	/**
@@ -750,5 +780,49 @@ public final class ClaudeAuthentication
 	{
 		return "ClaudeAuthentication{source=" + source.directory() + ", settings=" + settings + ", parts=" +
 			evidence().parts() + "}";
+	}
+
+	/**
+	 * The programs that a session's {@code apiKeyHelper} runs. Each is the absolute path of the file that the runner's
+	 * {@code PATH} leads to, or the program's bare name when that {@code PATH} leads to no file of it by an absolute
+	 * path.
+	 *
+	 * @param env runs the source's helper with the source home as its home folder
+	 * @param sh  runs the source's helper as a shell command
+	 * @param cat prints the session's key file
+	 */
+	private record HelperPrograms(Path env, Path sh, Path cat)
+	{
+		/**
+		 * Finds the programs on the {@code PATH} that the session's Claude process receives before a launch adds a folder
+		 * to it.
+		 *
+		 * @param environment the runner's environment
+		 * @param platform    the platform that the session runs on
+		 * @return the programs
+		 */
+		private static HelperPrograms find(Map<String, String> environment, Platform platform)
+		{
+			Map<String, String> session = ClaudeProcessEnvironment.baseEnvironment(environment);
+			return new HelperPrograms(find("env", session, platform), find("sh", session, platform),
+				find("cat", session, platform));
+		}
+
+		/**
+		 * Finds one program on a session's {@code PATH}.
+		 *
+		 * @param name     the program's name
+		 * @param session  the environment of the session's Claude process
+		 * @param platform the platform that the session runs on
+		 * @return the absolute path of the program's file, or its name if the {@code PATH} leads to no file of it by an
+		 *   absolute path
+		 */
+		private static Path find(String name, Map<String, String> session, Platform platform)
+		{
+			Path found = Path.of(platform.findProgram(name, session));
+			if (found.isAbsolute())
+				return found;
+			return Path.of(name);
+		}
 	}
 }
