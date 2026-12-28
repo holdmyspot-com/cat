@@ -88,7 +88,9 @@ Answered by the user on 2026-12-26:
 	trigger until Haiku opens it; measure. Not implemented.
 - A hook whose output is still unfinished 30 s after CAT asks for its end fails the check, which then has to be
 	investigated; do not compare what arrived. CAT still waits the hook's time limit first (the declared one, otherwise
-	60 s). Not implemented.
+	60 s). Not implemented. Also to close: if a hook exits before CAT's reader locks its pipe, the JDK closes the
+	pipe itself, so a silent process holding it can still pass (read from code, not reproduced); CAT has to capture hook
+	output through a channel that it owns.
 - A script saved in a project waits with `wait-until`; only the update of CAT avoids it. A script that an update broke
 	is recovered by reloading or restarting the harness, and the update repoints saved paths into the replaced plugin
 	folder. Not implemented.
