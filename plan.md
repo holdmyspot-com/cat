@@ -12804,6 +12804,18 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` exits 0; then gate 1 of §9 passes.
 - **Status:** merged. A `clean verify` of `common/cli` and `codex/cli` with their dependencies passed on 2026-12-28; gate 1 has not run. Not run on Windows.
 
+### WI-456 — The request server resolves a parent's paths once per child preparation
+
+- **Problem:** observed 2026-12-28 in the installed b81c7eb9204ef server: about 1.6 CPU cores over 20 s while preparing
+  children. A pool thread sampled three times was in `RealPaths.resolveAll`, called from `ParentPolicy.resolved` through
+  `intersect`, and from `ParentPolicy.mayWrite` through `requireTrusted`. Each call resolves every path list from disk
+  again. That this repetition is the main cost is read from the code and the samples, not profiled.
+- **Scope:** `ParentPolicy` and its callers in the request server. Measure one child preparation before and after with a
+  parent policy of several thousand paths.
+- **Constraint:** a resolution may be reused only within one preparation, so that a path changed between requests is
+  resolved again. A check that guards a program start still sees the state it saw before this change.
+- **Status:** queued; no code.
+
 ## 6. Dependency order
 
 A work item starts once every work item it needs is integrated. A premise gate listed in [§4](#4-premise-gates-wi-0)
