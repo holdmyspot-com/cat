@@ -181,8 +181,10 @@ public final class WritablePathEntries
 	/**
 	 * Returns the folders of a search path that the sandbox lets its commands write: a folder is writable when a grant
 	 * covers it or a folder above it, and no denial covers it. An empty or relative entry names the project folder or a
-	 * folder below it, because the session's commands run there. Paths compare by the files that they reach. A folder
-	 * that only a grant that CAT cannot be sure of covers stays uncertain, and is reported as "may be writable".
+	 * folder below it, because the session's commands run there. A Windows entry that names a drive other than the
+	 * project folder's without naming its root, such as {@code C:tools}, resolves against the current folder that this
+	 * process has on that drive. Paths compare by the files that they reach. A folder that only a grant that CAT cannot
+	 * be sure of covers stays uncertain, and is reported as "may be writable".
 	 *
 	 * @param searchPath       the search path, in the format of the platform's {@code PATH}
 	 * @param projectDirectory the absolute project folder
@@ -633,7 +635,8 @@ public final class WritablePathEntries
 			text = text.substring(1, text.length() - 1);
 		try
 		{
-			return Optional.of(projectDirectory.resolve(text).normalize());
+			// Resolving a Windows entry such as C:tools against a folder of another drive leaves it relative
+			return Optional.of(projectDirectory.resolve(text).toAbsolutePath().normalize());
 		}
 		catch (InvalidPathException _)
 		{

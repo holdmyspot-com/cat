@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WritabilityProbe;
@@ -19,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
@@ -144,6 +146,34 @@ public final class WritablePathEntriesTest
 				new SandboxWrites(List.of(grant), List.of()));
 
 			requireThat(found, "found").isEqualTo(List.of(new Writable(node, grant), new Writable(project, grant)));
+		}
+	}
+
+	/**
+	 * A Windows entry that names a drive other than the project folder's without naming its root, such as
+	 * {@code C:tools}, is reported by the absolute folder that it names.
+	 *
+	 * @throws IOException   if the test filesystem cannot be used
+	 * @throws SkipException if the platform is not Windows
+	 */
+	@Test
+	public void resolvesDriveRelativeEntryOfOtherDrive() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows has drive-relative paths");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path bin = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			// The check reads nothing in the project folder, so its drive does not have to exist
+			Path project = Path.of("Z:\\project");
+			if (bin.startsWith("Z:\\"))
+				project = Path.of("Y:\\project");
+			WriteGrant grant = new WriteGrant(bin, "sandbox.filesystem.allowWrite");
+
+			List<Writable> found = WritablePathEntries.find(RelativePathEntries.naming(bin), project,
+				new SandboxWrites(List.of(grant), List.of()));
+
+			requireThat(found, "found").isEqualTo(List.of(new Writable(bin, grant)));
 		}
 	}
 
