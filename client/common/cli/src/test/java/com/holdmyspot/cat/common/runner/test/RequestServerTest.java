@@ -2637,7 +2637,10 @@ public final class RequestServerTest
 					{
 						requireThat(response.path("reason").asString(), "reason").
 							contains("CAT cannot read all of what the session's sandbox lets its commands write").
-							contains(home.toString());
+							contains(home.toString()).
+							contains("Change the session's sandbox settings and options to ones that CAT knows, so that it can " +
+								"read all that they let its commands write, then check that folder for changes, start a new " +
+								"session and launch again.");
 					}
 				}
 			}

@@ -132,11 +132,22 @@ public final class HarnessHomeAccess
 			"session's harness reads its configuration, permission rules, hooks, plugins, agents and skills: ";
 		try
 		{
-			policy.requireTrustedDespiteUnreadWrites(path);
+			policy.requireTrusted(path);
 		}
 		catch (PolicyRefusal e)
 		{
 			return Optional.of(refused + e.reason() + ". " + e.fix() + ".");
+		}
+		try
+		{
+			policy.requireTrustedDespiteUnreadWrites(path);
+		}
+		catch (PolicyRefusal e)
+		{
+			// The check above passes, so only unread writes are left to refuse, and the reason ends with the unprotected path
+			return Optional.of(refused + e.reason() + ". Change the session's sandbox settings and options to ones that " +
+				"CAT knows, so that it can read all that they let its commands write, then check that folder for changes, " +
+				"start a new session and launch again.");
 		}
 		try
 		{
