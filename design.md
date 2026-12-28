@@ -5236,6 +5236,12 @@ commands get the same `CODEX_HOME`, and their home folder stays the isolated hom
 files are in the earlier layout first moves them into `.codex`, so the thread, its rollouts and its configuration
 continue there.
 
+A Codex session that a sandboxed session requests marks its project untrusted, at start and at resume, optimizer
+trials included, so that Codex should load no `.codex` configuration, hooks or exec policies from the project copy that
+the requesting session could have written (user ruling, 2026-12-28). In a harness home of the caller's choice, the mark
+overrides that folder's trust of the project. A session that no sandboxed session requests gets no mark. No real Codex
+session has confirmed that the command-line mark wins over trust in `config.toml`.
+
 **A harness home of the caller's choice (user ruling, 2026-12-04: "add the --harness-home option and test it. make sure
 that the runner does not remove the custom harness home"):** `claude-runner` and `codex-runner` accept
 `--harness-home <dir>`, an existing folder named by its absolute path, which the session uses as its harness home in
