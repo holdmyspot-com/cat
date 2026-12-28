@@ -342,6 +342,7 @@ public final class ClaudeRunnerCliTest
 			Path checked = installClaude(Files.createDirectories(root.resolve("checked")));
 			Path programs = Files.createDirectories(root.resolve("programs"));
 			installClaude(programs);
+			installHelperPrograms(programs);
 			Map<String, String> environment = new HashMap<>(sourceHome(root));
 			environment.put("PATH", programs.toString());
 			try (CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.use("claude", checked))
@@ -381,6 +382,7 @@ public final class ClaudeRunnerCliTest
 			Path installed = installClaude(Files.createDirectories(root.resolve("installed")));
 			Path programs = Files.createDirectories(root.resolve("programs"));
 			Files.createSymbolicLink(programs.resolve(installed.getFileName()), installed);
+			installHelperPrograms(programs);
 			Map<String, String> environment = new HashMap<>(sourceHome(root));
 			environment.put("PATH", programs.toString());
 			String[] args = withDigests("--artifact", root.resolve("artifact").toString(), "--project",
@@ -423,6 +425,7 @@ public final class ClaudeRunnerCliTest
 			Files.setPosixFilePermissions(installed, PosixFilePermissions.fromString("rwxr-xr-x"));
 			Path programs = Files.createDirectories(root.resolve("programs"));
 			Files.createSymbolicLink(programs.resolve("claude"), installed);
+			installHelperPrograms(programs);
 			Files.createDirectories(root.resolve("project"));
 			Map<String, String> environment = new HashMap<>(sourceHome(root));
 			environment.put("PATH", programs + ":" + SandboxPrograms.path(root));
@@ -504,13 +507,39 @@ public final class ClaudeRunnerCliTest
 	 */
 	private static Path installClaude(Path folder) throws IOException
 	{
-		String name = "claude";
+		return installProgram(folder, "claude");
+	}
+
+	/**
+	 * Writes stand-ins for the programs that run the helper of {@link #sourceHome(Path)}, which a launch under a sandbox
+	 * checks. No test runs them.
+	 *
+	 * @param folder a folder of the launch's {@code PATH}
+	 * @throws IOException if a program cannot be written
+	 */
+	private static void installHelperPrograms(Path folder) throws IOException
+	{
+		installProgram(folder, "env");
+		installProgram(folder, "sh");
+	}
+
+	/**
+	 * Writes a stand-in for a native program into a folder. No test runs it.
+	 *
+	 * @param folder the folder
+	 * @param name   the program's name
+	 * @return the program's path
+	 * @throws IOException if the program cannot be written
+	 */
+	static Path installProgram(Path folder, String name) throws IOException
+	{
+		String file = name;
 		if (Platform.current().isWindows())
-			name += ".exe";
+			file += ".exe";
 		// The zero byte makes the file read as a native program rather than a script that starts another one
-		Path claude = Files.writeString(folder.resolve(name), "native\0");
-		requireThat(claude.toFile().setExecutable(true), "executable").isTrue();
-		return claude;
+		Path program = Files.writeString(folder.resolve(file), "native\0");
+		requireThat(program.toFile().setExecutable(true), "executable").isTrue();
+		return program;
 	}
 
 	/**
@@ -1147,7 +1176,7 @@ public final class ClaudeRunnerCliTest
 	 * @return the arguments and the digests
 	 * @throws IOException if a file cannot be read
 	 */
-	private static String[] withDigests(String... arguments) throws IOException
+	static String[] withDigests(String... arguments) throws IOException
 	{
 		List<String> all = new ArrayList<>(List.of(arguments));
 		for (int index = 0; index + 1 < arguments.length; ++index)
@@ -1184,7 +1213,7 @@ public final class ClaudeRunnerCliTest
 	 * @return the bound's file
 	 * @throws IOException if the file cannot be written
 	 */
-	private static Path policyBound(Path root, List<Path> parentWriteRoots) throws IOException
+	static Path policyBound(Path root, List<Path> parentWriteRoots) throws IOException
 	{
 		JsonMapper json = JsonMapper.builder().build();
 		List<String> roots = new ArrayList<>();

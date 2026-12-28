@@ -498,7 +498,9 @@ public final class ClaudeRunnerCli
 	 * starts the real file that the {@code claude} passed by the process that started it, as
 	 * {@link CheckedHarnessPrograms#passTo(Map)} passes it, or else the {@code claude} on {@code PATH}, leads to. It
 	 * refuses the launch, before it takes a capacity slot, if that session's commands may change the file or a symbolic
-	 * link on the way to it, and passes the file to the CAT programs that it starts.
+	 * link on the way to it, and passes the file to the CAT programs that it starts. It also refuses, before it takes a
+	 * capacity slot, a credential helper whose programs that session's commands may change, because Claude Code runs the
+	 * session's {@code apiKeyHelper} outside every sandbox, as {@link ClaudeAuthentication#withTrustedHelper} decides.
 	 *
 	 * @param process            the process scope, whose lock coordinator and waiting the bridge uses
 	 * @param args               bridge options
@@ -515,9 +517,10 @@ public final class ClaudeRunnerCli
 	 *                                 {@link ClaudeAuthentication#requireReadable}
 	 *                                 decides; if a sandboxed session above this one may change the {@code claude}
 	 *                                 program, or CAT cannot tell which file {@code PATH} names; if the launch resumes
-	 *                                 a session whose harness home {@link HarnessHomeAccess#requireTrusted} refuses, or
-	 *                                 one of whose plugins {@link PluginAccess#requireTrusted} refuses; or if the
-	 *                                 session's sandbox would not confine it as its policy requires
+	  *                                 a session whose harness home {@link HarnessHomeAccess#requireTrusted} refuses, or
+	 *                                 one of whose plugins {@link PluginAccess#requireTrusted} refuses; if the session's
+	 *                                 {@code apiKeyHelper} is refused, as {@link ClaudeAuthentication#withTrustedHelper}
+	 *                                 decides; or if the session's sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git or {@code claude} program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
@@ -642,7 +645,9 @@ public final class ClaudeRunnerCli
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())
 				authentication.requireReadable(bound);
-			Optional<Path> checkedClaude = resolveClaude(bound, environment);
+			List<ParentPolicy> parentReadings = bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
+			Optional<Path> checkedClaude = resolveClaude(parentReadings, environment);
+			authentication = authentication.withTrustedHelper(parentReadings);
 			String claude = checkedClaude.map(Path::toString).orElse("claude");
 			ExtraPermissions extraPermissions = HarnessRunnerOptions.readExtraPermissions(scope.json(),
 				options.extraPermissions(), RunnerInputFile.digest(args, ExtraPermissions.OPTION).orElse(null));
@@ -676,8 +681,7 @@ public final class ClaudeRunnerCli
 	 * leads to, as {@link CheckedHarnessPrograms#passTo(Map)} passes it, or else that the first {@code claude} on
 	 * {@code PATH} leads to.
 	 *
-	 * @param bound       the policy that bounds the session, which records what the commands of the sandboxed sessions
-	 *                    above it may write
+	 * @param readings    what the commands of the sandboxed sessions above it may write
 	 * @param environment the host environment
 	 * @return the absolute path of the program's file, or empty when there is no such sandbox, or the environment neither
 	 *   passes a program nor sets {@code PATH}, in which case the runner starts the name {@code claude}, which the system
@@ -687,9 +691,9 @@ public final class ClaudeRunnerCli
 	 * @throws IllegalArgumentException if the passed program is not an absolute path
 	 * @throws IOException              if the program cannot be resolved
 	 */
-	private static Optional<Path> resolveClaude(ChildPolicy bound, Map<String, String> environment) throws IOException
+	private static Optional<Path> resolveClaude(List<ParentPolicy> readings, Map<String, String> environment)
+		throws IOException
 	{
-		List<ParentPolicy> readings = bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
 		Optional<Path> passed = CheckedHarnessPrograms.passed(HARNESS_ID, environment);
 		try
 		{

@@ -1,0 +1,211 @@
+package com.holdmyspot.cat.common.runner.policy;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.RequestedRunner;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * Checks one command that runs outside every sandbox for a session that a sandboxed session asks for: the folders of
+ * the command's {@code PATH} and the programs that the command names. The commands of the requesting sessions must not
+ * be able to change, replace or create any of them. Every check passes when no requesting session has a sandbox.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
+ */
+public final class UnsandboxedCommandCheck
+{
+	/**
+	 * The environment of the command, whose {@code PATH} leads to the programs that it names without a folder.
+	 */
+	private final Map<String, String> environment;
+	/**
+	 * The policies of the requesting sessions that have a sandbox.
+	 */
+	private final List<ParentPolicy> policies;
+	/**
+	 * The words with which a refusal names the command, such as the setting that holds it.
+	 */
+	private final String command;
+
+	/**
+	 * Creates the check of a command.
+	 *
+	 * @param environment the environment of the command
+	 * @param readings    what the commands of each session above the launched one may write
+	 * @param command     the words with which a refusal names the command, such as the setting that holds it
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code command} is blank
+	 */
+	public UnsandboxedCommandCheck(Map<String, String> environment, List<ParentPolicy> readings, String command)
+	{
+		requireThat(command, "command").isNotBlank();
+		this.environment = Map.copyOf(environment);
+		this.policies = readings.stream().filter(ParentPolicy::sandboxed).distinct().toList();
+		this.command = command;
+	}
+
+	/**
+	 * Checks the command's {@code PATH}: it names every folder by an absolute path, and the requesting sessions'
+	 * commands can neither write nor replace any of the folders.
+	 *
+	 * @throws PolicyRefusal if {@code PATH} names a folder by a relative path, an empty entry included, or a requesting
+	 *                       session's commands may write or replace one of its folders
+	 * @throws IOException   if a symbolic link in a path cannot be read
+	 */
+	public void requireTrustedSearchPath() throws IOException, PolicyRefusal
+	{
+		if (policies.isEmpty())
+			return;
+
+		for (String entry : searchPath())
+		{
+			Path folder = folder(entry);
+			requireInPlace(folder, "Remove from PATH the folder " + folder + ", or keep the session's sandbox from " +
+				"letting its commands write it and the folders above it, then start a new session");
+		}
+	}
+
+	/**
+	 * Checks a program that the command runs by the absolute path that {@code PATH} leads to from its name, as
+	 * {@link #requireTrustedFile(Path)} checks a file.
+	 *
+	 * @param name the program's name
+	 * @throws NullPointerException     if {@code name} is null
+	 * @throws IllegalArgumentException if {@code name} is blank
+	 * @throws PolicyRefusal            if {@code PATH} leads to no file of the name by an absolute path, or a
+	 *                                  requesting session's commands may change or replace that file
+	 * @throws IOException              if the program cannot be resolved
+	 */
+	public void requireTrustedProgramOnPath(String name) throws IOException, PolicyRefusal
+	{
+		requireThat(name, "name").isNotBlank();
+		if (policies.isEmpty())
+			return;
+
+		RequestedRunner.ProgramCheck.onSearchPath(name, environment).requireTrusted(policies);
+		Path found = Path.of(Platform.current().findProgram(name, environment));
+		requireInPlace(found, programFix(found));
+	}
+
+	/**
+	 * Checks a name that a shell looks up in the command's {@code PATH} when the command runs. A name of which no folder
+	 * holds a file, such as one of a command of the shell itself, passes unless a requesting session's commands may
+	 * create such a file.
+	 *
+	 * @param name a program's name, without a folder
+	 * @throws NullPointerException     if {@code name} is null
+	 * @throws IllegalArgumentException if {@code name} is blank
+	 * @throws PolicyRefusal            if a requesting session's commands may change or replace the file that the name
+	 *                                  leads to, or create a file of the name in a folder that {@code PATH} names before
+	 *                                  that file's folder; or if {@code PATH} names such a folder by a relative path
+	 * @throws IOException              if the program cannot be resolved
+	 */
+	public void requireTrustedBareName(String name) throws IOException, PolicyRefusal
+	{
+		requireThat(name, "name").isNotBlank();
+		if (policies.isEmpty())
+			return;
+
+		String found = Platform.current().findProgram(name, environment);
+		for (String entry : searchPath())
+		{
+			Path candidate = folder(entry).resolve(name);
+			if (candidate.toString().equals(found))
+				break;
+			// A file that the commands may create here would run in place of the one that a later folder holds
+			requireInPlace(candidate, "Keep the session's sandbox from letting its commands write " + candidate +
+				", or remove its folder from PATH, then start a new session");
+		}
+		// A search that finds nothing returns the name itself
+		if (!found.equals(name))
+			requireTrustedProgramOnPath(name);
+	}
+
+	/**
+	 * Checks a program that the command names by its path, whether or not the file exists: the requesting sessions'
+	 * commands must not be able to write it, or to move it or a folder that holds it and put another file in its place.
+	 *
+	 * @param program the program's absolute path
+	 * @throws NullPointerException     if {@code program} is null
+	 * @throws IllegalArgumentException if {@code program} is relative
+	 * @throws PolicyRefusal            if a requesting session's commands may change, replace or create the file
+	 * @throws IOException              if the program cannot be resolved
+	 */
+	public void requireTrustedFile(Path program) throws IOException, PolicyRefusal
+	{
+		requireThat(program, "program").isAbsolute();
+		if (policies.isEmpty())
+			return;
+
+		if (Files.exists(program))
+			RequestedRunner.requireTrustedProgram(program, environment, policies);
+		requireInPlace(program, programFix(program));
+	}
+
+	/**
+	 * Returns the entries of the command's {@code PATH}.
+	 *
+	 * @return the entries, empty ones included, or an empty list without a {@code PATH}
+	 */
+	private List<String> searchPath()
+	{
+		String path = Platform.current().environment(environment).get("PATH");
+		if (path == null)
+			return List.of();
+		return List.of(path.split(Pattern.quote(File.pathSeparator), -1));
+	}
+
+	/**
+	 * Returns the folder that an entry of {@code PATH} names.
+	 *
+	 * @param entry the entry
+	 * @return the folder's absolute path
+	 * @throws PolicyRefusal if the entry is a relative path or empty
+	 */
+	private Path folder(String entry) throws PolicyRefusal
+	{
+		Path folder = Path.of(entry);
+		if (folder.isAbsolute())
+			return folder;
+
+		String named = "PATH names " + entry + " by a relative path";
+		if (entry.isEmpty())
+			named = "PATH holds an empty entry, which names the folder that the command runs in";
+		throw new PolicyRefusal("CAT cannot tell which files the commands of " + command + " name, because " + named,
+			"Remove from PATH each folder that it names by a relative path, or name it by its absolute path, then start " +
+			"a new session");
+	}
+
+	/**
+	 * Checks that no requesting session's commands may change or replace a path.
+	 *
+	 * @param path the absolute path, which need not exist
+	 * @param fix  what the user does to fix a refusal
+	 * @throws IOException   if a symbolic link in a path cannot be read
+	 * @throws PolicyRefusal if a requesting session's commands may change or replace the path
+	 */
+	private void requireInPlace(Path path, String fix) throws IOException, PolicyRefusal
+	{
+		for (ParentPolicy policy : policies)
+			policy.requireTrustedWithParents(path, fix);
+	}
+
+	/**
+	 * Returns what the user does when the commands may change or replace a program.
+	 *
+	 * @param program the program's path
+	 * @return the fix, without the final period
+	 */
+	private static String programFix(Path program)
+	{
+		return "Use a copy of " + program.getFileName() + " that the session's sandbox does not let its commands write " +
+			"or move, then start a new session";
+	}
+}

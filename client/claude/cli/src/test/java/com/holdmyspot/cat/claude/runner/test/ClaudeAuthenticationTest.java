@@ -10,6 +10,8 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,6 +20,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -243,6 +246,40 @@ public final class ClaudeAuthenticationTest
 
 			requireThat(helper(authentication, root.resolve("session/.claude")), "helper").isEqualTo("'" +
 				program(programs, "env") + "' HOME='" + source + "' '" + program(programs, "sh") + "' -c 'print-key'");
+		}
+	}
+
+	/**
+	 * Verifies that, under a sandboxed requesting session, the wrapper of the source's {@code apiKeyHelper} gives the
+	 * helper the runner's {@code PATH}, so that the helper's bare program names never lead to a program that the
+	 * session's {@code PATH} names first, such as one of a stub folder.
+	 *
+	 * @throws IOException if the fixture cannot be written or read
+	 */
+	@Test
+	public void keyHelperRunsWithPathWithoutStubs() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("key-helper-")).toRealPath();
+			Path programs = helperPrograms(root.resolve("programs"));
+			Path source = SourceHomes.create(root, "source");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "print-key"}
+				""");
+			ParentPolicy requester = new ParentWrites(List.of(root.resolve("written")), List.of(), List.of(), Set.of()).
+				asParentPolicy();
+
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
+				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).withTrustedHelper(List.of(requester));
+
+			String searchPath = programs.toString();
+			// The shell of Git for Windows reads a PATH of its own form, such as /c/tools
+			if (Platform.current().isWindows())
+				searchPath = "/" + searchPath.charAt(0) + searchPath.substring(2).replace('\\', '/');
+			requireThat(helper(authentication, root.resolve("session/.claude")), "helper").isEqualTo("'" +
+				program(programs, "env") + "' HOME='" + source + "' PATH='" + searchPath + "' '" + program(programs, "sh") +
+				"' -c 'print-key'");
 		}
 	}
 
