@@ -649,6 +649,36 @@ public final class CodexRunnerCli
 	public static void serve(JvmScope process, String[] args, Reader input, Writer output, PrintWriter errors,
 		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum) throws IOException
 	{
+		serve(process, CodexRunner.INSTALLED_PLUGIN_CHECK, args, input, output, errors, environment, capacityForMaximum);
+	}
+
+	/**
+	 * Serves one Codex bridge as
+	 * {@link #serve(JvmScope, String[], Reader, Writer, PrintWriter, Map, IntFunction)} does, except that the given
+	 * check decides whether the launch can use the CAT artifact that it names, for a caller that has no installed CAT
+	 * plugin to check, such as a test of which program a launch starts.
+	 *
+	 * @param process            the process scope, whose lock coordinator and waiting the bridge uses
+	 * @param artifactCheck      checks the artifact that the launch names
+	 * @param args               the {@code serve} command and its options
+	 * @param input              the bridge input
+	 * @param output             the bridge output
+	 * @param errors             receives what the runner tells the person who started the launch about a session that
+	 *                           starts
+	 * @param environment        the host environment
+	 * @param capacityForMaximum creates the shared harness capacity for the {@code --max-concurrency} value that the
+	 *                           command selected. The bridge waits for a permit before it starts Codex.
+	 * @throws NullPointerException      if any argument is null
+	 * @throws InvalidArgumentsException as that method does
+	 * @throws IllegalArgumentException  as that method does
+	 * @throws SessionRefusedException   as that method does
+	 * @throws IOException               if the check rejects the artifact, and as that method does
+	 */
+	public static void serve(JvmScope process, CodexRunner.ArtifactCheck artifactCheck, String[] args, Reader input,
+		Writer output, PrintWriter errors, Map<String, String> environment,
+		IntFunction<HarnessCapacity> capacityForMaximum) throws IOException
+	{
+		requireThat(artifactCheck, "artifactCheck").isNotNull();
 		requireThat(args, "args").isNotNull();
 		requireThat(input, "input").isNotNull();
 		requireThat(output, "output").isNotNull();
@@ -739,8 +769,8 @@ public final class CodexRunnerCli
 					{
 						AtomicReference<ChildPolicy> policy = new AtomicReference<>();
 						List<TrialPluginInput> trialPlugins = options.trialPluginInputs(CodexRunner.MANIFEST);
-						HarnessRunnerBridge.serve(() -> new CodexRunner(process.waiting(), errors).start(cat, options.project(),
-							options.workspace(), trialPlugins, manager, codex, environment, options.model(),
+						HarnessRunnerBridge.serve(() -> new CodexRunner(process.waiting(), artifactCheck, errors).start(cat,
+							options.project(), options.workspace(), trialPlugins, manager, codex, environment, options.model(),
 							options.effort(), options.installCat(), agent, options.readOnlyEvidence(),
 							options.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),
 							options.sessionRequests(), bound, policy::set, extraPermissions, options.resumeSlot(), login,

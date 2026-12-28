@@ -38,6 +38,7 @@ import com.holdmyspot.cat.common.runner.ProcessTreeStop;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.RequestedSessionStarter;
+import com.holdmyspot.cat.common.runner.RunnerRelay;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
@@ -699,10 +700,38 @@ public final class ClaudeRunnerCli
 	public static RequestedSessionStarter requestedStarter(JvmScope scope, Path artifact,
 		Map<String, String> environment, Path checkedProgram, Supplier<ChildPolicy> policy)
 	{
+		requireThat(environment, "environment").isNotNull();
+		return requestedStarter(scope, artifact, environment, checkedProgram, policy,
+			() -> CodexArtifact.execute(environment));
+	}
+
+	/**
+	 * Returns the starter that {@link #requestedStarter(JvmScope, Path, Map, Path, Supplier)} returns, except that the
+	 * given selector names the Codex artifact whose runner starts a requested Codex session, for a caller that has no
+	 * installed CAT plugin to find that artifact, such as a test of what the runner receives.
+	 *
+	 * @param scope          the borrowed process scope
+	 * @param artifact       this plugin's folder
+	 * @param environment    the host environment, which the runner receives without the variables that mark a running
+	 *                       harness
+	 * @param checkedProgram the {@code codex} program that a request server checked, which the runner starts, or
+	 *                       {@code null} if none was checked
+	 * @param policy         supplies the requesting session's policy, each time the session requests a nested session
+	 * @param codexArtifact  selects the Codex artifact and its runner, each time the session requests a Codex session
+	 * @return the starter, which throws {@link SessionRefusedException} for a Codex session that a sandboxed session
+	 *         requests while {@code checkedProgram} is {@code null}
+	 * @throws NullPointerException if {@code scope}, {@code artifact}, {@code environment}, {@code policy} or
+	 *                              {@code codexArtifact} are null
+	 */
+	public static RequestedSessionStarter requestedStarter(JvmScope scope, Path artifact,
+		Map<String, String> environment, Path checkedProgram, Supplier<ChildPolicy> policy,
+		RunnerRelay.ArtifactSelector codexArtifact)
+	{
 		requireThat(scope, "scope").isNotNull();
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(policy, "policy").isNotNull();
+		requireThat(codexArtifact, "codexArtifact").isNotNull();
 		return (harness, arguments, directory) ->
 		{
 			ChildPolicy requester = policy.get();
@@ -714,7 +743,7 @@ public final class ClaudeRunnerCli
 					"when it starts a session that may request sessions while the Codex CAT plugin is installed. Install " +
 					"that plugin if it is missing, then start a new session and request this one from it");
 			}
-			return requestedRunner(scope, artifact, harness, environment).start(CheckedProgramFile.runnerArguments(
+			return requestedRunner(scope, artifact, harness, codexArtifact).start(CheckedProgramFile.runnerArguments(
 				PolicyBoundFile.requestedArguments(scope.json(), arguments, directory, requester), directory,
 				checkedProgram), directory, MARKERS.without(environment));
 		};
@@ -740,11 +769,29 @@ public final class ClaudeRunnerCli
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(harness, "harness").isNotNull();
 		requireThat(environment, "environment").isNotNull();
+		return requestedRunner(scope, artifact, harness, () -> CodexArtifact.execute(environment));
+	}
+
+	/**
+	 * Returns the runner of a requested harness: the {@code claude-runner} of this plugin, or the {@code codex-runner}
+	 * of the Codex artifact that a selector names.
+	 *
+	 * @param scope         the borrowed process scope
+	 * @param artifact      this plugin's folder
+	 * @param harness       the requested harness's identifier
+	 * @param codexArtifact selects the Codex artifact and its runner
+	 * @return the runner
+	 * @throws IllegalArgumentException if CAT has no runner for {@code harness}
+	 * @throws IOException              if the Codex artifact cannot be selected
+	 */
+	private static RequestedRunner requestedRunner(JvmScope scope, Path artifact, String harness,
+		RunnerRelay.ArtifactSelector codexArtifact) throws IOException
+	{
 		return switch (harness)
 		{
 			case HARNESS_ID -> new RequestedRunner(scope, artifact.toAbsolutePath(),
 				artifact.toAbsolutePath().resolve("bin/claude-runner"), List.of());
-			case CODEX_ID -> RequestedRunner.resolved(scope, CodexArtifact.execute(environment), List.of("serve"));
+			case CODEX_ID -> RequestedRunner.resolved(scope, codexArtifact.select(), List.of("serve"));
 			default -> throw new IllegalArgumentException("Unsupported requested harness: " + harness);
 		};
 	}

@@ -27,6 +27,7 @@ import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.RequestedSessionStarter;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
@@ -2314,6 +2315,36 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
+	 * Verifies that a sandboxed session that received a checked {@code codex} program starts the Codex runner of a Codex
+	 * session that it requests, and that the runner receives that program.
+	 *
+	 * @throws IOException          if a fixture cannot be created or the runner cannot start
+	 * @throws InterruptedException if the wait for the runner is interrupted
+	 * @throws SkipException        if the platform is Windows
+	 */
+	@Test
+	public void passesCheckedProgramToCodexRunner() throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The stand-in for codex-runner is a shell script");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-codex-")).toRealPath();
+			Path program = root.resolve("program");
+			Path codexArtifact = root.resolve("codex-artifact");
+			Path received = root.resolve("received-arguments");
+			Path launcher = writeStandInRunner(codexArtifact, "codex-runner", received);
+			RequestedSessionStarter starter = ClaudeRunnerCli.requestedStarter(jvm, root.resolve("artifact"), Map.of(),
+				program, () -> sandboxedPolicy(root), () -> "artifact=" + codexArtifact + "\nrunner=" + launcher + "\n");
+
+			String[] arguments = receivedArguments(starter, "codex", root, received);
+
+			requireThat(CheckedProgramFile.read(arguments), "program").isEqualTo(Optional.of(program));
+		}
+	}
+
+	/**
 	 * Verifies that the starter of a sandboxed session that received no checked {@code codex} program refuses the Codex
 	 * session that it requests, before it looks for the Codex runner.
 	 *
@@ -2389,14 +2420,47 @@ public final class ClaudeRunnerCliTest
 	{
 		Path artifact = root.resolve("artifact");
 		Path received = root.resolve("received-arguments");
-		Path launcher = Files.writeString(Files.createDirectories(artifact.resolve("bin")).resolve("claude-runner"),
+		writeStandInRunner(artifact, "claude-runner", received);
+
+		return receivedArguments(ClaudeRunnerCli.requestedStarter(jvm, artifact, Map.of(), checkedProgram, () -> asking),
+			"claude", root, received);
+	}
+
+	/**
+	 * Writes a shell script that stands in for a runner and records the arguments that it receives.
+	 *
+	 * @param artifact the folder of the runner's plugin, whose {@code bin} folder receives the script
+	 * @param name     the runner's file name
+	 * @param received the file that receives the arguments, one per line
+	 * @return the script
+	 * @throws IOException if the script cannot be written
+	 */
+	private static Path writeStandInRunner(Path artifact, String name, Path received) throws IOException
+	{
+		Path launcher = Files.writeString(Files.createDirectories(artifact.resolve("bin")).resolve(name),
 			"#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + received + "'\n");
 		Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwxr-xr-x"));
+		return launcher;
+	}
+
+	/**
+	 * Has a starter start the stand-in for a runner, and returns the arguments that the stand-in received.
+	 *
+	 * @param starter  starts the runner of a requested session
+	 * @param harness  the requested harness's identifier
+	 * @param root     the test's directory, which receives the requested session's directory
+	 * @param received the file that the stand-in records its arguments in
+	 * @return the arguments
+	 * @throws IOException          if the runner cannot start or recorded nothing
+	 * @throws InterruptedException if the wait for the runner is interrupted
+	 */
+	private static String[] receivedArguments(RequestedSessionStarter starter, String harness, Path root, Path received)
+		throws IOException, InterruptedException
+	{
 		Path requestedSession = Files.createDirectory(root.resolve("requested-session"));
 
 		boolean ended;
-		try (Process runner = ClaudeRunnerCli.requestedStarter(jvm, artifact, Map.of(), checkedProgram, () -> asking).
-			start("claude", List.of(), requestedSession))
+		try (Process runner = starter.start(harness, List.of(), requestedSession))
 		{
 			ended = runner.waitFor(30, TimeUnit.SECONDS);
 			runner.destroyForcibly();

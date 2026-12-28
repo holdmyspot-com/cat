@@ -14,9 +14,11 @@ import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
@@ -50,7 +52,7 @@ import org.testng.annotations.Test;
  * the Codex app-server, and shows that the runner leaves the folder as it was: the login, the configuration, the key
  * file's name and a marker that the user keeps there, however the session ends. It also shows that the project that
  * such a launch prepares commits the workspace's files in its baseline commit, apart from those of a
- * stub directory.
+ * stub directory, and which {@code codex} program a sandboxed session's launch starts.
  */
 public final class CodexHarnessHomeLaunchTest
 {
@@ -525,6 +527,30 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a launch under a sandboxed session that passes the Codex program that a request server checked, run
+	 * through {@link CodexRunnerCli#serve}, starts that file for every Codex command of the session and no other,
+	 * although the caller's command search path finds a different {@code codex}.
+	 *
+	 * @throws IOException if a fixture cannot be created or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void startsOnlyPassedCheckedCodex() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.installNamedCodex(launch.root.resolve("programs"));
+			Path checked = Files.move(Path.of(launch.fakeCodex(true)),
+				Files.createDirectories(launch.root.resolve("checked-codex")).resolve("codex"));
+			launch.sandboxed = true;
+
+			launch.serve(checked);
+
+			requireThat(Set.copyOf(Files.readAllLines(launch.programLog)), "startedPrograms").
+				isEqualTo(Set.of(checked.toString()));
+		}
+	}
+
+	/**
 	 * Verifies that a launch that names the Codex program {@code codex} is refused, naming the program, before the
 	 * runner runs it, when the commands of the sandboxed session above may write the folder of the program that the
 	 * caller's command search path finds.
@@ -860,19 +886,12 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		int run(List<String> options, StringWriter errors) throws IOException
 		{
-			Path bound = Files.writeString(root.resolve("bound.json"), """
-				{"format_version": 4, "sandboxed": false, "write_roots": ["%s"], "write_denials": [],
-				 "read_denials": [], "parent_read_denials": [], "read_reallowances": [],
-				 "parent_read_reallowances": [], "hosts": [], "allow_local_binding": false, "sandbox_selection": {},
-				 "parent_writes": []}
-				""".formatted(root));
 			boolean resumes = options.contains("--resume-slot");
 			List<String> arguments = new ArrayList<>(List.of("serve"));
 			if (!resumes)
 				arguments.addAll(List.of("--project", project.toString()));
-			arguments.addAll(List.of("--results", results.toString(), "--model", "gpt-6-luna", "--effort", "low",
-				PolicyBoundFile.OPTION, bound.toString(), RunnerInputFile.digestOption(PolicyBoundFile.OPTION),
-				Sha256.of(Files.readAllBytes(bound)).hex()));
+			arguments.addAll(List.of("--results", results.toString(), "--model", "gpt-6-luna", "--effort", "low"));
+			arguments.addAll(boundOptions());
 			arguments.addAll(options);
 			PrintWriter writer = new PrintWriter(errors, true);
 			Map<String, String> environment = environment();
@@ -882,6 +901,56 @@ public final class CodexHarnessHomeLaunchTest
 				{
 					throw new AssertionError("No session's tool scope is opened");
 				}), writer);
+		}
+
+		/**
+		 * Writes the limits of a launch, which let a session's commands write the fixture's directory, and which confine
+		 * the commands and let them reach OpenAI's API if {@link #sandboxed} is set.
+		 *
+		 * @return the options that name the limits' file and its digest
+		 * @throws IOException if the file cannot be written
+		 */
+		private List<String> boundOptions() throws IOException
+		{
+			String hosts = "";
+			if (sandboxed)
+				hosts = "\"api.openai.com\"";
+			Path bound = Files.writeString(root.resolve("bound.json"), """
+				{"format_version": 4, "sandboxed": %s, "write_roots": ["%s"], "write_denials": [],
+				 "read_denials": [], "parent_read_denials": [], "read_reallowances": [],
+				 "parent_read_reallowances": [], "hosts": [%s], "allow_local_binding": false, "sandbox_selection": {},
+				 "parent_writes": []}
+				""".formatted(sandboxed, root, hosts));
+			return List.of(PolicyBoundFile.OPTION, bound.toString(), RunnerInputFile.digestOption(PolicyBoundFile.OPTION),
+				Sha256.of(Files.readAllBytes(bound)).hex());
+		}
+
+		/**
+		 * Serves a launch through {@link CodexRunnerCli#serve} with input that completes the bridge without a turn, so that
+		 * its session starts and then ends. The launch passes a checked Codex program, as a request server does, and takes
+		 * its login from the Codex folder of the runner's home.
+		 *
+		 * @param checkedProgram the Codex program that the launch passes
+		 * @throws IOException if a file cannot be written or the launch fails
+		 */
+		void serve(Path checkedProgram) throws IOException
+		{
+			List<String> arguments = new ArrayList<>(List.of("serve", "--artifact", root.resolve("artifact").toString(),
+				"--project", project.toString(), "--results", results.toString(), "--model", "gpt-6-luna", "--effort",
+				"low"));
+			arguments.addAll(boundOptions());
+			Map<String, String> environment = environment();
+			CodexSourceHomes.apiKeyLogin(root.resolve("runner-home/.codex"));
+			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
+			{
+				throw new AssertionError("The only session waits for no capacity");
+			}, Clock.systemUTC());
+
+			CodexRunnerCli.serve(jvm, artifact -> artifact,
+				CheckedProgramFile.runnerArguments(arguments, root.resolve("checked-program-file"), checkedProgram).
+					toArray(String[]::new),
+				new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+				environment, _ -> capacity);
 		}
 
 		@Override

@@ -722,31 +722,79 @@ public final class CodexRunnerCliTest
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-bound-")).toRealPath();
-			Path artifact = root.resolve("artifact");
-			Path received = root.resolve("received-arguments");
-			Path launcher = Files.writeString(Files.createDirectories(artifact.resolve("bin")).resolve("codex-runner"),
-				"#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + received + "'\n");
-			Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwxr-xr-x"));
-			Path requestedSession = Files.createDirectory(root.resolve("requested-session"));
 			Path writable = root.resolve("asking-session-project");
 			ChildPolicy asking = new ChildPolicy(List.of(writable), List.of(), List.of(), List.of(), Set.of(), false);
 
-			boolean ended;
-			try (Process runner = CodexRunnerCli.requestedStarter(jvm, artifact, Map.of(), null, () -> asking).
-				start("codex", List.of(), requestedSession))
-			{
-				ended = runner.waitFor(30, TimeUnit.SECONDS);
-				runner.destroyForcibly();
-			}
+			String[] arguments = requestedCodexRunnerArguments(jvm, root, asking, null);
 
-			requireThat(ended, "runnerEnded").isTrue();
-			String[] arguments = Files.readAllLines(received).toArray(String[]::new);
-			Path bound = requestedSession.resolve(PolicyBoundFile.FILE_NAME);
+			Path bound = root.resolve("requested-session").resolve(PolicyBoundFile.FILE_NAME);
 			requireThat(List.of(arguments), "arguments").contains(PolicyBoundFile.OPTION).contains(bound.toString());
 			String digest = RunnerInputFile.digest(arguments, PolicyBoundFile.OPTION).orElseThrow();
 			requireThat(PolicyBoundFile.read(jvm.json(), bound, digest).parentWrites(), "parentWrites").
 				isEqualTo(List.of(new ParentWrites(List.of(writable), List.of(), List.of(), Set.of())));
 		}
+	}
+
+	/**
+	 * Verifies that the starter of a session that received a checked {@code codex} program passes that program to the
+	 * runner of a session that it requests.
+	 *
+	 * @throws IOException          if a fixture cannot be created or the runner cannot start
+	 * @throws InterruptedException if the wait for the runner is interrupted
+	 * @throws SkipException        if the platform is Windows
+	 */
+	@Test
+	public void passesCheckedProgramToRequestedRunner() throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The stand-in for codex-runner is a shell script");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-program-")).
+				toRealPath();
+			Path program = root.resolve("program");
+			ChildPolicy asking = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false);
+
+			String[] arguments = requestedCodexRunnerArguments(jvm, root, asking, program);
+
+			requireThat(CheckedProgramFile.read(arguments), "program").isEqualTo(Optional.of(program));
+		}
+	}
+
+	/**
+	 * Has {@link CodexRunnerCli#requestedStarter} start a stand-in for {@code codex-runner} for a session that requests
+	 * another, and returns the arguments that the stand-in received.
+	 *
+	 * @param jvm            the test's process scope
+	 * @param root           the test's directory, whose {@code requested-session} subdirectory is the requested
+	 *                       session's
+	 * @param asking         the policy of the session that requests
+	 * @param checkedProgram the checked {@code codex} program, or {@code null} if none was checked
+	 * @return the runner's arguments
+	 * @throws IOException          if a fixture cannot be created or the runner cannot start
+	 * @throws InterruptedException if the wait for the runner is interrupted
+	 */
+	private static String[] requestedCodexRunnerArguments(TestJvmScope jvm, Path root, ChildPolicy asking,
+		Path checkedProgram) throws IOException, InterruptedException
+	{
+		Path artifact = root.resolve("artifact");
+		Path received = root.resolve("received-arguments");
+		Path launcher = Files.writeString(Files.createDirectories(artifact.resolve("bin")).resolve("codex-runner"),
+			"#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + received + "'\n");
+		Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwxr-xr-x"));
+		Path requestedSession = Files.createDirectory(root.resolve("requested-session"));
+
+		boolean ended;
+		try (Process runner = CodexRunnerCli.requestedStarter(jvm, artifact, Map.of(), checkedProgram, () -> asking).
+			start("codex", List.of(), requestedSession))
+		{
+			ended = runner.waitFor(30, TimeUnit.SECONDS);
+			runner.destroyForcibly();
+		}
+
+		requireThat(ended, "runnerEnded").isTrue();
+		return Files.readAllLines(received).toArray(String[]::new);
 	}
 
 	/**

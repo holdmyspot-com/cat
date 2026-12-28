@@ -105,6 +105,11 @@ public final class CodexRunner
 	 */
 	static final Path MANIFEST = Path.of(".codex-plugin/plugin.json");
 	/**
+	 * The check of a launch's artifact that requires a complete Codex plugin of the version of the CAT that runs the
+	 * check, with a usable runtime.
+	 */
+	static final ArtifactCheck INSTALLED_PLUGIN_CHECK = artifact -> HarnessArtifact.validate(artifact, MANIFEST);
+	/**
 	 * CAT as Codex identifies an installed plugin: its name and its marketplace's.
 	 */
 	private static final String CAT_PLUGIN_ID = CodexMarketplace.CAT + "@" + CodexMarketplace.CAT;
@@ -155,7 +160,7 @@ public final class CodexRunner
 	 */
 	public CodexRunner(Waiting waiting, PrintWriter notices)
 	{
-		this(waiting, artifact -> HarnessArtifact.validate(artifact, MANIFEST), notices);
+		this(waiting, INSTALLED_PLUGIN_CHECK, notices);
 	}
 
 	/**
