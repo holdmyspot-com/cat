@@ -44,9 +44,8 @@ question whose relevant research, authoritative source, or supported probe remai
 Before telling the user that you are working on, investigating or about to do a piece of work, including in a reply
 to a goal check-in or a status request, lazy load `../supervising-long-work.md`.
 
-When you are the main agent and a task is expected to run for multiple minutes, lazy load `../progress-reporting.md`
-before you report progress on it. Also lazy load it when you are the main agent and the user asks for a completion
-percentage, ETA or completion estimate.
+When you are the main agent and a task is expected to run for multiple minutes, or the user asks for a completion
+percentage, ETA or completion estimate, lazy load `../progress-reporting.md`.
 
 ### Names and Labels
 

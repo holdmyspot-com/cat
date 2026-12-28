@@ -24,9 +24,10 @@ of the project for it. This holds for your first action too, also for a command 
 action can be in several areas: read the index of each. In an index, apply every route whose condition holds,
 whichever heading it is under.
 
-- Running commands, waiting and searching: starting a command in the background or one that takes minutes, also one
-	that the request spells out; handing back while a command still runs; writing or running a script or command, however
-	short, that sleeps, polls or waits; waiting for anything; stopping a process or background task; finding that a
+- Long tasks, commands, waiting and searching: as the main agent, starting a task that takes several minutes; starting
+	a command in the background or one that takes minutes, also one that the request spells out; finishing or handing back
+	while a command still runs; writing or running a script or command, however short, that sleeps, polls, waits, starts a
+	background process or may run long; waiting for anything; stopping a process or background task; finding that a
 	command was interrupted; looking for a file, directory or clone, such as with `find` or `ls -R`, also as one part of a
 	longer command or one step of another task, such as taking in an agent's work; printing output of unknown size;
 	showing command lines, environment values or credentials; changing many files; needing approval or meeting a sandbox
