@@ -46,8 +46,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * {@link #outlastingExit(Process, InputStream, LongSupplier)} created ends that way only once 30 seconds have also
  * passed since {@link #endAfterAvailable()} or {@link #endAtExit()} was first called, unless the thread has read to the
  * end of the output and is held up only while closing the pipe. The thread then stays until the wait or the call
- * returns, and a process that holds the pipe can write to it until then. {@link #leftOutputUnread()} tells whether
- * output may be missing from a stream that ended that way.
+ * returns, and a process that holds the pipe can write to it until then.
  * <p>
  * The stream also notes when each step of its read happened, which {@link #readTimes(long, long)} returns.
  */
@@ -121,10 +120,6 @@ public final class ProcessOutput extends InputStream
 	 * Whether the pipe's thread is in a read of a pipe that had nothing to read.
 	 */
 	private boolean awaitingOutput;
-	/**
-	 * Whether the stream ended while output may still have been unread.
-	 */
-	private boolean leftUnread;
 	private IOException failure;
 	// When the steps of the read happened, as "nanoTime" counts it
 	private OptionalLong heldAt = OptionalLong.empty();
@@ -286,9 +281,6 @@ public final class ProcessOutput extends InputStream
 					// A thread that noted how its read ended has nothing left to deliver and closes the pipe itself
 					if (readEnd.isEmpty())
 					{
-						// A read of an empty pipe returns as soon as output arrives, so a thread that is still in one has
-						// nothing to deliver. A thread that is held up anywhere else may not have got at the output yet.
-						leftUnread = !awaitingOutput;
 						recordAbandonment();
 						// Closing the pipe does not end the call, but keeps the JDK from draining the pipe once it
 						// returns
@@ -330,29 +322,6 @@ public final class ProcessOutput extends InputStream
 			if (closed)
 				return 0;
 			return limit - position;
-		}
-		finally
-		{
-			lock.unlock();
-		}
-	}
-
-	/**
-	 * Indicates whether the stream ended while output that the process or its descendants wrote may still have been
-	 * unread. Call this after the stream ended. Any thread may call this.
-	 * <p>
-	 * A stream that ended without its thread while the thread was in a read of an empty pipe reports {@code false}. It
-	 * does so even if output arrived during that read and the thread did not run in time to deliver it, because the
-	 * stream cannot tell that apart from a read that is still waiting.
-	 *
-	 * @return {@code true} if part of the output may be missing from what the stream delivered
-	 */
-	public boolean leftOutputUnread()
-	{
-		lock.lock();
-		try
-		{
-			return leftUnread;
 		}
 		finally
 		{

@@ -3775,7 +3775,7 @@ public final class RequestServerTest
 			Files.createDirectories(request.trial());
 			HookComparisonResult expected = new HookComparisonResult(new HookReport(1,
 				List.of(new HookDifference("startup hook", List.of("trial"), List.of("session")))), List.of(),
-				List.of("docs@market PostToolUse `./log`"));
+				List.of(), List.of("docs@market PostToolUse `./log`"));
 			RequestServer.ComparisonHost comparison = (owner, _, _) -> (captured, _, scratch) ->
 			{
 				requireThat(owner.project(), "authenticatedOwner").isEqualTo(fixture.project);
@@ -3823,7 +3823,7 @@ public final class RequestServerTest
 			RequestServer.ComparisonHost comparison = (_, _, _) -> (_, _, _) ->
 			{
 				programs.add(Git.program());
-				return new HookComparisonResult(new HookReport(1, List.of()), List.of(), List.of());
+				return new HookComparisonResult(new HookReport(1, List.of()), List.of(), List.of(), List.of());
 			};
 			try (Fixture.Running server = fixture.start(Optional.of(comparison)))
 			{

@@ -75,7 +75,8 @@ public final class HookCheck
 	 * @param plugins     the staged plugin inputs for the trial
 	 * @param scratch     a directory that receives the copies and the hooks' output, and is deleted afterwards
 	 * @param nanoTime    the monotonic clock, in nanoseconds, that times the reads of the hooks' output
-	 * @return the hooks that succeed in the user's sessions and fail in trials, each as a sentence, and the report
+	 * @return the hooks that succeed in the user's sessions and fail in trials and the hooks whose output is
+	 *   unfinished, each as a sentence, and the report
 	 * @throws IOException          if a copy cannot be made, a hook cannot be started or its output cannot be read
 	 * @throws InterruptedException if the thread is interrupted while it waits for a hook
 	 */
@@ -111,7 +112,8 @@ public final class HookCheck
 		return withCopies(trialSource, forkSource, plugins, scratch, request ->
 		{
 			HookComparisonResult result = comparator.compare(request);
-			return new Result(result.failures(), result.report(), Optional.of(result.unapproved()));
+			return new Result(result.failures(), result.unfinished(), result.report(),
+				Optional.of(result.unapproved()));
 		});
 	}
 
@@ -173,7 +175,7 @@ public final class HookCheck
 			runs.add(new HookComparison.Run(pair.production().name(), session, isolated));
 		}
 		HookComparison.Verdict verdict = HookComparison.compare(runs);
-		return new Result(verdict.failures(), verdict.report(), inspection.unapproved());
+		return new Result(verdict.failures(), verdict.unfinished(), verdict.report(), inspection.unapproved());
 	}
 
 	/**
@@ -204,9 +206,9 @@ public final class HookCheck
 	 * Runs one hook as the harness runs it. What a process that the hook started prints after the hook exited counts
 	 * too: the outcome holds all output that is read before the read of it ends. CAT asks for that end when the hook's
 	 * time limit passes, or when it stops a hook that ran out of time, and a read whose thread is then still in a call
-	 * on the pipe may last up to 30 seconds longer, so output that arrives in that time can count too. The outcome
-	 * records whether all of the output was read, which it may not be while a process outside the hook's process tree
-	 * keeps writing to it. The outcome also records when each step of the two reads happened since the hook started.
+	 * on the pipe may last up to 30 seconds longer, so output that arrives in that time can count too. Part of the output
+	 * may stay unread while a process outside the hook's process tree keeps writing to it. The outcome records how each
+	 * of the two reads ended and when each of its steps happened since the hook started.
 	 *
 	 * @param launcher  starts the confined hook
 	 * @param hook      the hook
@@ -265,9 +267,7 @@ public final class HookCheck
 					exited = nanoTime.getAsLong();
 				}
 				endReadsBy(end, output, standardOutput, error, standardError);
-				String printed = output.get();
-				boolean outputRead = !standardOutput.leftOutputUnread();
-				return new Outcome(exitStatus, printed, error.get(), hook.timeout(), outputRead,
+				return new Outcome(exitStatus, output.get(), error.get(), hook.timeout(),
 					standardOutput.readTimes(started, exited), standardError.readTimes(started, exited));
 			}
 			catch (ExecutionException e)
@@ -441,25 +441,30 @@ public final class HookCheck
 	/**
 	 * The result of running the hooks.
 	 *
-	 * @param failures each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
-	 * @param report   the number of hooks that ran, those whose output differs and those not compared
+	 * @param failures   each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
+	 * @param unfinished each hook whose output is unfinished, as a sentence fragment
+	 * @param report     the number of hooks that ran, those whose output differs and those not compared
 	 * @param unapproved the native inspection's approval limitations, when observed
 	 */
-	public record Result(List<String> failures, HookReport report, Optional<List<String>> unapproved)
+	public record Result(List<String> failures, List<String> unfinished, HookReport report,
+		Optional<List<String>> unapproved)
 	{
 		/**
 		 * Creates a result.
 		 *
-		 * @param failures each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
-		 * @param report   the number of hooks that ran, those whose output differs and those not compared
+		 * @param failures   each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
+		 * @param unfinished each hook whose output is unfinished, as a sentence fragment
+		 * @param report     the number of hooks that ran, those whose output differs and those not compared
 		 * @param unapproved the native inspection's approval limitations, when observed
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Result
 		{
 			requireThat(failures, "failures").isNotNull();
+			requireThat(unfinished, "unfinished").isNotNull();
 			requireThat(report, "report").isNotNull();
 			failures = List.copyOf(failures);
+			unfinished = List.copyOf(unfinished);
 			unapproved = unapproved.map(List::copyOf);
 		}
 	}

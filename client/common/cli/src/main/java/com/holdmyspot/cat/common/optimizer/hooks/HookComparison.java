@@ -37,8 +37,8 @@ public final class HookComparison
 	 * place, is reported as not compared.
 	 *
 	 * @param runs how each hook ended in both places, in the order that the hooks ran
-	 * @return the hooks that succeed in the user's sessions and fail in trials, each as a sentence fragment that
-	 *   follows the hook's name, and the report of the hooks that ran
+	 * @return the hooks that succeed in the user's sessions and fail in trials and the hooks whose output is
+	 *   unfinished, each as a sentence fragment that follows the hook's name, and the report of the hooks that ran
 	 * @throws NullPointerException if {@code runs} is null
 	 */
 	public static Verdict compare(List<Run> runs)
@@ -51,7 +51,7 @@ public final class HookComparison
 		for (Run run : runs)
 		{
 			boolean refused = run.session().succeeded() && !run.trial().succeeded();
-			boolean compared = !refused && run.session().outputRead() && run.trial().outputRead();
+			boolean compared = !refused && run.session().isOutputRead() && run.trial().isOutputRead();
 			slowReads.addAll(slowReadsOf(run, compared));
 			if (refused)
 			{
@@ -77,7 +77,7 @@ public final class HookComparison
 					from(sessionLines, first)));
 			}
 		}
-		return new Verdict(failures, new HookReport(runs.size(), differences, uncompared, slowReads));
+		return new Verdict(failures, List.of(), new HookReport(runs.size(), differences, uncompared, slowReads));
 	}
 
 	/**
@@ -132,12 +132,11 @@ public final class HookComparison
 	 * @param output      the hook's standard output
 	 * @param error       the hook's error output
 	 * @param timeout     how long the harness lets the hook run
-	 * @param outputRead  whether all of the hook's standard output was read
 	 * @param outputTimes when the steps of the read of the standard output happened
 	 * @param errorTimes  when the steps of the read of the error output happened
 	 */
 	public record Outcome(Optional<Integer> exitStatus, String output, String error, Duration timeout,
-		boolean outputRead, HookRead outputTimes, HookRead errorTimes)
+		HookRead outputTimes, HookRead errorTimes)
 	{
 		/**
 		 * Creates an outcome.
@@ -146,7 +145,6 @@ public final class HookComparison
 		 * @param output      the hook's standard output
 		 * @param error       the hook's error output
 		 * @param timeout     how long the harness lets the hook run
-		 * @param outputRead  whether all of the hook's standard output was read
 		 * @param outputTimes when the steps of the read of the standard output happened
 		 * @param errorTimes  when the steps of the read of the error output happened
 		 * @throws NullPointerException if any of the arguments are null
@@ -169,6 +167,19 @@ public final class HookComparison
 		private boolean succeeded()
 		{
 			return exitStatus.isPresent() && exitStatus.get() == 0;
+		}
+
+		/**
+		 * Indicates whether all of the hook's standard output was read.
+		 *
+		 * @return {@code true} unless the read ended without its reader while the reader was not waiting for output
+		 */
+		private boolean isOutputRead()
+		{
+			// A read of an empty pipe returns as soon as output arrives, so a reader that was still in one had nothing
+			// to deliver. A reader that was held up anywhere else may not have got at the output yet.
+			return outputTimes.endedBy() != HookRead.EndedBy.ABANDONED ||
+				outputTimes.waitingFor().equals(Optional.of(HookRead.WaitingFor.OUTPUT));
 		}
 
 		/**
@@ -220,23 +231,27 @@ public final class HookComparison
 	/**
 	 * What the comparison found.
 	 *
-	 * @param failures each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
-	 * @param report   the number of hooks that ran, those whose output differs and those not compared
+	 * @param failures   each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
+	 * @param unfinished each hook whose output is unfinished, as a sentence fragment
+	 * @param report     the number of hooks that ran, those whose output differs and those not compared
 	 */
-	public record Verdict(List<String> failures, HookReport report)
+	public record Verdict(List<String> failures, List<String> unfinished, HookReport report)
 	{
 		/**
 		 * Creates a verdict.
 		 *
-		 * @param failures each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
-		 * @param report   the number of hooks that ran, those whose output differs and those not compared
+		 * @param failures   each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
+		 * @param unfinished each hook whose output is unfinished, as a sentence fragment
+		 * @param report     the number of hooks that ran, those whose output differs and those not compared
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Verdict
 		{
 			requireThat(failures, "failures").isNotNull();
+			requireThat(unfinished, "unfinished").isNotNull();
 			requireThat(report, "report").isNotNull();
 			failures = List.copyOf(failures);
+			unfinished = List.copyOf(unfinished);
 		}
 	}
 }

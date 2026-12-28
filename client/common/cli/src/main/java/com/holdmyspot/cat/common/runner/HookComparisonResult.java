@@ -27,16 +27,18 @@ import tools.jackson.databind.node.ObjectNode;
  * @param report     the number of hooks that ran, their output differences, those that could not be compared and the
  *   slow reads of their outputs
  * @param failures   the hooks that succeeded in production and failed in the trial
+ * @param unfinished the hooks whose output was unfinished
  * @param unapproved staged plugin hooks that lacked verified approval
  */
-public record HookComparisonResult(HookReport report, List<String> failures, List<String> unapproved)
+public record HookComparisonResult(HookReport report, List<String> failures, List<String> unfinished,
+	List<String> unapproved)
 {
 	/**
 	 * The most bytes in one comparison response, including captured hook output.
 	 */
 	public static final int MAXIMUM_BYTES = 16 * 1024 * 1024;
 	private static final Set<String> RESULT_FIELDS = Set.of("checked", "differences", "uncompared", "slow_reads",
-		"failures", "unapproved");
+		"failures", "unfinished", "unapproved");
 	private static final Set<String> DIFFERENCE_FIELDS = Set.of("hook", "trial", "session");
 	private static final Set<String> SLOW_READ_FIELDS = Set.of("hook", "compared", "run", "stream", "limit_ms",
 		"held_ms", "exit_ms", "last_output_ms", "end_asked_ms", "end_ms", "ended_by", "waiting_for", "reader_state");
@@ -46,6 +48,7 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 	 *
 	 * @param report the completed comparison report
 	 * @param failures the hooks that fail only in the trial
+	 * @param unfinished the hooks whose output was unfinished
 	 * @param unapproved plugin hooks that lack verified approval
 	 * @throws NullPointerException if an argument or list element is null
 	 */
@@ -53,6 +56,7 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 	{
 		Objects.requireNonNull(report);
 		failures = List.copyOf(failures);
+		unfinished = List.copyOf(unfinished);
 		unapproved = List.copyOf(unapproved);
 	}
 
@@ -75,6 +79,7 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 		report.uncompared().forEach(root.putArray("uncompared")::add);
 		writeSlowReads(root.putArray("slow_reads"), report.slowReads());
 		failures.forEach(root.putArray("failures")::add);
+		unfinished.forEach(root.putArray("unfinished")::add);
 		unapproved.forEach(root.putArray("unapproved")::add);
 		return root;
 	}
@@ -105,7 +110,7 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 		}
 		return new HookComparisonResult(new HookReport(checked.intValue(), result, uncompared,
 			parseSlowReads(root.path("slow_reads"))), strings(root.path("failures")),
-			strings(root.path("unapproved")));
+			strings(root.path("unfinished")), strings(root.path("unapproved")));
 	}
 
 	/**

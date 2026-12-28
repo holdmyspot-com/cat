@@ -43,7 +43,7 @@ public final class HookComparisonRequestTest
 	public void resultKeepsUncomparedHooks() throws IOException
 	{
 		HookComparisonResult result = new HookComparisonResult(new HookReport(1, List.of(), List.of("startup hook")),
-			List.of(), List.of());
+			List.of(), List.of(), List.of());
 
 		HookComparisonResult parsed = HookComparisonResult.parse(result.document(JSON));
 
@@ -71,7 +71,7 @@ public final class HookComparisonRequestTest
 				Duration.ofSeconds(5), closed),
 			new HookReport.SlowRead("startup hook", false, HookReport.RunKind.TRIAL, HookReport.StreamKind.ERROR,
 				Duration.ofSeconds(5), abandoned)));
-		HookComparisonResult result = new HookComparisonResult(report, List.of(), List.of());
+		HookComparisonResult result = new HookComparisonResult(report, List.of(), List.of(), List.of());
 
 		HookComparisonResult parsed = HookComparisonResult.parse(result.document(JSON));
 

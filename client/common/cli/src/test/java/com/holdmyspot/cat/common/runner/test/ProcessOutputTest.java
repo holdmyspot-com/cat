@@ -132,14 +132,12 @@ public final class ProcessOutputTest
 				byte[] first = output.readNBytes("written\n".length());
 				FutureTask<Integer> read = new FutureTask<>(output::read);
 				Thread.ofVirtual().start(read);
-				// Exits only once the read waits, so that a late reading thread cannot count as one that left output
+				// Exits only once the read waits, so that the read is one that waits for output when the process exits
 				requireThat(process.awaitPendingRead(READ_LIMIT), "readPending").isTrue();
 				process.exit();
 
 				requireThat(new String(first, UTF_8), "first").isEqualTo("written\n");
 				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "read").isEqualTo(-1);
-				// The stream was waiting for output that had not arrived, so it left none behind
-				requireThat(output.leftOutputUnread(), "leftOutputUnread").isFalse();
 			}
 			finally
 			{
@@ -261,49 +259,6 @@ public final class ProcessOutputTest
 	}
 
 	/**
-	 * Verifies that a stream that ends without having got at the pipe, because the JDK's drain holds it, reports that
-	 * it left output unread.
-	 *
-	 * @throws IOException          if the stream cannot be closed
-	 * @throws InterruptedException if the wait for the read is interrupted
-	 * @throws ExecutionException   if the read fails
-	 * @throws TimeoutException     if the read does not end
-	 */
-	@Test(timeOut = 10_000)
-	public void reportsOutputLeftBehindDrain()
-		throws IOException, InterruptedException, ExecutionException, TimeoutException
-	{
-		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
-		{
-		}))
-		{
-			process.drainForeverAfterExit();
-			process.emit("written");
-			process.exit();
-			try
-			{
-				FutureTask<Boolean> read = new FutureTask<>(() ->
-				{
-					try (ProcessOutput output = ProcessOutput.outlastingExit(process, process.getInputStream(),
-						new FakeNanoTime(Duration.ofMinutes(1))))
-					{
-						output.endAfterAvailable();
-						output.readAllBytes();
-						return output.leftOutputUnread();
-					}
-				});
-				Thread.ofVirtual().start(read);
-
-				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "leftOutputUnread").isTrue();
-			}
-			finally
-			{
-				process.releasePipes();
-			}
-		}
-	}
-
-	/**
 	 * Verifies that a stream that outlasts the exit still waits for a stuck read just before 30 seconds have passed
 	 * since it was asked to end, and ends once they have.
 	 *
@@ -397,7 +352,6 @@ public final class ProcessOutputTest
 
 				requireThat(new String(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), UTF_8), "read").
 					isEqualTo("late\n");
-				requireThat(output.leftOutputUnread(), "leftOutputUnread").isFalse();
 			}
 			finally
 			{
@@ -544,9 +498,9 @@ public final class ProcessOutputTest
 	}
 
 	/**
-	 * Verifies that a read that reached the end of the output stays recorded as it ended, with nothing left unread, and
-	 * that the stream ends although closing the pipe stalls: when the pipe had ended before the caller asks for the
-	 * end, and when the request drained the pipe and 30 seconds have passed since.
+	 * Verifies that a read that reached the end of the output stays recorded as it ended, and that the stream ends
+	 * although closing the pipe stalls: when the pipe had ended before the caller asks for the end, and when the request
+	 * drained the pipe and 30 seconds have passed since.
 	 *
 	 * @throws IOException          if a stream cannot be read or closed
 	 * @throws InterruptedException if a wait is interrupted
@@ -603,7 +557,6 @@ public final class ProcessOutputTest
 				time.advance(Duration.ofSeconds(30));
 
 				requireThat(readToEnd(output), "rest").isEmpty();
-				requireThat(output.leftOutputUnread(), "leftOutputUnread").isFalse();
 				return output.readTimes(0, 0);
 			}
 			finally

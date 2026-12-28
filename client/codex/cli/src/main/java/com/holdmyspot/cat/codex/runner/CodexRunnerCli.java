@@ -253,7 +253,7 @@ public final class CodexRunnerCli
 				}
 			}, request.production(), request.trial(), trialHome, request.workspace(), System::nanoTime);
 			HookComparisonResult response = new HookComparisonResult(result.report(), result.failures(),
-				result.unapproved().orElseThrow());
+				result.unfinished(), result.unapproved().orElseThrow());
 			byte[] bytes = json.writeValueAsBytes(response.document(json));
 			if (bytes.length > HookComparisonResult.MAXIMUM_BYTES)
 				throw new IOException("The native hook comparison returned too much output");

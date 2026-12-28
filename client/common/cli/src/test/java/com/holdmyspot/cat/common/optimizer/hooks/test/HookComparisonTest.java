@@ -32,6 +32,11 @@ public final class HookComparisonTest
 	 * A read that ended well after the hook did.
 	 */
 	private static final HookRead SLOW = closedAt(Duration.ofSeconds(2));
+	/**
+	 * A read that ended right after the hook did, without its reader, while the reader was held up in a call on the
+	 * pipe.
+	 */
+	private static final HookRead CUT_OFF = abandonedAt(Duration.ofMillis(20));
 
 	/**
 	 * Creates a test instance.
@@ -67,7 +72,7 @@ public final class HookComparisonTest
 	public void hookThatTimesOutInTrialsFails()
 	{
 		Run run = new Run(HOOK, ended(0, "", ""),
-			new Outcome(Optional.empty(), "", "  \n", TIMEOUT, true, QUICK, QUICK));
+			new Outcome(Optional.empty(), "", "  \n", TIMEOUT, QUICK, QUICK));
 
 		Verdict result = HookComparison.compare(List.of(run));
 
@@ -192,7 +197,8 @@ public final class HookComparisonTest
 	public void uncomparedSlowReadIsRecordedAsUncompared()
 	{
 		// Requirement: R-I254
-		Run unread = new Run("unread", ended(0, "same\n", ""), readAs(partlyRead("other\n"), SLOW, QUICK));
+		HookRead slowCutOff = abandonedAt(Duration.ofSeconds(2));
+		Run unread = new Run("unread", ended(0, "same\n", ""), readAs(partlyRead("other\n"), slowCutOff, QUICK));
 		Run failing = new Run("failing", ended(0, "", ""), readAs(ended(1, "", ""), QUICK, SLOW));
 
 		Verdict result = HookComparison.compare(List.of(unread, failing));
@@ -200,7 +206,7 @@ public final class HookComparisonTest
 		requireThat(result.report().uncompared(), "uncompared").isEqualTo(List.of("unread"));
 		requireThat(result.failures().size(), "failures.size()").isEqualTo(1);
 		requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(
-			new HookReport.SlowRead("unread", false, RunKind.TRIAL, StreamKind.OUTPUT, TIMEOUT, SLOW),
+			new HookReport.SlowRead("unread", false, RunKind.TRIAL, StreamKind.OUTPUT, TIMEOUT, slowCutOff),
 			new HookReport.SlowRead("failing", false, RunKind.TRIAL, StreamKind.ERROR, TIMEOUT, SLOW)));
 	}
 
@@ -217,6 +223,19 @@ public final class HookComparisonTest
 	}
 
 	/**
+	 * Returns a read that ended without its reader while the reader was held up in a call on the pipe, of a hook that
+	 * ended 10 ms after it started.
+	 *
+	 * @param end when the read ended
+	 * @return the read
+	 */
+	private static HookRead abandonedAt(Duration end)
+	{
+		return new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(), Optional.of(end), end,
+			HookRead.EndedBy.ABANDONED, Optional.of(HookRead.WaitingFor.CALL), Optional.empty());
+	}
+
+	/**
 	 * Returns an outcome with other times of its reads.
 	 *
 	 * @param outcome the outcome
@@ -226,8 +245,7 @@ public final class HookComparisonTest
 	 */
 	private static Outcome readAs(Outcome outcome, HookRead output, HookRead error)
 	{
-		return new Outcome(outcome.exitStatus(), outcome.output(), outcome.error(), outcome.timeout(),
-			outcome.outputRead(), output, error);
+		return new Outcome(outcome.exitStatus(), outcome.output(), outcome.error(), outcome.timeout(), output, error);
 	}
 
 	/**
@@ -238,7 +256,7 @@ public final class HookComparisonTest
 	 */
 	private static Outcome partlyRead(String output)
 	{
-		return new Outcome(Optional.of(0), output, "", TIMEOUT, false, QUICK, QUICK);
+		return new Outcome(Optional.of(0), output, "", TIMEOUT, CUT_OFF, QUICK);
 	}
 
 	/**
@@ -251,6 +269,6 @@ public final class HookComparisonTest
 	 */
 	private static Outcome ended(int status, String output, String error)
 	{
-		return new Outcome(Optional.of(status), output, error, TIMEOUT, true, QUICK, QUICK);
+		return new Outcome(Optional.of(status), output, error, TIMEOUT, QUICK, QUICK);
 	}
 }

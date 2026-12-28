@@ -110,7 +110,7 @@ public final class ClaudeRequestServerCliTest
 			Path codex = Files.createFile(bin.resolve("codex"));
 			requireThat(codex.toFile().setExecutable(true), "setExecutable").isTrue();
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
-			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
+			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of(), List.of());
 
 			HookComparisonResult result = broker(root, bin, launch, json, expected, ParentPolicy.UNSANDBOXED);
 
@@ -142,7 +142,7 @@ public final class ClaudeRequestServerCliTest
 			Path bin = Files.createDirectory(root.resolve("bin"));
 			NpmInstalls.Codex codex = NpmInstalls.codex(bin, root.resolve("npm-packages"), Platform.MACOS_ARM64);
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
-			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
+			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of(), List.of());
 
 			HookComparisonResult result = broker(root, bin, launch, json, expected, ParentPolicy.UNSANDBOXED);
 
@@ -175,7 +175,7 @@ public final class ClaudeRequestServerCliTest
 			NpmInstalls.Codex codex = NpmInstalls.codex(bin, root.resolve("npm-packages"), Platform.MACOS_ARM64);
 			Files.delete(codex.program());
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
-			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
+			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of(), List.of());
 
 			IOException refused = expectThrows(IOException.class, () -> broker(root, bin, launch, json, expected,
 				ParentPolicy.UNSANDBOXED));
@@ -212,7 +212,7 @@ public final class ClaudeRequestServerCliTest
 			ParentPolicy policy = new ParentPolicy(true, List.of(work), List.of(), List.of(), List.of(), HostAccess.NONE,
 				false, List.of(artifact, runtime)).withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
-			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
+			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of(), List.of());
 
 			IOException refused = expectThrows(IOException.class,
 				() -> broker(root, bin, launch, json, expected, policy));
