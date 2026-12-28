@@ -700,7 +700,10 @@ public final class ClaudeConnectionSettings
 	 *                                  {@code instructionFilesMode}, {@code sessionFolder}, {@code extraPermissions},
 	 *                                  {@code modelHost}, {@code promptCacheTtl} or {@code tools} are null
 	 * @throws IllegalArgumentException if {@code modelHost} is blank
-	 * @throws SessionRefusedException  as the overload without {@code inHarnessHome} does
+	 * @throws SessionRefusedException  as the overload without {@code inHarnessHome} does, and if the instance has a
+	 *                                  sandbox and {@code authentication} holds a helper that names a program or script
+	 *                                  file by a relative path or uses something that the instance's commands may change,
+	 *                                  which would then run outside that sandbox
 	 * @throws IOException              if settings I/O fails
 	 */
 	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
@@ -808,7 +811,14 @@ public final class ClaudeConnectionSettings
 		if (!promptCacheTtl.isEmpty())
 			settings.put("promptCacheTtl", promptCacheTtl);
 		if (authentication != null)
-			authentication.addTo(settings, destination.getParent());
+		{
+			// Claude Code runs the apiKeyHelper outside the instance's sandbox, so the instance's commands must not change
+			// what it runs or reads
+			ClaudeAuthentication checked = authentication;
+			if (confined)
+				checked = authentication.withUnchangeableHelper(List.of(policy.asParentPolicy()), false);
+			checked.addTo(settings, destination.getParent());
+		}
 		copyPermissionRestrictions(parentSettings.path("permissions"), settings);
 		if (instructionFilesMode.isEmpty())
 			copyInstructionFilesMode(parentSettings, settings);

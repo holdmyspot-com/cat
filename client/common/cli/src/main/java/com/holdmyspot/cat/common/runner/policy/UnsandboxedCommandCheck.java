@@ -13,9 +13,10 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Checks one command that runs outside every sandbox for a session that a sandboxed session asks for: the folders of
- * the command's {@code PATH} and the programs that the command names. The commands of the requesting sessions must not
- * be able to change, replace or create any of them. Every check passes when no requesting session has a sandbox.
+ * Checks one command that runs outside every sandbox for a session: the folders of the command's {@code PATH} and the
+ * programs and files that the command names. The commands of a sandboxed session that the check covers, such as a
+ * session that asks for the launched one, or the launched session itself, must not be able to change, replace or create
+ * any of them. Every check but {@link #requireAbsoluteSearchPath()} passes when none of those sessions has a sandbox.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -26,7 +27,7 @@ public final class UnsandboxedCommandCheck
 	 */
 	private final Map<String, String> environment;
 	/**
-	 * The policies of the requesting sessions that have a sandbox.
+	 * The policies of the covered sessions that have a sandbox.
 	 */
 	private final List<ParentPolicy> policies;
 	/**
@@ -38,7 +39,7 @@ public final class UnsandboxedCommandCheck
 	 * Creates the check of a command.
 	 *
 	 * @param environment the environment of the command
-	 * @param readings    what the commands of each session above the launched one may write
+	 * @param readings    what the commands of each session that the check covers may write
 	 * @param command     the words with which a refusal names the command, such as the setting that holds it
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code command} is blank
@@ -52,10 +53,10 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
-	 * Checks the command's {@code PATH}: it names every folder by an absolute path, and the requesting sessions'
-	 * commands can neither write nor replace any of the folders.
+	 * Checks the command's {@code PATH}: it names every folder by an absolute path, and the covered sessions' commands
+	 * can neither write nor replace any of the folders.
 	 *
-	 * @throws PolicyRefusal if {@code PATH} names a folder by a relative path, an empty entry included, or a requesting
+	 * @throws PolicyRefusal if {@code PATH} names a folder by a relative path, an empty entry included, or a covered
 	 *                       session's commands may write or replace one of its folders
 	 * @throws IOException   if a symbolic link in a path cannot be read
 	 */
@@ -73,6 +74,19 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
+	 * Checks that the command's {@code PATH} names every folder by an absolute path, whether or not a session has a
+	 * sandbox. A folder that a relative path names lies where the command runs, which may be a project whose commands put
+	 * a program there.
+	 *
+	 * @throws PolicyRefusal if {@code PATH} names a folder by a relative path, an empty entry included
+	 */
+	public void requireAbsoluteSearchPath() throws PolicyRefusal
+	{
+		for (String entry : searchPath())
+			folder(entry);
+	}
+
+	/**
 	 * Checks a program that the command runs by the absolute path that {@code PATH} leads to from its name, as
 	 * {@link #requireTrustedFile(Path)} checks a file.
 	 *
@@ -80,7 +94,7 @@ public final class UnsandboxedCommandCheck
 	 * @throws NullPointerException     if {@code name} is null
 	 * @throws IllegalArgumentException if {@code name} is blank
 	 * @throws PolicyRefusal            if {@code PATH} leads to no file of the name by an absolute path, or a
-	 *                                  requesting session's commands may change or replace that file
+	 *                                  covered session's commands may change or replace that file
 	 * @throws IOException              if the program cannot be resolved
 	 */
 	public void requireTrustedProgramOnPath(String name) throws IOException, PolicyRefusal
@@ -96,13 +110,13 @@ public final class UnsandboxedCommandCheck
 
 	/**
 	 * Checks a name that a shell looks up in the command's {@code PATH} when the command runs. A name of which no folder
-	 * holds a file, such as one of a command of the shell itself, passes unless a requesting session's commands may
-	 * create such a file.
+	 * holds a file, such as one of a command of the shell itself, passes unless a covered session's commands may create
+	 * such a file.
 	 *
 	 * @param name a program's name, without a folder
 	 * @throws NullPointerException     if {@code name} is null
 	 * @throws IllegalArgumentException if {@code name} is blank
-	 * @throws PolicyRefusal            if a requesting session's commands may change or replace the file that the name
+	 * @throws PolicyRefusal            if a covered session's commands may change or replace the file that the name
 	 *                                  leads to, or create a file of the name in a folder that {@code PATH} names before
 	 *                                  that file's folder; or if {@code PATH} names such a folder by a relative path
 	 * @throws IOException              if the program cannot be resolved
@@ -137,7 +151,7 @@ public final class UnsandboxedCommandCheck
 	 * @throws NullPointerException     if {@code name} is null
 	 * @throws IllegalArgumentException if {@code name} is blank
 	 * @throws PolicyRefusal            if no folder that {@code PATH} names holds a readable file of the name; if a
-	 *                                  requesting session's commands may change or replace that file, or create a file
+	 *                                  covered session's commands may change or replace that file, or create a file
 	 *                                  of the name in a folder that {@code PATH} names before that file's folder; or if
 	 *                                  {@code PATH} names such a folder by a relative path
 	 * @throws IOException              if the file cannot be resolved
@@ -165,13 +179,13 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
-	 * Checks a program that the command names by its path, whether or not the file exists: the requesting sessions'
+	 * Checks a program that the command names by its path, whether or not the file exists: the covered sessions'
 	 * commands must not be able to write it, or to move it or a folder that holds it and put another file in its place.
 	 *
 	 * @param program the program's absolute path
 	 * @throws NullPointerException     if {@code program} is null
 	 * @throws IllegalArgumentException if {@code program} is relative
-	 * @throws PolicyRefusal            if a requesting session's commands may change, replace or create the file
+	 * @throws PolicyRefusal            if a covered session's commands may change, replace or create the file
 	 * @throws IOException              if the program cannot be resolved
 	 */
 	public void requireTrustedFile(Path program) throws IOException, PolicyRefusal
@@ -183,6 +197,24 @@ public final class UnsandboxedCommandCheck
 		if (Files.exists(program))
 			RequestedRunner.requireTrustedProgram(program, environment, policies);
 		requireInPlace(program, programFix(program));
+	}
+
+	/**
+	 * Checks a file that the command names, whether or not it is a program and whether or not it exists: the commands of
+	 * the covered sessions must not be able to write it, or to move it or a folder that holds it and put another file in
+	 * its place. Who may read the file does not count.
+	 *
+	 * @param file the file's absolute path
+	 * @throws NullPointerException     if {@code file} is null
+	 * @throws IllegalArgumentException if {@code file} is relative
+	 * @throws PolicyRefusal            if a covered session's commands may change, replace or create the file
+	 * @throws IOException              if a symbolic link in a path cannot be read
+	 */
+	public void requireUnchangeableFile(Path file) throws IOException, PolicyRefusal
+	{
+		requireThat(file, "file").isAbsolute();
+		requireInPlace(file, "Keep the session's sandbox from letting its commands write or move " + file + ", or name " +
+			"a copy that they cannot change, then start a new session");
 	}
 
 	/**
@@ -220,12 +252,12 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
-	 * Checks that no requesting session's commands may change or replace a path.
+	 * Checks that no covered session's commands may change or replace a path.
 	 *
 	 * @param path the absolute path, which need not exist
 	 * @param fix  what the user does to fix a refusal
 	 * @throws IOException   if a symbolic link in a path cannot be read
-	 * @throws PolicyRefusal if a requesting session's commands may change or replace the path
+	 * @throws PolicyRefusal if a covered session's commands may change or replace the path
 	 */
 	private void requireInPlace(Path path, String fix) throws IOException, PolicyRefusal
 	{

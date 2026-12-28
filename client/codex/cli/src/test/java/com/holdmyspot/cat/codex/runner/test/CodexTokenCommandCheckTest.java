@@ -29,9 +29,9 @@ import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests the checks that {@link CodexRunnerCli} makes, for a launch under a sandboxed requesting session, of the program
- * of the source's token command, which the login service runs outside every sandbox. No test runs a command: a launch
- * that passes the checks ends when it opens its login, for which the runner's environment names no login service.
+ * Tests the checks that {@link CodexRunnerCli} makes of the source's token command, which the login service runs
+ * outside every sandbox. No test runs a command: a launch that passes the checks ends when it opens its login, for
+ * which the runner's environment names no login service.
  */
 public final class CodexTokenCommandCheckTest
 {
@@ -47,6 +47,11 @@ public final class CodexTokenCommandCheckTest
 	 * The setting of a custom provider's own token command.
 	 */
 	private static final String AUTH = "model_providers.gateway.auth";
+	/**
+	 * The words with which a refusal tells the user how to replace a command that CAT does not accept.
+	 */
+	private static final String SCRIPT_RECOVERY = "Move the command's logic into one script file and name that file by " +
+		"its absolute path";
 
 	/**
 	 * Creates the test.
@@ -84,13 +89,25 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
+	 * Returns whether the requesting session is sandboxed, for a refusal that every launch makes.
+	 *
+	 * @return each state
+	 */
+	@DataProvider
+	public static Object[][] sandboxStates()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
 	 * Verifies that a launch is refused when the command's {@code PATH} names a folder by a relative path, under which a
 	 * bare program name could lead to a file of the command's working folder.
 	 *
+	 * @param sandboxed whether the requesting session is sandboxed
 	 * @throws IOException if the fixture cannot be written
 	 */
-	@Test
-	public void refusesCommandOnRelativePath() throws IOException
+	@Test(dataProvider = "sandboxStates")
+	public void refusesCommandOnRelativePath(boolean sandboxed) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -101,7 +118,7 @@ public final class CodexTokenCommandCheckTest
 			Map<String, String> environment = folders.environment();
 			environment.put("PATH", folders.programs() + File.pathSeparator + ".");
 
-			SessionRefusedException refusal = refusal(jvm, folders, environment, List.of(folders.written()));
+			SessionRefusedException refusal = refusal(jvm, folders, environment, folders.parentWrites(sandboxed));
 
 			requireThat(refusal.getMessage(), "message").contains("PATH names . by a relative path").
 				contains(command(AUTH, folders.home()));
@@ -254,26 +271,28 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
-	 * Returns programs that a command names by a path relative to its working folder. CAT runs the command without a
-	 * shell, so {@code ~} names no home folder there.
+	 * Returns programs that a command names by a path relative to its working folder, with whether the requesting session
+	 * is sandboxed. CAT runs the command without a shell, so {@code ~} names no home folder there.
 	 *
-	 * @return the programs
+	 * @return the programs, each with each state
 	 */
 	@DataProvider
 	public static Object[][] relativePrograms()
 	{
-		return new Object[][]{{"bin/print-key"}, {"./print-key"}, {"~/bin/print-key"}};
+		return new Object[][]{{"bin/print-key", false}, {"./print-key", false}, {"~/bin/print-key", false},
+			{"bin/print-key", true}, {"./print-key", true}, {"~/bin/print-key", true}};
 	}
 
 	/**
-	 * Verifies that a launch under a sandboxed requesting session is refused when the command names its program by a
-	 * relative path, naming the setting, the settings file and the program.
+	 * Verifies that a launch is refused when the command names its program by a relative path, naming the setting, the
+	 * settings file, the program and what to do.
 	 *
-	 * @param program the program
+	 * @param program   the program
+	 * @param sandboxed whether the requesting session is sandboxed
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test(dataProvider = "relativePrograms")
-	public void refusesRelativeCommandProgram(String program) throws IOException
+	public void refusesRelativeCommandProgram(String program, boolean sandboxed) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -281,12 +300,181 @@ public final class CodexTokenCommandCheckTest
 			Folders folders = Folders.create(cleanup, jvm);
 			useCommand(folders.home(), program);
 
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.parentWrites(sandboxed));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(" runs " + program + ", a path relative to").contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Returns commands that name their script file by a relative path.
+	 *
+	 * @return the program, and the script that its argument names
+	 */
+	@DataProvider
+	public static Object[][] relativeScripts()
+	{
+		return new Object[][]{{"sh", "./token.sh"}, {"bash", "token.sh"}, {"python3", "scripts/token.py"}};
+	}
+
+	/**
+	 * Verifies that a launch is refused when the command's interpreter runs a script file that it names by a relative
+	 * path.
+	 *
+	 * @param program the command's program
+	 * @param script  the script
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "relativeScripts")
+	public void refusesRelativeCommandScript(String program, String script) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useCommand(folders.home(), program, script);
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of());
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(" runs " + script + ", a path relative to").contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Returns programs that run code that their arguments hold or name, rather than doing one fixed thing.
+	 *
+	 * @return the programs
+	 */
+	@DataProvider
+	public static Object[][] programsThatRunOtherCode()
+	{
+		return new Object[][]{{"sh"}, {"bash"}, {"env"}, {"nohup"}, {"timeout"}, {"xargs"}, {"eval"}, {"node"},
+			{"python"}, {"ruby"}, {"perl"}, {"/usr/bin/env"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the command's program is a wrapper or
+	 * an interpreter.
+	 *
+	 * @param program the program
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "programsThatRunOtherCode")
+	public void refusesCommandThatRunsCode(String program) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useCommand(folders.home(), program, "token");
+
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
 
-			requireThat(refusal.getMessage(), "message").isEqualTo("CAT does not start the session: " +
-				command(AUTH, folders.home()) + " runs " + program + ", a path relative to the command's working " +
-				"folder, which CAT does not accept for a session that a sandboxed session requests. Name the program by " +
-				"its absolute path, then start the session again.");
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(" runs " + program + ", a program that runs other code").contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Returns the ways in which the requesting session's commands may change a file that the command names.
+	 */
+	public enum Change
+	{
+		/**
+		 * The commands may write the file.
+		 */
+		FILE,
+		/**
+		 * The commands may write the folder that holds the file.
+		 */
+		FOLDER,
+		/**
+		 * The file is a symbolic link to a file that the commands may write.
+		 */
+		LINK,
+		/**
+		 * The file does not exist and the commands may create it.
+		 */
+		MISSING
+	}
+
+	/**
+	 * Returns each way in which a requesting session's commands may change a file that the command names, with each way
+	 * of naming it.
+	 *
+	 * @return the change, and the argument with {@code %s} in place of the file
+	 */
+	@DataProvider
+	public static Object[][] changeableFiles()
+	{
+		return new Object[][]{{Change.FILE, "%s"}, {Change.FOLDER, "%s"}, {Change.LINK, "%s"}, {Change.MISSING, "%s"},
+			{Change.FILE, "--key=%s"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when its commands may change a file that
+	 * the command names in an argument.
+	 *
+	 * @param change   how the commands may change the file
+	 * @param argument the argument with {@code %s} in place of the file
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "changeableFiles")
+	public void refusesChangeableCommandFile(Change change, String argument) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path keys = Files.createDirectories(folders.root().resolve("keys"));
+			Path key = keys.resolve("key");
+			Path writable = keys;
+			switch (change)
+			{
+				case FILE -> writable = CodexSourceHomes.secret(key);
+				case FOLDER -> CodexSourceHomes.secret(key);
+				case LINK ->
+				{
+					writable = folders.written();
+					Files.createSymbolicLink(key, CodexSourceHomes.secret(writable.resolve("target")));
+				}
+				case MISSING ->
+				{
+					// The command reads whatever the commands create under the name
+				}
+			}
+			useCommand(folders.home(), "print-key", argument.formatted(key));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(writable));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).contains(key.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a launch goes on to open its login when the command names a key file that other users may read and no
+	 * requesting session's commands may change.
+	 *
+	 * @param sandboxed whether the requesting session is sandboxed
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "sandboxStates")
+	public void startsCommandWithReadableFile(boolean sandboxed) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path key = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(folders.root().resolve("key")));
+			useCommand(folders.home(), "print-key", key.toString());
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.parentWrites(sandboxed));
+
+			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
 		}
 	}
 
@@ -356,7 +544,7 @@ public final class CodexTokenCommandCheckTest
 			String word = "print-key";
 			if (byPath)
 				word = program.toString();
-			useCommand(folders.home(), word);
+			useCommand(folders.home(), word, "--name", "Jane Doe", "a=b", "$x", ";");
 
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
 
@@ -365,23 +553,21 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
-	 * Verifies that a launch with no sandboxed requesting session goes on to open its login with a command that names
-	 * its program by a relative path and a {@code PATH} that names a folder by a relative path.
+	 * Verifies that a launch with no sandboxed requesting session goes on to open its login with a command that runs a
+	 * shell with a pipeline.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
-	public void startsUnsandboxedTokenCommand() throws IOException
+	public void startsUnsandboxedShellCommand() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Folders folders = Folders.create(cleanup, jvm);
-			useCommand(folders.home(), "./print-key");
-			Map<String, String> environment = folders.environment();
-			environment.put("PATH", folders.programs() + File.pathSeparator + ".");
+			useCommand(folders.home(), "sh", "-c", "cat ~/key | tr -d ' '");
 
-			SessionRefusedException refusal = refusal(jvm, folders, environment, List.of());
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of());
 
 			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
 		}
@@ -421,16 +607,18 @@ public final class CodexTokenCommandCheckTest
 	/**
 	 * Sets the token command of a source home's custom provider.
 	 *
-	 * @param home    the source home
-	 * @param program the command's program
+	 * @param home      the source home
+	 * @param program   the command's program
+	 * @param arguments the command's arguments
 	 * @throws IOException if the configuration cannot be written
 	 */
-	private static void useCommand(Path home, String program) throws IOException
+	private static void useCommand(Path home, String program, String... arguments) throws IOException
 	{
 		useProvider(home, """
 			[model_providers.gateway.auth]
 			command = %s
-			""".formatted(JSON.writeValueAsString(program)));
+			args = %s
+			""".formatted(JSON.writeValueAsString(program), JSON.writeValueAsString(arguments)));
 	}
 
 	/**
@@ -495,6 +683,19 @@ public final class CodexTokenCommandCheckTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "token-command-")).toRealPath();
 			return new Folders(root, CodexSourceHomes.create(root, "runner-home"),
 				Files.createDirectories(root.resolve("programs")), Files.createDirectories(root.resolve("written")));
+		}
+
+		/**
+		 * Returns what a requesting session's commands may write.
+		 *
+		 * @param sandboxed whether the requesting session is sandboxed
+		 * @return the folder that the commands may write, or an empty list if the session has no sandbox
+		 */
+		private List<Path> parentWrites(boolean sandboxed)
+		{
+			if (sandboxed)
+				return List.of(written);
+			return List.of();
 		}
 
 		/**

@@ -1,12 +1,15 @@
-package com.holdmyspot.cat.claude.runner;
+package com.holdmyspot.cat.common.runner.policy;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -18,8 +21,11 @@ import java.util.regex.Pattern;
  * The patterns of a {@code case} command are not commands. Neither are the lines of a here-document. When a shell that
  * the command runs reads its script from its input, that input may be any here-document of the command, so the lines of
  * each one are read as commands.
+ * <p>
+ * It also tells whether a command is one program followed by its arguments, and which words of a command may name
+ * files.
  */
-final class ShellCommand
+public final class ShellCommand
 {
 	/**
 	 * The words after which a shell still reads {@code case} or {@code esac} as a word of its own syntax.
@@ -30,6 +36,20 @@ final class ShellCommand
 	 * The tabs that a shell removes from the start of each line of a here-document that {@code <<-} starts.
 	 */
 	private static final Pattern LEADING_TABS = Pattern.compile("^\t+");
+	/**
+	 * The words that a POSIX shell, bash or zsh reads as its own syntax where a command's program stands.
+	 */
+	private static final Set<String> RESERVED_WORDS = Set.of("!", "{", "}", "[[", "]]", "case", "coproc", "do", "done",
+		"elif", "else", "esac", "fi", "for", "function", "if", "in", "select", "then", "time", "until", "while");
+	/**
+	 * The start of a word that assigns a value to a variable: the variable's name and the operator.
+	 */
+	private static final Pattern ASSIGNMENT_PREFIX = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\+?=");
+	/**
+	 * The characters that end a file name in a command that is split without reading its quotes: blanks, the characters
+	 * of operators and redirections, and the quotes.
+	 */
+	private static final Pattern FILE_NAME_ENDS = Pattern.compile("[\\s<>|&;()'\"`]+");
 	/**
 	 * The command.
 	 */
@@ -71,6 +91,15 @@ final class ShellCommand
 	 */
 	private final List<String> documents = new ArrayList<>();
 	/**
+	 * Every word that has been read, the targets of redirections included.
+	 */
+	private final List<String> allWords = new ArrayList<>();
+	/**
+	 * The words with which a message names the first construct of the shell that the command holds, or {@code null} if
+	 * none has been read.
+	 */
+	private String construct;
+	/**
 	 * The {@code case} commands that enclose the next character, each as the part of it that is being read, the
 	 * innermost one first.
 	 */
@@ -101,9 +130,132 @@ final class ShellCommand
 	 * @return the words; a word that is empty once its quotes are removed is left out
 	 * @throws NullPointerException if {@code command} is null
 	 */
-	static List<ProgramWord> programWords(String command)
+	public static List<ProgramWord> programWords(String command)
 	{
-		Programs found = read(command, false);
+		return withDocumentWords(read(command, false));
+	}
+
+	/**
+	 * Returns the words of a program and its arguments, which start without a shell, that name a program or a script
+	 * file: the words that {@link #programWords(String)} finds in a command of the same words, except that no word starts
+	 * a path under a home folder or holds an expansion.
+	 *
+	 * @param arguments the program, followed by its arguments
+	 * @return the words; an empty word is left out
+	 * @throws NullPointerException if {@code arguments} is null or holds null
+	 */
+	public static List<ProgramWord> programWords(List<String> arguments)
+	{
+		List<Word> words = List.copyOf(arguments).stream().
+			map(argument -> new Word(argument, 0, false)).
+			toList();
+		return withDocumentWords(SimpleCommand.read(words, false));
+	}
+
+	/**
+	 * Returns the words that a command holds beyond those that name a program followed by its arguments: an operator, a
+	 * redirection, an expansion, a substitution, an assignment, a comment, a word of the shell's own syntax, a pattern
+	 * that names files, or a {@code ~} that does not start a path under {@code ~/}. The blanks and newlines that surround
+	 * the command are ignored, and so is every character that a quote or a backslash holds, apart from an expansion or a
+	 * substitution in double quotes.
+	 *
+	 * @param command the command, as {@code sh -c} receives it
+	 * @return the words with which a message names the first such construct, or empty if the command is one program
+	 *   followed by its arguments
+	 * @throws NullPointerException if {@code command} is null
+	 */
+	public static Optional<String> findShellConstruct(String command)
+	{
+		requireThat(command, "command").isNotNull();
+		ShellCommand reader = new ShellCommand(command.strip());
+		reader.readToEnd();
+		if (reader.construct != null)
+			return Optional.of(reader.construct);
+
+		// Without a construct, the command has no operator, so its words are those of one command
+		List<Word> words = reader.commands.getFirst();
+		if (words.isEmpty() || words.getFirst().text().isEmpty())
+			return Optional.of("no program name");
+		Word program = words.getFirst();
+		Matcher assignment = ASSIGNMENT_PREFIX.matcher(program.text());
+		if (assignment.lookingAt() && assignment.end() <= program.unquotedPrefix())
+			return Optional.of("a variable assignment");
+		if (RESERVED_WORDS.contains(program.text()) && isUnquoted(program, program.text()))
+			return Optional.of("the shell's word " + program.text());
+		boolean namesOtherHome = words.stream().
+			anyMatch(word -> word.startsWithHomeTilde() && !word.text().startsWith("~/"));
+		if (namesOtherHome)
+			return Optional.of("a ~ that does not start a path under ~/");
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns the first word of a command, such as the program that a command which holds no construct of the shell runs.
+	 *
+	 * @param command the command, as {@code sh -c} receives it
+	 * @return the word without its quotes, or empty if the command holds no word
+	 * @throws NullPointerException if {@code command} is null
+	 */
+	public static Optional<String> findFirstWord(String command)
+	{
+		return words(command).stream().
+			findFirst().
+			map(Word::text);
+	}
+
+	/**
+	 * Returns every part of a command that may name a file, whatever the command does with it: each word, the targets of
+	 * redirections included; the parts into which blanks, operators and quotes split each word and the whole command,
+	 * which reaches the words of inline code, comments and here-documents; and what follows the first {@code =} of each
+	 * of those. A caller decides which of them are paths.
+	 *
+	 * @param command the command, as {@code sh -c} receives it
+	 * @return the parts, each once, the command's words ahead of the parts into which they split
+	 * @throws NullPointerException if {@code command} is null
+	 */
+	public static List<String> fileNameCandidates(String command)
+	{
+		requireThat(command, "command").isNotNull();
+		ShellCommand reader = new ShellCommand(command);
+		reader.readToEnd();
+
+		Set<String> candidates = new LinkedHashSet<>();
+		for (String word : reader.allWords)
+			addCandidate(candidates, word);
+		for (String word : reader.allWords)
+		{
+			for (String part : FILE_NAME_ENDS.split(word))
+				addCandidate(candidates, part);
+		}
+		for (String part : FILE_NAME_ENDS.split(command))
+			addCandidate(candidates, part);
+		return List.copyOf(candidates);
+	}
+
+	/**
+	 * Adds a part of a command that may name a file, and what follows its first {@code =}, as in {@code --key=FILE}.
+	 *
+	 * @param candidates the parts that may name a file
+	 * @param part       the part, which is left out if it is empty
+	 */
+	private static void addCandidate(Set<String> candidates, String part)
+	{
+		if (!part.isEmpty())
+			candidates.add(part);
+		int assignment = part.indexOf('=');
+		if (assignment >= 0 && assignment < part.length() - 1)
+			candidates.add(part.substring(assignment + 1));
+	}
+
+	/**
+	 * Adds to the words that a command runs those of its here-documents, when a shell of the command reads its script
+	 * from its input.
+	 *
+	 * @param found what the command runs apart from the lines of its here-documents
+	 * @return the words that name programs and script files
+	 */
+	private static List<ProgramWord> withDocumentWords(Programs found)
+	{
 		if (!found.readsScriptFromInput())
 			return found.words();
 
@@ -176,6 +328,7 @@ final class ShellCommand
 		while (position < command.length())
 		{
 			char next = nextCharacter();
+			findConstruct(next).ifPresent(this::recordConstruct);
 			switch (next)
 			{
 				case ' ', '\t' -> endWord();
@@ -195,6 +348,35 @@ final class ShellCommand
 			}
 		}
 		endCommand();
+	}
+
+	/**
+	 * Returns how a message names the construct that a character outside quotes starts.
+	 *
+	 * @param character the character
+	 * @return the words that name the construct, or empty if the character starts none by itself
+	 */
+	private static Optional<String> findConstruct(char character)
+	{
+		return switch (character)
+		{
+			case '\n' -> Optional.of("a line break");
+			case '&', '|', ';', '(', ')' -> Optional.of("the operator " + character);
+			case '<', '>' -> Optional.of("a redirection");
+			case '*', '?', '[', '{', '}' -> Optional.of("the unquoted pattern character " + character);
+			default -> Optional.empty();
+		};
+	}
+
+	/**
+	 * Records a construct of the shell, unless an earlier one has been recorded.
+	 *
+	 * @param name the words with which a message names the construct
+	 */
+	private void recordConstruct(String name)
+	{
+		if (construct == null)
+			construct = name;
 	}
 
 	/**
@@ -250,6 +432,7 @@ final class ShellCommand
 	{
 		if (!inWord)
 			return;
+		allWords.add(word.toString());
 		switch (target)
 		{
 			case WORD -> readWord(new Word(word.toString(), unquotedPrefix, expands));
@@ -343,7 +526,10 @@ final class ShellCommand
 	{
 		boolean startsCase = isUnquoted(next, "case") && followsOnlySyntaxWords();
 		if (startsCase)
+		{
+			recordConstruct("the shell's word case");
 			cases.push(CasePart.SUBJECT);
+		}
 		else
 			words.add(next);
 	}
@@ -565,6 +751,7 @@ final class ShellCommand
 			addUnquoted('#');
 			return;
 		}
+		recordConstruct("a comment");
 		while (position < command.length() && command.charAt(position) != '\n')
 			++position;
 	}
@@ -633,6 +820,10 @@ final class ShellCommand
 		expands = true;
 		addQuoted('$');
 		if (nextIsOneOf("("))
+			recordConstruct("a command substitution");
+		else
+			recordConstruct("an expansion");
+		if (nextIsOneOf("("))
 			skipGroup('(', ')');
 		else if (nextIsOneOf("{"))
 			skipGroup('{', '}');
@@ -696,6 +887,7 @@ final class ShellCommand
 	 */
 	private void backquoted()
 	{
+		recordConstruct("a command substitution");
 		expands = true;
 		addQuoted('`');
 		skipString('`');
@@ -836,7 +1028,7 @@ final class ShellCommand
 	 *                        runs
 	 * @param lookup          where the file is found when the word is a bare name
 	 */
-	record ProgramWord(String text, boolean startsWithTilde, boolean expands, Lookup lookup)
+	public record ProgramWord(String text, boolean startsWithTilde, boolean expands, Lookup lookup)
 	{
 		/**
 		 * Creates a word.
@@ -849,7 +1041,7 @@ final class ShellCommand
 		 * @throws NullPointerException     if {@code text} or {@code lookup} are null
 		 * @throws IllegalArgumentException if {@code text} is empty
 		 */
-		ProgramWord
+		public ProgramWord
 		{
 			requireThat(text, "text").isNotEmpty();
 			requireThat(lookup, "lookup").isNotNull();
@@ -859,7 +1051,7 @@ final class ShellCommand
 	/**
 	 * Where a shell or an interpreter finds the file that a bare name stands for.
 	 */
-	enum Lookup
+	public enum Lookup
 	{
 		/**
 		 * A program, which the {@code PATH} is searched for.

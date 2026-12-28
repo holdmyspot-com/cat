@@ -1,7 +1,6 @@
 package com.holdmyspot.cat.codex.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
-import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.that;
 
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
@@ -19,9 +18,7 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
-import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
-import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -180,27 +177,6 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * A command of the source's configuration that the login service runs.
-	 *
-	 * @param setting the setting that holds the command, such as {@code model_providers.gateway.auth}
-	 * @param command the command
-	 */
-	private record SourceCommand(String setting, CodexLoginPlan.Command command)
-	{
-		/**
-		 * Creates a command.
-		 *
-		 * @param setting the setting that holds the command, such as {@code model_providers.gateway.auth}
-		 * @param command the command
-		 */
-		private SourceCommand
-		{
-			assert that(setting, "setting").isNotBlank().elseThrow();
-			assert that(command, "command").isNotNull().elseThrow();
-		}
-	}
-
-	/**
 	 * The login that a harness home of the caller's choice holds, which the session's Codex reads itself.
 	 */
 	private record HarnessHome() implements Route
@@ -225,7 +201,7 @@ public final class CodexAuthentication
 	 * The command of the source's configuration that the login service runs for the session's token, or {@code null} if
 	 * it runs none.
 	 */
-	private final SourceCommand sourceCommand;
+	private final CodexLoginPlan.Command sourceCommand;
 	private final List<String> settingNames;
 	private final List<String> loginParts;
 	private final List<Path> secretFiles;
@@ -260,7 +236,7 @@ public final class CodexAuthentication
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexAuthentication(SourceHome source, Path folder, Path configuration, String providerId,
 		ObjectNode provider, boolean openaiLogin, Optional<String> openaiBaseUrl, String forcedLoginMethod,
-		Route route, SourceCommand sourceCommand, List<String> settingNames, List<String> loginParts,
+		Route route, CodexLoginPlan.Command sourceCommand, List<String> settingNames, List<String> loginParts,
 		List<Path> secretFiles, List<Path> sourceFiles, List<Path> sourceHomeFiles, String webSearch)
 	{
 		this.source = source;
@@ -296,8 +272,11 @@ public final class CodexAuthentication
 	 * <p>
 	 * A source file holds a secret when it is {@code auth.json}, the keyring's age-encrypted file, a file that the
 	 * selected provider's token or {@code credential_export} command names in its arguments by an absolute path or a
-	 * path under {@code ~/}, or {@code config.toml} when the selected provider holds {@code experimental_bearer_token}
-	 * or {@code http_headers}. Each one must hold its secret safely, as {@link SecretFile} decides from its metadata.
+	 * path under {@code ~/}, unless it is a program that the command runs and that other users may use, or
+	 * {@code config.toml} when the selected provider holds {@code experimental_bearer_token} or {@code http_headers}.
+	 * Each of these files that the runner or the login service reads for the credential itself, which is each one that
+	 * the command does not name, must hold its secret safely, as {@link SecretFile} decides from its metadata. A file
+	 * that the command names may be one that other users read.
 	 *
 	 * @param options     the launch's choice of source home
 	 * @param environment the runner's environment, which holds the variable that the selected provider's
@@ -378,16 +357,18 @@ public final class CodexAuthentication
 		}
 		if (provider == null && openaiBaseUrl.isPresent())
 			urlHost(configuration, "openai_base_url", openaiBaseUrl.get());
-		for (Path file : state.secretFiles)
+		for (Path file : state.loginFiles)
 		{
 			Optional<String> problem = SecretFile.problem(file, SecretFile.read(file));
 			if (problem.isPresent())
 				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
 		}
+		Set<Path> secretFiles = new LinkedHashSet<>(state.loginFiles);
+		secretFiles.addAll(state.commandFiles);
 		Set<Path> sourceFiles = new LinkedHashSet<>();
 		if (Files.exists(configuration))
 			sourceFiles.add(configuration);
-		sourceFiles.addAll(state.secretFiles);
+		sourceFiles.addAll(secretFiles);
 		List<Path> sourceHomeFiles = List.of();
 		if (source.named())
 		{
@@ -395,7 +376,7 @@ public final class CodexAuthentication
 			Set<Path> named = new LinkedHashSet<>(List.of(configuration, folder.resolve(LOGIN)));
 			if (state.keyringFile != null)
 				named.add(state.keyringFile);
-			named.addAll(state.secretFiles);
+			named.addAll(secretFiles);
 			sourceHomeFiles = List.copyOf(named);
 		}
 		List<String> settingNames = new ArrayList<>();
@@ -408,7 +389,7 @@ public final class CodexAuthentication
 			settingNames.add("model_providers." + providerId);
 		return new CodexAuthentication(source, folder, configuration, providerId, provider, openaiLogin,
 			openaiBaseUrl, values.path("forced_login_method").asString(""), route, state.sourceCommand,
-			List.copyOf(settingNames), List.copyOf(state.loginParts), List.copyOf(state.secretFiles),
+			List.copyOf(settingNames), List.copyOf(state.loginParts), List.copyOf(secretFiles),
 			List.copyOf(sourceFiles), sourceHomeFiles, values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
@@ -525,7 +506,14 @@ public final class CodexAuthentication
 		private final String providerId;
 		private final String settingPrefix;
 		private final Map<String, String> environment;
-		private final Set<Path> secretFiles = new LinkedHashSet<>();
+		/**
+		 * The files that hold a secret and that the runner or the login service reads for the session's credential.
+		 */
+		private final Set<Path> loginFiles = new LinkedHashSet<>();
+		/**
+		 * The files that hold a secret that the token or {@code credential_export} command names.
+		 */
+		private final Set<Path> commandFiles = new LinkedHashSet<>();
 		private final List<String> loginParts = new ArrayList<>();
 		/**
 		 * The age-encrypted file that the keyring's login is read from, or {@code null} if the login is not in the
@@ -535,7 +523,7 @@ public final class CodexAuthentication
 		/**
 		 * The selected provider's token or {@code credential_export} command, or {@code null} if it has none.
 		 */
-		private SourceCommand sourceCommand;
+		private CodexLoginPlan.Command sourceCommand;
 
 		/**
 		 * Creates a state.
@@ -565,8 +553,9 @@ public final class CodexAuthentication
 		 * @throws SessionRefusedException if the provider signs in through {@code gateway_oauth} without
 		 *                                 {@code credential_export}, names a variable that the environment does not
 		 *                                 set, or sends header secrets without a base URL or with the OpenAI login
+		 * @throws IOException             if the metadata of a program that the command names cannot be read
 		 */
-		Optional<Route> providerLogin(ObjectNode provider) throws SessionRefusedException
+		Optional<Route> providerLogin(ObjectNode provider) throws IOException
 		{
 			JsonNode gatewaySignIn = provider.path("gateway_oauth");
 			JsonNode export = gatewaySignIn.path("credential_export");
@@ -584,7 +573,7 @@ public final class CodexAuthentication
 				String setting = settingPrefix + "gateway_oauth.credential_export";
 				command = Optional.of(command(export, setting, export.path("refresh_interval_ms").
 					asLong(gatewaySignIn.path("refresh_interval_ms").asLong(DEFAULT_REFRESH_INTERVAL_MS))));
-				sourceCommand = new SourceCommand(setting, command.get());
+				sourceCommand = command.get();
 				loginParts.add(setting);
 			}
 			else
@@ -595,7 +584,7 @@ public final class CodexAuthentication
 					String setting = settingPrefix + "auth";
 					command = Optional.of(command(auth, setting,
 						auth.path("refresh_interval_ms").asLong(DEFAULT_REFRESH_INTERVAL_MS)));
-					sourceCommand = new SourceCommand(setting, command.get());
+					sourceCommand = command.get();
 					loginParts.add(setting);
 				}
 			}
@@ -646,9 +635,9 @@ public final class CodexAuthentication
 		 * @param refreshInterval how long the command's output serves, in milliseconds
 		 * @return the plan
 		 * @throws SessionRefusedException if the table names no program or a negative interval
+		 * @throws IOException             if the metadata of a program that the command names cannot be read
 		 */
-		private CodexLoginPlan.Command command(JsonNode table, String setting, long refreshInterval)
-			throws SessionRefusedException
+		private CodexLoginPlan.Command command(JsonNode table, String setting, long refreshInterval) throws IOException
 		{
 			String program = table.path("command").asString("");
 			if (program.isBlank() || refreshInterval < 0)
@@ -676,42 +665,10 @@ public final class CodexAuthentication
 			long timeout = table.path("timeout_ms").asLong(DEFAULT_COMMAND_TIMEOUT_MS);
 			if (timeout <= 0)
 				timeout = DEFAULT_COMMAND_TIMEOUT_MS;
-			addCommandFiles(arguments);
-			return new CodexLoginPlan.Command(setting, program, arguments, directory, timeout, refreshInterval,
-				source.directory());
-		}
-
-		/**
-		 * Adds the files that a command's arguments name by an absolute path or a path under {@code ~/} to the files
-		 * that hold a secret.
-		 *
-		 * @param arguments the command's arguments
-		 */
-		private void addCommandFiles(List<String> arguments)
-		{
-			for (String argument : arguments)
-			{
-				for (String word : argument.strip().split("\\s+"))
-				{
-					String unquoted = word.replaceAll("^['\"]|['\"]$", "");
-					Path file;
-					try
-					{
-						if (unquoted.startsWith("~/"))
-							file = source.directory().resolve(unquoted.substring(2));
-						else if (Path.of(unquoted).isAbsolute())
-							file = Path.of(unquoted);
-						else
-							continue;
-					}
-					catch (InvalidPathException _)
-					{
-						continue;
-					}
-					if (Files.isRegularFile(file))
-						secretFiles.add(file.normalize());
-				}
-			}
+			CodexLoginPlan.Command command = new CodexLoginPlan.Command(setting, program, arguments, directory, timeout,
+				refreshInterval, source.directory());
+			commandFiles.addAll(SourceCommandCheck.secretFiles(command));
+			return command;
 		}
 
 		/**
@@ -741,7 +698,7 @@ public final class CodexAuthentication
 			String inline = provider.path("experimental_bearer_token").asString("");
 			if (!inline.isBlank())
 			{
-				secretFiles.add(configuration);
+				loginFiles.add(configuration);
 				return Optional.of(inline);
 			}
 			return Optional.ofNullable(fromEnvironment);
@@ -762,7 +719,7 @@ public final class CodexAuthentication
 			JsonNode inline = provider.path("http_headers");
 			if (inline.isObject() && !inline.isEmpty())
 			{
-				secretFiles.add(configuration);
+				loginFiles.add(configuration);
 				for (Map.Entry<String, JsonNode> header : inline.properties())
 					headers.put(header.getKey(), header.getValue().asString(""));
 			}
@@ -806,10 +763,10 @@ public final class CodexAuthentication
 				loginParts.add(KEYRING_PART);
 				keyringFile = folder.resolve("secrets").resolve("codex_auth.age");
 				if (Files.isRegularFile(keyringFile))
-					secretFiles.add(keyringFile);
+					loginFiles.add(keyringFile);
 				if (store == CodexLoginPlan.Store.AUTO && Files.exists(loginFile))
 				{
-					secretFiles.add(loginFile);
+					loginFiles.add(loginFile);
 					loginParts.add(relative(loginFile));
 				}
 				return new Served(new CodexLoginPlan.Stored(source.directory(), folder, store));
@@ -861,7 +818,7 @@ public final class CodexAuthentication
 		{
 			if (!Files.exists(loginFile))
 				return Optional.empty();
-			secretFiles.add(loginFile);
+			loginFiles.add(loginFile);
 			loginParts.add(relative(loginFile));
 			Map<String, JsonToken> types;
 			try
@@ -1083,79 +1040,56 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * Returns the authentication whose login a launch opens, after it checks the program of the source's token command
-	 * for a sandboxed requesting session. The login service runs that command outside every sandbox, so CAT refuses the
-	 * launch when the session's commands may change which program it runs. The command is the selected provider's own
-	 * {@code auth} command or its {@code gateway_oauth} provider's {@code credential_export} command. The launch's
-	 * {@code PATH} must name each folder by an absolute path, of which the sessions' commands can write and replace none.
-	 * The command must name its program by an absolute path, or by a name without a folder that {@code PATH} leads to a
-	 * file, and the sessions' commands must be unable to change, replace or create that file. The login service then
-	 * starts the checked file by its absolute path. A launch passes without a check when no requesting session has a
-	 * sandbox or the source runs no command; the login service then starts the program as the command names it. The
-	 * command's arguments are not checked.
+	 * Returns the authentication whose login a launch opens, after it checks the source's token command: the selected
+	 * provider's own {@code auth} command or its {@code gateway_oauth} provider's {@code credential_export} command. The
+	 * login service runs that command outside every sandbox.
+	 * <p>
+	 * For every launch, the command must name its program, and each script file that CAT finds in its words, by an
+	 * absolute path or by a name without a folder, and every folder of the launch's {@code PATH} must be absolute.
+	 * <p>
+	 * When a requesting session has a sandbox, the program must also run no other code, as a shell, a wrapper or an
+	 * interpreter does, and the sessions' commands must be unable to change, replace or create the program, a folder of
+	 * {@code PATH}, or a file that the arguments name by an absolute path or a path under {@code ~/}. {@code PATH} must
+	 * lead a bare name of the program to a file.
+	 * <p>
+	 * The login service starts the program's file that {@code PATH} leads to, by its absolute path. Who may read the
+	 * files that the command names does not count. A launch whose source runs no command passes.
 	 *
 	 * @param readings    what the commands of each session above the launched one may write
 	 * @param environment the runner's environment, whose {@code PATH} leads to a program that the command names without a
 	 *                    folder
-	 * @return this authentication when no check applies, or else one whose login service starts the checked file
+	 * @return this authentication when the source runs no command or {@code PATH} leads to no file of its program, or
+	 *   else one whose login service starts that file
 	 * @throws NullPointerException    if any of the arguments are null
-	 * @throws SessionRefusedException if {@code PATH} or the program fails a check; if the command names its program by a
-	 *                                 relative path, {@code ~/} included, because CAT runs it without a shell; if
-	 *                                 {@code PATH} is unset or leads the program's bare name to no file; or if the
-	 *                                 platform cannot name the program. The reason names the setting and its file.
-	 * @throws IOException             if a symbolic link in a path cannot be read
+	 * @throws SessionRefusedException if the command or {@code PATH} breaks one of the rules above, or the platform
+	 *                                 cannot name the program. The reason names the setting and its file, and how to
+	 *                                 recover.
+	 * @throws IOException             if a path cannot be read
 	 */
 	public CodexAuthentication withTrustedCommand(List<ParentPolicy> readings, Map<String, String> environment)
 		throws IOException
 	{
 		requireThat(readings, "readings").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		if (sourceCommand == null || readings.stream().noneMatch(ParentPolicy::sandboxed))
+		if (sourceCommand == null)
 			return this;
 
-		String program = sourceCommand.command().program();
-		String named = "the token command of " + sourceCommand.setting() + " in " + configuration;
-		Path path;
-		try
-		{
-			path = Path.of(program);
-		}
-		catch (InvalidPathException e)
-		{
-			throw new SessionRefusedException("CAT does not start the session: " + named + " runs a program that this " +
-				"platform cannot name: " + program + ". Correct the command in that file.", e);
-		}
-		Path fileName = path.getFileName();
-		boolean bareName = fileName != null && fileName.toString().equals(program);
-		if (!(path.isAbsolute() || bareName))
-		{
-			throw new SessionRefusedException("CAT does not start the session: " + named + " runs " + program +
-				", a path relative to the command's working folder, which CAT does not accept for a session that a " +
-				"sandboxed session requests. Name the program by its absolute path, then start the session again.");
-		}
-		// The refusal's first words name the setting and its file, so the check calls it "the command"
-		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(environment, readings, "the command");
-		Path file;
-		try
-		{
-			check.requireTrustedSearchPath();
-			if (bareName)
-			{
-				check.requireTrustedBareName(program);
-				// Refuses a name that PATH leads to no file, which the check above passes
-				check.requireTrustedProgramOnPath(program);
-			}
-			// On Windows, the lookup adds the file extension that the login service would otherwise choose by its own rules
-			file = Path.of(Platform.current().findProgram(program, environment));
-			if (!bareName)
-				check.requireTrustedFile(file);
-		}
-		catch (PolicyRefusal e)
-		{
-			throw new SessionRefusedException("CAT does not start the session, because of " + named + ", which CAT " +
-				"runs outside every sandbox: " + e.getMessage(), e);
-		}
-		return withCommandProgram(file);
+		SourceCommandCheck check = commandCheck(environment);
+		if (readings.stream().anyMatch(ParentPolicy::sandboxed))
+			check.requireNoCodeRunningProgram();
+		return check.requireUnchangeable(readings).map(this::withCommandProgram).orElse(this);
+	}
+
+	/**
+	 * Returns the check of the source's token command, which the source sets.
+	 *
+	 * @param environment the runner's environment
+	 * @return the check
+	 */
+	private SourceCommandCheck commandCheck(Map<String, String> environment)
+	{
+		return new SourceCommandCheck("the token command of " + sourceCommand.setting() + " in " + configuration,
+			sourceCommand, environment);
 	}
 
 	/**
@@ -1167,9 +1101,9 @@ public final class CodexAuthentication
 	 */
 	private CodexAuthentication withCommandProgram(Path file)
 	{
-		CodexLoginPlan.Command original = sourceCommand.command();
-		CodexLoginPlan.Command command = new CodexLoginPlan.Command(file.toString(), original.arguments(),
-			original.directory(), original.timeoutMillis(), original.refreshInterval(), original.home());
+		CodexLoginPlan.Command command = new CodexLoginPlan.Command(sourceCommand.setting(), file.toString(),
+			sourceCommand.arguments(), sourceCommand.directory(), sourceCommand.timeoutMillis(),
+			sourceCommand.refreshInterval(), sourceCommand.home());
 		// A source that runs a token command is served, directly or through CAT's forwarder
 		CodexLoginPlan plan = switch (((Served) route).plan())
 		{
@@ -1179,7 +1113,7 @@ public final class CodexAuthentication
 			case CodexLoginPlan.Stored _ -> throw new AssertionError("A stored login runs no token command");
 		};
 		return new CodexAuthentication(source, folder, configuration, providerId, provider, openaiLogin, openaiBaseUrl,
-			forcedLoginMethod, new Served(plan), new SourceCommand(sourceCommand.setting(), command), settingNames,
+			forcedLoginMethod, new Served(plan), command, settingNames,
 			loginParts, secretFiles, sourceFiles, sourceHomeFiles, webSearch);
 	}
 
@@ -1254,9 +1188,12 @@ public final class CodexAuthentication
 			Optional<String> accountId = Optional.empty();
 			if (signIn)
 				accountId = opened.accountId();
+			Optional<SourceCommandCheck> commandCheck = Optional.empty();
+			if (sourceCommand != null)
+				commandCheck = Optional.of(commandCheck(environment));
 			return CodexSessionLogin.ofService(sessionProvider, sessionProvider(signIn, accountId,
 				opened.forwarder()), webSearch, socket, opened.credential(), commandTimeout(plan), modelHost(signIn),
-				evidence);
+				evidence, commandCheck.orElse(null));
 		}
 		catch (SessionRefusedException e)
 		{

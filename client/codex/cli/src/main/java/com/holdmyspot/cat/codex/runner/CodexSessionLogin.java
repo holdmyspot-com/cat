@@ -6,9 +6,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.login.CodexLoginClient;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import tools.jackson.databind.node.ArrayNode;
@@ -47,6 +50,10 @@ public final class CodexSessionLogin implements AutoCloseable
 	private final String modelHost;
 	private final Set<String> modelHosts;
 	private final AuthenticationEvidence evidence;
+	/**
+	 * The check of the source's token command that the login service runs, or {@code null} if it runs none.
+	 */
+	private final SourceCommandCheck commandCheck;
 	private final AtomicBoolean closed = new AtomicBoolean();
 
 	/**
@@ -61,11 +68,12 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * @param commandTimeout how long Codex waits for the token command, in milliseconds
 	 * @param modelHosts     the hosts of the session's model requests, which are not empty
 	 * @param evidence       the record of the session's authentication
+	 * @param commandCheck   the check of the source's token command, or {@code null} if the service runs none
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexSessionLogin(String providerId, ObjectNode provider, String webSearch, String key, Path socket,
-		String credential, long commandTimeout, Set<String> modelHosts,
-		AuthenticationEvidence evidence)
+		String credential, long commandTimeout, Set<String> modelHosts, AuthenticationEvidence evidence,
+		SourceCommandCheck commandCheck)
 	{
 		this.providerId = providerId;
 		this.provider = provider;
@@ -77,6 +85,7 @@ public final class CodexSessionLogin implements AutoCloseable
 		this.modelHosts = Set.copyOf(modelHosts);
 		this.modelHost = this.modelHosts.stream().sorted().findFirst().orElseThrow();
 		this.evidence = evidence;
+		this.commandCheck = commandCheck;
 	}
 
 	/**
@@ -94,7 +103,7 @@ public final class CodexSessionLogin implements AutoCloseable
 		String modelHost, AuthenticationEvidence evidence)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, key, null, null, TOKEN_COMMAND_TIMEOUT_MS,
-			Set.of(modelHost), evidence);
+			Set.of(modelHost), evidence, null);
 	}
 
 	/**
@@ -108,14 +117,16 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * @param commandTimeout how long Codex waits for the token command, in milliseconds
 	 * @param modelHost      the host of the session's model requests
 	 * @param evidence       the record of the session's authentication
+	 * @param commandCheck   the check of the source's token command, or {@code null} if the service runs none
 	 * @return the login
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	static CodexSessionLogin ofService(String providerId, ObjectNode provider, String webSearch, Path socket,
-		String credential, long commandTimeout, String modelHost, AuthenticationEvidence evidence)
+		String credential, long commandTimeout, String modelHost, AuthenticationEvidence evidence,
+		SourceCommandCheck commandCheck)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, null, socket, credential, commandTimeout,
-			Set.of(modelHost), evidence);
+			Set.of(modelHost), evidence, commandCheck);
 	}
 
 	/**
@@ -131,7 +142,25 @@ public final class CodexSessionLogin implements AutoCloseable
 	static CodexSessionLogin ofHarnessHome(Set<String> modelHosts, AuthenticationEvidence evidence)
 	{
 		return new CodexSessionLogin(null, null, null, null, null, null, TOKEN_COMMAND_TIMEOUT_MS, modelHosts,
-			evidence);
+			evidence, null);
+	}
+
+	/**
+	 * Refuses a session whose commands may change what the source's token command runs or reads, which the login service
+	 * runs outside every sandbox: its program, a folder of the runner's {@code PATH}, or a file that it names by an
+	 * absolute path or a path under {@code ~/}. A login whose service runs no command passes, and so does a session
+	 * without a sandbox.
+	 *
+	 * @param child what the commands of the session that the login is for may write
+	 * @throws NullPointerException    if {@code child} is null
+	 * @throws SessionRefusedException if the session's commands may change what the command uses
+	 * @throws IOException             if a path cannot be read
+	 */
+	public void requireUnchangeableBy(ParentPolicy child) throws IOException
+	{
+		requireThat(child, "child").isNotNull();
+		if (commandCheck != null)
+			commandCheck.requireUnchangeable(List.of(child));
 	}
 
 	/**

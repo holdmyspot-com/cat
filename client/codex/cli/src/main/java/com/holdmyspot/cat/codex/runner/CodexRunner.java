@@ -556,6 +556,8 @@ public final class CodexRunner
 				denyingWrites(readOnlyTargets);
 			// The session gets its parent's type of sandbox
 			policy = policy.inheriting(bound);
+			// The login service runs the source's token command outside every sandbox, also while the session runs
+			login.requireUnchangeableBy(policy.asParentPolicy());
 			// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one, and
 			// its elevated implementation fails the session's commands when a folder that holds their working folder is
 			// denied

@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.toml.TomlMapper;
 
 /**
@@ -364,6 +365,42 @@ public final class CodexAuthenticationTest
 					requireThat(keyFileContent(root, login), "keyFile").isEqualTo(ENVIRONMENT_KEY);
 				}
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a file that the command's arguments name is accepted although other users may read it, and is one of
+	 * the files that hold a secret, unless it is a program that the command runs by its path and that other users may
+	 * read, which the session's commands may still run.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void leavesPublicProgramsReadable() throws IOException
+	{
+		// Requirement: R-I14
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path publicProgram = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(root.resolve("public-program")));
+			Path privateProgram = CodexSourceHomes.secret(root.resolve("private-program"));
+			Path key = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(root.resolve("key")));
+			Path homeKey = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(source.resolve("home-key")));
+			String code = "%s %s ~/home-key; %s".formatted(publicProgram, key, privateProgram).replace('\\', '/');
+			CodexSourceHomes.configuration(source.resolve(".codex"), """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				[model_providers.gateway.auth]
+				command = "sh"
+				args = %s
+				""".formatted(JsonMapper.builder().build().writeValueAsString(List.of("-c", code))));
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").isEqualTo(List.of(key, homeKey, privateProgram));
 		}
 	}
 

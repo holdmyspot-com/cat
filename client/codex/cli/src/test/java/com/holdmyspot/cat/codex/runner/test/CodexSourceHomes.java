@@ -4,7 +4,14 @@ import com.holdmyspot.cat.common.Platform;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -112,6 +119,32 @@ public final class CodexSourceHomes
 		Path home = create(root, "runner-home");
 		apiKeyLogin(home.resolve(".codex"));
 		return Map.of("PATH", "", Platform.current().homeVariable(), home.toString());
+	}
+
+	/**
+	 * Lets users other than the owner read a file: with POSIX permissions, mode {@code 0644}; with access lists, as on
+	 * Windows, an entry that grants {@code Everyone} to read it.
+	 *
+	 * @param file the file
+	 * @return the file
+	 * @throws IOException if the file's access cannot be changed
+	 */
+	public static Path readableByOthers(Path file) throws IOException
+	{
+		if (Files.getFileStore(file).supportsFileAttributeView("posix"))
+		{
+			Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+			return file;
+		}
+		AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
+		UserPrincipal everyone = file.getFileSystem().getUserPrincipalLookupService().
+			lookupPrincipalByName("Everyone");
+		List<AclEntry> acl = new ArrayList<>(view.getAcl());
+		acl.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone).
+			setPermissions(AclEntryPermission.READ_DATA, AclEntryPermission.READ_ATTRIBUTES,
+				AclEntryPermission.READ_ACL, AclEntryPermission.SYNCHRONIZE).build());
+		view.setAcl(acl);
+		return file;
 	}
 
 	/**

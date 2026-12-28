@@ -1,0 +1,337 @@
+package com.holdmyspot.cat.codex.runner;
+
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.SecretFile;
+import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
+import com.holdmyspot.cat.common.runner.policy.CodeRunningPrograms;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.ShellCommand;
+import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * The checks of the source's token command, which the login service runs outside every sandbox: it uses no relative
+ * path, and neither its program nor a file that it names is one that the commands of some sessions may change. Codex
+ * starts the command without a shell, so it is one program followed by its arguments as they stand.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
+ */
+final class SourceCommandCheck
+{
+	/**
+	 * The words with which a refusal tells the user how to replace a command that CAT does not accept.
+	 */
+	private static final String SCRIPT_RECOVERY = "Move the command's logic into one script file and name that file by " +
+		"its absolute path";
+	/**
+	 * The words with which a refusal names the command: its setting and the setting's file.
+	 */
+	private final String named;
+	/**
+	 * The command.
+	 */
+	private final CodexLoginPlan.Command command;
+	/**
+	 * The runner's environment, whose {@code PATH} leads to the programs that the command names without a folder.
+	 */
+	private final Map<String, String> environment;
+
+	/**
+	 * Creates the check of a command.
+	 *
+	 * @param named       the words with which a refusal names the command: its setting and the setting's file
+	 * @param command     the command
+	 * @param environment the runner's environment
+	 */
+	SourceCommandCheck(String named, CodexLoginPlan.Command command, Map<String, String> environment)
+	{
+		this.named = named;
+		this.command = command;
+		this.environment = Map.copyOf(environment);
+	}
+
+	/**
+	 * Returns the files that a command names that hold a secret: each existing regular file that an argument names by an
+	 * absolute path or a path under {@code ~/}, apart from a program that the command runs and that other users may use.
+	 *
+	 * @param command the command, whose home folder {@code ~/} names
+	 * @return the files, each once
+	 * @throws IOException if the metadata of a program cannot be read
+	 */
+	static List<Path> secretFiles(CodexLoginPlan.Command command) throws IOException
+	{
+		Set<Path> publicPrograms = new HashSet<>();
+		for (ShellCommand.ProgramWord word : programWords(command))
+		{
+			if (word.lookup() != ShellCommand.Lookup.PROGRAM || word.expands())
+				continue;
+			Optional<Path> program = findNamedFile(word.text(), command.home());
+			if (program.isPresent() && SecretFile.isOpenToOthers(program.get()))
+				publicPrograms.add(program.get().normalize());
+		}
+		Set<Path> files = new LinkedHashSet<>();
+		for (Path file : namedFiles(command))
+		{
+			if (Files.isRegularFile(file) && !publicPrograms.contains(file.normalize()))
+				files.add(file.normalize());
+		}
+		return List.copyOf(files);
+	}
+
+	/**
+	 * Refuses a command whose program runs other code, as {@link CodeRunningPrograms} decides. CAT cannot tell from the
+	 * arguments of such a program which files it runs.
+	 *
+	 * @throws SessionRefusedException if the program runs other code
+	 */
+	void requireNoCodeRunningProgram() throws SessionRefusedException
+	{
+		if (CodeRunningPrograms.includes(command.program()))
+			throw refusal("runs " + command.program() + ", a program that runs other code");
+	}
+
+	/**
+	 * Checks that the command uses no relative path, neither in its words nor in {@code PATH}, and nothing that the
+	 * commands of some sessions may change.
+	 *
+	 * @param readings what the commands of each session that must not change what the command uses may write: the
+	 *                 sessions above the launched one, or the launched session itself
+	 * @return the file of the command's program: the one that {@code PATH} leads to from a bare name; empty if it leads
+	 *   to none and no session has a sandbox
+	 * @throws SessionRefusedException if the platform cannot name the program; if a word of the command or an entry of
+	 *                                 {@code PATH} is a relative path; if a session's commands may change what the
+	 *                                 command uses; or if a session has a sandbox and {@code PATH} leads a bare name of
+	 *                                 the program to no file
+	 * @throws IOException             if a path cannot be read
+	 */
+	Optional<Path> requireUnchangeable(List<ParentPolicy> readings) throws IOException
+	{
+		String program = command.program();
+		Path path;
+		try
+		{
+			path = Path.of(program);
+		}
+		catch (InvalidPathException e)
+		{
+			throw new SessionRefusedException("CAT does not start the session: " + named + " runs a program that this " +
+				"platform cannot name: " + program + ". Correct the command in that file.", e);
+		}
+		Path fileName = path.getFileName();
+		boolean bareName = fileName != null && fileName.toString().equals(program);
+		if (!(path.isAbsolute() || bareName))
+			throw relativePathRefusal(program);
+		List<ShellCommand.ProgramWord> words = programWords(command);
+		for (ShellCommand.ProgramWord word : words)
+			requireNoRelativePath(word);
+
+		// The refusal's first words name the setting and its file, so the check calls it "the command"
+		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(environment, readings, "the command");
+		try
+		{
+			check.requireAbsoluteSearchPath();
+			// On Windows, the lookup adds the file extension that the login service would otherwise choose by its own rules
+			Path found = Path.of(Platform.current().findProgram(program, environment));
+			Optional<Path> file = Optional.of(found).filter(Path::isAbsolute);
+			if (readings.stream().noneMatch(ParentPolicy::sandboxed))
+				return file;
+
+			if (bareName)
+			{
+				check.requireTrustedBareName(program);
+				// Refuses a name that PATH leads to no file, which the check above passes
+				check.requireTrustedProgramOnPath(program);
+			}
+			else
+				check.requireTrustedFile(found);
+			check.requireTrustedSearchPath();
+			for (ShellCommand.ProgramWord word : words)
+				requireTrustedProgram(word, check);
+			requireUnchangeableNamedFiles(check);
+			return file;
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new SessionRefusedException("CAT does not start the session, because of " + named + ", which CAT " +
+				"runs outside every sandbox: " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Returns the words of a command that name a program or a script file.
+	 *
+	 * @param command the command
+	 * @return the words
+	 */
+	private static List<ShellCommand.ProgramWord> programWords(CodexLoginPlan.Command command)
+	{
+		List<String> line = new ArrayList<>();
+		line.add(command.program());
+		line.addAll(command.arguments());
+		return ShellCommand.programWords(line);
+	}
+
+	/**
+	 * Returns the files that the command's arguments name by an absolute path or a path under {@code ~/}: each argument,
+	 * and each part of it that may name a file.
+	 *
+	 * @param command the command
+	 * @return the files, which need not exist, in the order of the arguments, each once
+	 */
+	private static Set<Path> namedFiles(CodexLoginPlan.Command command)
+	{
+		Set<Path> files = new LinkedHashSet<>();
+		for (String argument : command.arguments())
+		{
+			findNamedFile(argument, command.home()).ifPresent(files::add);
+			for (String candidate : ShellCommand.fileNameCandidates(argument))
+				findNamedFile(candidate, command.home()).ifPresent(files::add);
+		}
+		return files;
+	}
+
+	/**
+	 * Returns the file that a part of a command names by an absolute path or by a path under {@code ~/}.
+	 *
+	 * @param word the part of the command
+	 * @param home the folder that {@code ~/} names
+	 * @return the file, which need not exist, or empty if the part names no file in one of these ways
+	 */
+	private static Optional<Path> findNamedFile(String word, Path home)
+	{
+		try
+		{
+			if (word.startsWith("~/"))
+				return Optional.of(home.resolve(word.substring(2).replaceFirst("^/+", "")));
+			return Optional.of(Path.of(word)).filter(Path::isAbsolute);
+		}
+		catch (InvalidPathException _)
+		{
+			// A part of a command that the platform cannot read as a path names no file
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Checks that a word of the command names no program or script file by a path relative to the command's working
+	 * folder. A word of a shell's code that holds an expansion, or that names a home folder, passes.
+	 *
+	 * @param word the word that names the program or script file
+	 * @throws SessionRefusedException if the word is a relative path, which is also what a bare name is when the file is
+	 *                                 read from the current folder
+	 */
+	private void requireNoRelativePath(ShellCommand.ProgramWord word) throws SessionRefusedException
+	{
+		String text = word.text();
+		// A shell knows what an expansion leads to only when it runs
+		if (word.expands() || word.startsWithTilde() || text.isBlank() || isAbsolute(text))
+			return;
+		boolean isPath = text.contains("/") || (Platform.current().isWindows() && text.contains("\\"));
+		if (word.lookup() == ShellCommand.Lookup.CURRENT_FOLDER || isPath)
+			throw relativePathRefusal(text);
+	}
+
+	/**
+	 * Indicates whether a word of the command is an absolute path. A shell, such as that of Git for Windows, also reads a
+	 * word that starts with {@code /} as one.
+	 *
+	 * @param word the word
+	 * @return {@code true} for an absolute path
+	 */
+	private static boolean isAbsolute(String word)
+	{
+		if (word.startsWith("/"))
+			return true;
+		try
+		{
+			return Path.of(word).isAbsolute();
+		}
+		catch (InvalidPathException _)
+		{
+			return false;
+		}
+	}
+
+	/**
+	 * Checks a program or script file that the command runs: one that it names itself, or one that the code of a shell
+	 * runs. A word that holds an expansion, a path in the home folder of a user whom the word names, and a path that
+	 * only a shell reads as absolute pass unchecked.
+	 *
+	 * @param word  the word that names the program or script file, which is no relative path
+	 * @param check the check of the command
+	 * @throws PolicyRefusal if a session's commands may change the file that the word names, or if no folder of the
+	 *                       {@code PATH} holds a bare name that {@code .} or {@code source} reads
+	 * @throws IOException   if the file cannot be resolved
+	 */
+	private void requireTrustedProgram(ShellCommand.ProgramWord word, UnsandboxedCommandCheck check)
+		throws IOException, PolicyRefusal
+	{
+		String text = word.text();
+		// A shell knows what an expansion leads to only when it runs
+		if (word.expands() || text.isBlank())
+			return;
+		if (word.startsWithTilde() || isAbsolute(text))
+		{
+			Optional<Path> file = findNamedFile(text, command.home());
+			if (file.isPresent())
+				check.requireTrustedFile(file.get());
+		}
+		else if (word.lookup() == ShellCommand.Lookup.SOURCED_FILE)
+			check.requireTrustedSourcedName(text);
+		else
+			check.requireTrustedBareName(text);
+	}
+
+	/**
+	 * Checks that the commands of no session that the check covers may change a file that the command's arguments name,
+	 * whatever the command does with the file. A folder or a device that the command names passes.
+	 *
+	 * @param check the check of the command
+	 * @throws PolicyRefusal if a session's commands may change, replace or create one of the files
+	 * @throws IOException   if a path cannot be read
+	 */
+	private void requireUnchangeableNamedFiles(UnsandboxedCommandCheck check) throws IOException, PolicyRefusal
+	{
+		for (Path file : namedFiles(command))
+		{
+			boolean isDirectoryOrDevice = Files.exists(file) && !Files.isRegularFile(file);
+			if (!isDirectoryOrDevice)
+				check.requireUnchangeableFile(file);
+		}
+	}
+
+	/**
+	 * Returns the refusal of a command that names a program or script file by a relative path.
+	 *
+	 * @param path the relative path
+	 * @return the refusal
+	 */
+	private SessionRefusedException relativePathRefusal(String path)
+	{
+		return refusal("runs " + path + ", a path relative to the command's working folder");
+	}
+
+	/**
+	 * Returns the refusal of a command that CAT does not accept.
+	 *
+	 * @param problem what the command runs, as the predicate of a sentence whose subject is the command
+	 * @return the refusal, which names the setting, its file and how to recover
+	 */
+	private SessionRefusedException refusal(String problem)
+	{
+		return new SessionRefusedException("CAT does not start the session: " + named + " " + problem + ". " +
+			SCRIPT_RECOVERY + ", then start the session again.");
+	}
+}

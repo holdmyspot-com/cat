@@ -498,9 +498,12 @@ public final class ClaudeRunnerCli
 	 * starts the real file that the {@code claude} passed by the process that started it, as
 	 * {@link CheckedHarnessPrograms#passTo(Map)} passes it, or else the {@code claude} on {@code PATH}, leads to. It
 	 * refuses the launch, before it takes a capacity slot, if that session's commands may change the file or a symbolic
-	 * link on the way to it, and passes the file to the CAT programs that it starts. It also refuses, before it takes a
-	 * capacity slot, a credential helper whose programs that session's commands may change, because Claude Code runs the
-	 * session's {@code apiKeyHelper} outside every sandbox, as {@link ClaudeAuthentication#withTrustedHelper} decides.
+	 * link on the way to it, and passes the file to the CAT programs that it starts.
+	 * <p>
+	 * Claude Code runs the session's {@code apiKeyHelper} outside every sandbox. Before it takes a capacity slot, the
+	 * runner refuses a helper that {@link ClaudeAuthentication#withTrustedHelper} refuses for the sessions above the one
+	 * that it starts. It also refuses a helper that uses something that the started session's own commands may change,
+	 * when that session has a sandbox.
 	 *
 	 * @param process            the process scope, whose lock coordinator and waiting the bridge uses
 	 * @param args               bridge options
@@ -517,10 +520,11 @@ public final class ClaudeRunnerCli
 	 *                                 {@link ClaudeAuthentication#requireReadable}
 	 *                                 decides; if a sandboxed session above this one may change the {@code claude}
 	 *                                 program, or CAT cannot tell which file {@code PATH} names; if the launch resumes
-	  *                                 a session whose harness home {@link HarnessHomeAccess#requireTrusted} refuses, or
+	 *                                 a session whose harness home {@link HarnessHomeAccess#requireTrusted} refuses, or
 	 *                                 one of whose plugins {@link PluginAccess#requireTrusted} refuses; if the session's
 	 *                                 {@code apiKeyHelper} is refused, as {@link ClaudeAuthentication#withTrustedHelper}
-	 *                                 decides; or if the session's sandbox would not confine it as its policy requires
+	 *                                 decides or because the session's own commands may change what it uses; or if the
+	 *                                 session's sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git or {@code claude} program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge

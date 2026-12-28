@@ -65,12 +65,13 @@ public final class ClaudeAuthenticationTest
 
 	/**
 	 * Verifies that a file that the source's {@code apiKeyHelper} names by an absolute path, or by a path under
-	 * {@code ~/}, which names the source home, is checked, and is refused when its group may read it.
+	 * {@code ~/}, which names the source home, is accepted although its group may read it, and is one of the files
+	 * that hold a secret.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
-	public void checksFilesThatKeyHelperNames() throws IOException
+	public void acceptsReadableFilesThatKeyHelperNames() throws IOException
 	{
 		// Requirement: R-I14
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -82,8 +83,9 @@ public final class ClaudeAuthenticationTest
 			SourceHomes.readableByOthers(absoluteKey);
 			SourceHomes.settings(absoluteSource, """
 				{"apiKeyHelper": %s}
-				""".formatted(JSON.writeValueAsString("cat " + absoluteKey)));
-			requireRefusal(absoluteSource, absoluteKey);
+				""".formatted(JSON.writeValueAsString("cat " + absoluteKey.toString().replace('\\', '/'))));
+			requireThat(ClaudeAuthentication.read(JSON, named(absoluteSource), environment(root), Platform.current(),
+				SourceHomes.PLUGIN).secretFiles(), "absoluteFiles").isEqualTo(List.of(absoluteKey));
 
 			Path tildeSource = SourceHomes.create(root, "tilde");
 			Path tildeKey = SourceHomes.secret(tildeSource.resolve("secrets/key"));
@@ -91,7 +93,37 @@ public final class ClaudeAuthenticationTest
 			SourceHomes.settings(tildeSource, """
 				{"apiKeyHelper": "cat ~/secrets/key"}
 				""");
-			requireRefusal(tildeSource, tildeKey);
+			requireThat(ClaudeAuthentication.read(JSON, named(tildeSource), environment(root), Platform.current(),
+				SourceHomes.PLUGIN).secretFiles(), "tildeFiles").isEqualTo(List.of(tildeKey));
+		}
+	}
+
+	/**
+	 * Verifies that a program that the {@code apiKeyHelper} runs by its path is not one of the files that hold a secret
+	 * when other users may read it, so that the session's commands may still run it, while one that only its owner may
+	 * read is.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void leavesPublicProgramsReadable() throws IOException
+	{
+		// Requirement: R-I14
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "programs");
+			Path publicProgram = SourceHomes.secret(root.resolve("bin/public-program"));
+			SourceHomes.readableByOthers(publicProgram);
+			Path privateProgram = SourceHomes.secret(root.resolve("bin/private-program"));
+			Path key = SourceHomes.secret(root.resolve("keys/key"));
+			String helper = "%s %s; %s".formatted(publicProgram, key, privateProgram).replace('\\', '/');
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(helper)));
+
+			requireThat(ClaudeAuthentication.read(JSON, named(source), environment(root), Platform.current(),
+				SourceHomes.PLUGIN).secretFiles(), "secretFiles").isEqualTo(List.of(key, privateProgram));
 		}
 	}
 

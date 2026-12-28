@@ -445,20 +445,42 @@ session cannot name another one.
 When the source home's `env` sets `ANTHROPIC_BASE_URL`, the session sends its requests to that gateway. CAT neither asks
 which kind of login the gateway bills nor records one: a proposal states the same minimum session count for every login.
 
-Each source file that holds a secret must be a regular file, not a symbolic link, whose mode grants its group and other
-users nothing, such as after `chmod go= <file>`. These files are CAT's credential file, a `settings.json` whose `env`
-holds a token, and a file that the `apiKeyHelper` command names by an absolute path or a `~/` path. The session that
-starts the runner must also be allowed to read each file that the runner reads in the source home, so that a launch
-never uses a credential that its requester could not read. The commands and file tools of the session, and of every
-session that it requests, cannot read the files that hold a secret, the session's key file, or the source folder's
-`.credentials.json`, which holds your own `/login` login.
+CAT's credential file and a `settings.json` whose `env` holds a token must each be a regular file, not a symbolic
+link, whose mode grants its group and other users nothing, such as after `chmod go= <file>`. The session that starts
+the runner must also be allowed to read each file that the runner reads in the source home, so that a launch never uses
+a credential that its requester could not read. The commands and file tools of the session, and of every session that
+it requests, cannot read these two files, the session's key file, the source folder's `.credentials.json`, which holds
+your own `/login` login, or a file that the `apiKeyHelper` command names by an absolute path or a `~/` path. The one
+exception is a program that the command runs and whose mode grants its group or other users access, such as
+`/usr/bin/cat`: your sessions can still read and run it. Keep a key in a file that only you can read, not inside such
+a program.
+
+Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
+refuses to start a session in these cases. Each refusal names the settings file.
+
+- The command names a program or script by a relative path, such as `./print-key` or `python3 gen.py`, or the `PATH`
+  that runs it names a folder by a relative path or has an empty entry. This applies to every launch.
+- A sandboxed session requests the launch, and the command is not one program followed by its arguments. The program
+  is an absolute path, a `~/` path or a name without a folder. CAT refuses every shell construct: operators,
+  redirections, expansions, command substitutions, here-documents, variable assignments, unquoted pattern characters,
+  a `~` that does not start a path under `~/`, comments and shell words such as `if`.
+- A sandboxed session requests the launch, and the program is a shell, an interpreter or a program that runs another
+  command, such as `sh`, `bash`, `env`, `nohup`, `timeout`, `xargs`, `eval`, `node`, `python`, `ruby` or `perl`.
+- The requesting session or the new session is sandboxed, and its commands can change a program or file that the
+  command names by an absolute path or a `~/` path, or can change what a folder of `PATH` holds: by writing the file,
+  by writing the target of a symbolic link, or by writing a folder on the way to it. Other users may read these files.
+  An unsandboxed session adds no refusal here, because its commands can write everything.
+
+To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
+name that file by its absolute path.
 
 Before it starts the session, and with status 2, `claude-runner` refuses a source home that holds none of the
 credentials above, a `/login` login alone included, a CAT credential file that is not `{"format_version": 1, "token":
 "<token>"}` with a token that starts with `sk-ant-api`, `sk-ant-oat` or `sk-ant-usr`, a relative or missing `--home`, a
 source `env` that selects another provider or profile (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
-`CLAUDE_CODE_USE_FOUNDRY` or `ANTHROPIC_PROFILE`), and a secret file that fails the checks above. Its message names the
-file, the option or the setting, and never quotes a secret. The session's `control/session.json`, its receipt and each
+`CLAUDE_CODE_USE_FOUNDRY` or `ANTHROPIC_PROFILE`), a CAT credential file or token-holding `settings.json` that others
+may access, and an `apiKeyHelper` command that fails a check above. Its message names the file, the option or the
+setting, and never quotes a secret. The session's `control/session.json`, its receipt and each
 response record the source home and the names of the parts that the session received, never their values.
 
 A Codex session also uses the authentication of a source home, which a launch chooses with `--home <dir>` as for a
@@ -495,9 +517,22 @@ commands:
 - A provider's token command and a `gateway_oauth` provider's `credential_export` command run in the server, with the
   source home as their home folder. The server keeps the token for the provider's `refresh_interval_ms`, or Codex's
   default of 300000 when it sets none, and runs the command for each request when it is 0. The session's settings and
-  environment do not name the command. On Windows, CAT refuses to run a batch-file (`.cmd` or `.bat`) token command
-  whose path or arguments hold any of `% " & | < > ^ ,` or a line break, because `cmd.exe` reads a batch file's command
-  line again.
+  environment do not name the command. The server starts the program's file that the launch's `PATH` leads to from
+  its name. On Windows, CAT refuses to run a batch-file (`.cmd` or `.bat`) token command whose path or arguments
+  hold any of `% " & | < > ^ ,` or a line break, because `cmd.exe` reads a batch file's command line again. CAT
+  refuses to start a session, naming the setting and its file, in these cases:
+  - The command names a program or script by a relative path, or the `PATH` that runs it names a folder by a relative
+    path or has an empty entry. This applies to every launch.
+  - A sandboxed session requests the launch, and the command's program is a shell, an interpreter or a program that
+    runs another command, such as `sh`, `env`, `timeout`, `node` or `python`.
+  - The requesting session or the new session is sandboxed, and its commands can change the command's program, a file
+    that its arguments name by an absolute path or a `~/` path, or what a folder of `PATH` holds: by writing the file,
+    by writing the target of a symbolic link, or by writing a folder on the way to it. Other users may read these
+    files.
+  - A sandboxed session requests the launch, and `PATH` leads a bare program name to no file.
+
+  To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
+  name that file by its absolute path.
 - A provider's secret headers are added by a forwarder of the server that listens on a loopback address: the session
   sends its requests to the forwarder with a token of its own, and the forwarder passes them on to the provider's
   `base_url` with the headers and the bearer token added and the session's token removed.
@@ -534,19 +569,22 @@ managed Codex configuration that sets `openai_base_url`, `forced_login_method`, 
 refuses the session, because it would replace the source home's credential or host. Every Codex session that a session
 requests, directly or through a session of the other harness, uses the same source home.
 
-The secret files of a Codex source are the `auth.json` that the session's login uses, a `config.toml` that holds an
-inline secret, and a file that a token command or a `credential_export` command names by an absolute path or a `~/`
-path, and they pass the same checks as those of a Claude source. The commands and file tools of the session, and of
-every session that it requests, cannot read them, the session's key file or the folder of the login service's socket,
-except under Codex's `unelevated` Windows sandbox, which Codex says cannot deny reads, so CAT gives its sessions no
-denied reads there (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
+The secret files of a Codex source are the `auth.json` that the session's login uses and a `config.toml` that holds an
+inline secret, and they pass the same mode check as CAT's credential file. The commands and file tools of the session,
+and of every session that it requests, cannot read them, the session's key file, the folder of the login service's
+socket, or a file that an argument of a token command or a `credential_export` command names by an absolute path or a
+`~/` path, except a program that the command runs and whose mode grants its group or other users access, such as
+`/usr/bin/cat`.
+The one other exception is Codex's `unelevated` Windows sandbox, which Codex says cannot deny reads, so CAT gives its
+sessions no denied reads there (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 Before it starts the session, and with status 2, `codex-runner` refuses a source home that holds no login that CAT can
 serve, with a message that names the files that it read, the keyring item and the variables; a `model_provider` without
 its table; a `gateway_oauth` sign-in without `credential_export`; an `env_key` or `env_http_headers` entry that names a
 variable that the runner's environment does not set; secret headers without the provider's `base_url`, or with
 `requires_openai_auth`; a `cli_auth_credentials_store` that names no store that CAT reads; a `forced_login_method` that
-the source's login does not match; and a secret file that fails the checks. It also refuses a login that the login
+the source's login does not match; a secret file that fails the mode check; and a token command or `credential_export`
+command that fails a check above. It also refuses a login that the login
 service serves when the runner was not started by a request server, got no service from its request server, or cannot
 reach the service, and a keyring login that your top-level session cannot reach, naming the keyring store and the
 reason: start the top-level session with that access, set `cli_auth_credentials_store = "file"` in the source home and

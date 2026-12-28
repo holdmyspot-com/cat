@@ -152,6 +152,24 @@ public final class SecretFile
 	}
 
 	/**
+	 * Indicates whether other users may use the file that a path leads to, so that it cannot hold a secret safely.
+	 *
+	 * @param path the path, which need not exist
+	 * @return {@code true} if it leads to a regular file that does not hold a secret safely, as
+	 *   {@link #problem(Path, Attributes)} decides of the file that its links lead to
+	 * @throws NullPointerException if {@code path} is null
+	 * @throws IOException          if the file's metadata cannot be read
+	 */
+	public static boolean isOpenToOthers(Path path) throws IOException
+	{
+		requireThat(path, "path").isNotNull();
+		if (!Files.isRegularFile(path))
+			return false;
+		Path file = path.toRealPath();
+		return problem(file, read(file)).isPresent();
+	}
+
+	/**
 	 * Returns the access that a new file that holds a secret gets as it is created, so that it is never readable by
 	 * another user: on a file system with POSIX permissions, mode {@code 0600}; on one with access lists, an access list
 	 * that grants the account that owns the files that this process creates in the folder, alone.

@@ -2240,8 +2240,8 @@ public final class ClaudeRunnerTest
 
 	/**
 	 * Verifies that the session's settings hold the source's {@code apiKeyHelper}, wrapped so that it runs with the
-	 * source home as its home folder, and its helper lifetime, but none of the source's hooks, permissions, plugins or
-	 * MCP servers; and that no element of the session's command holds the key.
+	 * source home as its home folder and with the runner's {@code PATH}, and its helper lifetime, but none of the
+	 * source's hooks, permissions, plugins or MCP servers; and that no element of the session's command holds the key.
 	 *
 	 * @throws IOException if the fixture or the settings cannot be read or written
 	 */
@@ -2267,7 +2267,11 @@ public final class ClaudeRunnerTest
 				  "mcpServers": {"source-server": {"command": "source-server"}}
 				}
 				""");
-			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path env = ClaudeRunnerCliTest.installProgram(programs, "env");
+			Path sh = ClaudeRunnerCliTest.installProgram(programs, "sh");
+			ClaudeRunnerCliTest.installProgram(programs, "cat");
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.current().homeVariable(),
 				SourceHomes.create(root, "runner").toString());
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
 				Platform.current(), SourceHomes.PLUGIN);
@@ -2284,7 +2288,8 @@ public final class ClaudeRunnerTest
 
 			JsonNode settings = JSON.readTree(Files.readString(settingsFile));
 			String helper = settings.path("apiKeyHelper").asString("");
-			requireThat(helper, "helper").isEqualTo("env HOME='" + source + "' sh -c 'cat ~/key'");
+			requireThat(helper, "helper").startsWith("'" + env + "' HOME='" + source + "' PATH='").
+				endsWith("' '" + sh + "' -c 'cat ~/key'");
 			requireThat(settings.path("env").path("CLAUDE_CODE_API_KEY_HELPER_TTL_MS").asString(""), "ttl").
 				isEqualTo("60000");
 			for (String setting : List.of("hooks", "enabledPlugins", "mcpServers"))
