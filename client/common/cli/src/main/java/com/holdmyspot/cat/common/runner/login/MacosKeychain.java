@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -118,7 +119,7 @@ public final class MacosKeychain implements CodexKeyring
 		CodexLoginService.TopLevelPolicy topLevel)
 	{
 		Optional<Path> codex = Optional.empty();
-		for (String folder : environment.getOrDefault("PATH", "").split(":"))
+		for (String folder : environment.getOrDefault("PATH", "").split(File.pathSeparator))
 		{
 			if (folder.isBlank())
 				continue;
