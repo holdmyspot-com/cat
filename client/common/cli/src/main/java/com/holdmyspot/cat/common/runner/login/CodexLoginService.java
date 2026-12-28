@@ -89,6 +89,12 @@ public final class CodexLoginService implements AutoCloseable
 	 */
 	public static final String KEY_VARIABLE = "CAT_CODEX_LOGIN_KEY";
 	/**
+	 * The variable through which the server gives each runner, and each runner its child runners, the folder that holds
+	 * the service's socket. A runner denies that folder to the commands of the session that it starts, also when it gets
+	 * no socket and no key.
+	 */
+	public static final String FOLDER_VARIABLE = "CAT_CODEX_LOGIN_FOLDER";
+	/**
 	 * The variable through which the server tells each runner why it gives it no socket and no key, so that the runner
 	 * can name the reason when it refuses a session that needs the service.
 	 */
@@ -492,8 +498,8 @@ public final class CodexLoginService implements AutoCloseable
 
 	/**
 	 * Returns the variables that the server adds to the environment of a launch's runner, which passes them on to its
-	 * child runners and never to a harness: the service's socket and key, or, when a reading of the policy lets the
-	 * session's commands change the folder that holds the service's folder, what
+	 * child runners and never to a harness: the service's folder, and the service's socket and key, or, when a reading
+	 * of the policy lets the session's commands change the folder that holds the service's folder, what
 	 * {@link #unavailableVariables(String)} returns for that reason.
 	 *
 	 * @param readings the readings of the policy of the session that runs the server
@@ -507,16 +513,19 @@ public final class CodexLoginService implements AutoCloseable
 		Optional<String> refusal = writeRefusal(parent, readings);
 		if (refusal.isPresent())
 		{
-			return unavailableVariables("The request server gives this launch no login service, because the service's " +
-				"socket is below " + parent + ", and " + refusal.get() + ". Deny the session's commands writes to " +
-				parent + " and to each folder that holds it, then launch again.");
+			Map<String, String> variables = new HashMap<>(unavailableVariables("The request server gives this launch no " +
+				"login service, because the service's socket is below " + parent + ", and " + refusal.get() + ". Deny the " +
+				"session's commands writes to " + parent + " and to each folder that holds it, then launch again."));
+			variables.put(FOLDER_VARIABLE, folder.toString());
+			return Map.copyOf(variables);
 		}
-		return Map.of(SOCKET_VARIABLE, socket.toString(), KEY_VARIABLE, key);
+		return Map.of(SOCKET_VARIABLE, socket.toString(), KEY_VARIABLE, key, FOLDER_VARIABLE, folder.toString());
 	}
 
 	/**
 	 * Returns the variables of a runner that gets no login service: a blank socket and key, which replace any that the
-	 * server's own environment holds, and the reason.
+	 * server's own environment holds, and the reason. They name no folder; {@link #runnerVariables(List)} adds that of a
+	 * service that runs.
 	 *
 	 * @param reason why the runner gets no login service, as complete sentences
 	 * @return the variables

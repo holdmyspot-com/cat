@@ -20,7 +20,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.that;
  * reaches the server's login service, which this object starts and closes. A launch under a policy that lets the
  * session's commands change the folder that holds the service's folder, and every launch of a server that has no
  * service, gets the reason instead of the service's socket and key, so that its runner refuses only a session that
- * needs the service.
+ * needs the service. A server that has a service also gives each runner the service's folder, which the runner denies
+ * the session's commands.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */

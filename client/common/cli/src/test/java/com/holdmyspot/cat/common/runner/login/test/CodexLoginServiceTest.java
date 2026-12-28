@@ -230,7 +230,8 @@ public final class CodexLoginServiceTest
 				requireThat(service.socket().getParent(), "socketFolder").isEqualTo(folder);
 				requireThat(LoginFixtures.ownerOnly(folder), "ownerOnly").isTrue();
 				requireThat(service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)).keySet(), "runnerVariables").
-					containsExactly(List.of(CodexLoginService.SOCKET_VARIABLE, CodexLoginService.KEY_VARIABLE));
+					containsExactly(List.of(CodexLoginService.SOCKET_VARIABLE, CodexLoginService.KEY_VARIABLE,
+						CodexLoginService.FOLDER_VARIABLE));
 			}
 			requireThat(Files.exists(folder), "folderExists").isFalse();
 		}

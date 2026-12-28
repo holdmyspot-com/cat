@@ -1829,7 +1829,8 @@ public final class CodexRunner
 	 * the user's configuration. The method creates the session log directory, because the sandbox skips a denied path
 	 * that does not exist yet; for the same reason, it leaves out a login or configuration file that does not exist.
 	 * The session's key file, which its own Codex process reads through the token command, and the folder of the
-	 * request server's login service, whose socket the token command reaches, are denied to the session's commands.
+	 * request server's login service, whose socket the token command reaches, are denied to the session's commands. The
+	 * folder is denied also when the runner gets no socket and key for the service.
 	 * <p>
 	 * A session that may request sessions is not denied the session log directory, because the commands that it
 	 * runs include the prompt optimizer's {@code nestedSession}, which reads the session's rollout there to learn that
@@ -2023,12 +2024,13 @@ public final class CodexRunner
 		if (harnessHome == null && Files.exists(keyFile, NOFOLLOW_LINKS))
 			result.add(keyFile);
 		// The token command reaches the request server's login service through its socket; the session's commands may
-		// not, so that only the token command presents the session's credential
-		String socket = environment.getOrDefault(CodexLoginService.SOCKET_VARIABLE, "");
-		if (!socket.isBlank())
+		// not, so that only the token command presents the session's credential. A runner that gets no socket is denied the
+		// folder too, because the service listens there for the other sessions
+		String loginFolder = environment.getOrDefault(CodexLoginService.FOLDER_VARIABLE, "");
+		if (!loginFolder.isBlank())
 		{
-			Path serviceFolder = Path.of(socket).toAbsolutePath().getParent();
-			if (serviceFolder != null && Files.isDirectory(serviceFolder, NOFOLLOW_LINKS))
+			Path serviceFolder = Path.of(loginFolder).toAbsolutePath();
+			if (Files.isDirectory(serviceFolder, NOFOLLOW_LINKS))
 				result.add(serviceFolder);
 		}
 		return List.copyOf(result);

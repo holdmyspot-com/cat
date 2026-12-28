@@ -1034,6 +1034,40 @@ public final class CodexRunnerTest
 	}
 
 	/**
+	 * Verifies that a session whose runner gets no socket and no key from the login service, because the commands of the
+	 * session that runs the request server may write the folder that holds the service's folder, is still denied the
+	 * service's folder.
+	 *
+	 * @throws IOException if the fixture cannot be built
+	 */
+	@Test
+	public void deniesLoginFolderWithoutService() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-denials-")).
+				toRealPath();
+			Path socketFolder = service.socket().getParent();
+			ParentPolicy parentWriter = new ParentPolicy(true, List.of(socketFolder.getParent()), List.of(), List.of(),
+				List.of(), HostAccess.listed(Set.of()), false, List.of());
+			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
+			environment.putAll(service.runnerVariables(List.of(parentWriter)));
+			requireThat(environment.get(CodexLoginService.SOCKET_VARIABLE), "socket").isEmpty();
+			requireThat(environment.get(CodexLoginService.KEY_VARIABLE), "key").isEmpty();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+
+			List<Path> deniedReads = CodexRunner.sessionDeniedReads(manager, nestedSession, List.of(), List.of(),
+				Platform.LINUX_X64, environment);
+
+			requireThat(deniedReads, "deniedReads").contains(socketFolder);
+		}
+	}
+
+	/**
 	 * Verifies bubblewrap is the first executable {@code bwrap} file on the caller's {@code PATH}, skipping a directory
 	 * of that name and, where the file system has permission bits, a file of that name that is not executable, and
 	 * that it is absent when no directory on the {@code PATH} has one.
