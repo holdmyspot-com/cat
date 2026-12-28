@@ -2220,12 +2220,13 @@ The contract author and a test revision still work in a copy of the whole fork, 
 reading the project.
 
 **Files that trials receive (user rulings, 2026-10-19).** The user knows, before any trial runs, every file that trials
-receive, and no project file reaches a trial unless it is on that list or in a prompt test's `workspace/`. The derived prompt sources ([§6.1](#61-derivation-and-confirmation)) hold the instruction files, the files that they import, and
+receive, and no project file reaches a trial unless it is on that list or in a prompt test's `workspace/`. The derived
+prompt sources ([§6.1](#61-derivation-and-confirmation)) hold the instruction files, the files that they import, and
 every in-project file that a hook or MCP server of the prompt system runs, such as a script that its command names. A
 hook or MCP server that trials do not run is not part of the prompt system. For Codex that covers the hooks of the
-project's `.codex/hooks.json` and the MCP servers of its `.codex/config.toml` ([§8](#8-runner-changes), D351), so a
-file that only they run is not a derived prompt source (D358).
-The proposal lists every file of the incumbent's base source. CAT refuses, naming each, what a trial cannot receive:
+project's `.codex/hooks.json` and the MCP servers of its `.codex/config.toml` ([§8](#8-runner-changes), D351), so a file
+that only they run is not a derived prompt source (D358). The proposal lists every file of the incumbent's base source.
+CAT refuses, naming each, what a trial cannot receive:
 
 - `start` refuses an import whose file is missing, or lies outside the project, such as `@~/notes.md`, so the user
 	moves the file into the project or removes the import;
