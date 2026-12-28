@@ -64,6 +64,8 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import com.holdmyspot.cat.common.test.RelativePathEntries;
+import com.sun.management.HotSpotDiagnosticMXBean;
+import com.sun.management.HotSpotDiagnosticMXBean.ThreadDumpFormat;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -72,6 +74,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.lang.management.ManagementFactory;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
@@ -3043,9 +3046,11 @@ public final class RequestServerTest
 				Files.writeString(fixture.probes().resolve(created), value);
 				server.publish(created, fixture.manifest().put("model", "haiku").put("sandbox_probe", value));
 				server.publish(missing, fixture.manifest().put("model", "sonnet").put("sandbox_probe", value));
-				for (String id : List.of(created, missing))
+				for (Map.Entry<String, String> launch : List.of(
+					Map.entry(created, "the haiku launch, whose command created its probe file"),
+					Map.entry(missing, "the sonnet launch, whose command could not create its probe file")))
 				{
-					JsonNode response = server.await(id);
+					JsonNode response = server.await(launch.getKey(), launch.getValue());
 					requireThat(response.path("status").asString(), "status").withContext(response, "response").
 						isEqualTo("completed");
 				}
@@ -4781,9 +4786,23 @@ public final class RequestServerTest
 			 *
 			 * @param id the request's identifier
 			 * @return the response
-			 * @throws IOException if the response cannot be read or does not arrive in time
+			 * @throws IOException if the response or the thread dump of a missing response cannot be read
 			 */
 			private JsonNode await(String id) throws IOException
+			{
+				return await(id, "the launch");
+			}
+
+			/**
+			 * Waits for the response to a request, as {@link #await(String)} does, naming the launch that sent it in the
+			 * failure of a wait that ends without one.
+			 *
+			 * @param id     the request's identifier
+			 * @param launch the words that tell the reader of a failure which launch sent the request
+			 * @return the response
+			 * @throws IOException if the response or the thread dump of a missing response cannot be read
+			 */
+			private JsonNode await(String id, String launch) throws IOException
 			{
 				JsonMapper json = JsonMapper.builder().build();
 				Path published = requests.resolve(id + ".tar");
@@ -4792,16 +4811,36 @@ public final class RequestServerTest
 				while (!Files.isRegularFile(response))
 				{
 					if (exit.isDone())
-						throw new AssertionError("The server ended before answering " + id + ": " + result(exit) + ". " + errors);
+					{
+						throw new AssertionError("The server ended before answering " + launch + " (request " + id + "): " +
+							result(exit) + ". " + errors + threadDump(id));
+					}
 					if (System.nanoTime() > deadline)
 					{
-						throw new AssertionError("The server did not answer " + id + ". Request still in inbox: " +
-							Files.exists(published) + ". Response folder created: " + Files.isDirectory(response.getParent()) +
-							". " + errors);
+						throw new AssertionError("The server did not answer " + launch + " (request " + id + ") within " + WAIT +
+							". Request still in inbox: " + Files.exists(published) + ". Response folder created: " +
+							Files.isDirectory(response.getParent()) + ". " + errors + threadDump(id));
 					}
 					Thread.yield();
 				}
 				return json.readTree(Files.readString(response));
+			}
+
+			/**
+			 * Returns the stack of every thread of the test JVM, which includes the virtual threads on which the server
+			 * serves requests.
+			 *
+			 * @param id the identifier of the request that got no response, which names the file that receives the dump
+			 * @return the dump, after a line that introduces it
+			 * @throws IOException if the dump cannot be written or read
+			 */
+			private String threadDump(String id) throws IOException
+			{
+				// Thread.getAllStackTraces() and ThreadMXBean leave out virtual threads
+				Path dump = requests.resolveSibling(id + "-threads.txt");
+				ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).dumpThreads(dump.toString(),
+					ThreadDumpFormat.TEXT_PLAIN);
+				return "\nThreads of the test JVM:\n" + Files.readString(dump);
 			}
 
 			/**
