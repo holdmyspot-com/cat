@@ -91,6 +91,37 @@ public final class ClaudeSandboxStatusTest
 	}
 
 	/**
+	 * When the path of the session's program is a link to a file that the session's commands may not write, the write
+	 * test runs that file and not the link, so that a link that changes after CAT checked it cannot lead the test to
+	 * another file.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void runsFileThatClaudeLinkLeadsTo() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path toolsBin = Files.createDirectories(fixture.root.resolve("tools").resolve("bin"));
+			fixture.settings("{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				json(fixture.root.resolve("tools") + File.separator + "b*") + "]}}}");
+			fixture.installClaude();
+			Path installed = Files.move(fixture.claude,
+				Files.createDirectories(fixture.root.resolve("installed")).resolve("claude"));
+			Files.createSymbolicLink(fixture.claude, installed);
+			fixture.start = Optional.of("start");
+			fixture.written = false;
+			fixture.answer = Result.Created.INSTANCE;
+
+			// The pattern leaves the folder uncertain on macOS, so only a write test can settle it
+			fixture.report(Platform.MACOS_ARM64, toolsBin);
+
+			requireThat(fixture.claudes, "claudes").isEqualTo(List.of(installed));
+		}
+	}
+
+	/**
 	 * The request server runs the write test's {@code claude} outside the session's sandbox, so it does not start a
 	 * program that the session's commands may write: no test runs, and the report names the program and says why.
 	 *

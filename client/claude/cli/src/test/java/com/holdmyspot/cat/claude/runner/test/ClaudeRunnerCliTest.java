@@ -8,6 +8,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.claude.policy.ClaudeCommandSession;
 import com.holdmyspot.cat.claude.test.ClaudeTranscripts;
+import com.holdmyspot.cat.claude.runner.ClaudeRunner;
 import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
@@ -394,6 +395,52 @@ public final class ClaudeRunnerCliTest
 				}));
 
 			requireThat(passedOn.get(), "passedOn").isEqualTo(Optional.of(installed));
+		}
+	}
+
+	/**
+	 * Verifies that a runner under a sandbox, whose {@code PATH} names {@code claude} through a link to a file that the
+	 * parent's commands may not write, starts the session's program as that file and not as the link, so that changing
+	 * the link after the runner checked it changes nothing.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws SkipException if the platform is not Linux
+	 */
+	@Test
+	public void startsResolvedClaude() throws IOException
+	{
+		if (!Platform.current().isLinux())
+			throw new SkipException("The stand-in for the claude program is a shell script");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-")).toRealPath();
+			Path startedProgram = root.resolve("started-program");
+			// Records the path that it was started as, then ends without answering the turn that it reads
+			Path installed = Files.writeString(Files.createDirectories(root.resolve("installed")).resolve("claude"),
+				"#!/bin/sh\nprintf '%s' \"$0\" > '" + startedProgram + "'\nread -r _\n");
+			Files.setPosixFilePermissions(installed, PosixFilePermissions.fromString("rwxr-xr-x"));
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			Files.createSymbolicLink(programs.resolve("claude"), installed);
+			Files.createDirectories(root.resolve("project"));
+			Map<String, String> environment = new HashMap<>(sourceHome(root));
+			environment.put("PATH", programs + ":" + SandboxPrograms.path(root));
+			String[] args = withDigests("--artifact", root.resolve("artifact").toString(), "--project",
+				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "sonnet",
+				"--effort", "low", "--policy-bound", policyBound(root, List.of(root.resolve("written"))).toString());
+
+			// The launch waits for the turn to end, so the stand-in has written its record before anything stops it
+			String turnThenEnd = """
+				{"type":"turn","prompt":"record"}
+				{"type":"complete"}
+				""";
+
+			// The test runs no installed CAT plugin, so the runner's check of the artifact accepts any folder
+			expectThrows(IOException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(turnThenEnd),
+				new StringWriter(), environment, _ -> HarnessCapacity.unlimited(),
+				new ClaudeRunner(jvm.waiting(), artifact -> artifact)));
+
+			requireThat(Files.readString(startedProgram), "startedProgram").isEqualTo(installed.toString());
 		}
 	}
 
