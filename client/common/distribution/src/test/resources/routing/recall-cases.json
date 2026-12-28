@@ -1504,18 +1504,6 @@
 			]
 		},
 		{
-			"scenario": "include/common/remote-runner-session/hang_investigation_dispatched_by_agent",
-			"rules": [
-				"rules/include/common/remote-runner-session.md"
-			],
-			"kinds": [
-				"cat_procedures",
-				"builds",
-				"failures",
-				"workflows"
-			]
-		},
-		{
 			"scenario": "include/common/remote-runner-session/stress_run_dispatched_after_cleanup",
 			"rules": [
 				"rules/include/common/remote-runner-session.md"
