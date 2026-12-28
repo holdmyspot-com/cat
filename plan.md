@@ -11295,6 +11295,15 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Done (cb1075948d, 980578bf19, requirements review approved):** the Codex refusal test passes whatever its temporary
   folder is named, and a request that gets no response in time is reported with its launch and a thread dump. The cause
   of the one 20 s non-response is still unknown.
+- **Done (f91c054aba to 184796b545, security and requirements review findings fixed, clean verify and gate 1 Bats passed
+  on Linux):** item 11, and item 10 for a home that the request names. The default home is not covered. The two tests
+  that the requirements review asked for were not seen to fail. The `git init` hook run is unverified (needs Git 2.46).
+- **Also open (from those fixes and their reviews; read from code, not tested):**
+	- A sandboxed session's background process can add a filter to a submodule's configuration, move `core.worktree` or
+		swap a submodule folder for a link after CAT inspects and before Git runs. The user was asked how to close it.
+	- A credential helper program named by `~/` or a relative `PATH` entry is not checked.
+	- The `harness_home` check in `HarnessHomeAccess` uses only the intersected policy and no parent folders.
+	- Windows, macOS and a live sandboxed session are unverified.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
 	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`; `NestedSessionLaunch`,
 	`SessionRequestBroker`, `RequestedRunner`, `RunnerInputFile` and the slot and response folders.
