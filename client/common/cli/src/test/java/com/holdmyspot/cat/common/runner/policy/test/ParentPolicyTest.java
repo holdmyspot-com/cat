@@ -381,7 +381,7 @@ public final class ParentPolicyTest
 	 * @throws PolicyRefusal if the program is refused, as expected
 	 */
 	@Test(expectedExceptions = PolicyRefusal.class,
-		expectedExceptionsMessageRegExp = ".*write \\S*node_modules/@openai, which holds a symbolic link .*")
+		expectedExceptionsMessageRegExp = ".*write \\S*node_modules[/\\\\]@openai, which holds a symbolic link .*")
 	public void refusesWritableLinkOfShimScript() throws IOException, PolicyRefusal
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -405,7 +405,7 @@ public final class ParentPolicyTest
 	 * @throws PolicyRefusal if the program is refused, as expected
 	 */
 	@Test(expectedExceptions = PolicyRefusal.class,
-		expectedExceptionsMessageRegExp = ".*write \\S*node_modules/@openai, which holds a symbolic link .*")
+		expectedExceptionsMessageRegExp = ".*write \\S*node_modules[/\\\\]@openai, which holds a symbolic link .*")
 	public void refusesWritableLinkOfPlatformPackage() throws IOException, PolicyRefusal
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -687,7 +687,7 @@ public final class ParentPolicyTest
 	 * @throws PolicyRefusal if the folder is refused, as expected
 	 */
 	@Test(expectedExceptions = PolicyRefusal.class,
-		expectedExceptionsMessageRegExp = ".*write \\S*modules/tool, so they could change what CAT reads there.*")
+		expectedExceptionsMessageRegExp = ".*write \\S*modules[/\\\\]tool, so they could change what CAT reads there.*")
 	public void refusesLinkBelowLinkedFolderOfTree() throws IOException, PolicyRefusal
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
