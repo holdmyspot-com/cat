@@ -25,6 +25,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -60,7 +61,7 @@ final class RepositoryPrograms
 	 */
 	private static final byte[] SUBMODULE_ENTRY_PREFIX = "160000 ".getBytes(UTF_8);
 	/**
-	 * The longest record of an inspection's output, which holds one path or one configuration entry.
+	 * The longest record of an inspection's output, which holds one path, one line of a path or one configuration entry.
 	 */
 	private static final int MAXIMUM_RECORD_BYTES = 64 * 1024;
 	private static final int MAXIMUM_ERROR_BYTES = 8 * 1024;
@@ -72,8 +73,8 @@ final class RepositoryPrograms
 	 * @param builder  the command, whose first word is the Git program and whose directory is the repository or a folder
 	 *                 in it; this method changes its words and environment
 	 * @param launcher starts each Git process that inspects the repository
-	 * @throws IOException if the repository cannot be inspected, or it configures a filter that a command line cannot
-	 *                     override
+	 * @throws IOException if the repository cannot be inspected, for example because it has no work tree, or it
+	 *                     configures a filter that a command line cannot override
 	 */
 	static void block(ProcessBuilder builder, ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
@@ -181,8 +182,12 @@ final class RepositoryPrograms
 			addFilterOverrides(inspection(command, settings, folder, removedVariables,
 				"config", "--null", "--show-scope", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"),
 				launcher, overrides);
+			// The repository's "core.worktree" can move its work tree away from the folder, and Git looks for the
+			// submodules in the work tree
+			Path workTree = findWorkTree(inspection(command, settings, folder, removedVariables,
+				"rev-parse", "--show-toplevel"), launcher);
 			folders.addAll(findSubmodules(inspection(command, settings, folder, removedVariables,
-				"ls-files", "--stage", "-z", "--", ":/"), launcher));
+				"ls-files", "--stage", "--full-name", "-z", "--", ":/"), workTree, launcher));
 		}
 
 		List<String> words = new ArrayList<>(overrides.size() * 2);
@@ -230,7 +235,7 @@ final class RepositoryPrograms
 	{
 		FilterEntries entries = new FilterEntries(listing.directory().toPath());
 		// Git exits with status 1 when no entry matches
-		readRecords(listing, launcher, Set.of(0, 1), entries);
+		readRecords(listing, launcher, Set.of(0, 1), (byte) 0, entries);
 		for (String name : entries.repositoryNames)
 		{
 			// Git ends the name of an entry that it takes from the command line at the first "="
@@ -248,26 +253,45 @@ final class RepositoryPrograms
 	}
 
 	/**
+	 * Finds the work tree of a folder's repository.
+	 *
+	 * @param inspection the command that prints the work tree's path, followed by a line feed
+	 * @param launcher   starts the command
+	 * @return the work tree's top-level folder
+	 * @throws IOException if Git cannot tell the work tree, for example because the repository has none
+	 */
+	private static Path findWorkTree(ProcessBuilder inspection, ExecutableFiles.ProcessLauncher launcher)
+		throws IOException
+	{
+		Path folder = inspection.directory().toPath();
+		// A path that holds line feeds arrives as several records
+		StringJoiner path = new StringJoiner("\n");
+		readRecords(inspection, launcher, Set.of(0), (byte) '\n', record -> path.add(decode(record, folder)));
+		return Path.of(path.toString());
+	}
+
+	/**
 	 * Finds the checked-out submodules that a folder's index records.
 	 *
-	 * @param listing  the command that lists the index entries of the folder's work tree
+	 * @param listing  the command that lists the index entries with their paths relative to the work tree
+	 * @param workTree the work tree of the folder's repository
 	 * @param launcher starts the command
 	 * @return the folder of each checked-out submodule
 	 * @throws IOException if the index cannot be listed
 	 */
-	private static List<Path> findSubmodules(ProcessBuilder listing, ExecutableFiles.ProcessLauncher launcher)
-		throws IOException
+	private static List<Path> findSubmodules(ProcessBuilder listing, Path workTree,
+		ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
 		Path folder = listing.directory().toPath();
 		List<Path> submodules = new ArrayList<>();
 		// Each record is "<mode> <object> <stage>\t<path>"
-		readRecords(listing, launcher, Set.of(0), record ->
+		readRecords(listing, launcher, Set.of(0), (byte) 0, record ->
 		{
 			int length = SUBMODULE_ENTRY_PREFIX.length;
 			if (record.length < length || !Arrays.equals(record, 0, length, SUBMODULE_ENTRY_PREFIX, 0, length))
 				return;
 			String entry = decode(record, folder);
-			Path submodule = folder.resolve(entry.substring(entry.indexOf('\t') + 1)).normalize();
+			Path submodule = workTree.resolve(entry.substring(entry.indexOf('\t') + 1)).normalize();
 			// A submodule that is not checked out holds no ".git", and Git starts nothing for it
 			if (Files.isDirectory(submodule, NOFOLLOW_LINKS) && Files.exists(submodule.resolve(".git"), NOFOLLOW_LINKS))
 				submodules.add(submodule);
@@ -278,14 +302,15 @@ final class RepositoryPrograms
 	/**
 	 * Runs a Git command that inspects a folder, and gives each record that it prints to a consumer.
 	 *
-	 * @param inspection      the command, whose output ends each record with a NUL byte
+	 * @param inspection      the command
 	 * @param launcher        starts the command
 	 * @param successStatuses the exit statuses with which the command answers
-	 * @param consumer        receives each record without its NUL byte
+	 * @param terminator      the byte that ends each record of the command's output
+	 * @param consumer        receives each record without its terminator
 	 * @throws IOException if the command cannot run or exits with another status, or a record is too long
 	 */
 	private static void readRecords(ProcessBuilder inspection, ExecutableFiles.ProcessLauncher launcher,
-		Set<Integer> successStatuses, RecordConsumer consumer) throws IOException
+		Set<Integer> successStatuses, byte terminator, RecordConsumer consumer) throws IOException
 	{
 		try (ExecutorService errorReader = Executors.newVirtualThreadPerTaskExecutor();
 			Process process = launcher.start(inspection))
@@ -293,7 +318,7 @@ final class RepositoryPrograms
 			Future<String> error = errorReader.submit(() -> readError(process.getErrorStream()));
 			try (InputStream output = process.getInputStream())
 			{
-				splitRecords(output, consumer);
+				splitRecords(output, terminator, consumer);
 			}
 			int status = process.waitFor();
 			if (!successStatuses.contains(status))
@@ -314,13 +339,14 @@ final class RepositoryPrograms
 	}
 
 	/**
-	 * Gives each NUL-terminated record of a stream to a consumer, holding one record at a time.
+	 * Gives each terminated record of a stream to a consumer, holding one record at a time.
 	 *
-	 * @param input    the stream
-	 * @param consumer receives each record without its NUL byte
+	 * @param input      the stream
+	 * @param terminator the byte that ends each record
+	 * @param consumer   receives each record without its terminator
 	 * @throws IOException if the stream cannot be read, a record is too long, or the consumer fails
 	 */
-	private static void splitRecords(InputStream input, RecordConsumer consumer) throws IOException
+	private static void splitRecords(InputStream input, byte terminator, RecordConsumer consumer) throws IOException
 	{
 		ByteArrayOutputStream record = new ByteArrayOutputStream();
 		byte[] buffer = new byte[8 * 1024];
@@ -330,7 +356,7 @@ final class RepositoryPrograms
 			int start = 0;
 			for (int i = 0; i < count; ++i)
 			{
-				if (buffer[i] != 0)
+				if (buffer[i] != terminator)
 					continue;
 				record.write(buffer, start, i - start);
 				consumer.accept(record.toByteArray());
@@ -380,8 +406,8 @@ final class RepositoryPrograms
 		}
 		catch (CharacterCodingException e)
 		{
-			throw new IOException("Refusing to run Git in " + folder + ": a submodule path or a filter entry of its Git " +
-				"configuration is not UTF-8", e);
+			throw new IOException("Refusing to run Git in " + folder + ": the path of its work tree, a submodule path or " +
+				"a filter entry of its Git configuration is not UTF-8", e);
 		}
 	}
 
@@ -401,7 +427,7 @@ final class RepositoryPrograms
 		/**
 		 * Receives one record.
 		 *
-		 * @param record the record, without its NUL byte
+		 * @param record the record, without its terminator
 		 * @throws IOException if the record cannot be handled
 		 */
 		void accept(byte[] record) throws IOException;

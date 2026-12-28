@@ -24,9 +24,9 @@ import java.util.Objects;
  * configuration names to watch, filter or convert files or to maintain the repository; filters that the system's or the
  * user's configuration names still run. A command cannot reach a remote, so one that needs an object that the
  * repository lacks fails. Before a command that reads file content, Git lists the filters of the repository and of its
- * submodules, and the command fails if one of those repositories sets a filter whose name holds {@code =}. A filter
- * that another process configures after that listing is not covered. Commands of an object that
- * {@link #inCatRepository(Path, Map, ExecutableFiles.ProcessLauncher)} creates run as given.
+ * submodules, and the command fails if one of those repositories has no work tree, such as a bare repository, or sets a
+ * filter whose name holds {@code =}. A filter that another process configures after that listing is not covered.
+ * Commands of an object that {@link #inCatRepository(Path, Map, ExecutableFiles.ProcessLauncher)} creates run as given.
  */
 public final class Git
 {

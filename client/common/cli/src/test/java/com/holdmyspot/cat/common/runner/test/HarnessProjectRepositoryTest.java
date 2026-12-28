@@ -28,6 +28,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -262,6 +263,43 @@ public final class HarnessProjectRepositoryTest
 
 			requireThat(programs.ran(), "ran").isEmpty();
 			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of("file.txt"));
+		}
+	}
+
+	/**
+	 * Verifies that initialization runs no filter of a submodule that lies in the work tree to which the copy's
+	 * {@code core.worktree} points, which is not the folder that holds {@code .git}.
+	 *
+	 * @throws IOException if the fixture cannot be created or initialization fails
+	 */
+	@Test
+	public void baselineRunsNoFilterInMovedWorkTree() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-moved-"));
+			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
+			Path sessionFolder = root.resolve("session");
+			Path project = GitWorkTrees.create(sessionFolder.resolve("project"));
+			Path submodule = GitWorkTrees.create(project.resolve("moved/submodule"));
+			Files.writeString(submodule.resolve("part.md"), "part", UTF_8);
+			GitWorkTrees.recordFiles(submodule);
+			String commit = new Git(submodule).lines("rev-parse", "HEAD").getFirst();
+			Git git = new Git(project);
+			// The index records the path in the work tree, which the configuration names relative to ".git"
+			git.run("update-index", "--add", "--cacheinfo", "160000," + commit + ",submodule");
+			git.run("config", "core.worktree", "../moved");
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsFilter(submodule, "nested", "*.md");
+			// Git reads a file through its clean filter when the file's time differs from the recorded one
+			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.fromMillis(0));
+			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+
+			HarnessProjectRepository.initialize(sourceProject, project, sessionFolder,
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
+
+			requireThat(programs.ran(), "ran").isEmpty();
 		}
 	}
 

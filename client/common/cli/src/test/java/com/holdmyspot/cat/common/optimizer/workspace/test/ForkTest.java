@@ -755,6 +755,45 @@ public final class ForkTest
 	}
 
 	/**
+	 * Verifies that creating a fork runs no filter of a repository nested in a submodule's work tree, when the
+	 * submodule's {@code core.worktree} points to a folder other than the submodule's own.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void forkingRunsNoFilterInMovedSubmoduleTree() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			Path base = repository(root);
+			Git git = new Git(base);
+			Path submodule = GitWorkTrees.create(base.resolve("submodule"));
+			Path nested = GitWorkTrees.create(submodule.resolve("moved/nested"));
+			writeFile(nested.resolve("part.md"), "part", READ_WRITE);
+			GitWorkTrees.recordFiles(nested);
+			String commit = new Git(nested).lines("rev-parse", "HEAD").getFirst();
+			Git submoduleGit = new Git(submodule);
+			// The index records the path in the work tree, which the configuration names relative to ".git"
+			submoduleGit.run("update-index", "--add", "--cacheinfo", "160000," + commit + ",nested");
+			submoduleGit.run("commit", "--quiet", "-m", "add nested");
+			submoduleGit.run("config", "core.worktree", "../moved");
+			git.run("add", "submodule");
+			git.run("commit", "--quiet", "-m", "add submodule");
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsFilter(nested, "nested", "*.md");
+			// Git reads a file through its clean filter when the file's time differs from the recorded one
+			Files.setLastModifiedTime(nested.resolve("part.md"), FileTime.fromMillis(0));
+			Path campaign = base.resolve(CAMPAIGNS + "/c1");
+
+			Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR);
+			REGISTRAR.remove(base, campaign);
+
+			requireThat(programs.ran(), "ran").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that adding a worktree whose files cannot be checked out fails and leaves neither the worktree nor its
 	 * registration.
 	 *
