@@ -824,7 +824,13 @@ public final class ForkTest
 			IOException refusal = expectThrows(IOException.class,
 				() -> Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR));
 
-			requireThat(refusal.getMessage(), "message").contains("submodule");
+			if (refusal instanceof WorkspaceException)
+				requireThat(refusal.getMessage(), "message").contains("\n T submodule");
+			else
+			{
+				requireThat(refusal.getMessage(), "message").
+					contains("expected submodule path 'submodule' not to be a symbolic link");
+			}
 			requireThat(programs.ran(), "ran").isEmpty();
 		}
 	}
