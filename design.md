@@ -5268,7 +5268,7 @@ with that reason reaches the user as written.
 **What those hooks and MCP servers count for (D358).** Codex trials run none of them, so CAT leaves them out of the
 hook registrations that the contract author's request lists, out of the startup-hook comparison of `start` and out of
 the derived prompt sources. `start` therefore refuses nothing for one of them. The list of what the user's own sessions
-load keeps the project files that they run, and the proposal names each one that trials do not load. A file that trials
+load keeps the project files that they run, and the proposal shows those that trials do not load, grouped by directory. A file that trials
 load for another reason, such as an instruction file, stays in both lists. Claude Code's project hooks and MCP servers
 are part of its trials.
 
