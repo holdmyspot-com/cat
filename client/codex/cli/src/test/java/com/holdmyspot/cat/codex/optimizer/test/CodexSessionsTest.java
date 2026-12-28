@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PluginInfo;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -2207,6 +2208,110 @@ public final class CodexSessionsTest
 	}
 
 	/**
+	 * Verifies that the settings that Codex trials do not load are listed from the project's
+	 * {@code .codex/config.toml} and {@code .codex/hooks.json}: each MCP server that is not disabled, then the names of
+	 * the other top-level settings, then each hook, each with its file and without any setting's value.
+	 *
+	 * @throws IOException if the files cannot be written
+	 */
+	// Requirement: R-I258
+	@Test
+	public void listsUnloadedProjectSettings() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-unloaded-"));
+			Path project = Files.createDirectories(root.resolve("project"));
+			write(project.resolve(".codex/config.toml"), """
+				model = "secret-model"
+
+				[features]
+				web_search = true
+
+				[mcp_servers.docs]
+				command = "secret-server"
+
+				[mcp_servers.search]
+				command = "secret-server"
+				enabled = true
+
+				[mcp_servers.unused]
+				command = "secret-server"
+				enabled = false
+				""");
+			write(project.resolve(".codex/hooks.json"), """
+				{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "./setup.sh"}]}], \
+				"Stop": [{"hooks": [{"type": "prompt", "prompt": "secret-prompt"}]}]}}""");
+			CodexSessions sessions = sessions(jvm, root);
+
+			requireThat(sessions.unloadedSettingsFiles(), "unloadedSettingsFiles").
+				isEqualTo(List.of(Path.of(".codex/config.toml"), Path.of(".codex/hooks.json")));
+			requireThat(sessions.unloadedSettings(project), "unloadedSettings").isEqualTo(List.of(
+				"the MCP server `docs` of `.codex/config.toml`",
+				"the MCP server `search` of `.codex/config.toml`",
+				"the settings `model`, `features` of `.codex/config.toml`",
+				"the SessionStart hook `./setup.sh` of `.codex/hooks.json`",
+				"the Stop hook of `.codex/hooks.json`"));
+
+			write(project.resolve(".codex/config.toml"), "model = \"secret-model\"\n");
+			Files.delete(project.resolve(".codex/hooks.json"));
+			requireThat(sessions.unloadedSettings(project), "oneSetting").
+				isEqualTo(List.of("the setting `model` of `.codex/config.toml`"));
+		}
+	}
+
+	/**
+	 * Verifies that no setting is listed as unloaded when the project's {@code .codex/config.toml} and
+	 * {@code .codex/hooks.json} are absent, empty or the placeholders that a sandbox leaves.
+	 *
+	 * @throws IOException if the files cannot be written
+	 */
+	// Requirement: R-I258
+	@Test
+	public void findsNoUnloadedSettings() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-unloaded-"));
+			Path project = Files.createDirectories(root.resolve("project"));
+			CodexSessions sessions = sessions(jvm, root);
+
+			requireThat(sessions.unloadedSettings(project), "absent").isEmpty();
+
+			write(project.resolve(".codex/config.toml"), "");
+			write(project.resolve(".codex/hooks.json"), "");
+			requireThat(sessions.unloadedSettings(project), "empty").isEmpty();
+
+			PortableFiles.setReadOnly(project.resolve(".codex/config.toml"));
+			PortableFiles.setReadOnly(project.resolve(".codex/hooks.json"));
+			requireThat(sessions.unloadedSettings(project), "placeholders").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a settings file of the project that cannot be parsed, so that its settings cannot be listed, is
+	 * reported by name.
+	 *
+	 * @throws IOException if the file cannot be written
+	 */
+	// Requirement: R-I258
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = "(?s).*config\\.toml.*")
+	public void refusesUnreadableProjectSettings() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-unloaded-"));
+			Path project = Files.createDirectories(root.resolve("project"));
+			write(project.resolve(".codex/config.toml"), "model = ");
+
+			sessions(jvm, root).unloadedSettings(project);
+		}
+	}
+
+	/**
 	 * Returns the environments of a command that runs the optimizer, one for each route on which a session is
 	 * refused here, how the reason starts on that route, and whether {@code codex-runner} takes the same route.
 	 *
@@ -2613,6 +2718,19 @@ public final class CodexSessionsTest
 		{
 			return entries.map(path -> path.getFileName().toString()).sorted().toList();
 		}
+	}
+
+	/**
+	 * Creates the Codex sessions of an optimizer whose files are under a directory.
+	 *
+	 * @param jvm  the JVM scope
+	 * @param root the directory
+	 * @return the sessions
+	 */
+	private static CodexSessions sessions(JvmScope jvm, Path root)
+	{
+		return new CodexSessions(new RunnerSessions.Settings(jvm, root, root.resolve("results"), List::of, false, Map.of(),
+			root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer()));
 	}
 
 	/**

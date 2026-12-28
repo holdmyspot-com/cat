@@ -787,14 +787,7 @@ public abstract class RunnerSessions implements SessionPort
 		Set<String> entries = new LinkedHashSet<>();
 		Optional<JsonNode> content = readConfigurationFile(user.hooksFile(), JsonMapper.builder().build());
 		if (content.isPresent())
-		{
-			String file = PortablePaths.text(user.hooksFile());
-			for (DeclaredHook hook : declaredHooks(content.get().path("hooks")))
-			{
-				String command = hook.command().map(text -> " `" + text + "`").orElse("");
-				entries.add("the " + hook.event() + " hook" + command + " of `" + file + "`");
-			}
-		}
+			entries.addAll(describeHooks(content.get().path("hooks"), user.hooksFile()));
 
 		Set<String> installed = new HashSet<>();
 		Set<String> built = new HashSet<>();
@@ -818,10 +811,50 @@ public abstract class RunnerSessions implements SessionPort
 				entries.add("the plugin `" + plugin + "`");
 		}
 
-		String serversFile = PortablePaths.text(user.serversFile());
-		for (String server : user.servers())
-			entries.add("the MCP server `" + server + "` of `" + serversFile + "`");
+		entries.addAll(describeServers(user.servers(), user.serversFile()));
 		return List.copyOf(entries);
+	}
+
+	/**
+	 * Describes each hook that one hooks file declares.
+	 *
+	 * @param hooks the object that maps each event to its matcher groups; any other value declares no hook
+	 * @param file  the hooks file, as the descriptions name it
+	 * @return for each hook, in declaration order, a sentence fragment that names its event, its command if it has one,
+	 *   and {@code file}
+	 * @throws NullPointerException if any argument is null
+	 */
+	protected static List<String> describeHooks(JsonNode hooks, Path file)
+	{
+		requireThat(hooks, "hooks").isNotNull();
+		requireThat(file, "file").isNotNull();
+		String name = PortablePaths.text(file);
+		List<String> descriptions = new ArrayList<>();
+		for (DeclaredHook hook : declaredHooks(hooks))
+		{
+			String command = hook.command().map(text -> " `" + text + "`").orElse("");
+			descriptions.add("the " + hook.event() + " hook" + command + " of `" + name + "`");
+		}
+		return descriptions;
+	}
+
+	/**
+	 * Describes each MCP server that one configuration file declares.
+	 *
+	 * @param servers the names of the servers
+	 * @param file    the configuration file, as the descriptions name it
+	 * @return for each server, in the order of {@code servers}, a sentence fragment that names it and {@code file}
+	 * @throws NullPointerException if any argument is null
+	 */
+	protected static List<String> describeServers(List<String> servers, Path file)
+	{
+		requireThat(servers, "servers").isNotNull();
+		requireThat(file, "file").isNotNull();
+		String name = PortablePaths.text(file);
+		List<String> descriptions = new ArrayList<>();
+		for (String server : servers)
+			descriptions.add("the MCP server `" + server + "` of `" + name + "`");
+		return descriptions;
 	}
 
 	/**
@@ -1433,6 +1466,25 @@ public abstract class RunnerSessions implements SessionPort
 			}
 		}
 		return registrations;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * This implementation lists none. A harness whose trials do not load a project settings file overrides this method
+	 * and {@link #unloadedSettings(Path)}.
+	 */
+	@Override
+	public List<Path> unloadedSettingsFiles()
+	{
+		return List.of();
+	}
+
+	@Override
+	public List<String> unloadedSettings(Path project) throws IOException
+	{
+		requireThat(project, "project").isNotNull();
+		return List.of();
 	}
 
 	/**

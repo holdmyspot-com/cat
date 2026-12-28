@@ -332,6 +332,18 @@ public final class RecordedSessions implements SessionPort
 	}
 
 	@Override
+	public List<Path> unloadedSettingsFiles()
+	{
+		return delegate.unloadedSettingsFiles();
+	}
+
+	@Override
+	public List<String> unloadedSettings(Path project) throws IOException
+	{
+		return delegate.unloadedSettings(project);
+	}
+
+	@Override
 	public List<HookInvocation> earlyHooks(Path project, List<PluginBase> plugins, Optional<Path> home, String prompt)
 		throws IOException
 	{

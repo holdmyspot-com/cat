@@ -195,6 +195,18 @@ public final class PeerTrialSessions implements SessionPort
 	}
 
 	@Override
+	public List<Path> unloadedSettingsFiles()
+	{
+		throw unsupportedInspection();
+	}
+
+	@Override
+	public List<String> unloadedSettings(Path project)
+	{
+		throw unsupportedInspection();
+	}
+
+	@Override
 	public List<HookInvocation> earlyHooks(Path project, List<PluginBase> plugins, Optional<Path> home, String prompt)
 	{
 		throw unsupportedInspection();

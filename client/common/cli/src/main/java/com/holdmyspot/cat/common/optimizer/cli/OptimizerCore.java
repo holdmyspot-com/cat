@@ -6703,8 +6703,35 @@ public final class OptimizerCore implements Core
 		else
 			projectSources = projectSources(harness, loaded.trials(), promptFiles);
 		PluginMapping.Coverage coverage = PluginMapping.check(inventory, promptFiles, projectSources, plugins, baseFiles);
+		HarnessMetadata.UnloadedSettings recorded = observed.flatMap(HarnessMetadata::unloadedSettings).orElse(null);
 		return new PluginCheck(plugins, coverage.uncovered(), coverage.differing(), loaded.productionOnly(),
-			loaded.homeOnly(), hooks, baseDirectories);
+			loaded.homeOnly(), hooks, baseDirectories, settingsWarning(root, harness, recorded), Map.of());
+	}
+
+	/**
+	 * Returns the warning about the project settings that one harness's trials do not load.
+	 *
+	 * @param root     the project root
+	 * @param harness  the harness
+	 * @param recorded what the harness's persisted report records about the unloaded settings, or {@code null} if no
+	 *                 report records it
+	 * @return the warning that lists the recorded settings, or, if {@code recorded} is {@code null} and {@code harness}
+	 *   is this scope's harness, the settings that this harness finds in the project; empty if that list is empty, or
+	 *   if {@code recorded} is {@code null} and {@code harness} is a peer harness
+	 * @throws IOException if a settings file cannot be read or parsed
+	 */
+	private Optional<PluginCheck.SettingsWarning> settingsWarning(Path root, Harness harness,
+		HarnessMetadata.UnloadedSettings recorded) throws IOException
+	{
+		List<String> settings = List.of();
+		if (recorded != null)
+			settings = recorded.settings();
+		else if (harness == scope.harness())
+			settings = scope.sessions().unloadedSettings(root);
+
+		if (settings.isEmpty())
+			return Optional.empty();
+		return Optional.of(new PluginCheck.SettingsWarning(harness, settings));
 	}
 
 	/**
@@ -8049,15 +8076,31 @@ public final class OptimizerCore implements Core
 	private static Map<MeasurementCondition, String> harnessConditions(HarnessMetadata report)
 	{
 		HarnessRuntime runtime = report.runtime();
-		StringJoiner files = new StringJoiner("\n").setEmptyValue("none");
-		for (Path path : report.loaderFiles())
-			files.add(PortablePaths.text(path));
+		List<Path> unloaded = report.unloadedSettings().map(HarnessMetadata.UnloadedSettings::files).orElse(List.of());
 		return Map.of(MeasurementCondition.PROVIDER, report.harness().commandName(),
 			MeasurementCondition.HARNESS_VERSION, runtime.harnessVersion(),
 			MeasurementCondition.SESSION_ENVIRONMENT_VERSION, String.valueOf(runtime.environmentVersion()),
 			MeasurementCondition.SESSION_ENVIRONMENT_RELEASE, runtime.environmentRelease(),
 			MeasurementCondition.LOADER_CONFIGURATION, report.loaderIdentity(),
-			MeasurementCondition.LOADER_FILES, files.toString());
+			MeasurementCondition.LOADER_FILES, listLoadedFiles(report.loaderFiles(), unloaded));
+	}
+
+	/**
+	 * Lists the loader files of the project that trials load, as a measurement condition records them.
+	 *
+	 * @param loaderFiles the loader files that the project has, relative to the project
+	 * @param unloaded    the project settings files that trials do not load, relative to the project
+	 * @return the files of {@code loaderFiles} that are not in {@code unloaded}, one per line, or {@code none}
+	 */
+	private static String listLoadedFiles(List<Path> loaderFiles, List<Path> unloaded)
+	{
+		StringJoiner files = new StringJoiner("\n").setEmptyValue("none");
+		for (Path path : loaderFiles)
+		{
+			if (!unloaded.contains(path))
+				files.add(PortablePaths.text(path));
+		}
+		return files.toString();
 	}
 
 	/**
@@ -8265,11 +8308,8 @@ public final class OptimizerCore implements Core
 		values.put(MeasurementCondition.CAT_VERSION, PluginInfo.CAT_VERSION);
 		LoaderIdentity loader = LoaderIdentity.read(scope.loaderConfiguration(), files::entry, scope.userLoaderSettings());
 		values.put(MeasurementCondition.LOADER_CONFIGURATION, loader.digest());
-		StringJoiner present = new StringJoiner("\n");
-		present.setEmptyValue("none");
-		for (Path path : loader.files())
-			present.add(PortablePaths.text(path));
-		values.put(MeasurementCondition.LOADER_FILES, present.toString());
+		values.put(MeasurementCondition.LOADER_FILES,
+			listLoadedFiles(loader.files(), scope.sessions().unloadedSettingsFiles()));
 		return new MeasurementIdentity(values);
 	}
 

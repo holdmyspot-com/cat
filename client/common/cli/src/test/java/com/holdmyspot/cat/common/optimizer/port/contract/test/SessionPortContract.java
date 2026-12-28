@@ -355,6 +355,7 @@ public final class SessionPortContract
 			requireThat(loaded.homeOnly(), "loaded.homeOnly").isEmpty();
 			requireThat(loaded.unreachable(), "loaded.unreachable").isEmpty();
 			requireThat(port.hookRegistrations(project, List.of()), "hookRegistrations").isEmpty();
+			requireThat(port.unloadedSettings(project), "unloadedSettings").isEmpty();
 			requireThat(port.earlyHooks(project, List.of(), Optional.of(project), "Reply with the single word ok."),
 				"earlyHooks").isEmpty();
 			requireThat(port.installedPlugins("absent@marketplace"), "installedPlugins").isEmpty();

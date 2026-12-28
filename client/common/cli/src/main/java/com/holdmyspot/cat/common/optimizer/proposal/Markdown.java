@@ -1351,10 +1351,11 @@ public final class Markdown
 	}
 
 	/**
-	 * Shows the trial plugins that each trial installs and where each comes from, each project directory or file that
-	 * trials write over a project-built plugin, each mapped file whose content differs from the base's, each prompt
-	 * file that no mapping covers, each file that loads in production but not in trials and each hook, plugin and MCP
-	 * server of the user's harness configuration that trials do not run.
+	 * Shows, first, the project settings that trials do not load, and then the trial plugins that each trial installs
+	 * and where each comes from, each project directory or file that trials write over a project-built plugin, each
+	 * mapped file whose content differs from the base's, each prompt file that no mapping covers, each file that loads
+	 * in production but not in trials and each hook, plugin and MCP server of the user's harness configuration that
+	 * trials do not run. A shared campaign shows these under each harness.
 	 */
 	private void trialPlugins()
 	{
@@ -1373,12 +1374,14 @@ public final class Markdown
 	}
 
 	/**
-	 * Shows one harness's installed plugins and observations.
+	 * Shows the warning about the project settings that one harness's trials do not load, if there is one, followed by
+	 * the harness's installed plugins and observations.
 	 *
 	 * @param check the harness's check
 	 */
 	private void trialPlugins(PluginCheck check)
 	{
+		check.settingsWarning().ifPresent(this::settingsWarning);
 		if (check.plugins().isEmpty())
 			text.append("Trials install no plugin.\n");
 		for (TrialPlugin trialPlugin : check.plugins())
@@ -1431,11 +1434,38 @@ public final class Markdown
 		{
 			text.append("\nThese hooks, plugins and MCP servers of the user's harness configuration run in the user's " +
 				"sessions but not in trials:\n\n");
-			for (String entry : check.homeOnly())
-			{
-				text.append("- ").append(Character.toUpperCase(entry.charAt(0))).append(entry.substring(1)).
-					append('\n');
-			}
+			bulletList(check.homeOnly());
+		}
+	}
+
+	/**
+	 * Warns of the project settings that one harness's trials do not load, and says what the user can do.
+	 *
+	 * @param warning the settings and their harness
+	 */
+	private void settingsWarning(PluginCheck.SettingsWarning warning)
+	{
+		text.append("Warning: trials do not load these settings from the project's files, because CAT marks the " +
+			"project untrusted in them:\n\n");
+		bulletList(warning.settings());
+		text.append("\nYour own sessions load them when you trust the project, so the prompt can behave differently " +
+			"there, and the prompt certification does not cover that. To accept this, confirm the proposal. If the " +
+			"prompt needs one of these hooks or MCP servers, do not confirm: put it in a plugin, list that plugin for ").
+			append(warning.harness().productName()).append(" in the prompt test configuration, and start a new " +
+				"campaign. CAT cannot give trials the project's other settings.\n\n");
+	}
+
+	/**
+	 * Shows sentence fragments as a list, each starting with a capital letter.
+	 *
+	 * @param fragments the fragments, each non-empty
+	 */
+	private void bulletList(List<String> fragments)
+	{
+		for (String fragment : fragments)
+		{
+			text.append("- ").append(Character.toUpperCase(fragment.charAt(0))).append(fragment.substring(1)).
+				append('\n');
 		}
 	}
 

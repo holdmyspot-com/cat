@@ -2401,6 +2401,79 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the proposal warns, first under its trial plugins, of each project setting that trials do not load,
+	 * and says what the user can do.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	// Requirement: R-I258
+	@Test
+	public void warnsOfUnloadedSettings() throws InvalidProposalException
+	{
+		PluginCheck check = checkWithUnloadedSettings();
+
+		String text = pluginProposal(check).render();
+
+		requireThat(text, "proposal").contains("""
+
+			## Trial plugins
+
+			Warning: trials do not load these settings from the project's files, because CAT marks the project untrusted \
+			in them:
+
+			- The MCP server `docs` of `settings/harness.toml`
+			- The settings `model`, `features` of `settings/harness.toml`
+			- The SessionStart hook `./setup.sh` of `settings/hooks.json`
+
+			Your own sessions load them when you trust the project, so the prompt can behave differently there, and the \
+			prompt certification does not cover that. To accept this, confirm the proposal. If the prompt needs one of \
+			these hooks or MCP servers, do not confirm: put it in a plugin, list that plugin for Codex in the prompt test \
+			configuration, and start a new campaign. CAT cannot give trials the project's other settings.
+
+			- `tools@market`: the user's installed copy
+			""");
+	}
+
+	/**
+	 * Verifies that a shared proposal warns of the settings that one harness's trials do not load only under that
+	 * harness.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	// Requirement: R-I258
+	@Test
+	public void sharedProposalWarnsUnderCodexOnly() throws InvalidProposalException
+	{
+		PluginCheck shared = PluginCheck.forHarnesses(Map.of(Harness.CODEX, checkWithUnloadedSettings(), Harness.CLAUDE,
+			PluginCheck.NONE));
+
+		String text = pluginProposal(shared).render();
+
+		requireThat(text, "proposal").contains("### Claude Code\n\nTrials install no plugin.\n\n### Codex\n\n" +
+			"Warning: trials do not load these settings");
+		int first = text.indexOf("trials do not load these settings");
+		requireThat(text.lastIndexOf("trials do not load these settings"), "lastWarning").isEqualTo(first);
+	}
+
+	/**
+	 * Verifies that the proposal holds no warning about project settings when trials load every one of them.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	// Requirement: R-I258
+	@Test
+	public void omitsWarningWithoutUnloadedSettings() throws InvalidProposalException
+	{
+		PluginCheck check = new PluginCheck(List.of(installedPlugin()), List.of(), List.of(), List.of(), List.of(),
+			List.of(), Map.of());
+
+		String text = pluginProposal(check).render();
+
+		requireThat(text, "proposal").contains("## Trial plugins\n\n- `tools@market`").
+			doesNotContain("trials do not load these settings");
+	}
+
+	/**
 	 * Verifies that absolute loaded files receive only their containing directories as read-only evidence, with
 	 * repeated directories granted once and project files needing no extra grant.
 	 */
@@ -2616,6 +2689,21 @@ public final class ProposalTest
 	private static TrialPlugin installedPlugin()
 	{
 		return new TrialPlugin("tools@market", "b".repeat(64), new TrialPlugin.Installed(), List.of(), null);
+	}
+
+	/**
+	 * Returns the check of a Codex campaign whose trials install a plugin and leave three kinds of project setting
+	 * unloaded.
+	 *
+	 * @return the check
+	 */
+	private static PluginCheck checkWithUnloadedSettings()
+	{
+		return new PluginCheck(List.of(installedPlugin()), List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(),
+			Optional.of(new PluginCheck.SettingsWarning(Harness.CODEX, List.of(
+				"the MCP server `docs` of `settings/harness.toml`",
+				"the settings `model`, `features` of `settings/harness.toml`",
+				"the SessionStart hook `./setup.sh` of `settings/hooks.json`"))), Map.of());
 	}
 
 	/**

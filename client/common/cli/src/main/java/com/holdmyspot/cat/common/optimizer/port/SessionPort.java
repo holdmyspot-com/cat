@@ -330,6 +330,26 @@ public interface SessionPort
 	List<HookRegistration> hookRegistrations(Path project, List<PluginBase> plugins) throws IOException;
 
 	/**
+	 * Lists the project settings files that trials do not load, because CAT marks the project untrusted in them. The
+	 * list is the same for every project.
+	 *
+	 * @return the files, relative to a project's root directory; empty if trials load every project settings file
+	 */
+	List<Path> unloadedSettingsFiles();
+
+	/**
+	 * Lists what a project's {@linkplain #unloadedSettingsFiles() unloaded settings files} hold, one entry for each
+	 * item, such as an MCP server or a hook. Each entry is a sentence fragment that names the item and its file, such
+	 * as {@code the MCP server `docs` of `.codex/config.toml`}, and holds no value of a setting.
+	 *
+	 * @param project the project's root directory
+	 * @return the entries; empty if each of those files is absent or holds nothing
+	 * @throws NullPointerException if {@code project} is null
+	 * @throws IOException          if one of those files cannot be read or parsed
+	 */
+	List<String> unloadedSettings(Path project) throws IOException;
+
+	/**
 	 * Lists the command hooks that run before the model acts in a new session, at its start or when the user submits
 	 * a prompt: those that the project's harness settings declare, followed by those of the trial plugins, each with
 	 * the input that the harness documents for its event.

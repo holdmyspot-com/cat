@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.runner.RetainedNestedSessionClient;
 import com.holdmyspot.cat.codex.secrets.CodexSessionsAccess;
 import com.holdmyspot.cat.codex.secrets.CodexSessionsSecrets;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.RuleVariableResolver;
 import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.HarnessEvents;
@@ -39,6 +40,7 @@ import java.util.Optional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.toml.TomlMapper;
 
@@ -78,7 +80,7 @@ public final class CodexSessions extends RunnerSessions
 	 * session's model receives or how its actions take effect, and register the new version with the hash of the
 	 * configuration, permission profile and developer instructions that the runner gives a session.
 	 */
-	private static final int SESSION_ENVIRONMENT_VERSION = 26;
+	private static final int SESSION_ENVIRONMENT_VERSION = 27;
 	/**
 	 * The CAT release that introduced {@link #SESSION_ENVIRONMENT_VERSION}. Set it to the release that ships a new
 	 * version whenever the version changes.
@@ -91,6 +93,10 @@ public final class CodexSessions extends RunnerSessions
 	 * section.
 	 */
 	private static final int EVALUATOR_VERSION = 25;
+	/**
+	 * The table of a Codex {@code config.toml} that maps each MCP server's name to the server's settings.
+	 */
+	private static final String MCP_SERVERS = "mcp_servers";
 
 	/**
 	 * Creates a port that runs sessions through the real Codex runner.
@@ -327,6 +333,87 @@ public final class CodexSessions extends RunnerSessions
 	/**
 	 * {@inheritDoc}
 	 * <p>
+	 * CAT marks the project untrusted in each Codex trial, so that Codex loads none of the project's settings from
+	 * {@code .codex/config.toml} and {@code .codex/hooks.json}.
+	 */
+	@Override
+	public List<Path> unloadedSettingsFiles()
+	{
+		return List.of(CodexInstallation.defaultConfiguration(), CodexInstallation.defaultHome().resolve("hooks.json"));
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Lists each MCP server of {@code .codex/config.toml} that is not disabled, then the names of that file's other
+	 * top-level settings, without their values, then each hook of {@code .codex/hooks.json} with its event and command.
+	 * A file that is empty lists nothing.
+	 *
+	 * @throws IOException if a file exists but cannot be read or parsed; the message names the file
+	 */
+	@Override
+	public List<String> unloadedSettings(Path project) throws IOException
+	{
+		requireThat(project, "project").isNotNull();
+		List<String> settings = new ArrayList<>();
+		Path configurationFile = CodexInstallation.defaultConfiguration();
+		Optional<JsonNode> configuration = readProjectSettings(project.resolve(configurationFile),
+			TomlMapper.builder().build());
+		if (configuration.isPresent())
+			settings.addAll(describeConfiguration(configuration.get(), configurationFile));
+
+		Path hooksFile = CodexInstallation.defaultHome().resolve("hooks.json");
+		Optional<JsonNode> hooks = readProjectSettings(project.resolve(hooksFile), settings().scope().json());
+		if (hooks.isPresent())
+			settings.addAll(describeHooks(hooks.get().path("hooks"), hooksFile));
+		return List.copyOf(settings);
+	}
+
+	/**
+	 * Reads one settings file of a project.
+	 *
+	 * @param file   the settings file
+	 * @param mapper the mapper of the file's format
+	 * @return the file's object, or empty if the file is absent, empty, the null device or a sandbox placeholder
+	 * @throws IOException if the file exists but cannot be read or parsed; the message names the file
+	 */
+	private static Optional<JsonNode> readProjectSettings(Path file, ObjectMapper mapper) throws IOException
+	{
+		boolean isEmptyFile = Files.isRegularFile(file) && Files.size(file) == 0;
+		if (isEmptyFile)
+			return Optional.empty();
+		return readConfigurationFile(file, mapper);
+	}
+
+	/**
+	 * Describes what a project's Codex configuration holds.
+	 *
+	 * @param configuration the configuration
+	 * @param file          the configuration file, as the descriptions name it
+	 * @return a sentence fragment for each MCP server that is not disabled, followed by one that names every other
+	 *   top-level setting, if there is any
+	 */
+	private static List<String> describeConfiguration(JsonNode configuration, Path file)
+	{
+		List<String> descriptions =
+			new ArrayList<>(describeServers(enabledEntries(configuration.path(MCP_SERVERS)), file));
+		List<String> otherSettings = new ArrayList<>(configuration.propertyNames());
+		otherSettings.remove(MCP_SERVERS);
+		if (otherSettings.isEmpty())
+			return descriptions;
+		String noun;
+		if (otherSettings.size() == 1)
+			noun = "setting";
+		else
+			noun = "settings";
+		descriptions.add("the " + noun + " `" + String.join("`, `", otherSettings) + "` of `" + PortablePaths.text(file) +
+			"`");
+		return descriptions;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
 	 * Codex runs a hook's command in its command shell: {@code commandWindows}, if the hook declares it, in PowerShell
 	 * on Windows, and {@code command} otherwise.
 	 */
@@ -373,7 +460,7 @@ public final class CodexSessions extends RunnerSessions
 		Path configuration = project.resolve(file);
 		JsonNode root = readConfigurationFile(configuration, TomlMapper.builder().build()).
 			orElse(JsonMapper.builder().build().missingNode());
-		return mcpServers(file, root.path("mcp_servers"));
+		return mcpServers(file, root.path(MCP_SERVERS));
 	}
 
 	/**
@@ -391,7 +478,7 @@ public final class CodexSessions extends RunnerSessions
 		JsonNode root = readConfigurationFile(configuration, TomlMapper.builder().build()).
 			orElse(JsonMapper.builder().build().missingNode());
 		return new UserConfiguration(home.resolve("hooks.json"), enabledEntries(root.path("plugins")), configuration,
-			enabledEntries(root.path("mcp_servers")));
+			enabledEntries(root.path(MCP_SERVERS)));
 	}
 
 	/**

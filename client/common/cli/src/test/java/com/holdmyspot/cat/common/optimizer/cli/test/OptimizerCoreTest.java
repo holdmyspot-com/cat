@@ -137,6 +137,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
 import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision.RemovedCondition;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
@@ -5368,6 +5369,138 @@ public final class OptimizerCoreTest
 				"withoutFiles").isEqualTo("none");
 			requireThat(with.load(withId).identity().values().get(MeasurementCondition.LOADER_FILES), "withFiles").
 				isEqualTo(".claude/settings.json");
+		}
+	}
+
+	/**
+	 * Verifies that a loader file that the harness's trials do not load is left out of the loader files that the
+	 * campaign records, so that the prompt certification report names no project settings file, while the loader
+	 * configuration that the campaign records still changes with the file.
+	 *
+	 * This test can exceed one second because it starts two complete campaigns through the scripted session port.
+	 */
+	// Requirement: R-I258
+	@Test
+	public void startOmitsUnloadedLoaderFiles() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path settings = Path.of(".claude/settings.json");
+			Repository without = repository(cleanup, _ -> singleTestDerivation());
+			Repository with = repository(cleanup, _ -> singleTestDerivation(), Set.of(Path.of("CLAUDE.md"), settings));
+			Files.createDirectories(with.root().resolve(".claude"));
+			Files.writeString(with.root().resolve(settings), "{}\n");
+			without.sessions().port().leavingUnloaded(List.of(settings), List.of());
+			with.sessions().port().leavingUnloaded(List.of(settings), List.of());
+
+			String withoutId = without.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			String withId = with.core().start(Path.of("CLAUDE.md")).status().campaignId();
+
+			MeasurementIdentity identity = with.load(withId).identity();
+			requireThat(identity.values().get(MeasurementCondition.LOADER_FILES), "loaderFiles").isEqualTo("none");
+			requireThat(identity.values().get(MeasurementCondition.LOADER_CONFIGURATION), "loaderConfiguration").
+				isNotEqualTo(without.load(withoutId).identity().values().get(MeasurementCondition.LOADER_CONFIGURATION));
+			requireThat(new PromptCertifiedEnvironment(identity, List.of(), List.of(Path.of("CLAUDE.md")), List.of()).
+				lines(), "report").
+				contains("Harness settings: defaults, with your connection settings and tool restrictions carried over");
+		}
+	}
+
+	/**
+	 * Verifies that a shared campaign records no loader file that the peer harness's trials do not load for that
+	 * harness's cells, while the cells of the owning harness, whose trials load the file, record it.
+	 *
+	 * This test can exceed one second because it starts and confirms a campaign through two scripted session ports.
+	 *
+	 * @throws Exception if a fixture or command fails
+	 */
+	// Requirement: R-I258
+	@Test
+	public void sharedCampaignOmitsPeerUnloadedFiles() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Path settings = Path.of(".claude/settings.json");
+			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
+				Set.of(target, entry, settings));
+			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+			Files.createDirectories(repository.root().resolve(".claude"));
+			Files.writeString(repository.root().resolve(settings), "{}\n");
+			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
+			SessionScript peer = sharedPeer(repository, target, entry, cleanup);
+			peer.port().leavingUnloaded(List.of(settings), List.of());
+
+			String id = repository.core().start(target, Campaign.DEFAULT_CEILING, null, null,
+				Set.of(Harness.CLAUDE, Harness.CODEX)).status().campaignId();
+			output(repository, List.of("approve", id, proposalId(repository, id)));
+
+			Campaign confirmed = repository.load(id);
+			Map<Harness, Set<String>> loaderFiles = new EnumMap<>(Harness.class);
+			for (Cell cell : confirmed.contract().cells())
+			{
+				loaderFiles.computeIfAbsent(cell.harness().orElseThrow(), _ -> new HashSet<>()).
+					add(confirmed.identity().valueOf(cell.id(), MeasurementCondition.LOADER_FILES));
+			}
+			requireThat(loaderFiles, "loaderFiles").isEqualTo(Map.of(Harness.CLAUDE, Set.of(".claude/settings.json"),
+				Harness.CODEX, Set.of("none")));
+		}
+	}
+
+	/**
+	 * Verifies that the proposal that {@code start} writes warns of the project settings that the harness's trials do
+	 * not load.
+	 */
+	// Requirement: R-I258
+	@Test
+	public void startWarnsOfUnloadedSettings() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			repository.sessions().port().leavingUnloaded(List.of(),
+				List.of("the setting `model` of `settings/harness.toml`"));
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(proposalText(result), "proposal").isNotNull().
+				contains("Warning: trials do not load these settings from the project's files").
+				contains("- The setting `model` of `settings/harness.toml`\n");
+		}
+	}
+
+	/**
+	 * Verifies that a shared campaign whose stored harness reports record no unloaded settings is confirmed.
+	 *
+	 * This test can exceed one second because it starts and confirms a campaign through two scripted session ports.
+	 *
+	 * @throws Exception if a fixture or command fails
+	 */
+	// Requirement: R-I258
+	@Test
+	public void acceptsReportWithoutUnloadedSettings() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
+				Set.of(target, entry));
+			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
+			sharedPeer(repository, target, entry, cleanup);
+			String id = repository.core().start(target, Campaign.DEFAULT_CEILING, null, null,
+				Set.of(Harness.CLAUDE, Harness.CODEX)).status().campaignId();
+			Path file = repository.directory(id).resolve("held_out/proposal.json");
+			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
+			for (JsonNode report : stored.path("evaluators"))
+				((ObjectNode) report).remove("unloaded_settings");
+			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
+
+			output(repository, List.of("approve", id, proposalId(repository, id)));
+
+			requireThat(repository.load(id).contract().cells(), "cells").isNotEmpty();
 		}
 	}
 

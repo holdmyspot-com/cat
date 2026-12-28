@@ -97,6 +97,14 @@ public class FakeSessionPort implements SessionPort
 	private volatile BiFunction<Path, List<PluginBase>, LoadedSources> loading = (_, _) -> new LoadedSources(List.of(),
 		List.of(), List.of(), List.of(), List.of());
 	/**
+	 * The project settings files that {@link #unloadedSettingsFiles()} reports.
+	 */
+	private volatile List<Path> unloadedSettingsFiles = List.of();
+	/**
+	 * The entries that {@link #unloadedSettings(Path)} reports.
+	 */
+	private volatile List<String> unloadedSettings = List.of();
+	/**
 	 * The hooks that {@link #earlyHooks(Path, List, Optional, String)} reports.
 	 */
 	private volatile List<HookInvocation> earlyHooks = List.of();
@@ -268,6 +276,32 @@ public class FakeSessionPort implements SessionPort
 	public List<HookRegistration> hookRegistrations(Path project, List<PluginBase> plugins)
 	{
 		return List.of();
+	}
+
+	@Override
+	public List<Path> unloadedSettingsFiles()
+	{
+		return unloadedSettingsFiles;
+	}
+
+	@Override
+	public List<String> unloadedSettings(Path project)
+	{
+		return unloadedSettings;
+	}
+
+	/**
+	 * Sets the project settings that trials do not load, which {@link #unloadedSettingsFiles()} and
+	 * {@link #unloadedSettings(Path)} report for every project.
+	 *
+	 * @param files    the settings files that trials do not load; by default, none
+	 * @param settings what those files hold; by default, nothing
+	 * @throws NullPointerException if any argument or list element is null
+	 */
+	public void leavingUnloaded(List<Path> files, List<String> settings)
+	{
+		this.unloadedSettingsFiles = List.copyOf(files);
+		this.unloadedSettings = List.copyOf(settings);
 	}
 
 	@Override

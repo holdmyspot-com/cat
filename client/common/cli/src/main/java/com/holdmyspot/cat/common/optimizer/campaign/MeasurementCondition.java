@@ -74,8 +74,8 @@ public enum MeasurementCondition
 	 */
 	LOADER_CONFIGURATION,
 	/**
-	 * The loader configuration files that exist in the project, from the harness's fixed list, or {@code none},
-	 * recorded for information only; the loader configuration stands for them.
+	 * The project's loader configuration files, from the harness's fixed list, that trials load, or {@code none},
+	 * recorded for information only; the loader configuration stands for every file of the list that exists.
 	 */
 	LOADER_FILES,
 	/**

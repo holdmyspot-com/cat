@@ -64,7 +64,7 @@ public final class PromptCertifiedEnvironmentTest
 				"2.1.286 (Claude Code)", MeasurementCondition.LOADER_FILES, ".claude/settings.json",
 				MeasurementCondition.MODEL, "claude-haiku-4-5", MeasurementCondition.REASONING, "low"),
 			"codex:example", Map.of(MeasurementCondition.PROVIDER, "codex", MeasurementCondition.HARNESS_VERSION,
-				"codex-cli 0.160.0+41", MeasurementCondition.LOADER_FILES, ".codex/config.toml",
+				"codex-cli 0.160.0+41", MeasurementCondition.LOADER_FILES, "none",
 				MeasurementCondition.MODEL, "gpt-6-luna", MeasurementCondition.REASONING, "low")));
 		List<CellResult> cells = List.of(new CellResult("example", "claude:example", 100, 0, Map.of(), Map.of()),
 			new CellResult("example", "codex:example", 100, 0, Map.of(), Map.of()));
@@ -78,7 +78,7 @@ public final class PromptCertifiedEnvironmentTest
 
 		requireThat(lines, "report").contains("Prompt certified snapshot " + snapshot.hex()).
 			contains("Claude Code 2.1.286").contains("Codex 0.160.0+41").
-			contains(".claude/settings.json").contains(".codex/config.toml").
+			contains("Harness settings: the project's .claude/settings.json").contains("Harness settings: defaults").
 			contains("claude-haiku-4-5, reasoning low").contains("gpt-6-luna, reasoning low");
 	}
 
@@ -107,8 +107,8 @@ public final class PromptCertifiedEnvironmentTest
 	}
 
 	/**
-	 * A Codex prompt certification with a project-built and an installed trial plugin, one cell and a settings file of
-	 * the project reads as the block that names each of them, followed by the limitation that trials ran with the
+	 * A Claude Code prompt certification with a project-built and an installed trial plugin, one cell and a settings file
+	 * of the project reads as the block that names each of them, followed by the limitation that trials ran with the
 	 * machine's programs and outside sources, which CAT neither records nor controls.
 	 */
 	@Test
@@ -123,24 +123,24 @@ public final class PromptCertifiedEnvironmentTest
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
 		values.putAll(MeasurementIdentity.ofPlugins(plugins, Map.of("cat", "1.0", "formatter@acme-tools", "2.3.1")).
 			values());
-		values.put(MeasurementCondition.PROVIDER, "codex");
-		values.put(MeasurementCondition.HARNESS_VERSION, "codex-cli 0.160.0+41");
-		values.put(MeasurementCondition.LOADER_FILES, ".codex/config.toml");
+		values.put(MeasurementCondition.PROVIDER, "claude");
+		values.put(MeasurementCondition.HARNESS_VERSION, "2.1.286 (Claude Code)");
+		values.put(MeasurementCondition.LOADER_FILES, ".claude/settings.json");
 		values.put(MeasurementCondition.SESSION_ENVIRONMENT_RELEASE, "1.0");
-		MeasurementIdentity identity = new MeasurementIdentity(values, Map.of("read-file/luna-low", Map.of(
-			MeasurementCondition.MODEL, "gpt-6-luna", MeasurementCondition.REASONING, "low")));
+		MeasurementIdentity identity = new MeasurementIdentity(values, Map.of("read-file/haiku-low", Map.of(
+			MeasurementCondition.MODEL, "claude-haiku-4-5", MeasurementCondition.REASONING, "low")));
 
-		PromptCertifiedEnvironment environment = new PromptCertifiedEnvironment(identity, List.of("read-file/luna-low"),
-			List.of(Path.of("AGENTS.md"), Path.of(".cat/rules/common/support.md")), List.of());
+		PromptCertifiedEnvironment environment = new PromptCertifiedEnvironment(identity, List.of("read-file/haiku-low"),
+			List.of(Path.of("CLAUDE.md"), Path.of(".cat/rules/common/support.md")), List.of());
 
 		requireThat(String.join("\n", environment.lines()), "lines").isEqualTo("""
 			Prompt certified for the following environment:
 
-			Codex 0.160.0+41
+			Claude Code 2.1.286
 			Plugins: cat 1.0 (built from the project), formatter@acme-tools 2.3.1
-			Model: gpt-6-luna, reasoning low
-			Prompt files loaded: AGENTS.md, .cat/rules/common/support.md
-			Harness settings: the project's .codex/config.toml, with your connection settings and tool restrictions \
+			Model: claude-haiku-4-5, reasoning low
+			Prompt files loaded: CLAUDE.md, .cat/rules/common/support.md
+			Harness settings: the project's .claude/settings.json, with your connection settings and tool restrictions \
 			carried over
 			Trial setup: as introduced in CAT 1.0
 

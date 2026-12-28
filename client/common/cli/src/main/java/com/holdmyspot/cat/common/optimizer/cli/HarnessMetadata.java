@@ -30,44 +30,51 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>
  * <b>Thread Safety:</b> This class is immutable.
  *
- * @param harness        the installed harness
- * @param profiles       the model inventory, ranking and staged prompt bindings
- * @param roleProfile    the model and effort of the harness's xhigh-tier assertion evaluator agent, which a new
- *                       contract's frozen assertion evaluator holds
- * @param loaderFiles    the project-relative loader files present in the staged source
- * @param loaderIdentity the digest of those files and the user's loader settings
- * @param loadedSources  the prompt sources the harness loads in trials
- * @param runtime        the harness's native runtime identity
- * @param refusal        the reason the harness cannot load the target, or empty if it loads
- * @param observations   native loader differences and hook registrations, when present in the report
- * @param loaderPaths    all project loader paths, including absent files, when recorded
+ * @param harness          the installed harness
+ * @param profiles         the model inventory, ranking and staged prompt bindings
+ * @param roleProfile      the model and effort of the harness's xhigh-tier assertion evaluator agent, which a new
+ *                         contract's frozen assertion evaluator holds
+ * @param loaderFiles      the project-relative loader files present in the staged source
+ * @param loaderIdentity   the digest of those files and the user's loader settings
+ * @param loadedSources    the prompt sources the harness loads in trials
+ * @param runtime          the harness's native runtime identity
+ * @param refusal          the reason the harness cannot load the target, or empty if it loads
+ * @param observations     native loader differences and hook registrations, when present in the report
+ * @param loaderPaths      all project loader paths, including absent files, when recorded
+ * @param unloadedSettings the project settings files that the harness's trials do not load and what those files held at
+ *                         the observation; empty if the report does not record them
  */
 public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialProfile roleProfile,
 	List<Path> loaderFiles, String loaderIdentity, List<DerivedSource> loadedSources, HarnessRuntime runtime,
-	Optional<String> refusal, Optional<HarnessObservations> observations, Optional<List<Path>> loaderPaths)
+	Optional<String> refusal, Optional<HarnessObservations> observations, Optional<List<Path>> loaderPaths,
+	Optional<UnloadedSettings> unloadedSettings)
 {
 	private static final int FORMAT_VERSION = 2;
 	private static final int MAXIMUM_REPORT_BYTES = 1_048_576;
 	private static final String OBSERVATIONS = "observations";
 	private static final String LOADER_PATHS = "loader_paths";
+	private static final String UNLOADED_SETTINGS = "unloaded_settings";
 	private static final Set<String> REPORT_FIELDS = Set.of("format_version", "harness", "profiles",
 		"role_profile", "loader_files", "loader_identity", "loaded_sources", "runtime", "refusal");
 	private static final Set<String> ROLE_FIELDS = Set.of("model", "effort", "tool_output_token_limit");
 	private static final Set<String> SOURCE_FIELDS = Set.of("path", "rule");
+	private static final Set<String> UNLOADED_FIELDS = Set.of("files", "settings");
 
 	/**
 	 * Creates a report.
 	 *
-	 * @param harness        the installed harness
-	 * @param profiles       the model inventory, ranking and staged prompt bindings
-	 * @param roleProfile    the model and effort of the harness's xhigh-tier assertion evaluator agent
-	 * @param loaderFiles    the project-relative loader files present in the staged source
-	 * @param loaderIdentity the digest of the inputs that determine the loader
-	 * @param loadedSources  the prompt sources the harness loads in trials
-	 * @param runtime        the harness's native runtime identity
-	 * @param refusal        the reason the harness cannot load the target, or empty if it loads
-	 * @param observations   native loader differences and hook registrations, when supplied
-	 * @param loaderPaths    all project loader paths, including absent files, when recorded
+	 * @param harness          the installed harness
+	 * @param profiles         the model inventory, ranking and staged prompt bindings
+	 * @param roleProfile      the model and effort of the harness's xhigh-tier assertion evaluator agent
+	 * @param loaderFiles      the project-relative loader files present in the staged source
+	 * @param loaderIdentity   the digest of the inputs that determine the loader
+	 * @param loadedSources    the prompt sources the harness loads in trials
+	 * @param runtime          the harness's native runtime identity
+	 * @param refusal          the reason the harness cannot load the target, or empty if it loads
+	 * @param observations     native loader differences and hook registrations, when supplied
+	 * @param loaderPaths      all project loader paths, including absent files, when recorded
+	 * @param unloadedSettings the project settings files that the harness's trials do not load and what those files held
+	 *                         at the observation; empty if the report does not record them
 	 * @throws NullPointerException     if any argument or list element is null
 	 * @throws IllegalArgumentException if the role profile is incomplete or the loader digest is invalid
 	 */
@@ -82,6 +89,7 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 		requireThat(refusal, "refusal").isNotNull();
 		requireThat(observations, "observations").isNotNull();
 		requireThat(loaderPaths, "loaderPaths").isNotNull();
+		requireThat(unloadedSettings, "unloadedSettings").isNotNull();
 		loaderFiles = List.copyOf(loaderFiles);
 		loaderPaths = loaderPaths.map(List::copyOf);
 		loadedSources = List.copyOf(loadedSources);
@@ -106,7 +114,7 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 		Optional<String> refusal)
 	{
 		this(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources, runtime, refusal,
-			Optional.empty(), Optional.empty());
+			Optional.empty(), Optional.empty(), Optional.empty());
 	}
 
 	/**
@@ -123,8 +131,11 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 		Optional<List<Path>> comparedPaths = loaderPaths;
 		if (pinned.loaderPaths().isEmpty())
 			comparedPaths = Optional.empty();
+		Optional<UnloadedSettings> comparedSettings = unloadedSettings;
+		if (pinned.unloadedSettings().isEmpty())
+			comparedSettings = Optional.empty();
 		return new HarnessMetadata(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources,
-			runtime, refusal, comparedObservations, comparedPaths).equals(pinned);
+			runtime, refusal, comparedObservations, comparedPaths, comparedSettings).equals(pinned);
 	}
 
 	/**
@@ -138,7 +149,7 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 		HarnessRuntime updated = new HarnessRuntime(runtime.harnessVersion(), runtime.environmentVersion(),
 			runtime.environmentRelease(), version, runtime.reportsExitStatus());
 		return new HarnessMetadata(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources,
-			updated, refusal, observations, loaderPaths);
+			updated, refusal, observations, loaderPaths, unloadedSettings);
 	}
 
 	/**
@@ -193,6 +204,12 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 			expected.add(LOADER_PATHS);
 			loaderPaths = Optional.of(paths(root.path(LOADER_PATHS)));
 		}
+		Optional<UnloadedSettings> unloadedSettings = Optional.empty();
+		if (root != null && root.has(UNLOADED_SETTINGS))
+		{
+			expected.add(UNLOADED_SETTINGS);
+			unloadedSettings = Optional.of(unloadedSettings(root.path(UNLOADED_SETTINGS)));
+		}
 		requireFields(root, expected);
 		if (!root.path("format_version").isInt() || root.path("format_version").intValue() != FORMAT_VERSION)
 			throw new IllegalArgumentException("Unsupported harness metadata format");
@@ -206,7 +223,7 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 		return new HarnessMetadata(harness, ProfileEvidence.read(root.path("profiles")),
 			role(root.path("role_profile")), paths(root.path("loader_files")), text(root.path("loader_identity")),
 			sources(root.path("loaded_sources")), json.treeToValue(root.path("runtime"), HarnessRuntime.class), reason,
-			observations, loaderPaths);
+			observations, loaderPaths, unloadedSettings);
 	}
 
 	/**
@@ -250,6 +267,16 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 			ArrayNode pathNodes = root.putArray(LOADER_PATHS);
 			for (Path path : loaderPaths.get())
 				pathNodes.add(PortablePaths.text(path));
+		}
+		if (unloadedSettings.isPresent())
+		{
+			ObjectNode unloaded = root.putObject(UNLOADED_SETTINGS);
+			ArrayNode fileNodes = unloaded.putArray("files");
+			for (Path path : unloadedSettings.get().files())
+				fileNodes.add(PortablePaths.text(path));
+			ArrayNode settingNodes = unloaded.putArray("settings");
+			for (String setting : unloadedSettings.get().settings())
+				settingNodes.add(setting);
 		}
 		ArrayNode loadedNodes = root.putArray("loaded_sources");
 		for (DerivedSource source : loadedSources)
@@ -303,7 +330,7 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 	}
 
 	/**
-	 * Reads the loader file paths.
+	 * Reads an array of project-relative file paths.
 	 *
 	 * @param node the path array
 	 * @return the project-relative paths
@@ -311,16 +338,34 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 	private static List<Path> paths(JsonNode node)
 	{
 		if (!node.isArray())
-			throw new IllegalArgumentException("Expected harness loader paths");
+			throw new IllegalArgumentException("Expected harness file paths");
 		List<Path> paths = new ArrayList<>();
 		for (JsonNode value : node)
 		{
 			Path path = Path.of(text(value)).normalize();
 			if (PortablePaths.isRooted(path) || path.toString().isEmpty() || path.startsWith(".."))
-				throw new IllegalArgumentException("Expected a project-relative harness loader path");
+				throw new IllegalArgumentException("Expected a project-relative harness file path");
 			paths.add(path);
 		}
 		return paths;
+	}
+
+	/**
+	 * Reads the project settings that the harness's trials do not load.
+	 *
+	 * @param node the object that holds the files and their settings
+	 * @return the files and their settings
+	 */
+	private static UnloadedSettings unloadedSettings(JsonNode node)
+	{
+		requireFields(node, UNLOADED_FIELDS);
+		JsonNode settingNodes = node.path("settings");
+		if (!settingNodes.isArray())
+			throw new IllegalArgumentException("Expected the settings that harness trials do not load");
+		List<String> settings = new ArrayList<>();
+		for (JsonNode value : settingNodes)
+			settings.add(text(value));
+		return new UnloadedSettings(paths(node.path("files")), settings);
 	}
 
 	/**
@@ -340,5 +385,27 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 			sources.add(new DerivedSource(text(value.path("path")), text(value.path("rule"))));
 		}
 		return sources;
+	}
+
+	/**
+	 * The project settings files that a harness's trials do not load, and what those files hold.
+	 *
+	 * @param files    the files, relative to the project; empty if trials load every project settings file
+	 * @param settings what the files hold, as one sentence fragment for each item that names the item and its file
+	 */
+	public record UnloadedSettings(List<Path> files, List<String> settings)
+	{
+		/**
+		 * Creates the facts.
+		 *
+		 * @param files    the files, relative to the project
+		 * @param settings what the files hold, as one sentence fragment for each item
+		 * @throws NullPointerException if any argument or list element is null
+		 */
+		public UnloadedSettings
+		{
+			files = List.copyOf(files);
+			settings = List.copyOf(settings);
+		}
 	}
 }

@@ -736,6 +736,34 @@ public final class ClaudeSessionsTest
 	}
 
 	/**
+	 * Verifies that the port names no project settings file as unloaded and lists no unloaded setting of a project that
+	 * has settings, a hook and an MCP server, because trials load them.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	// Requirement: R-I258
+	@Test
+	public void loadsAllProjectSettings() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-unloaded-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			write(project.resolve(".claude/settings.json"), """
+				{"model": "model-a", "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "./setup.sh"}]}]}}
+				""");
+			write(project.resolve(".mcp.json"), """
+				{"mcpServers": {"docs": {"command": "docs-server"}}}
+				""");
+			ClaudeSessions sessions = exposurePort(jvm, root, root.resolve("managed-settings.json"));
+
+			requireThat(sessions.unloadedSettingsFiles(), "unloadedSettingsFiles").isEmpty();
+			requireThat(sessions.unloadedSettings(project), "unloadedSettings").isEmpty();
+		}
+	}
+
+	/**
 	 * Supplies settings files that are not JSON objects: where the file lies, and its text.
 	 *
 	 * @return for each case, {@code true} for the managed settings file or {@code false} for a project settings file,

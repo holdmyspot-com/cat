@@ -130,6 +130,42 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
+	 * Verifies that the metadata command's report carries the project settings files that the harness's trials do not
+	 * load and the settings that those files hold.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	// Requirement: R-I258
+	@Test
+	public void harnessReportCarriesUnloadedSettings() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-unloaded-"));
+			String target = "rules.md";
+			Files.writeString(project.resolve(target), "Fixture instructions");
+			List<Path> files = List.of(Path.of("settings/harness.toml"));
+			List<String> settings = List.of("the setting `model` of `settings/harness.toml`");
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.values()[0],
+				project);
+				PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+			{
+				scope.sessions().leavingUnloaded(files, settings);
+
+				int exit = PromptOptimizerCli.run(new String[]{"harness-info", project.toString(), project.toString(),
+					target}, _ -> scope, ZoneOffset.UTC, out);
+
+				requireThat(exit, "exit").isEqualTo(0);
+			}
+			HarnessMetadata result = HarnessMetadata.read(JsonMapper.builder().build(),
+				new ByteArrayInputStream(bytes.toByteArray()));
+			requireThat(result.unloadedSettings(), "unloadedSettings").
+				isEqualTo(Optional.of(new HarnessMetadata.UnloadedSettings(files, settings)));
+		}
+	}
+
+	/**
 	 * Verifies that the metadata command, which starts the harness's version and Git, reports why the check of those
 	 * programs refuses, and reads nothing from them.
 	 *

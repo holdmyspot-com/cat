@@ -8695,6 +8695,18 @@ public final class DriverTest
 		}
 
 		@Override
+		public List<Path> unloadedSettingsFiles()
+		{
+			return delegate.unloadedSettingsFiles();
+		}
+
+		@Override
+		public List<String> unloadedSettings(Path project) throws IOException
+		{
+			return delegate.unloadedSettings(project);
+		}
+
+		@Override
 		public List<HookInvocation> earlyHooks(Path project, List<PluginBase> plugins, Optional<Path> home,
 			String prompt) throws IOException
 		{
@@ -8834,6 +8846,18 @@ public final class DriverTest
 				throws IOException
 			{
 				return delegate.hookRegistrations(project, plugins);
+			}
+
+			@Override
+			public List<Path> unloadedSettingsFiles()
+			{
+				return delegate.unloadedSettingsFiles();
+			}
+
+			@Override
+			public List<String> unloadedSettings(Path project) throws IOException
+			{
+				return delegate.unloadedSettings(project);
 			}
 
 			@Override
@@ -9053,6 +9077,18 @@ public final class DriverTest
 				throws IOException
 			{
 				return delegate.hookRegistrations(project, plugins);
+			}
+
+			@Override
+			public List<Path> unloadedSettingsFiles()
+			{
+				return delegate.unloadedSettingsFiles();
+			}
+
+			@Override
+			public List<String> unloadedSettings(Path project) throws IOException
+			{
+				return delegate.unloadedSettings(project);
 			}
 
 			@Override

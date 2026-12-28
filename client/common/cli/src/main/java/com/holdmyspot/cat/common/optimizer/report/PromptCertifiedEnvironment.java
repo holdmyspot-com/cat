@@ -425,8 +425,8 @@ public record PromptCertifiedEnvironment(MeasurementIdentity identity, List<Stri
 	 * Describes the project's harness settings.
 	 *
 	 * @param cell a measured cell of the harness, or {@code null} for campaign-wide conditions
-	 * @return the project's settings files, or {@code defaults} if it has none, followed by the user's settings that
-	 *   trials received; or {@code not recorded}
+	 * @return the project's settings files that trials loaded, or {@code defaults} if they loaded none, followed by
+	 *   the user's settings that trials received; or {@code not recorded}
 	 */
 	private String settings(String cell)
 	{

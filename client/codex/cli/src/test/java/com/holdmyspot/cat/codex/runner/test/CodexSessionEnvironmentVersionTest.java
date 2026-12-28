@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 
 import java.io.IOException;
@@ -42,8 +43,9 @@ import org.testng.annotations.Test;
 public final class CodexSessionEnvironmentVersionTest
 {
 	/**
-	 * The registry of session environment versions and the hash of the configuration, permission profile and developer
-	 * instructions of each.
+	 * The registry of session environment versions, each with the hash of what the runner gives a session at that
+	 * version: its configuration, permission profile and developer instructions, and the configuration of a session
+	 * whose requester's commands a sandbox limits.
 	 */
 	private static final Path REGISTRY = Path.of("src/test/resources/optimizer/session-environment-versions.txt");
 
@@ -56,8 +58,9 @@ public final class CodexSessionEnvironmentVersionTest
 
 	/**
 	 * Verifies that the declared session environment version is registered with the hash of the configuration,
-	 * permission profile and developer instructions that the runner gives a session for a fixed host configuration, so
-	 * that changing them requires a decision about the version.
+	 * permission profile and developer instructions that the runner gives a session for a fixed host configuration, and
+	 * of the configuration that it gives such a session when a sandbox limits the requester's commands, so that changing
+	 * any of them requires a decision about the version.
 	 *
 	 * @throws IOException if the configuration or the registry cannot be read or written
 	 */
@@ -67,6 +70,7 @@ public final class CodexSessionEnvironmentVersionTest
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
 			// Requirement: R-M1
+			// Requirement: R-I258
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
 				Path root = cleanup.add(Files.createTempDirectory("cat-codex-session-environment-"));
@@ -134,10 +138,21 @@ public final class CodexSessionEnvironmentVersionTest
 					forced_login_method = "api"
 					""";
 				Files.createDirectories(destination.getParent());
+				ChildNeeds needs = new ChildNeeds(root.resolve("home").toAbsolutePath(), caches.directories(), List.of(),
+					Set.of());
 				CodexConnectionConfiguration.copy(source, destination, root.resolve("home"), credentialSettings,
 					nestedSession.directory().resolve("project"), caches, temporaryDirectory, 0, requestAccess,
-					Platform.LINUX_X64, CodexParentMultiAgentState.NONE, ChildPolicy.intersect(ParentPolicy.UNSANDBOXED,
-						new ChildNeeds(root.resolve("home").toAbsolutePath(), caches.directories(), List.of(), Set.of())),
+					Platform.LINUX_X64, CodexParentMultiAgentState.NONE, ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, needs),
+					ExtraPermissions.NONE, null);
+				// A sandboxed requester's session gets further settings, such as the mark that keeps Codex from trusting its
+				// project, so the hash covers that configuration too
+				Path sandboxedDestination = root.resolve("sandboxed/.codex/config.toml");
+				Files.createDirectories(sandboxedDestination.getParent());
+				ParentPolicy sandboxedRequester = new ParentPolicy(true, List.of(root.toRealPath()), List.of(), List.of(),
+					List.of(), HostAccess.NONE, false, List.of());
+				CodexConnectionConfiguration.copy(source, sandboxedDestination, root.resolve("home"), credentialSettings,
+					nestedSession.directory().resolve("project"), caches, temporaryDirectory, 0, requestAccess,
+					Platform.LINUX_X64, CodexParentMultiAgentState.NONE, ChildPolicy.intersect(sandboxedRequester, needs),
 					ExtraPermissions.NONE, null);
 				// Bubblewrap hides the denied directory that holds the read-only paths, so the profile does not list what is
 				// under it
@@ -157,11 +172,13 @@ public final class CodexSessionEnvironmentVersionTest
 				// root and the nested session's identifier replaced
 				String configuration = (replaceRoot(Files.readString(destination, UTF_8).replace("\r\n", "\n"), root) +
 					"\ninstructions = " + instructions + "\n").replace(nestedSession.id(), "<session>");
+				String sandboxedConfiguration = replaceRoot(Files.readString(sandboxedDestination, UTF_8).
+					replace("\r\n", "\n"), root).replace(nestedSession.id(), "<session>");
 				RunnerSessions.Settings sessionSettings = new RunnerSessions.Settings(jvm, root, root, List::of, false,
 					Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
 				int version = new CodexSessions(sessionSettings).sessionEnvironmentVersion();
 				VersionRegistry.requireRegistered(REGISTRY, "session environment", version,
-					VersionRegistry.hash(configuration + "\nprofile = " + profile + "\n"));
+					VersionRegistry.hash(configuration + "\nprofile = " + profile + "\nsandboxed = " + sandboxedConfiguration));
 			}
 		}
 	}
@@ -172,7 +189,7 @@ public final class CodexSessionEnvironmentVersionTest
 	 *
 	 * @param configuration the configuration
 	 * @param root          the root, which the configuration names in its own form or its real form, inside TOML
-	 *                      strings that escape each backslash
+	 *                      strings that escape each backslash or in literal strings that do not
 	 * @return the configuration with the root replaced
 	 * @throws IOException if the root's real path cannot be read
 	 */
@@ -184,6 +201,8 @@ public final class CodexSessionEnvironmentVersionTest
 			String escaped = form.toString().replace("\\", "\\\\");
 			result = Pattern.compile(Pattern.quote(escaped) + "([^\"]*)").matcher(result).
 				replaceAll(match -> Matcher.quoteReplacement("<root>" + match.group(1).replace("\\\\", "/")));
+			result = Pattern.compile(Pattern.quote(form.toString()) + "([^\"']*)").matcher(result).
+				replaceAll(match -> Matcher.quoteReplacement("<root>" + match.group(1).replace('\\', '/')));
 		}
 		return result;
 	}
