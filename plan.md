@@ -11288,6 +11288,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	    session can write.
 	12. High, conditional. The login service's socket folder may be writable by the top-level parent, which could then
 	    take the service key; `open` accepts any command plan from a holder of the key.
+- **Done (fb13e7fe15, 2a8f44de80):** a sandboxed session gives a Claude child session requests only when it cannot change the Codex files the child's requests would run, and a withheld permission states its reason. No run shows its first tests failing without the change (auto mode denied those runs); clean full verify and Bats pass on Linux.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
 	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`; `NestedSessionLaunch`,
 	`SessionRequestBroker`, `RequestedRunner`, `RunnerInputFile` and the slot and response folders.
