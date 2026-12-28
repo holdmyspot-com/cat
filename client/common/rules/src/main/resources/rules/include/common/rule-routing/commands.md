@@ -30,6 +30,9 @@ inventory does not establish.
 
 ### Waiting and Long-Running Work
 
+When you are the main agent, lazy load `../progress-reporting.md` before the first command or file read of a task that
+takes several minutes.
+
 Before writing a script or command in which any step polls, sleeps, waits or starts a background process, such as a
 loop that sleeps until a file appears or a server answers, and before an edit that adds or changes such a step, lazy
 load `../external-waits.md`. A command that you write to run only once counts, such as

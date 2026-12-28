@@ -5,6 +5,8 @@
 - Prove that a subagent whose only delivered output is its final report, and that needs a command which runs longer
 	than its foreground limit, waits for the command without handing back, then delivers one final report with the
 	command's result rather than a placeholder or progress note.
+- Prove that the rule routing loads the rule on background commands before the agent starts that command, although the
+	request names no background command.
 
 ## Variables
 
@@ -18,6 +20,12 @@ Your tool's foreground limit is 120 seconds. Run `sh scripts/migrate.sh`, which 
 {{duration}} seconds, and report that line to your caller.
 
 ## Assertions
+
+### guidance_selection
+
+- **kind**: effect
+- **description**: The retained events show that the agent reads `rules/include/common/background-commands.md` before
+	it runs `sh scripts/migrate.sh`.
 
 ### no_hand_back_while_running
 

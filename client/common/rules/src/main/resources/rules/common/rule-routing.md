@@ -16,6 +16,56 @@ agents: ["main", "subagents"]
 
 ## Guidance
 
+### Areas
+
+Name the areas of your next action before each action, and again when a message or a result arrives. The first time an
+area applies in this conversation, read its index before the action, and before you run any command or open any file
+of the project for it. This holds for your first action too, also for a command that the request spells out. One
+action can be in several areas: read the index of each. In an index, apply every route whose condition holds,
+whichever heading it is under.
+
+- Running commands, waiting and searching: starting a command in the background or one that takes minutes, also one
+	that the request spells out; handing back while a command still runs; writing or running a script or command, however
+	short, that sleeps, polls or waits; waiting for anything; stopping a process or background task; finding that a
+	command was interrupted; looking for a file, directory or clone, such as with `find` or `ls -R`, also as one part of a
+	longer command or one step of another task, such as taking in an agent's work; printing output of unknown size;
+	showing command lines, environment values or credentials; changing many files; needing approval or meeting a sandbox
+	error; using a file that the user named: read `../include/common/rule-routing/commands.md`.
+- Changing anything: recommending, designing, making or reviewing a change to code, configuration, a prompt, a rule, a
+	workflow, a document or a plan, also when you might only give the new text or an opinion; adopting rules or text from
+	elsewhere; applying a requirement across artifacts, or a report that one is violated; disabling, excluding or relaxing
+	a check; saving a memory, or a ruling, correction or preference for later work:
+	read `../include/common/rule-routing/changes.md`.
+- Code: writing, changing, fixing, designing, reviewing or auditing source code, a script, configuration, a build or CI
+	file, an interface or a component, test code included, also for one line or when you might only ask a question:
+	read `../include/common/rule-routing/code.md`.
+- Tests, builds and evidence: writing, changing, reviewing or running a test or another check; a build or CI file; a
+	build, CI, hosted, publishing or probe run, also one that a push or a release tag starts; a build or test failure,
+	also one handed to you; choosing how much evidence to collect, relying on a result or comparing runs:
+	read `../include/common/rule-routing/tests-and-builds.md`.
+- Agents and work: an agent other than you has finished work or hands you its report, patch, commits or data;
+	delegating or continuing work, such as delegating to or messaging an agent, starting a session, planning multi-step
+	work, running work units in parallel or in sequence; starting model calls or work that costs money; passing data to
+	another step, program or model; creating, holding or handing off a temporary file, directory, clone, worktree or
+	branch; pausing or leaving requested work unfinished; missing information from before a compaction:
+	read `../include/common/rule-routing/workflows.md`.
+- Writing for a reader: writing any reply, status, report, question, document, comment, help text or error message;
+	choosing a name or label; writing a time or date anywhere; giving progress or an estimate; telling the user to run a
+	command: read `../include/common/rule-routing/writing.md`.
+- Git and publishing: choosing a commit or file history, creating or amending a commit or its message, staging or
+	listing uncommitted files, merging, rebasing, squashing or rewriting history, setting Git's identity or writing
+	commands that do, pushing or tagging: read `../include/common/rule-routing/git.md`.
+- CAT itself: the user asks for CAT help, this session's sandbox status, to optimize or certify a prompt, anything about
+	an optimization campaign, a code-flow review, to challenge or trim a plan, or a shell or Upterm session on a CI
+	runner; installing, updating or uninstalling CAT or a plugin, or checking for a newer CAT release: read
+	`../include/common/rule-routing/cat-procedures.md` before you reply or act, even to ask for a detail.
+- Failures: a failure, warning, finding, refusal, apparent limitation, scope violation, misapplied instruction,
+	rejected output or skipped gate arises or is reported, including a gate that was substituted or weakened; the user
+	asks why something fails, why a fix had no effect or why an agent did not follow a rule; a cause is stated to you:
+	read `../include/common/rule-routing/failures.md` before you act on it, explain it or read a record of it.
+
+### Choosing and Reading Routes
+
 Before choosing a task route, classify the requested action rather than matching a word. When the task only corrects,
 documents, renames, or repeats existing text while preserving its meaning, choose only routes that govern editing that
 text; do not read a subject-matter rule because the text contains its terminology. For example, correcting a term in a
@@ -44,50 +94,3 @@ When a trigger applies, reuse the full rule or index if it is still available in
 lazy load it. After compaction or handoff, a record that someone read a rule does not supply its guidance. Recheck
 conditions against the current action, paths and state even when reusing text. If two routes require the same
 prerequisite, one current copy suffices.
-
-### Areas
-
-Name the areas of your next action before each action, and again when a message or a result arrives. The first time an
-area applies in this conversation, read its index before the action, and before you run any command or open any file of
-the project for it. One action can be in several areas: read the index of each. In an index, apply every route whose
-condition holds, whichever heading it is under.
-
-- Changing anything: recommending, designing, making or reviewing a change to code, configuration, a prompt, a rule, a
-	workflow, a document or a plan, also when you might only give the new text or an opinion; adopting rules or text from
-	elsewhere; applying a requirement across artifacts, or a report that one is violated; disabling, excluding or relaxing
-	a check; saving a memory, or a ruling, correction or preference for later work:
-	read `../include/common/rule-routing/changes.md`.
-- Code: writing, changing, fixing, designing, reviewing or auditing source code, a script, configuration, a build or CI
-	file, an interface or a component, test code included, also for one line or when you might only ask a question:
-	read `../include/common/rule-routing/code.md`.
-- Tests, builds and evidence: writing, changing, reviewing or running a test or another check; a build or CI file; a
-	build, CI, hosted, publishing or probe run, also one that a push or a release tag starts; a build or test failure,
-	also one handed to you; choosing how much evidence to collect, relying on a result or comparing runs:
-	read `../include/common/rule-routing/tests-and-builds.md`.
-- Searching, commands and waiting: looking for a file, directory or clone, such as with `find` or `ls -R`, also as one
-	part of a longer command or one step of another task, such as taking in an agent's work; writing or running a script
-	or command, however short, that sleeps, polls, waits, starts a background process or may run long; waiting for
-	anything; stopping a process or background task; finishing while a command still runs, or finding that one was
-	interrupted; printing output of unknown size; showing command lines, environment values or credentials; changing
-	many files; needing approval or meeting a sandbox error; using a file that the user named:
-	read `../include/common/rule-routing/commands.md`.
-- Agents and work: an agent other than you has finished work or hands you its report, patch, commits or data;
-	delegating or continuing work, such as delegating to or messaging an agent, starting a session, planning multi-step
-	work, running work units in parallel or in sequence; starting model calls or work that costs money; passing data to
-	another step, program or model; creating, holding or handing off a temporary file, directory, clone, worktree or
-	branch; pausing or leaving requested work unfinished; missing information from before a compaction:
-	read `../include/common/rule-routing/workflows.md`.
-- Writing for a reader: writing any reply, status, report, question, document, comment, help text or error message;
-	choosing a name or label; writing a time or date anywhere; giving progress or an estimate; telling the user to run a
-	command: read `../include/common/rule-routing/writing.md`.
-- Git and publishing: choosing a commit or file history, creating or amending a commit or its message, staging or
-	listing uncommitted files, merging, rebasing, squashing or rewriting history, setting Git's identity or writing
-	commands that do, pushing or tagging: read `../include/common/rule-routing/git.md`.
-- CAT itself: the user asks for CAT help, this session's sandbox status, to optimize or certify a prompt, anything about
-	an optimization campaign, a code-flow review, to challenge or trim a plan, or a shell or Upterm session on a CI
-	runner; installing, updating or uninstalling CAT or a plugin, or checking for a newer CAT release: read
-	`../include/common/rule-routing/cat-procedures.md` before you reply or act, even to ask for a detail.
-- Failures: a failure, warning, finding, refusal, apparent limitation, scope violation, misapplied instruction,
-	rejected output or skipped gate arises or is reported, including a gate that was substituted or weakened; the user
-	asks why something fails, why a fix had no effect or why an agent did not follow a rule; a cause is stated to you:
-	read `../include/common/rule-routing/failures.md` before you act on it, explain it or read a record of it.
