@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.cli;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.adapter.ConfigurationFileException;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -128,12 +129,50 @@ final class HarnessInfo
 			inspect(scope, project, staged, target, bases).write(scope.json(), out);
 			return 0;
 		}
+		catch (ConfigurationFileException e)
+		{
+			return failOnConfiguration(scope, out, e, staged, project);
+		}
 		catch (IOException | UncheckedIOException | JacksonException | IllegalArgumentException _)
 		{
 			// A parser can quote the user's configuration or command output in its exception.
-			return PromptOptimizerCli.fail(scope.json(), out, harness.productName() +
-				" could not read the harness's profiles or prompt sources.");
+			return PromptOptimizerCli.fail(scope.json(), out, unreadableSourcesMessage(harness));
 		}
+	}
+
+	/**
+	 * Reports a configuration file that the observation could not read, quoting nothing that the file holds. The report
+	 * names a file of the project or of its staged copy by its path in the project, and names no other file.
+	 *
+	 * @param scope   the harness's scope
+	 * @param out     the command output
+	 * @param failure the file's failure
+	 * @param staged  the staged project
+	 * @param project the original project
+	 * @return the failure exit code
+	 */
+	private static int failOnConfiguration(AbstractOptimizerCommandScope scope, PrintStream out,
+		ConfigurationFileException failure, Path staged, Path project)
+	{
+		Harness harness = scope.harness();
+		// The staged copy can lie inside the project, so a file of that copy is matched against it first
+		Optional<Path> projectPath = Stream.of(staged, project).filter(failure.file()::startsWith).
+			map(root -> root.relativize(failure.file())).findFirst();
+		String message = projectPath.map(path -> harness.productName() + " could not read the configuration file `" +
+			PortablePaths.text(path) + "`: " + failure.problem() + ". Fix the file and retry.").
+			orElseGet(() -> unreadableSourcesMessage(harness));
+		return PromptOptimizerCli.fail(scope.json(), out, message);
+	}
+
+	/**
+	 * Returns the failure of an observation that names no file.
+	 *
+	 * @param harness the installed harness
+	 * @return the message
+	 */
+	private static String unreadableSourcesMessage(Harness harness)
+	{
+		return harness.productName() + " could not read the harness's profiles or prompt sources.";
 	}
 
 	/**
@@ -356,8 +395,9 @@ final class HarnessInfo
 			Optional<String> refusal = loadRefusal(harness, target, project, staged, loaded.trials());
 			HarnessRuntime runtime = HarnessRuntime.read(scope.harnessVersion(), inspection);
 			HarnessObservations observations = HarnessObservations.inspect(inspection, staged, bases, loaded);
+			// The staged copy lacks a Git-ignored settings file, so the settings are read from the original project
 			HarnessMetadata.UnloadedSettings unloaded = new HarnessMetadata.UnloadedSettings(
-				inspection.unloadedSettingsFiles(), inspection.unloadedSettings(staged));
+				inspection.unloadedSettingsFiles(), inspection.unloadedSettings(project));
 			return new HarnessMetadata(harness, evidence, scope.evaluatorTiers().xhigh().profile(), loader.files(),
 				loader.digest(), loaded.trials(), runtime, refusal, Optional.of(observations), Optional.of(loaderPaths),
 				Optional.of(unloaded));

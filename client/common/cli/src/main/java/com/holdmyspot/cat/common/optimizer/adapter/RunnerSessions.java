@@ -1725,8 +1725,8 @@ public abstract class RunnerSessions implements SessionPort
 	 * @param mapper the format's mapper
 	 * @return the configuration object, or empty when the path is absent, the null device, or a sandbox placeholder
 	 *         file (see {@link SandboxPlaceholderFiles})
-	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if a present file is not regular, cannot be read, or is not one object
+	 * @throws NullPointerException       if any of the arguments are null
+	 * @throws ConfigurationFileException if a present file is not regular, cannot be read, or is not one object
 	 */
 	public static Optional<JsonNode> readConfigurationFile(Path file, ObjectMapper mapper) throws IOException
 	{
@@ -1741,10 +1741,10 @@ public abstract class RunnerSessions implements SessionPort
 	 * @param maximumBytes the largest supported UTF-8 input, in bytes
 	 * @return the configuration object, or empty when the path is absent, the null device, or a sandbox placeholder
 	 *         file (see {@link SandboxPlaceholderFiles})
-	 * @throws NullPointerException     if any required argument is null
-	 * @throws IllegalArgumentException if {@code maximumBytes} is not between 1 and 2,147,483,646
-	 * @throws IOException              if a present file is not regular, cannot be read, exceeds the limit,
-	 *                                  or is not one object
+	 * @throws NullPointerException       if any required argument is null
+	 * @throws IllegalArgumentException   if {@code maximumBytes} is not between 1 and 2,147,483,646
+	 * @throws ConfigurationFileException if a present file is not regular, cannot be read, exceeds the limit,
+	 *                                    or is not one object
 	 */
 	public static Optional<JsonNode> readConfigurationFile(Path file, ObjectMapper mapper, int maximumBytes)
 		throws IOException
@@ -1762,8 +1762,8 @@ public abstract class RunnerSessions implements SessionPort
 	 * @param read   reads the complete configuration text
 	 * @return the configuration object, or empty when the path is absent, the null device, or a sandbox placeholder
 	 *         file (see {@link SandboxPlaceholderFiles})
-	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if the present file cannot supply one readable configuration object
+	 * @throws NullPointerException       if any of the arguments are null
+	 * @throws ConfigurationFileException if the present file cannot supply one readable configuration object
 	 */
 	private static Optional<JsonNode> readConfigurationFile(Path file, ObjectMapper mapper, ConfigurationText read)
 		throws IOException
@@ -1791,8 +1791,8 @@ public abstract class RunnerSessions implements SessionPort
 		}
 		catch (IOException failure)
 		{
-			throw new IOException("Cannot read configuration file " + source + ": " + failure.getMessage() +
-				". Fix the file and retry.", failure);
+			throw new ConfigurationFileException("Cannot read configuration file " + source + ": " + failure.getMessage() +
+				". Fix the file and retry.", source, "it cannot be read", failure);
 		}
 		try (JsonParser parser = mapper.createParser(text))
 		{
@@ -1801,18 +1801,20 @@ public abstract class RunnerSessions implements SessionPort
 			JsonNode root = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(parser);
 			if (root == null || !root.isObject())
 			{
-				throw new IOException("Configuration must contain one object at " + source + " (line " +
-					Math.max(1, location.getLineNr()) + ", column " + Math.max(1, location.getColumnNr()) +
-					"). Fix the file and retry.");
+				String position = "(line " + Math.max(1, location.getLineNr()) + ", column " +
+					Math.max(1, location.getColumnNr()) + ")";
+				throw new ConfigurationFileException("Configuration must contain one object at " + source + " " +
+					position + ". Fix the file and retry.", source, "it does not contain one object " + position, null);
 			}
 			return Optional.of(root);
 		}
 		catch (JacksonException failure)
 		{
 			TokenStreamLocation location = failure.getLocation();
-			throw new IOException("Invalid configuration at " + source + " (line " + location.getLineNr() +
-				", column " + location.getColumnNr() + "): " + failure.getOriginalMessage() +
-				". Fix the file and retry.", failure);
+			String position = "(line " + location.getLineNr() + ", column " + location.getColumnNr() + ")";
+			throw new ConfigurationFileException("Invalid configuration at " + source + " " + position + ": " +
+				failure.getOriginalMessage() + ". Fix the file and retry.", source, "it does not parse " + position,
+				failure);
 		}
 	}
 

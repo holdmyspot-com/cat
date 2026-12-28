@@ -5471,6 +5471,44 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that the proposal that {@code start} writes for a shared campaign warns, for the peer harness only, of
+	 * the settings in a file that Git does not track, which the project holds and the staged copy of it does not.
+	 *
+	 * This test can exceed one second because it starts a campaign through two scripted session ports.
+	 *
+	 * @throws Exception if a fixture or command fails
+	 */
+	// Requirement: R-I258
+	@Test
+	public void sharedCampaignWarnsOfIgnoredPeerSettings() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Path settings = Path.of("settings/peer.json");
+			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
+				Set.of(target, entry));
+			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+			Files.createDirectories(repository.root().resolve("settings"));
+			Files.writeString(repository.root().resolve(settings), "{}\n");
+			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
+			SessionScript peer = sharedPeer(repository, target, entry, cleanup);
+			peer.port().leavingUnloadedFiles(List.of(settings));
+
+			CommandResult result = repository.core().start(target, Campaign.DEFAULT_CEILING, null, null,
+				Set.of(Harness.CLAUDE, Harness.CODEX));
+
+			String warning = "Warning: trials do not load these settings from the project's files";
+			String proposal = proposalText(result);
+			requireThat(proposal, "proposal").isNotNull().
+				contains("### Codex\n\n" + warning).
+				contains("- The settings of `settings/peer.json`\n");
+			requireThat(proposal.indexOf(warning), "firstWarning").isEqualTo(proposal.lastIndexOf(warning));
+		}
+	}
+
+	/**
 	 * Verifies that a shared campaign whose stored harness reports record no unloaded settings is confirmed.
 	 *
 	 * This test can exceed one second because it starts and confirms a campaign through two scripted session ports.

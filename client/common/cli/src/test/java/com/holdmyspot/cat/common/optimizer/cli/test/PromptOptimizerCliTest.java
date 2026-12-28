@@ -166,6 +166,80 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
+	 * Verifies that the metadata command names, by its path in the project, a settings file that the project holds,
+	 * that the staged copy does not, and that does not parse, and quotes nothing that the file holds.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	// Requirement: R-I258
+	@Test
+	public void namesUnparsableProjectSettingsFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-unparsable-"));
+			Path staged = cleanup.add(Files.createTempDirectory("prompt-optimizer-unparsable-staged-"));
+			Path settings = Path.of("settings/peer.json");
+			Files.createDirectory(project.resolve("settings"));
+			Files.writeString(project.resolve(settings), "{\"key\": private_fixture_value}");
+
+			String message = refusedHarnessInfo(project, staged, settings);
+
+			requireThat(message, "message").contains("`settings/peer.json`").contains("(line 1, column ").
+				doesNotContain("private_fixture_value").doesNotContain(project.getFileName().toString());
+		}
+	}
+
+	/**
+	 * Verifies that the metadata command names a settings file of the staged copy that does not parse by its path in
+	 * the project, when the staged copy lies inside the project, as a campaign's staged copy does.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	// Requirement: R-I258
+	@Test
+	public void namesStagedSettingsFileByProjectPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-unparsable-"));
+			Path staged = Files.createDirectories(project.resolve("exchange/staged"));
+			Path settings = Path.of("settings/peer.json");
+			Files.createDirectory(staged.resolve("settings"));
+			Files.writeString(staged.resolve(settings), "{\"key\": private_fixture_value}");
+
+			String message = refusedHarnessInfo(project, staged, settings);
+
+			requireThat(message, "message").contains("`settings/peer.json`").
+				doesNotContain("private_fixture_value").doesNotContain("staged");
+		}
+	}
+
+	/**
+	 * Verifies that the metadata command names no path for a settings file outside the project that does not parse.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	// Requirement: R-I258
+	@Test
+	public void omitsPathOfSettingsFileOutsideProject() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-unparsable-"));
+			Path home = cleanup.add(Files.createTempDirectory("prompt-optimizer-unparsable-home-"));
+			Path settings = home.resolve("peer.json");
+			Files.writeString(settings, "{\"key\": private_fixture_value}");
+
+			String message = refusedHarnessInfo(project, project, settings);
+
+			requireThat(message, "message").
+				endsWith("could not read the harness's profiles or prompt sources.").
+				doesNotContain("peer.json").doesNotContain("private_fixture_value");
+		}
+	}
+
+	/**
 	 * Verifies that the metadata command, which starts the harness's version and Git, reports why the check of those
 	 * programs refuses, and reads nothing from them.
 	 *
@@ -1066,6 +1140,34 @@ public final class PromptOptimizerCliTest
 			request = slot;
 		return new RetainedTrialResponse(request, Status.READY, Optional.of(new Identity(slot, Optional.of(session))),
 			OptionalInt.of(completed));
+	}
+
+	/**
+	 * Runs the metadata command on a project whose harness reads a settings file, and requires that the command fail.
+	 *
+	 * @param project  the project
+	 * @param staged   the staged copy of the project
+	 * @param settings the settings file that the harness reads, relative to a project or absolute
+	 * @return the message of the command's failure
+	 * @throws IOException if the target cannot be written
+	 */
+	private static String refusedHarnessInfo(Path project, Path staged, Path settings) throws IOException
+	{
+		String target = "rules.md";
+		Files.writeString(staged.resolve(target), "Fixture instructions");
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.values()[0],
+			project);
+			PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+		{
+			scope.sessions().leavingUnloadedFiles(List.of(settings));
+
+			int exit = PromptOptimizerCli.run(new String[]{"harness-info", project.toString(), staged.toString(),
+				target}, _ -> scope, ZoneOffset.UTC, out);
+
+			requireThat(exit, "exit").isEqualTo(1);
+		}
+		return JsonMapper.builder().build().readTree(bytes.toByteArray()).path("message").asString();
 	}
 
 	/**

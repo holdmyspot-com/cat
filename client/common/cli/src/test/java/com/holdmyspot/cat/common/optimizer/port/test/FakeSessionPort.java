@@ -2,6 +2,8 @@ package com.holdmyspot.cat.common.optimizer.port.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
@@ -40,6 +42,8 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A {@link SessionPort} whose sessions end only when the test ends them, in any order.
@@ -104,6 +108,11 @@ public class FakeSessionPort implements SessionPort
 	 * The entries that {@link #unloadedSettings(Path)} reports.
 	 */
 	private volatile List<String> unloadedSettings = List.of();
+	/**
+	 * The project settings files that {@link #loadedSources(Path, List)} and {@link #unloadedSettings(Path)} read from
+	 * the project that they receive.
+	 */
+	private volatile List<Path> readSettingsFiles = List.of();
 	/**
 	 * The hooks that {@link #earlyHooks(Path, List, Optional, String)} reports.
 	 */
@@ -254,8 +263,9 @@ public class FakeSessionPort implements SessionPort
 	}
 
 	@Override
-	public LoadedSources loadedSources(Path project, List<PluginBase> plugins)
+	public LoadedSources loadedSources(Path project, List<PluginBase> plugins) throws IOException
 	{
+		presentSettingsFiles(project);
 		return loading.apply(project, plugins);
 	}
 
@@ -285,9 +295,12 @@ public class FakeSessionPort implements SessionPort
 	}
 
 	@Override
-	public List<String> unloadedSettings(Path project)
+	public List<String> unloadedSettings(Path project) throws IOException
 	{
-		return unloadedSettings;
+		List<String> settings = new ArrayList<>(unloadedSettings);
+		for (Path file : presentSettingsFiles(project))
+			settings.add("the settings of `" + PortablePaths.text(file) + "`");
+		return List.copyOf(settings);
 	}
 
 	/**
@@ -302,6 +315,44 @@ public class FakeSessionPort implements SessionPort
 	{
 		this.unloadedSettingsFiles = List.copyOf(files);
 		this.unloadedSettings = List.copyOf(settings);
+		this.readSettingsFiles = List.of();
+	}
+
+	/**
+	 * Leaves project settings files unloaded in trials, and reads them from the project that each call receives, as the
+	 * real adapters read a project's configuration: through
+	 * {@link RunnerSessions#readConfigurationFile(Path, ObjectMapper)}, which fails on a present file that does not
+	 * hold one object. {@link #unloadedSettingsFiles()} reports {@code files}, {@link #unloadedSettings(Path)} reports
+	 * one entry for each file that the project holds, and {@link #loadedSources(Path, List)} fails on the files on
+	 * which {@code unloadedSettings} fails.
+	 *
+	 * @param files the settings files, relative to a project
+	 * @throws NullPointerException if {@code files} or any of its elements is null
+	 */
+	public void leavingUnloadedFiles(List<Path> files)
+	{
+		this.unloadedSettingsFiles = List.copyOf(files);
+		this.unloadedSettings = List.of();
+		this.readSettingsFiles = List.copyOf(files);
+	}
+
+	/**
+	 * Reads each of the project settings files that the fake reads.
+	 *
+	 * @param project the project that holds the files
+	 * @return the files that the project holds, relative to it
+	 * @throws IOException if a present file does not hold one configuration object
+	 */
+	private List<Path> presentSettingsFiles(Path project) throws IOException
+	{
+		ObjectMapper mapper = JsonMapper.builder().build();
+		List<Path> present = new ArrayList<>();
+		for (Path file : readSettingsFiles)
+		{
+			if (RunnerSessions.readConfigurationFile(project.resolve(file), mapper).isPresent())
+				present.add(file);
+		}
+		return present;
 	}
 
 	@Override
