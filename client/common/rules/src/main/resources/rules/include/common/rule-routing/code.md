@@ -173,3 +173,6 @@ When writing or changing code, a script or configuration that passes an argument
 
 When writing or changing code that chooses between behaviours from a probe command's result, lazy load
 `../distinguishing-causes.md`.
+
+When writing or changing a step that builds a file only to make a program faster, such as a startup cache or a
+profile, lazy load `../speed-only-files.md`.

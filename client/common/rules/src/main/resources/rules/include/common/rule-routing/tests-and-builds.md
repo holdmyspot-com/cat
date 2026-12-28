@@ -99,8 +99,8 @@ lazy load `../upstream-fallbacks.md`.
 When writing or changing a CI step that deletes preinstalled tools, caches or other files to free disk space on a
 runner, or when a job failed for lack of disk space, lazy load `../runner-disk-space.md`.
 
-When writing, changing or running a step that builds a file only to make a program faster, such as a startup cache or
-a profile, lazy load `../speed-only-files.md`.
+Before running a job or command that creates a startup cache, a profile or another artifact used only for speed, lazy
+load `../speed-only-files.md`.
 
 ### Evidence
 
