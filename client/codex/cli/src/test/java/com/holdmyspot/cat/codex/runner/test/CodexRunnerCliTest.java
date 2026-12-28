@@ -1997,8 +1997,11 @@ public final class CodexRunnerCliTest
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains(configuration.toString()).
 				contains(source.resolve(".codex/auth.json").toString()).contains("Codex Auth").contains("CODEX_API_KEY").
-				contains("OPENAI_API_KEY").contains("--home").doesNotContain("claude").
-				doesNotContain(CodexSourceHomes.SECRET);
+				contains("OPENAI_API_KEY").contains("--home").doesNotContain(CodexSourceHomes.SECRET);
+			// The refusal quotes paths under the test's folder, and the temporary folder that holds it can have any name,
+			// "claude" included, so a Claude fix is looked for only in the refusal's own words
+			String refusalWords = errors.toString().replace(root.toString(), "<root>");
+			requireThat(refusalWords, "refusalWords").doesNotContain("claude");
 			requireThat(Files.exists(root.resolve("results")), "resultsFolderExists").isFalse();
 		}
 	}
