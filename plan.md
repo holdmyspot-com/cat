@@ -12930,6 +12930,17 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   5. The CPU reading of the installed server is recorded here beside the first one.
 - **Status:** queued; no code.
 
+### WI-457 — A one-shot session does not end its turn while a script it started still runs
+
+- **Problem:** measured 2026-12-28 on `claude-haiku-5-5` at low effort in `final_report_waits_for_long_command`: one-shot
+  sessions often start the script in the background and end the turn, so the result is lost. The result line reached
+  the reply in 5/10, 6/10 and 4/10 one-shot trials under three routing wordings, against 9/10 to 10/10 in kept-open
+  sessions, although the background-command rule was read.
+- **Scope:** `background-commands.md` and that scenario.
+- **Tests first:** the scenario's hand-back assertions failing on the current rule in one-shot sessions.
+- **Exit:** the one-shot result line arrives in at least 9 of 10 trials.
+- **Status:** not started.
+
 ### WI-455 — A saved script keeps `wait-until` and is repaired after an update (user ruling, 2026-12-26, D356)
 
 - **Problem:** a script saved in a project names `wait-until` in CAT's version folder, which an update deletes. The update rule repoints such paths, but Codex's session-start text ends the turn without it. No rule repairs a script that an update run elsewhere broke, and a session whose own CAT folder is gone cannot load one.
