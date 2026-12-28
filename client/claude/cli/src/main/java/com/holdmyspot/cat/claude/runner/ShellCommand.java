@@ -1,37 +1,30 @@
 package com.holdmyspot.cat.claude.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
-import static java.util.regex.Pattern.DOTALL;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
- * Reads from a command of a POSIX shell the word that names the program of each of the commands that it joins, groups
- * or negates. It reads the command's text only: it expands nothing, so it does not see the commands that an expansion,
- * a script or {@code eval} runs.
+ * Reads from a command of a POSIX shell the words that name the programs and script files that it runs. It splits the
+ * command at the operators that join and group commands, and {@link SimpleCommand} finds those words in each part. It
+ * reads the command's text only: it expands nothing, so it does not see the commands that an expansion, a script file
+ * or {@code eval} runs.
  */
 final class ShellCommand
 {
-	/**
-	 * The words that a shell reads ahead of a command's program.
-	 */
-	private static final Set<String> WORDS_BEFORE_PROGRAM = Set.of("!", "{", "if", "then", "else", "elif", "while",
-		"until", "do");
-	/**
-	 * A variable assignment, which a shell reads ahead of a command's program.
-	 */
-	private static final Pattern ASSIGNMENT = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*=.*", DOTALL);
 	/**
 	 * The command.
 	 */
 	private final String command;
 	/**
-	 * The program words that have been read.
+	 * The commands that have been read, each as its words without the targets of its redirections.
 	 */
-	private final List<ProgramWord> programs = new ArrayList<>();
+	private final List<List<Word>> commands = new ArrayList<>();
+	/**
+	 * The words of the command that is being read, without the targets of its redirections.
+	 */
+	private final List<Word> words = new ArrayList<>();
 	/**
 	 * The characters of the word that is being read, without its quotes.
 	 */
@@ -53,10 +46,6 @@ final class ShellCommand
 	 */
 	private boolean isRedirectTarget;
 	/**
-	 * Indicates whether the program of the command that is being read has been read.
-	 */
-	private boolean hasProgram;
-	/**
 	 * The index of the next character to read.
 	 */
 	private int position;
@@ -72,7 +61,7 @@ final class ShellCommand
 	}
 
 	/**
-	 * Returns the program words of a command.
+	 * Returns the words of a command that name a program or a script file.
 	 *
 	 * @param command the command, as {@code sh -c} receives it
 	 * @return the words, in the order of the command; a word that is empty once its quotes are removed is left out
@@ -83,7 +72,27 @@ final class ShellCommand
 		requireThat(command, "command").isNotNull();
 		ShellCommand reader = new ShellCommand(command);
 		reader.read();
-		return List.copyOf(reader.programs);
+		List<ProgramWord> programs = new ArrayList<>();
+		for (List<Word> simpleCommand : reader.commands)
+			programs.addAll(SimpleCommand.programWords(simpleCommand));
+		return List.copyOf(programs);
+	}
+
+	/**
+	 * Returns every word of a string, without the operators between the words and the targets of its redirections.
+	 *
+	 * @param string the string
+	 * @return the words, in the order of the string
+	 * @throws NullPointerException if {@code string} is null
+	 */
+	static List<Word> words(String string)
+	{
+		requireThat(string, "string").isNotNull();
+		ShellCommand reader = new ShellCommand(string);
+		reader.read();
+		return reader.commands.stream().
+			flatMap(List::stream).
+			toList();
 	}
 
 	/**
@@ -158,8 +167,7 @@ final class ShellCommand
 	}
 
 	/**
-	 * Ends the word, which is the command's program if it is the first word that is neither an assignment, a word that
-	 * precedes a program nor the target of a redirection.
+	 * Ends the word, which is one of the command's words unless it is the target of a redirection.
 	 */
 	private void endWord()
 	{
@@ -167,28 +175,9 @@ final class ShellCommand
 			return;
 		if (isRedirectTarget)
 			isRedirectTarget = false;
-		else if (!hasProgram && !precedesProgram())
-		{
-			hasProgram = true;
-			boolean startsWithUnquotedTilde = unquotedPrefix > 0 && word.charAt(0) == '~';
-			// A quoted slash after the tilde keeps the shell from reading the tilde as a home folder
-			boolean isSlashQuoted = unquotedPrefix == 1 && word.length() > 1 && word.charAt(1) == '/';
-			if (!word.isEmpty())
-				programs.add(new ProgramWord(word.toString(), startsWithUnquotedTilde && !isSlashQuoted, expands));
-		}
+		else
+			words.add(new Word(word.toString(), unquotedPrefix, expands));
 		clearWord();
-	}
-
-	/**
-	 * Indicates whether the word is one that a shell reads ahead of a command's program.
-	 *
-	 * @return {@code true} for a variable assignment or a word such as {@code !} or {@code then}
-	 */
-	private boolean precedesProgram()
-	{
-		boolean isReservedWord = unquotedPrefix == word.length() && WORDS_BEFORE_PROGRAM.contains(word.toString());
-		boolean isAssignment = word.indexOf("=") < unquotedPrefix && ASSIGNMENT.matcher(word).matches();
-		return isReservedWord || isAssignment;
 	}
 
 	/**
@@ -208,7 +197,8 @@ final class ShellCommand
 	private void endCommand()
 	{
 		endWord();
-		hasProgram = false;
+		commands.add(List.copyOf(words));
+		words.clear();
 		isRedirectTarget = false;
 	}
 
@@ -382,14 +372,57 @@ final class ShellCommand
 	}
 
 	/**
-	 * A word that names the program of a command.
+	 * A word of a command.
+	 *
+	 * @param text           the word without its quotes
+	 * @param unquotedPrefix the number of characters at the start of the word that neither a quote nor a backslash holds
+	 * @param expands        indicates whether the word holds an expansion, whose text is known only when the command runs
+	 */
+	record Word(String text, int unquotedPrefix, boolean expands)
+	{
+		/**
+		 * Creates a word.
+		 *
+		 * @param text           the word without its quotes
+		 * @param unquotedPrefix the number of characters at the start of the word that neither a quote nor a backslash
+		 *                       holds
+		 * @param expands        indicates whether the word holds an expansion, whose text is known only when the command
+		 *                       runs
+		 * @throws NullPointerException     if {@code text} is null
+		 * @throws IllegalArgumentException if {@code unquotedPrefix} is negative or exceeds the length of {@code text}
+		 */
+		Word
+		{
+			requireThat(text, "text").isNotNull();
+			requireThat(unquotedPrefix, "unquotedPrefix").isBetween(0, true, text.length(), true);
+		}
+
+		/**
+		 * Indicates whether a shell reads a {@code ~} at the word's start as a home folder.
+		 *
+		 * @return {@code true} if the word starts with a {@code ~} that neither a quote holds nor a quoted slash follows
+		 */
+		boolean startsWithHomeTilde()
+		{
+			boolean startsWithUnquotedTilde = unquotedPrefix > 0 && text.charAt(0) == '~';
+			// A quoted slash after the tilde keeps the shell from reading the tilde as a home folder
+			boolean isSlashQuoted = unquotedPrefix == 1 && text.length() > 1 && text.charAt(1) == '/';
+			return startsWithUnquotedTilde && !isSlashQuoted;
+		}
+	}
+
+	/**
+	 * A word that names a program or a script file.
 	 *
 	 * @param text            the word without its quotes
 	 * @param startsWithTilde indicates whether the shell reads a {@code ~} at the word's start as a home folder
 	 * @param expands         indicates whether the word holds an expansion, whose text is known only when the command
 	 *                        runs
+	 * @param isScript        indicates whether the word names the script file of an interpreter, which the interpreter
+	 *                        reads from the current folder when it is a bare name, rather than a name that the
+	 *                        {@code PATH} is searched for
 	 */
-	record ProgramWord(String text, boolean startsWithTilde, boolean expands)
+	record ProgramWord(String text, boolean startsWithTilde, boolean expands, boolean isScript)
 	{
 		/**
 		 * Creates a word.
@@ -398,6 +431,9 @@ final class ShellCommand
 		 * @param startsWithTilde indicates whether the shell reads a {@code ~} at the word's start as a home folder
 		 * @param expands         indicates whether the word holds an expansion, whose text is known only when the command
 		 *                        runs
+		 * @param isScript        indicates whether the word names the script file of an interpreter, which the interpreter
+		 *                        reads from the current folder when it is a bare name, rather than a name that the
+		 *                        {@code PATH} is searched for
 		 * @throws NullPointerException     if {@code text} is null
 		 * @throws IllegalArgumentException if {@code text} is empty
 		 */

@@ -337,12 +337,13 @@ public final class ClaudeKeyHelperCheckTest
 	public static Object[][] commandsWithLaterProgram()
 	{
 		return new Object[][]{{"true|%s"}, {"true | %s"}, {"true || %s"}, {"true&%s"}, {"true && %s"}, {"true;%s"},
-			{"true\n%s"}, {"KEY=1 OTHER='a b' %s"}, {"true && KEY=1 %s"}, {"(%s)"}, {"2>/dev/null %s"}};
+			{"true\n%s"}, {"KEY=1 OTHER='a b' %s"}, {"true && KEY=1 %s"}, {"(%s)"}, {"2>/dev/null %s"},
+			{"if %s; then true; fi"}, {"if true; then %s; fi"}, {"for i in 1; do %s; done"}, {"! %s"}, {"{ %s; }"}};
 	}
 
 	/**
 	 * Verifies that each program of a helper's command is checked: one after an operator that joins commands, after a
-	 * variable assignment, in a subshell or after a redirection.
+	 * variable assignment, in a subshell, after a redirection or after a word of a compound command.
 	 *
 	 * @param command the command, with {@code %s} in place of the program
 	 * @throws IOException if the fixture cannot be written
@@ -360,6 +361,303 @@ public final class ClaudeKeyHelperCheckTest
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
 
 			requireThat(refusal.getMessage(), "message").contains(program.toString());
+		}
+	}
+
+	/**
+	 * Returns helper commands that run a program through a word of the shell, or through {@code time}, which starts
+	 * it.
+	 *
+	 * @return each command, with {@code %s} in place of the program
+	 */
+	@DataProvider
+	public static Object[][] wrappedPrograms()
+	{
+		return new Object[][]{{"exec %s"}, {"exec -a name %s"}, {"exec -cl %s"}, {"command %s"}, {"command -p %s"},
+			{"command -- %s"}, {"time %s"}, {"time -p %s"}, {"time -o /dev/null %s"}, {". %s"}, {"source %s"},
+			{"true && exec %s"}, {"exec command %s"}, {"if true; then exec %s; fi"}};
+	}
+
+	/**
+	 * Verifies that the program or script named after {@code exec}, {@code command}, {@code time}, {@code .} or
+	 * {@code source} is checked, past the options of those words.
+	 *
+	 * @param command the command, with {@code %s} in place of the program
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "wrappedPrograms")
+	public void refusesKeyHelperProgramAfterWrapper(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path program = installOwnedProgram(folders.written(), "print-key");
+			useHelper(folders.home(), command.formatted(word(program)));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(program.toString());
+		}
+	}
+
+	/**
+	 * Returns helper commands that run, through another word, a program by a path relative to the session's project.
+	 *
+	 * @return each command, with the relative path that it runs
+	 */
+	@DataProvider
+	public static Object[][] wrappedRelativePrograms()
+	{
+		return new Object[][]{{"exec ./print-key", "./print-key"}, {"command bin/print-key", "bin/print-key"},
+			{"time ./print-key", "./print-key"}, {". ./env.sh", "./env.sh"}, {"source bin/env", "bin/env"}};
+	}
+
+	/**
+	 * Verifies that a relative path named after {@code exec}, {@code command}, {@code time}, {@code .} or
+	 * {@code source} is refused.
+	 *
+	 * @param command the command
+	 * @param word    the relative path that the command runs
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "wrappedRelativePrograms")
+	public void refusesRelativeProgramAfterWrapper(String command, String word) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useHelper(folders.home(), command);
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(" runs " + word + ", a path relative to");
+		}
+	}
+
+	/**
+	 * Returns helper commands that run a bare program name through another word.
+	 *
+	 * @return the commands, which all name {@code print-key}
+	 */
+	@DataProvider
+	public static Object[][] wrappedBarePrograms()
+	{
+		return new Object[][]{{"exec print-key"}, {"command -p print-key"}, {"time -p print-key"}, {". print-key"},
+			{"source print-key"}};
+	}
+
+	/**
+	 * Verifies that a bare name after {@code exec}, {@code command}, {@code time}, {@code .} or {@code source} is
+	 * refused when the requesting session's commands may create a file under it in a folder that {@code PATH} names.
+	 *
+	 * @param command the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "wrappedBarePrograms")
+	public void refusesBareProgramAfterWrapper(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useHelper(folders.home(), command);
+			Path earlier = Files.createDirectories(folders.root().resolve("earlier"));
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			Path creatable = earlier.resolve("print-key");
+			Map<String, String> environment = folders.environment();
+			environment.put("PATH", earlier + File.pathSeparator + folders.programs());
+
+			SessionRefusedException refusal = refusal(jvm, folders, environment, List.of(creatable));
+
+			requireThat(refusal.getMessage(), "message").contains(creatable.toString());
+		}
+	}
+
+	/**
+	 * Returns helper commands that have an interpreter run a script that the requesting session's commands may change.
+	 *
+	 * @return each command, with {@code %1$s} in place of the script and {@code %2$s} in place of the path of
+	 *         {@code env}
+	 */
+	@DataProvider
+	public static Object[][] interpretedScripts()
+	{
+		return new Object[][]{{"sh %s"}, {"bash %s"}, {"dash %s"}, {"zsh %s"}, {"python %s"}, {"python3 %s"},
+			{"node %s"}, {"perl %s"}, {"ruby %s"}, {"bash.exe %s"}, {"sh -eu %s"}, {"sh -- %s"},
+			{"bash -o pipefail %s"}, {"bash --rcfile /dev/null %s"}, {"python3 -W ignore -u %s"},
+			{"python3 -Wignore %s"}, {"node -r dotenv/config %s"}, {"node --require dotenv/config %s"},
+			{"perl -I lib -w %s"}, {"ruby -I lib %s"}, {"env %s"}, {"env -i KEY=1 %s"}, {"env -u HOME %s"},
+			{"env -- %s"}, {"env python3 %s"}, {"env -S 'python3 -u' %s"}, {"%2$s python3 %1$s"}, {"exec python3 %s"},
+			{"sh -c %s"}, {"bash -c 'true && %s'"}, {"sh -ec 'exec %s'"}, {"bash -lc %s"}, {"env sh -c %s"}};
+	}
+
+	/**
+	 * Verifies that the script that an interpreter runs is checked, past the interpreter's options, and so is the
+	 * program that {@code env} runs and each program of the inline code of a shell.
+	 *
+	 * @param command the command, with {@code %1$s} in place of the script and {@code %2$s} in place of the path of
+	 *                {@code env}
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "interpretedScripts")
+	public void refusesChangeableKeyHelperScript(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path script = installOwnedProgram(folders.written(), "helper-script");
+			// The helper names env by its path, which makes it a file whose secret CAT requires to be owner-only
+			Path env = installOwnedProgram(folders.programs(), "env");
+			useHelper(folders.home(), command.formatted(word(script), word(env)));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(script.toString());
+		}
+	}
+
+	/**
+	 * Returns helper commands that have an interpreter run a script, or the inline code of a shell run a program, by a
+	 * path relative to the session's project.
+	 *
+	 * @return each command, with the relative path that it runs
+	 */
+	@DataProvider
+	public static Object[][] relativeScripts()
+	{
+		return new Object[][]{{"python3 gen.py", "gen.py"}, {"sh ./key.sh", "./key.sh"}, {"node key.js", "key.js"},
+			{"env python3 gen.py", "gen.py"}, {"sh -c './print-key'", "./print-key"},
+			{"bash -c 'exec ./print-key'", "./print-key"}};
+	}
+
+	/**
+	 * Verifies that a relative path of a script, or of a program in the inline code of a shell, is refused.
+	 *
+	 * @param command the command
+	 * @param word    the relative path that the command runs
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "relativeScripts")
+	public void refusesRelativeKeyHelperScript(String command, String word) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useHelper(folders.home(), command);
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(" runs " + word + ", a path relative to");
+		}
+	}
+
+	/**
+	 * Returns helper commands that name a script or a program under {@code ~/} after another word.
+	 *
+	 * @return each command, with {@code %s} in place of the word
+	 */
+	@DataProvider
+	public static Object[][] commandsWithHomePath()
+	{
+		return new Object[][]{{"sh %s"}, {"python3 %s"}, {"env %s"}, {"exec %s"}, {". %s"}, {"sh -c '%s'"}};
+	}
+
+	/**
+	 * Verifies that a path under {@code ~/} of a script or of a wrapped program is checked in the source home.
+	 *
+	 * @param command the command, with {@code %s} in place of the word
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "commandsWithHomePath")
+	public void refusesKeyHelperScriptUnderHome(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path bin = Files.createDirectories(folders.home().resolve("bin"));
+			Path script = installOwnedProgram(bin, "helper-script");
+			useHelper(folders.home(), command.formatted("~/bin/" + script.getFileName()));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(bin));
+
+			requireThat(refusal.getMessage(), "message").contains(script.toString());
+		}
+	}
+
+	/**
+	 * Returns helper commands whose words that look like relative paths name no file that runs.
+	 *
+	 * @return the commands
+	 */
+	@DataProvider
+	public static Object[][] commandsWithoutScript()
+	{
+		return new Object[][]{
+			// Inline code of an interpreter other than a shell, and its arguments, are left unchecked
+			{"python3 -c 'pass' ./x"}, {"perl -e 'print 1' ./x"}, {"node -e x ./y"}, {"ruby -e x ./y"},
+			{"python3 -W ignore -c pass"}, {"node --require dotenv/config -e 1"},
+			// A module, standard input or an argument of inline code is no script file
+			{"python3 -m keyring get service name"}, {"python3 - a ./b"}, {"sh -c true ./name"}, {"bash -s ./arg"},
+			// Options that take a word, and options or assignments after which nothing runs
+			{"sh -o errexit -c true"}, {"bash -o pipefail -c true"}, {"env"}, {"env KEY=./x"}, {"python3 -V"},
+			{"command -v ./x"}};
+	}
+
+	/**
+	 * Verifies that a launch goes on with a helper whose words after a program name no file that runs.
+	 *
+	 * @param command the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "commandsWithoutScript")
+	public void startsKeyHelperThatRunsNoScript(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useHelper(folders.home(), command);
+
+			requireReachesCapacity(jvm, folders, folders.environment(), List.of(folders.written()));
+		}
+	}
+
+	/**
+	 * Returns helper commands whose program the checks leave alone, or find unchangeable.
+	 *
+	 * @return each command, with {@code %s} in place of the path of a program that the requesting session's commands
+	 *         may not change
+	 */
+	@DataProvider
+	public static Object[][] uncheckedPrograms()
+	{
+		return new Object[][]{{"$TOOL --key"}, {"${TOOL} --key"}, {"$(cat ~/name) --key"}, {"`cat ~/name` --key"},
+			{"eval ./print-key"}, {"%s --key"}, {"exec %s"}, {"sh %s"}};
+	}
+
+	/**
+	 * Verifies that a launch goes on with a program word that holds an expansion, with a program that {@code eval}
+	 * runs, and with an absolute path of a program that the requesting session's commands may not change.
+	 *
+	 * @param command the command, with {@code %s} in place of the program's path
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "uncheckedPrograms")
+	public void startsKeyHelperWithUncheckedProgram(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path program = installOwnedProgram(folders.programs(), "print-key");
+			useHelper(folders.home(), command.formatted(word(program)));
+
+			requireReachesCapacity(jvm, folders, folders.environment(), List.of(folders.written()));
 		}
 	}
 

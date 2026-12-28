@@ -806,22 +806,29 @@ public final class ClaudeAuthentication
 	 * <p>
 	 * Without a requesting session that has a sandbox, and for a harness home, the result is this authentication. With
 	 * one, a helper that prints a token requires that the commands cannot change {@code cat}. A source's helper requires
-	 * that they can change neither {@code env}, {@code sh}, a folder that the runner's {@code PATH} names, nor the
-	 * program of any of the helper's commands. A program is a name that the {@code PATH} is searched for, an absolute
-	 * path, or a path under {@code ~/}, which names the source home. The helper of the result then runs with the
-	 * runner's {@code PATH}, without its entries that name no folder and without the folders that a launch adds.
+	 * that they can change neither {@code env}, {@code sh}, a folder that the runner's {@code PATH} names, nor a program
+	 * or script file that the helper runs. Those are the program of each of the helper's commands; the program that
+	 * {@code exec}, {@code command}, {@code time} or {@code env} runs; the file that {@code .} or {@code source} reads;
+	 * the script file that {@code sh}, {@code bash}, {@code dash}, {@code zsh}, {@code python}, {@code python3},
+	 * {@code node}, {@code perl} or {@code ruby} runs; and what the {@code -c} code of one of those shells runs. A
+	 * program is a name that the {@code PATH} is searched for, an absolute path, or a path under {@code ~/}, which names
+	 * the source home. A script file is an absolute path or a path under {@code ~/}. The helper of the result then runs
+	 * with the runner's {@code PATH}, without its entries that name no folder and without the folders that a launch adds.
 	 * <p>
-	 * The check reads the text of the helper's command only. It checks no program that an expansion, such as
-	 * {@code $PROGRAM} or {@code $(command)}, or {@code eval} names, and no program or script that another program
-	 * receives as an argument.
+	 * The check reads the text of the helper's command only. It checks no program or script file that an expansion, such
+	 * as {@code $PROGRAM} or {@code $(command)}, or {@code eval} names; none that a program other than those above
+	 * receives as an argument, such as {@code nohup} or {@code xargs}; none that an interpreter reads from its input or
+	 * loads through another option, such as a Python module or a module that Node.js preloads; and no inline code of an
+	 * interpreter other than those shells.
 	 *
 	 * @param readings what the commands of each session above the launched one may write
 	 * @return the authentication
 	 * @throws NullPointerException    if {@code readings} is null
 	 * @throws SessionRefusedException if a requesting session's commands may change a program or folder that the helper
 	 *                                 uses; if the {@code PATH} names a folder by a relative path; if it leads to no file
-	 *                                 of {@code env}, {@code sh} or {@code cat} by an absolute path; or if a command of
-	 *                                 the source's helper names its program by a path relative to the session's project
+	 *                                 of {@code env}, {@code sh} or {@code cat} by an absolute path; or if the source's
+	 *                                 helper names a program by a path relative to the session's project, or a script
+	 *                                 file by a relative path
 	 * @throws IOException             if a path cannot be read
 	 */
 	public ClaudeAuthentication withTrustedHelper(List<ParentPolicy> readings) throws IOException
@@ -854,14 +861,15 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Checks the program of one command of the source's helper. A word that holds an expansion, and a path in the home
-	 * folder of a user whom the word names, pass unchecked.
+	 * Checks a program or script file that the source's helper runs. A word that holds an expansion, and a path in the
+	 * home folder of a user whom the word names, pass unchecked.
 	 *
-	 * @param word  the word that names the program
+	 * @param word  the word that names the program or script file
 	 * @param check the check of the helper
-	 * @throws SessionRefusedException if the word is a path relative to the session's project
-	 * @throws PolicyRefusal           if a requesting session's commands may change the program that the word names
-	 * @throws IOException             if the program cannot be resolved
+	 * @throws SessionRefusedException if the word is a path relative to the session's project, which a bare name of a
+	 *                                 script file is too
+	 * @throws PolicyRefusal           if a requesting session's commands may change the file that the word names
+	 * @throws IOException             if the file cannot be resolved
 	 */
 	private void requireTrustedProgram(ShellCommand.ProgramWord word, UnsandboxedCommandCheck check)
 		throws IOException, PolicyRefusal
@@ -879,7 +887,7 @@ public final class ClaudeAuthentication
 		boolean isWindows = programs.platform().isWindows();
 		if (text.startsWith("/") || (isWindows && isDriveAbsolute(text)))
 			check.requireTrustedFile(programPath(text));
-		else if (text.contains("/") || (isWindows && text.contains("\\")))
+		else if (word.isScript() || text.contains("/") || (isWindows && text.contains("\\")))
 		{
 			throw new SessionRefusedException("CAT does not start the session: the " + HELPER + " of " + settings +
 				" runs " + text + ", a path relative to the session's project, which the requesting session's commands " +
