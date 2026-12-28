@@ -890,6 +890,213 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
+	 * Returns helper commands whose arguments name an entry of the project, the folder that the helper runs in: by a
+	 * relative name, or by a path that is attached to a short option.
+	 *
+	 * @return each command, with {@code %s} in place of the entry's absolute path, and the entry's name
+	 */
+	@DataProvider
+	public static Object[][] argumentsNamingProjectEntries()
+	{
+		return new Object[][]{{"print-key key", "key"}, {"print-key --file=key", "key"}, {"print-key -Fkey", "key"},
+			{"print-key conf", "conf"}, {"print-key print-key", "print-key"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when an argument of the helper names a file
+	 * or folder of the project that the session's commands may write.
+	 *
+	 * @param command the command, with {@code %s} in place of the entry's absolute path
+	 * @param name    the entry's name, which is a folder's if it is {@code conf}
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "argumentsNamingProjectEntries")
+	public void refusesArgumentNamingProjectEntry(String command, String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			Path project = Files.createDirectories(folders.root().resolve("project"));
+			Path entry = createEntry(project, name);
+			useHelper(folders.home(), command.formatted(word(entry)));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(project));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(entry.toString()).contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when an argument of the helper names a file
+	 * of the workspace, whose files the runner copies into the project, and the session's commands may write it.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesArgumentNamingWorkspaceFile() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			Path workspace = Files.createDirectories(folders.root().resolve("workspace"));
+			Path key = Files.writeString(workspace.resolve("key"), "key\n");
+			useHelper(folders.home(), "print-key key");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(workspace),
+				"--workspace", workspace.toString());
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).contains(key.toString());
+		}
+	}
+
+	/**
+	 * Returns helper commands that name an entry under the source home or a folder outside the project.
+	 *
+	 * @return each command, with {@code %s} in place of the entry's absolute path, and the entry's path below the source
+	 *         home
+	 */
+	@DataProvider
+	public static Object[][] argumentsNamingHomeEntries()
+	{
+		return new Object[][]{{"print-key -F~/key", "key"}, {"print-key %s", "conf"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when its commands may write a file that a
+	 * short option names under {@code ~/}, or a folder that an argument names.
+	 *
+	 * @param command the command, with {@code %s} in place of the entry's absolute path
+	 * @param name    the entry's name, which is a folder's if it is {@code conf}
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "argumentsNamingHomeEntries")
+	public void refusesArgumentNamingHomeEntry(String command, String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			Path entry = createEntry(folders.home(), name);
+			useHelper(folders.home(), command.formatted(word(entry)));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(entry));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(entry.toString());
+		}
+	}
+
+	/**
+	 * Returns helper commands whose arguments name nothing that the requesting session's commands may write.
+	 *
+	 * @return each command, with {@code %s} in place of the project, and whether the session's commands may write the
+	 *         project, whose entries then exist only under other names
+	 */
+	@DataProvider
+	public static Object[][] argumentsNamingNothingWritable()
+	{
+		return new Object[][]{{"print-key missing", true}, {"print-key key conf", false}, {"print-key", true}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on when no argument of the helper names a file or
+	 * folder that the session's commands may write, although the project holds a file of the program's name, which the
+	 * helper's program is not.
+	 *
+	 * @param command         the command, with {@code %s} in place of the project
+	 * @param projectWritable whether the session's commands may write the project
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "argumentsNamingNothingWritable")
+	public void startsArgumentsNamingNothingWritable(String command, boolean projectWritable) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			Path project = Files.createDirectories(folders.root().resolve("project"));
+			createEntry(project, "print-key");
+			if (!projectWritable)
+			{
+				createEntry(project, "key");
+				createEntry(project, "conf");
+			}
+			useHelper(folders.home(), command.formatted(word(project)));
+			List<Path> writable = folders.writable(true);
+			if (projectWritable)
+				writable = List.of(project);
+
+			requireReachesCapacity(jvm, folders, folders.environment(), writable);
+		}
+	}
+
+	/**
+	 * Returns how a helper can name a program that is a link to an interpreter.
+	 *
+	 * @return each command, with {@code %s} in place of the link's absolute path, and whether the link is below the
+	 *         source home rather than in a folder of {@code PATH}
+	 */
+	@DataProvider
+	public static Object[][] linkedInterpreters()
+	{
+		return new Object[][]{{"print-key", false}, {"%s", false}, {"~/bin/print-key", true}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the program of the helper is a link
+	 * whose final target is an interpreter.
+	 *
+	 * @param command   the command, with {@code %s} in place of the link's absolute path
+	 * @param underHome whether the link is below the source home
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "linkedInterpreters")
+	public void refusesKeyHelperLinkedToInterpreter(String command, boolean underHome) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path interpreter = ClaudeRunnerCliTest.installProgram(folders.programs(), "python3");
+			Path linkFolder = folders.programs();
+			if (underHome)
+				linkFolder = Files.createDirectories(folders.home().resolve("bin"));
+			// Windows names the link with the program's extension, as it does the interpreter
+			Path link = Files.createSymbolicLink(linkFolder.resolve(interpreter.getFileName().toString().
+				replace("python3", "print-key")), interpreter);
+			useHelper(folders.home(), command.formatted(word(link)));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(", which links to " + interpreter + ", a program that runs other code").
+				contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Creates the file or folder of an argument.
+	 *
+	 * @param folder the folder that holds it
+	 * @param name   its name, which is a folder's if it is {@code conf}
+	 * @return its path
+	 * @throws IOException if it cannot be written
+	 */
+	private static Path createEntry(Path folder, String name) throws IOException
+	{
+		if (name.equals("conf"))
+			return Files.createDirectories(folder.resolve(name));
+		return Files.writeString(folder.resolve(name), "key\n");
+	}
+
+	/**
 	 * Returns the credentials of a default source home, each with the folder of the home that holds it.
 	 *
 	 * @return whether the credential is a token, and the folder

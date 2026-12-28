@@ -465,14 +465,27 @@ refuses to start a session in these cases. Each refusal names the settings file.
   redirections, expansions, command substitutions, here-documents, variable assignments, unquoted pattern characters,
   a `~` that does not start a path under `~/`, comments and shell words such as `if`.
 - A sandboxed session requests the launch, and the program is a shell, an interpreter or a program that runs another
-  command, such as `sh`, `bash`, `env`, `nohup`, `timeout`, `xargs`, `eval`, `node`, `python`, `ruby` or `perl`.
-- The requesting session or the new session is sandboxed, and its commands can change a program or file that the
-  command names by an absolute path or a `~/` path, or can change what a folder of `PATH` holds: by writing the file,
-  by writing the target of a symbolic link, or by writing a folder on the way to it. Other users may read these files.
-  An unsandboxed session adds no refusal here, because its commands can write everything.
+  command, such as `sh`, `bash`, `env`, `nohup`, `timeout`, `xargs`, `eval`, `node`, `python`, `ruby` or `perl`, or a
+  symbolic link whose final target is one, such as a `print-key` that links to `python3`.
+- The requesting session or the new session is sandboxed, and its commands can change a program, file or folder that
+  the command names, or what a folder of `PATH` holds: by writing it, by writing the target of a symbolic link, or by
+  writing a folder on the way to it. The command names a file or folder with an argument, with the part of an argument
+  after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
+  name is read in the folder that the helper runs in, the new session's project, which holds a copy of `--project` and
+  `--workspace`: CAT checks the file or folder of that name in those folders and in the project. Other users may read
+  these files. An unsandboxed session adds no refusal here, because its commands can write everything.
 
 To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
 name that file by its absolute path.
+
+These checks have limits, which your sandboxed sessions could use to change what the command does:
+
+- CAT checks what exists when it starts the session. A relative name, or a path attached to a short option, that names
+  no file or folder passes, although your sessions may create one there afterwards.
+- CAT does not check the files inside a folder that the command names, and reads no other way of naming a file, such as
+  the `@/path` of curl's `-d`.
+- CAT recognizes a program that runs other code by its name and by the name of its link's final target, so a copy or a
+  hard link of an interpreter under another name passes.
 
 Before it starts the session, and with status 2, `claude-runner` refuses a source home that holds none of the
 credentials above, a `/login` login alone included, a CAT credential file that is not `{"format_version": 1, "token":
@@ -524,15 +537,19 @@ commands:
   - The command names a program or script by a relative path, or the `PATH` that runs it names a folder by a relative
     path or has an empty entry. This applies to every launch.
   - A sandboxed session requests the launch, and the command's program is a shell, an interpreter or a program that
-    runs another command, such as `sh`, `env`, `timeout`, `node` or `python`.
+    runs another command, such as `sh`, `env`, `timeout`, `node` or `python`, or a symbolic link whose final target is
+    one.
   - The requesting session or the new session is sandboxed, and its commands can change the command's program, a file
-    that its arguments name by an absolute path or a `~/` path, or what a folder of `PATH` holds: by writing the file,
-    by writing the target of a symbolic link, or by writing a folder on the way to it. Other users may read these
+    or folder that its arguments name, or what a folder of `PATH` holds: by writing it, by writing the target of a
+    symbolic link, or by writing a folder on the way to it. An argument names a file or folder as a whole, with its part
+    after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
+    name is read in the folder that the command runs in: its `cwd`, or else the source home. Other users may read these
     files.
   - A sandboxed session requests the launch, and `PATH` leads a bare program name to no file.
 
   To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
-  name that file by its absolute path.
+  name that file by its absolute path. The limits of the checks of the `apiKeyHelper` command above apply to these
+  commands too.
 - A provider's secret headers are added by a forwarder of the server that listens on a loopback address: the session
   sends its requests to the forwarder with a token of its own, and the forwarder passes them on to the provider's
   `base_url` with the headers and the bearer token added and the session's token removed.

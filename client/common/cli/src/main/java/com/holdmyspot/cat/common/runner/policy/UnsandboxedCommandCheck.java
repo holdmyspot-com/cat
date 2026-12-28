@@ -7,9 +7,15 @@ import com.holdmyspot.cat.common.runner.RequestedRunner;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -215,6 +221,128 @@ public final class UnsandboxedCommandCheck
 		requireThat(file, "file").isAbsolute();
 		requireInPlace(file, "Keep the session's sandbox from letting its commands write or move " + file + ", or name " +
 			"a copy that they cannot change, then start a new session");
+	}
+
+	/**
+	 * Checks the files and folders that the command's arguments name: the covered sessions' commands can neither write
+	 * nor replace any of them that exists. An argument may name one as a whole, after its first {@code =}, or attached to
+	 * a short option, as in {@code -Ffile} and {@code -sFfile}. A name that {@code findNamedFile} does not resolve is a
+	 * path relative to each folder in {@code folders}. A name of nothing passes, although the commands may create such a
+	 * file later, as do a device and a pipe.
+	 *
+	 * @param arguments     the words of the command that may name files, without their quotes
+	 * @param folders       the absolute paths of the folders in which the command reads its relative names, such as the
+	 *                      one that it runs in; with none, a relative name is not checked
+	 * @param findNamedFile returns the file that a name stands for when the command's platform reads it as more than a
+	 *                      relative path, such as an absolute path or a path under {@code ~/}
+	 * @param recovery      what the user does to fix a refusal, as one or more sentences without the last one's final
+	 *                      period
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a folder is relative or {@code recovery} is blank
+	 * @throws PolicyRefusal            if a covered session's commands may change or replace a file or folder that an
+	 *                                  argument names
+	 * @throws IOException              if a symbolic link in a path cannot be read
+	 */
+	public void requireUnchangeableArguments(List<String> arguments, List<Path> folders,
+		Function<String, Optional<Path>> findNamedFile, String recovery) throws IOException, PolicyRefusal
+	{
+		requireThat(arguments, "arguments").isNotNull();
+		for (Path folder : folders)
+			requireThat(folder, "folder").isAbsolute();
+		requireThat(findNamedFile, "findNamedFile").isNotNull();
+		requireThat(recovery, "recovery").isNotBlank();
+		if (policies.isEmpty())
+			return;
+
+		for (String argument : arguments)
+		{
+			for (String name : namesIn(argument))
+			{
+				for (Path entry : findEntries(name, folders, findNamedFile))
+					requireInPlace(entry, "The argument " + argument + " names " + entry + ". " + recovery);
+			}
+		}
+	}
+
+	/**
+	 * Returns the parts of an argument that the command may read as the name of a file.
+	 *
+	 * @param argument the argument
+	 * @return the argument, what follows its first {@code =}, and what may be the value attached to a short option,
+	 *   without the empty ones
+	 */
+	private static Set<String> namesIn(String argument)
+	{
+		Set<String> names = new LinkedHashSet<>();
+		names.add(argument);
+		int assignment = argument.indexOf('=');
+		if (assignment >= 0)
+			names.add(argument.substring(assignment + 1));
+		if (argument.startsWith("-") && !argument.startsWith("--"))
+		{
+			// Flags that take no value may precede the option that takes one, so the value may begin after any of the
+			// letters and digits that follow the dash
+			for (int start = 2; start < argument.length(); ++start)
+			{
+				names.add(argument.substring(start));
+				if (!Character.isLetterOrDigit(argument.charAt(start)))
+					break;
+			}
+		}
+		names.remove("");
+		return names;
+	}
+
+	/**
+	 * Returns the existing files and folders that a name stands for.
+	 *
+	 * @param name          the name
+	 * @param folders       the folders in which the command reads a relative name
+	 * @param findNamedFile returns the file that a name stands for when it is not a relative path
+	 * @return the files and folders, without devices and pipes
+	 * @throws IOException if a symbolic link in a folder's path cannot be read
+	 */
+	private static List<Path> findEntries(String name, List<Path> folders,
+		Function<String, Optional<Path>> findNamedFile) throws IOException
+	{
+		List<Path> candidates = new ArrayList<>();
+		Optional<Path> named = findNamedFile.apply(name);
+		if (named.isPresent())
+			candidates.add(named.get());
+		else
+		{
+			for (Path folder : folders)
+				findRelative(folder, name).ifPresent(candidates::add);
+		}
+		return candidates.stream().
+			filter(path -> Files.isRegularFile(path) || Files.isDirectory(path)).
+			toList();
+	}
+
+	/**
+	 * Returns the path that a relative name stands for in a folder.
+	 *
+	 * @param folder the folder's absolute path
+	 * @param name   the name
+	 * @return the path, which need not exist, or empty if the platform cannot read the name as a path
+	 * @throws IOException if a symbolic link in the folder's path cannot be read
+	 */
+	private static Optional<Path> findRelative(Path folder, String name) throws IOException
+	{
+		try
+		{
+			Path relative = Path.of(name);
+			// A normalized name holds a .. only at its start, where it leads out of the folder rather than through it.
+			// Removing it against the folder's real path keeps the check from refusing the file for a folder that the file
+			// does not depend on. Another name stays as written, because the folder before a .. decides where it leads.
+			if (relative.normalize().equals(relative))
+				return Optional.of(RealPaths.resolve(folder).resolve(relative).normalize());
+			return Optional.of(folder.resolve(relative));
+		}
+		catch (InvalidPathException _)
+		{
+			return Optional.empty();
+		}
 	}
 
 	/**

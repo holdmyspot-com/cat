@@ -461,16 +461,20 @@ public final class CodexAuthenticationTest
 	private static Launch bareCommandLaunch(Path root, CodexLoginService service, String baseUrl, String settings)
 		throws IOException
 	{
-		// The stand-in is a shell under another name, which runs the script that its arguments hold
+		// The stand-in is a script file, because CAT refuses a program that links to a shell. Windows starts no script
+		// file by itself, so there it is a copy of cmd.exe, which runs the command that its arguments hold.
 		Path programs = Files.createDirectory(root.resolve("programs"));
-		String arguments = "[\"-c\", \"cat key\"]";
+		String arguments = "[]";
 		if (Platform.current().isWindows())
 		{
 			Files.copy(Path.of("C:/Windows/System32/cmd.exe"), programs.resolve("print-key.exe"));
 			arguments = "[\"/d\", \"/c\", \"type\", \"key\"]";
 		}
 		else
-			Files.createSymbolicLink(programs.resolve("print-key"), Path.of("/bin/sh"));
+		{
+			Path program = Files.writeString(programs.resolve("print-key"), "#!/bin/sh\ncat key\n");
+			requireThat(program.toFile().setExecutable(true), "executable").isTrue();
+		}
 
 		Path source = CodexSourceHomes.create(root, "source");
 		CodexSourceHomes.ownerOnly(Files.writeString(source.resolve("key"), COMMAND_TOKEN));

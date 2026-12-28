@@ -1,0 +1,206 @@
+package com.holdmyspot.cat.common.runner.policy.test;
+
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.testng.annotations.DataProvider;
+import org.testng.annotations.Test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
+
+/**
+ * Tests that {@link UnsandboxedCommandCheck} refuses the arguments of a command that name a file or folder that a
+ * sandboxed session's commands may change. Each test runs the command in the folder {@code project} of a temporary
+ * directory, which the session's commands may write; the folder {@code shared} beside it they may not.
+ */
+public final class UnsandboxedCommandCheckTest
+{
+	private static final String RECOVERY = "Name a file that the session cannot write";
+
+	/**
+	 * Creates the test.
+	 */
+	public UnsandboxedCommandCheckTest()
+	{
+	}
+
+	/**
+	 * Returns arguments that name a file or folder that the session's commands may change, each with the path of that
+	 * file or folder relative to the project. {@code %s} stands for the project's absolute path.
+	 *
+	 * @return each argument and the path that the refusal names
+	 */
+	@DataProvider
+	public Object[][] argumentsNamingWritableEntries()
+	{
+		return new Object[][]
+			{
+				{"key", "key"},
+				{"conf", "conf"},
+				{"--file=key", "key"},
+				{"--dir=conf", "conf"},
+				{"-Fkey", "key"},
+				{"-sFkey", "key"},
+				{"-Fssh.cfg", "ssh.cfg"},
+				{"-Cconf", "conf"},
+				{"-K%s/key", "key"},
+				{"-F~/key", "key"},
+				// The folder before the .. decides what it leads to, and the session's commands may replace that folder
+				{"conf/../../shared/key", "conf/../../shared/key"}
+			};
+	}
+
+	/**
+	 * Verifies that an argument that names a file or folder that the session's commands may change is refused, whether
+	 * the argument names it as a whole, after {@code =} or attached to a short option.
+	 *
+	 * @param argument the argument
+	 * @param named    the path that the refusal names, relative to the project
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "argumentsNamingWritableEntries")
+	public void refusesArgumentNamingWritableEntry(String argument, String named) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = createFolders(cleanup);
+			String word = argument.formatted(project);
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> check(project, List.of(project), word));
+
+			requireThat(refusal.getMessage(), "message").
+				contains("The argument " + word + " names " + project.resolve(named) + ". " + RECOVERY);
+		}
+	}
+
+	/**
+	 * Returns arguments that name nothing that the session's commands may change. {@code %s} stands for the project's
+	 * absolute path.
+	 *
+	 * @return each argument
+	 */
+	@DataProvider
+	public Object[][] argumentsNamingNothingWritable()
+	{
+		return new Object[][]
+			{
+				{""},
+				{"--"},
+				{"-v"},
+				{"--file="},
+				{"missing"},
+				{"--file=missing"},
+				{"-Fmissing"},
+				{"-K%s/missing"},
+				// Leads out of the project without passing through a folder of it
+				{"../shared/key"}
+			};
+	}
+
+	/**
+	 * Verifies that an argument that names nothing that the session's commands may change passes.
+	 *
+	 * @param argument the argument
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the argument is refused
+	 */
+	@Test(dataProvider = "argumentsNamingNothingWritable")
+	public void acceptsArgumentNamingNothingWritable(String argument) throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = createFolders(cleanup);
+
+			check(project, List.of(project), argument.formatted(project));
+		}
+	}
+
+	/**
+	 * Verifies that a relative name is not checked for a command that runs in no folder that the caller knows.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the argument is refused
+	 */
+	@Test
+	public void acceptsRelativeNameWithoutFolders() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = createFolders(cleanup);
+
+			check(project, List.of(), "key");
+		}
+	}
+
+	/**
+	 * Creates the project, which holds the files {@code key} and {@code ssh.cfg} and the folder {@code conf}, and the
+	 * folder {@code shared} beside it, which holds the file {@code key}.
+	 *
+	 * @param cleanup removes the temporary directory
+	 * @return the project's real path
+	 * @throws IOException if a folder or a file cannot be created
+	 */
+	private static Path createFolders(TemporaryDirectories cleanup) throws IOException
+	{
+		Path root = cleanup.add(Files.createTempDirectory("cat-command-")).toRealPath();
+		Path project = Files.createDirectory(root.resolve("project"));
+		Files.writeString(project.resolve("key"), "key");
+		Files.writeString(project.resolve("ssh.cfg"), "Host *");
+		Files.createDirectory(project.resolve("conf"));
+		Path shared = Files.createDirectory(root.resolve("shared"));
+		Files.writeString(shared.resolve("key"), "key");
+		return project;
+	}
+
+	/**
+	 * Checks one argument of a command for a session whose commands may write the project. A {@code ~/} path stands for
+	 * a file of the project.
+	 *
+	 * @param project  the project
+	 * @param folders  the folders in which the command reads its relative names
+	 * @param argument the argument
+	 * @throws IOException   if a path cannot be resolved
+	 * @throws PolicyRefusal if the argument is refused
+	 */
+	private static void check(Path project, List<Path> folders, String argument) throws IOException, PolicyRefusal
+	{
+		ParentPolicy session = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+			HostAccess.NONE, false, List.of());
+		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(Map.of(), List.of(session), "the command");
+
+		check.requireUnchangeableArguments(List.of(argument), folders, name -> findNamedFile(name, project), RECOVERY);
+	}
+
+	/**
+	 * Returns the file that a name stands for when it is not a relative path, as a caller of the check decides it.
+	 *
+	 * @param name the name
+	 * @param home the folder that a {@code ~/} path starts from
+	 * @return the file, or empty for a relative path
+	 */
+	private static Optional<Path> findNamedFile(String name, Path home)
+	{
+		if (name.startsWith("~/"))
+			return Optional.of(home.resolve(name.substring(2)));
+		try
+		{
+			return Optional.of(Path.of(name)).filter(Path::isAbsolute);
+		}
+		catch (InvalidPathException _)
+		{
+			// Windows rejects some parts of an option as a path, such as one that starts with a colon
+			return Optional.empty();
+		}
+	}
+}

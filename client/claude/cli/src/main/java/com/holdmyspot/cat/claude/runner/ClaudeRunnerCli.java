@@ -72,11 +72,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -651,7 +653,12 @@ public final class ClaudeRunnerCli
 				authentication.requireReadable(bound);
 			List<ParentPolicy> parentReadings = bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
 			Optional<Path> checkedClaude = resolveClaude(parentReadings, environment);
-			authentication = authentication.withTrustedHelper(parentReadings);
+			// The helper runs in the session's project, a copy of these folders, so its relative names are ones in them
+			List<Path> projectFolders = Stream.of(options.project(), options.workspace()).
+				filter(Objects::nonNull).
+				map(Path::toAbsolutePath).
+				toList();
+			authentication = authentication.withTrustedHelper(parentReadings, projectFolders);
 			String claude = checkedClaude.map(Path::toString).orElse("claude");
 			ExtraPermissions extraPermissions = HarnessRunnerOptions.readExtraPermissions(scope.json(),
 				options.extraPermissions(), RunnerInputFile.digest(args, ExtraPermissions.OPTION).orElse(null));

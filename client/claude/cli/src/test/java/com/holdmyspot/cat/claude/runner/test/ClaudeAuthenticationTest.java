@@ -303,7 +303,8 @@ public final class ClaudeAuthenticationTest
 				asParentPolicy();
 
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
-				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).withTrustedHelper(List.of(requester));
+				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
+				withTrustedHelper(List.of(requester), List.of());
 
 			String searchPath = programs.toString();
 			// The shell of Git for Windows reads a PATH of its own form, such as /c/tools

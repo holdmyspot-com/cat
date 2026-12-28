@@ -816,7 +816,13 @@ public final class ClaudeConnectionSettings
 			// what it runs or reads
 			ClaudeAuthentication checked = authentication;
 			if (confined)
-				checked = authentication.withUnchangeableHelper(List.of(policy.asParentPolicy()), false);
+			{
+				// The helper runs in the instance's project, so its relative names are ones in that folder
+				List<Path> projectFolders = List.of();
+				if (project != null)
+					projectFolders = List.of(project.toAbsolutePath());
+				checked = authentication.withUnchangeableHelper(List.of(policy.asParentPolicy()), projectFolders, false);
+			}
 			checked.addTo(settings, destination.getParent());
 		}
 		copyPermissionRestrictions(parentSettings.path("permissions"), settings);

@@ -2,7 +2,11 @@ package com.holdmyspot.cat.common.runner.policy;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -11,8 +15,9 @@ import java.util.regex.Pattern;
  * program, a command of a shell that runs other code, an interpreter or a package runner. A check of the files that a
  * command names says little about what such a program runs.
  * <p>
- * The decision reads the program's name alone: it follows no symbolic link and knows only the names that it lists, so a
- * program that runs other code under a name of its own passes.
+ * The decision reads names alone, and this class knows only the names that it lists: {@link #includes} reads the name
+ * that the caller gives, and {@link #findLinkedProgram} the name of the final target of the program's symbolic links.
+ * A program that runs other code under a name of its own, such as a copy or a hard link of an interpreter, passes.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -67,5 +72,23 @@ public final class CodeRunningPrograms
 		String fileName = program.substring(start).toLowerCase(Locale.ROOT);
 		String name = WINDOWS_EXTENSION.matcher(fileName).replaceFirst("");
 		return NAMES.contains(name) || NAMES.contains(VERSION_SUFFIX.matcher(name).replaceFirst(""));
+	}
+
+	/**
+	 * Finds the program that runs other code to which a program's file leads under another name: the final target of the
+	 * file's symbolic links.
+	 *
+	 * @param program the program's file, which need not exist
+	 * @return the final target, if {@link #includes} includes its name; empty if the file does not exist or this class
+	 *   does not list the target's name
+	 * @throws NullPointerException if {@code program} is null
+	 * @throws IOException          if a symbolic link in the path cannot be read
+	 */
+	public static Optional<Path> findLinkedProgram(Path program) throws IOException
+	{
+		requireThat(program, "program").isNotNull();
+		if (!Files.exists(program))
+			return Optional.empty();
+		return Optional.of(program.toRealPath()).filter(target -> includes(target.getFileName().toString()));
 	}
 }

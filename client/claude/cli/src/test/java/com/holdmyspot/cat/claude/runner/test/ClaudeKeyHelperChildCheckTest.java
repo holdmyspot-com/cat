@@ -59,7 +59,9 @@ public final class ClaudeKeyHelperChildCheckTest
 	{
 		return new Object[][]{{"%1$s", false}, {"%1$s --key", false}, {"print-key", true}, {"exec print-key", true},
 			{"print-key | print-key", true}, {". env.sh", true}, {"sh %2$s", false}, {"print-key %2$s", false},
-			{"print-key <%2$s", false}};
+			{"print-key <%2$s", false}, {"print-key -K%2$s", false}, {"print-key bin/script", false},
+			{"print-key --file=bin/script", false}, {"print-key -Fbin/script", false}, {"print-key <bin/script", false},
+			{"print-key bin", false}};
 	}
 
 	/**
@@ -133,7 +135,7 @@ public final class ClaudeKeyHelperChildCheckTest
 	public static Object[][] commandsThatSessionMayNotChange()
 	{
 		return new Object[][]{{"print-key"}, {"print-key %s"}, {". env.sh"}, {"source env.sh"}, {"bash -c 'source env.sh'"},
-			{"print-key 2>/dev/null"}};
+			{"print-key 2>/dev/null"}, {"print-key missing -Fmissing"}};
 	}
 
 	/**

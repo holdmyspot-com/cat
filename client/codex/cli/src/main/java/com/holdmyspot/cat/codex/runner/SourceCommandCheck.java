@@ -91,29 +91,64 @@ final class SourceCommandCheck
 	}
 
 	/**
-	 * Refuses a command whose program runs other code, as {@link CodeRunningPrograms} decides. CAT cannot tell from the
+	 * Refuses a command whose program runs other code, as {@link CodeRunningPrograms} decides from the name that the
+	 * command gives and from the name of the final target of the program's symbolic links. CAT cannot tell from the
 	 * arguments of such a program which files it runs.
 	 *
 	 * @throws SessionRefusedException if the program runs other code
+	 * @throws IOException             if a symbolic link of the program cannot be read
 	 */
-	void requireNoCodeRunningProgram() throws SessionRefusedException
+	void requireNoCodeRunningProgram() throws IOException, SessionRefusedException
 	{
-		if (CodeRunningPrograms.includes(command.program()))
-			throw refusal("runs " + command.program() + ", a program that runs other code");
+		String program = command.program();
+		if (CodeRunningPrograms.includes(program))
+			throw refusal("runs " + program + ", a program that runs other code");
+		Optional<Path> file = findProgramFile();
+		if (file.isEmpty())
+			return;
+		Optional<Path> target = CodeRunningPrograms.findLinkedProgram(file.get());
+		if (target.isPresent())
+			throw refusal("runs " + program + ", which links to " + target.get() + ", a program that runs other code");
 	}
 
 	/**
-	 * Checks that the command uses no relative path, neither in its words nor in {@code PATH}, and nothing that the
-	 * commands of some sessions may change.
+	 * Finds the file of the command's program: the one that the command names by an absolute path or a path under
+	 * {@code ~/}, or the one that {@code PATH} leads to from a name without a folder.
+	 *
+	 * @return the file's absolute path, or empty if the program leads to none in one of these ways
+	 */
+	private Optional<Path> findProgramFile()
+	{
+		Optional<Path> named = findNamedFile(command.program(), command.home());
+		if (named.isPresent())
+			return named;
+		try
+		{
+			// A search that finds nothing returns the name itself
+			Path found = Path.of(Platform.current().findProgram(command.program(), environment));
+			return Optional.of(found).filter(Path::isAbsolute);
+		}
+		catch (InvalidPathException _)
+		{
+			// A program that the platform cannot read as a path names no file
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Checks that the command names no program or script file by a relative path, that {@code PATH} names no folder by
+	 * one, and that the command uses nothing that the commands of some sessions may change. That covers every existing
+	 * file or folder that an argument names, as {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it; a
+	 * relative name of an argument is one in the folder that the command runs in.
 	 *
 	 * @param readings what the commands of each session that must not change what the command uses may write: the
 	 *                 sessions above the launched one, or the launched session itself
 	 * @return the file of the command's program: the one that {@code PATH} leads to from a bare name; empty if it leads
 	 *   to none and no session has a sandbox
-	 * @throws SessionRefusedException if the platform cannot name the program; if a word of the command or an entry of
-	 *                                 {@code PATH} is a relative path; if a session's commands may change what the
-	 *                                 command uses; or if a session has a sandbox and {@code PATH} leads a bare name of
-	 *                                 the program to no file
+	 * @throws SessionRefusedException if the platform cannot name the program; if a word of the command that names a
+	 *                                 program or script file, or an entry of {@code PATH}, is a relative path; if a
+	 *                                 session's commands may change what the command uses; or if a session has a sandbox
+	 *                                 and {@code PATH} leads a bare name of the program to no file
 	 * @throws IOException             if a path cannot be read
 	 */
 	Optional<Path> requireUnchangeable(List<ParentPolicy> readings) throws IOException
@@ -160,6 +195,7 @@ final class SourceCommandCheck
 			for (ShellCommand.ProgramWord word : words)
 				requireTrustedProgram(word, check);
 			requireUnchangeableNamedFiles(check);
+			requireUnchangeableArguments(check);
 			return file;
 		}
 		catch (PolicyRefusal e)
@@ -296,7 +332,7 @@ final class SourceCommandCheck
 
 	/**
 	 * Checks that the commands of no session that the check covers may change a file that the command's arguments name,
-	 * whatever the command does with the file. A folder or a device that the command names passes.
+	 * whatever the command does with the file. A device or a pipe that the command names passes.
 	 *
 	 * @param check the check of the command
 	 * @throws PolicyRefusal if a session's commands may change, replace or create one of the files
@@ -306,10 +342,31 @@ final class SourceCommandCheck
 	{
 		for (Path file : namedFiles(command))
 		{
-			boolean isDirectoryOrDevice = Files.exists(file) && !Files.isRegularFile(file);
-			if (!isDirectoryOrDevice)
+			boolean isDeviceOrPipe = Files.exists(file) && !Files.isRegularFile(file) && !Files.isDirectory(file);
+			if (!isDeviceOrPipe)
 				check.requireUnchangeableFile(file);
 		}
+	}
+
+	/**
+	 * Checks that the commands of no session that the check covers may change a file or folder that an argument names by
+	 * a relative path or by a path that is attached to a short option.
+	 *
+	 * @param check the check of the command
+	 * @throws PolicyRefusal if a session's commands may change or replace one of them
+	 * @throws IOException   if a path cannot be read
+	 */
+	private void requireUnchangeableArguments(UnsandboxedCommandCheck check) throws IOException, PolicyRefusal
+	{
+		List<String> candidates = new ArrayList<>();
+		for (String argument : command.arguments())
+		{
+			candidates.add(argument);
+			candidates.addAll(ShellCommand.fileNameCandidates(argument));
+		}
+		Path folder = command.directory().orElse(command.home());
+		check.requireUnchangeableArguments(candidates, List.of(folder), name -> findNamedFile(name, command.home()),
+			SCRIPT_RECOVERY + ", then start a new session");
 	}
 
 	/**

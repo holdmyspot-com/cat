@@ -25,6 +25,7 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -181,6 +182,47 @@ public final class CodexTokenCommandChildCheckTest
 				if (writable == Writable.PROGRAM)
 					named = command.program();
 				requireThat(refusal.getMessage(), "message").contains(named.toString()).
+					contains("model_providers.gateway.auth");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch is refused when the launched session's commands may write a file that an argument of the
+	 * token command names by a relative path, in the source home that the command runs in.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesRelativeNameThatSessionMayWrite() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-command-child-")).
+				toRealPath();
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path scripts = Files.createDirectory(root.resolve("scripts"));
+			TokenCommand installed = TokenCommand.install(programs, scripts);
+			List<String> arguments = new ArrayList<>(installed.arguments());
+			arguments.add("notes");
+			TokenCommand command = new TokenCommand(installed.program(), installed.script(), arguments);
+			Path source = command.source(root);
+			Path notes = Files.writeString(source.resolve("notes"), "notes\n");
+			Map<String, String> environment = command.environment(service, root);
+
+			try (CodexSessionLogin login = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), environment, Platform.current()).
+				open(environment))
+			{
+				ParentPolicy child = new ParentPolicy(true, List.of(notes), List.of(), List.of(), List.of(), HostAccess.ALL,
+					false, List.of());
+
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> login.requireUnchangeableBy(child));
+
+				requireThat(refusal.getMessage(), "message").contains(notes.toString()).
 					contains("model_providers.gateway.auth");
 			}
 		}

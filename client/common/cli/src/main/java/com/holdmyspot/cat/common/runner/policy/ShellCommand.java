@@ -233,6 +233,37 @@ public final class ShellCommand
 	}
 
 	/**
+	 * Returns the words of a command that its programs may read as the names of files: each word apart from one
+	 * occurrence of each word that names a program or a script file, and the parts into which blanks, operators and
+	 * quotes split those words. A word that the shell reads from the current folder, as a redirection's target may be,
+	 * stays.
+	 *
+	 * @param command the command, as {@code sh -c} receives it
+	 * @return the words without their quotes, each once
+	 * @throws NullPointerException if {@code command} is null
+	 */
+	public static List<String> argumentCandidates(String command)
+	{
+		requireThat(command, "command").isNotNull();
+		ShellCommand reader = new ShellCommand(command);
+		reader.readToEnd();
+
+		List<String> arguments = new ArrayList<>(reader.allWords);
+		for (ProgramWord word : programWords(command))
+		{
+			if (word.lookup() != Lookup.CURRENT_FOLDER)
+				arguments.remove(word.text());
+		}
+		Set<String> candidates = new LinkedHashSet<>();
+		for (String argument : arguments)
+		{
+			candidates.add(argument);
+			candidates.addAll(List.of(FILE_NAME_ENDS.split(argument)));
+		}
+		return List.copyOf(candidates);
+	}
+
+	/**
 	 * Adds a part of a command that may name a file, and what follows its first {@code =}, as in {@code --key=FILE}.
 	 *
 	 * @param candidates the parts that may name a file

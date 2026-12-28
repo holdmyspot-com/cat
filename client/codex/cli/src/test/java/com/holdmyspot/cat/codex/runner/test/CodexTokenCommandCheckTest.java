@@ -574,6 +574,191 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
+	 * Returns arguments that name an entry of the source home, the folder that the command runs in: by a relative name
+	 * or by a path that is attached to a short option.
+	 *
+	 * @return each argument and the entry's name
+	 */
+	@DataProvider
+	public static Object[][] argumentsNamingEntries()
+	{
+		return new Object[][]{{"key", "key"}, {"--file=key", "key"}, {"-Fkey", "key"}, {"-F~/key", "key"},
+			{"conf", "conf"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when an argument of the command names a file
+	 * or folder that the session's commands may write.
+	 *
+	 * @param argument the argument
+	 * @param name     the entry's name, which is a folder's if it is {@code conf}
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "argumentsNamingEntries")
+	public void refusesArgumentNamingEntry(String argument, String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path entry = createEntry(folders.home(), name);
+			useCommand(folders.home(), "print-key", argument);
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(entry));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(entry.toString()).contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when an argument of the command names by
+	 * an absolute path a folder that the session's commands may write.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesFolderNamedByAbsolutePath() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path entry = createEntry(folders.home(), "conf");
+			useCommand(folders.home(), "print-key", entry.toString());
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(entry));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(entry.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a relative name of an argument is read in the folder that the command's {@code cwd} names.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesEntryOfCommandFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path entry = createEntry(folders.written(), "key");
+			useProvider(folders.home(), """
+				[model_providers.gateway.auth]
+				command = "print-key"
+				args = ["key"]
+				cwd = %s
+				""".formatted(JSON.writeValueAsString(folders.written().toString())));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(entry.toString());
+		}
+	}
+
+	/**
+	 * Returns arguments that name nothing that the requesting session's commands may write.
+	 *
+	 * @return each argument list: one of names that no entry has, and one of names of entries that the session's commands
+	 *         may not write
+	 */
+	@DataProvider
+	public static Object[][] argumentsNamingNothingWritable()
+	{
+		return new Object[][]{{List.of("missing", "print-key")}, {List.of("key", "conf")}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on when no argument of the command names a file or
+	 * folder that the session's commands may write.
+	 *
+	 * @param arguments the command's arguments
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "argumentsNamingNothingWritable")
+	public void startsArgumentsNamingNothingWritable(List<String> arguments) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			createEntry(folders.home(), "key");
+			createEntry(folders.home(), "conf");
+			useCommand(folders.home(), "print-key", arguments.toArray(String[]::new));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
+		}
+	}
+
+	/**
+	 * Returns how a command can name a program that is a link to an interpreter.
+	 *
+	 * @return whether the command names the link by its path rather than by a name on {@code PATH}
+	 */
+	@DataProvider
+	public static Object[][] linkedInterpreters()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the command's program is a link whose
+	 * final target is an interpreter.
+	 *
+	 * @param byPath whether the command names the link by its path
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "linkedInterpreters")
+	public void refusesCommandLinkedToInterpreter(boolean byPath) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path interpreter = installProgram(folders.programs(), "python3");
+			// Windows names the link with the program's extension, as it does the interpreter
+			Path link = Files.createSymbolicLink(folders.programs().resolve(interpreter.getFileName().toString().
+				replace("python3", "print-key")), interpreter);
+			String program = "print-key";
+			if (byPath)
+				program = link.toString();
+			useCommand(folders.home(), program, "token");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(" runs " + program + ", which links to " + interpreter + ", a program that runs other code").
+				contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Creates the file or folder of an argument.
+	 *
+	 * @param folder the folder that holds it
+	 * @param name   its name, which is a folder's if it is {@code conf}
+	 * @return its path
+	 * @throws IOException if it cannot be written
+	 */
+	private static Path createEntry(Path folder, String name) throws IOException
+	{
+		if (name.equals("conf"))
+			return Files.createDirectories(folder.resolve(name));
+		return Files.writeString(folder.resolve(name), "key\n");
+	}
+
+	/**
 	 * Returns the words with which a refusal names a source home's command.
 	 *
 	 * @param setting the command's setting

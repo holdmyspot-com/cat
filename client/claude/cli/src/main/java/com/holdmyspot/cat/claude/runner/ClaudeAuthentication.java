@@ -867,7 +867,8 @@ public final class ClaudeAuthentication
 	 * <p>
 	 * Under a requesting session with a sandbox, a source's helper must be one program followed by its arguments, without
 	 * any construct of the shell that {@link ShellCommand#findShellConstruct} finds, and the program must not be one that
-	 * runs other code, as {@link CodeRunningPrograms} decides.
+	 * runs other code, as {@link CodeRunningPrograms} decides from the name that the helper gives and from the name of
+	 * the final target of the program's symbolic links.
 	 * <p>
 	 * For every launch, a source's helper must name no program or script file by a relative path, and the runner's
 	 * {@code PATH}, on which the helper runs, must name no folder by a relative path or hold an empty entry. The
@@ -875,13 +876,17 @@ public final class ClaudeAuthentication
 	 * <p>
 	 * Under a requesting session with a sandbox, its commands must further be unable to change what the helper uses:
 	 * {@code cat} for a token's helper; {@code env}, {@code sh}, the folders of the runner's {@code PATH}, the programs
-	 * that the helper runs and every file that its command names by an absolute path or a path under {@code ~/} for a
-	 * source's helper. The helper of the result then runs with the runner's {@code PATH}, without its entries that name
-	 * no folder and without the folders that a launch adds.
+	 * that the helper runs, every file that its command names by an absolute path or a path under {@code ~/}, and every
+	 * existing file or folder that an argument names, as
+	 * {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it, for a source's helper. A relative name of an
+	 * argument is one in each folder of {@code projectFolders}. The helper of the result then runs with the runner's
+	 * {@code PATH}, without its entries that name no folder and without the folders that a launch adds.
 	 *
-	 * @param readings what the commands of each session above the launched one may write
+	 * @param readings       what the commands of each session above the launched one may write
+	 * @param projectFolders the absolute paths of the folders whose files the session's project holds, where the helper
+	 *                       runs
 	 * @return the authentication
-	 * @throws NullPointerException    if {@code readings} is null
+	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if the helper breaks one of the rules above; if a requesting session's commands may
 	 *                                 change what the helper uses; if the {@code PATH} leads to no file of {@code env},
 	 *                                 {@code sh} or {@code cat} by an absolute path under a requesting session with a
@@ -891,13 +896,15 @@ public final class ClaudeAuthentication
 	 *                                 recover.
 	 * @throws IOException             if a path cannot be read
 	 */
-	public ClaudeAuthentication withTrustedHelper(List<ParentPolicy> readings) throws IOException
+	public ClaudeAuthentication withTrustedHelper(List<ParentPolicy> readings, List<Path> projectFolders)
+		throws IOException
 	{
 		requireThat(readings, "readings").isNotNull();
+		requireThat(projectFolders, "projectFolders").isNotNull();
 		boolean sandboxedRequester = readings.stream().anyMatch(ParentPolicy::sandboxed);
 		if (sandboxedRequester && helper != null)
 			requirePlainHelper();
-		return withUnchangeableHelper(readings, sandboxedRequester);
+		return withUnchangeableHelper(readings, projectFolders, sandboxedRequester);
 	}
 
 	/**
@@ -906,6 +913,7 @@ public final class ClaudeAuthentication
 	 *
 	 * @param readings            what the commands of each session that must not change what the helper uses may write:
 	 *                            the sessions above the launched one, or the launched session itself
+	 * @param projectFolders      as {@link #withTrustedHelper} takes them; none for a session without a project
 	 * @param programsMustBeFound whether a sandboxed session also requires the {@code PATH} to lead to a file of
 	 *                            {@code env} and {@code sh}, or of {@code cat} for a token's helper; without it, a name
 	 *                            that no folder of the {@code PATH} holds passes unless a session's commands may create
@@ -914,8 +922,8 @@ public final class ClaudeAuthentication
 	 * @throws SessionRefusedException as {@link #withTrustedHelper} decides from the paths and files of the helper
 	 * @throws IOException             if a path cannot be read
 	 */
-	ClaudeAuthentication withUnchangeableHelper(List<ParentPolicy> readings, boolean programsMustBeFound)
-		throws IOException
+	ClaudeAuthentication withUnchangeableHelper(List<ParentPolicy> readings, List<Path> projectFolders,
+		boolean programsMustBeFound) throws IOException
 	{
 		if (isHarnessHome())
 			return this;
@@ -945,6 +953,8 @@ public final class ClaudeAuthentication
 			for (ShellCommand.ProgramWord word : words)
 				requireTrustedProgram(word, check);
 			requireUnchangeableNamedFiles(check);
+			check.requireUnchangeableArguments(ShellCommand.argumentCandidates(helper), projectFolders,
+				word -> findNamedFile(word, source, programs.platform()), SCRIPT_RECOVERY + ", then start a new session");
 		}
 		catch (PolicyRefusal e)
 		{
@@ -978,8 +988,9 @@ public final class ClaudeAuthentication
 	 * CAT cannot tell from the text of any other command which files it runs.
 	 *
 	 * @throws SessionRefusedException if the helper is neither
+	 * @throws IOException             if a symbolic link of the program cannot be read
 	 */
-	private void requirePlainHelper() throws SessionRefusedException
+	private void requirePlainHelper() throws IOException, SessionRefusedException
 	{
 		Optional<String> construct = ShellCommand.findShellConstruct(helper);
 		if (construct.isPresent())
@@ -987,6 +998,39 @@ public final class ClaudeAuthentication
 		String program = ShellCommand.findFirstWord(helper).orElseThrow();
 		if (CodeRunningPrograms.includes(program))
 			throw helperRefusal("runs " + program + ", a program that runs other code");
+		Optional<Path> file = findProgramFile(program);
+		if (file.isEmpty())
+			return;
+		Optional<Path> target = CodeRunningPrograms.findLinkedProgram(file.get());
+		if (target.isPresent())
+			throw helperRefusal("runs " + program + ", which links to " + target.get() + ", a program that runs other code");
+	}
+
+	/**
+	 * Finds the file of the helper's program: the one that the word names by an absolute path or a path under {@code ~/},
+	 * or the one that the runner's {@code PATH} leads to from a name without a folder.
+	 *
+	 * @param program the word that names the program
+	 * @return the file's absolute path, or empty if the word leads to none in one of these ways
+	 */
+	private Optional<Path> findProgramFile(String program)
+	{
+		if (program.isBlank())
+			return Optional.empty();
+		Optional<Path> named = findNamedFile(program, source, programs.platform());
+		if (named.isPresent())
+			return named;
+		try
+		{
+			// A search that finds nothing returns the name itself
+			Path found = Path.of(programs.platform().findProgram(program, programs.searchEnvironment()));
+			return Optional.of(found).filter(Path::isAbsolute);
+		}
+		catch (InvalidPathException _)
+		{
+			// A word that the platform cannot read as a path names no file
+			return Optional.empty();
+		}
 	}
 
 	/**
@@ -1067,7 +1111,7 @@ public final class ClaudeAuthentication
 
 	/**
 	 * Checks that the commands of no session that the check covers may change a file that the helper's command names,
-	 * whatever the command does with the file. A folder or a device that the command names passes.
+	 * whatever the command does with the file. A device or a pipe that the command names passes.
 	 *
 	 * @param check the check of the helper
 	 * @throws PolicyRefusal if a session's commands may change, replace or create one of the files
@@ -1081,8 +1125,8 @@ public final class ClaudeAuthentication
 			if (named.isEmpty())
 				continue;
 			Path file = named.get();
-			boolean isDirectoryOrDevice = Files.exists(file) && !Files.isRegularFile(file);
-			if (!isDirectoryOrDevice)
+			boolean isDeviceOrPipe = Files.exists(file) && !Files.isRegularFile(file) && !Files.isDirectory(file);
+			if (!isDeviceOrPipe)
 				check.requireUnchangeableFile(file);
 		}
 	}
