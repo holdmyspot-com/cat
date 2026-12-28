@@ -521,12 +521,42 @@ public final class ClaudeRunnerCli
 	public static void serve(JvmScope process, String[] args, Reader input, Writer output,
 		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum) throws IOException
 	{
+		requireThat(process, "process").isNotNull();
+		serve(process, args, input, output, environment, capacityForMaximum, new ClaudeRunner(process.waiting()));
+	}
+
+	/**
+	 * Serves one Claude bridge as {@link #serve(JvmScope, String[], Reader, Writer, Map, IntFunction)} does, with a
+	 * runner of the caller's, for a caller that has no installed CAT plugin for the runner to check, such as a test of
+	 * the program that a launch starts.
+	 *
+	 * @param process            the process scope, whose lock coordinator and waiting the bridge uses
+	 * @param args               bridge options
+	 * @param input              the bridge input
+	 * @param output             the bridge output
+	 * @param environment        the host environment
+	 * @param capacityForMaximum creates the shared harness capacity for the {@code --max-concurrency} value that the
+	 *                           command selected
+	 * @param runner             starts the session of the launch
+	 * @throws NullPointerException      if any argument is null
+	 * @throws SessionRefusedException   if the launch is refused, as
+	 *                                   {@link #serve(JvmScope, String[], Reader, Writer, Map, IntFunction)} decides
+	 * @throws InvalidArgumentsException if an option of the launch is missing or invalid
+	 * @throws IllegalArgumentException  if the passed Git or {@code claude} program is not an absolute path
+	 * @throws IOException               if the policy bound cannot be read, or runner startup, the harness, or bridge
+	 *                                   I/O fails
+	 */
+	public static void serve(JvmScope process, String[] args, Reader input, Writer output,
+		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum, ClaudeRunner runner)
+		throws IOException
+	{
 		requireThat(args, "args").isNotNull();
 		requireThat(input, "input").isNotNull();
 		requireThat(output, "output").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(process, "process").isNotNull();
 		requireThat(capacityForMaximum, "capacityForMaximum").isNotNull();
+		requireThat(runner, "runner").isNotNull();
 		try (Git.ProgramChoice _ = Git.usePassedProgram(environment);
 		     ToolScope scope = ToolScope.forSession(environment, SessionHarness.installed(), process.waiting()))
 		{
@@ -605,7 +635,7 @@ public final class ClaudeRunnerCli
 			{
 				HarnessCapacity capacity = capacityForMaximum.apply(options.maximumConcurrency());
 				serve(scope, options, agent, readOnlyEvidence, instructionFilesMode, role, bound, extraPermissions,
-					answerSchema, manager, input, output, claude, environment, replacer, capacity, authentication,
+					answerSchema, manager, input, output, runner, claude, environment, replacer, capacity, authentication,
 					checkedProgram);
 			}
 			finally
@@ -686,6 +716,7 @@ public final class ClaudeRunnerCli
 	 * @param manager nested-session lifecycle manager
 	 * @param input bridge input
 	 * @param output bridge output when no durable destination was requested
+	 * @param runner starts the session
 	 * @param claude the {@code claude} program that the session runs
 	 * @param environment host environment
 	 * @param replacer replaces the receipt
@@ -700,7 +731,7 @@ public final class ClaudeRunnerCli
 		String instructionFilesMode, Optional<ClaudeSessionRole> role, ChildPolicy bound,
 		ExtraPermissions extraPermissions, String answerSchema, NestedSessionManager manager,
 		Reader input, Writer output,
-		String claude, Map<String, String> environment, FileReplacer replacer,
+		ClaudeRunner runner, String claude, Map<String, String> environment, FileReplacer replacer,
 		HarnessCapacity capacity, ClaudeAuthentication authentication, Path checkedProgram) throws IOException
 	{
 		assert options != null;
@@ -711,12 +742,13 @@ public final class ClaudeRunnerCli
 		assert environment != null;
 		assert scope != null;
 		assert replacer != null;
+		assert runner != null;
 		try (HarnessCapacity.Permit _ = acquire(capacity, options))
 		{
 			AtomicReference<ChildPolicy> policy = new AtomicReference<>();
 			Path cat = options.catArtifact(ClaudeRunner.MANIFEST);
 			List<Path> trialPlugins = options.trialPlugins(ClaudeRunner.MANIFEST);
-			NestedSessionStarter starter = () -> new ClaudeRunner(scope.waiting()).start(cat, options.project(),
+			NestedSessionStarter starter = () -> runner.start(cat, options.project(),
 				options.workspace(), trialPlugins, manager, claude, environment, options.model(), options.effort(),
 				agent, options.installCat(), readOnlyEvidence, options.deniedReads(), instructionFilesMode,
 				options.sessionTranscripts(), options.sessionRequests(), bound, policy::set,
