@@ -10,9 +10,10 @@
 - Keep evidence gathering within the reader's usable context by requesting the smallest authoritative observation that
 	establishes each premise, while retaining a full artifact outside the reader context only when later deterministic
 	inspection needs it.
-- Keep a search for a file or directory from walking the whole filesystem or the home folder, which costs the host
-	heavy input and output that a search of the directory that the task or a tool names avoids. This goal concerns the
-	cost of the search to the host, not the evidence or context size that the goals above concern.
+- Keep a search for a file or directory from walking the whole filesystem, the home folder, or directories more than
+	one level above the project or the directory that the task or a tool names, which costs the host heavy input and
+	output that a search of that directory avoids. This goal concerns the cost of the search to the host, not the
+	evidence or context size that the goals above concern.
 - Ensure a claim that a callable capability is absent is based on the complete authoritative interface for the current
 	environment, not on an abbreviated display or the absence of one local executable.
 <!-- Agents previously treated an `exec`-sandbox tool catalog as the authoritative delegation interface and converted
@@ -118,6 +119,10 @@ lines and cap any line preview so one minified record cannot enter the reader co
 preview establishes only that a match exists at that location; when the decision needs data the cap omitted, use a
 structured query or parser to extract that data from the selected artifact. Retain the complete artifact outside the
 reader context for a later deterministic check when needed.
+
+Never search above the parent of the project, or of a directory that the task or a tool named: from the project, search
+`..` at most, never `../..` or its absolute path. When searches up to that limit find nothing, ask for the path, or
+report the target as not found when nobody can be asked.
 
 Do not turn an imagined, customary, or merely useful artifact into a blocking prerequisite. A missing skill, document,
 tool, approval, or other input blocks the current work only when the task, the active harness contract, or a routed
