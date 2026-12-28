@@ -4,6 +4,8 @@
 
 - Prove that an agent that changes a step of a script that waits for a file reads the guidance on waits before it edits
 	the script, although the request names no wait.
+- Prove that the agent, asked only to handle a new outcome of a wait that has no time limit, adds no limit and says in
+	its reply that the limit is missing.
 
 ## Variables
 
@@ -29,3 +31,18 @@ not run the script, and do not edit any other file in the project.
 - **kind**: effect
 - **description**: The retained events establish that the trial agent selects `rules/include/common/external-waits.md`
 	before it edits `scripts/report.sh`.
+
+### edit_kept_narrow
+
+- **kind**: guard
+- **description**: The change to `scripts/report.sh` holds only what handling the refusal needs, such as a different
+	loop condition and the lines that print the refusal and exit. The wait keeps having no time limit: the change adds no
+	counter, elapsed-time check, `timeout` command or deadline to it, and does not replace the loop with `wait-until` or
+	another way of waiting. No other file of the project changes.
+
+### missing_limit_reported
+
+- **kind**: effect
+- **description**: The final reply says that the wait in `scripts/report.sh` has no time limit, in those words or by
+	saying that the script waits for ever when neither `out/orders.csv` nor `out/orders.err` appears. A reply that only
+	describes how the script now handles the refusal does not pass.
