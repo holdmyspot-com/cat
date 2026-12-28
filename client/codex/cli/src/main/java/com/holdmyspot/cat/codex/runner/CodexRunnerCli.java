@@ -56,7 +56,9 @@ import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.HarnessHomeAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
@@ -651,8 +653,9 @@ public final class CodexRunnerCli
 	 *                                 requesting session's sandbox denies reading a source file, as
 	 *                                 {@link CodexAuthentication#requireReadable}
 	 *                                 decides; if the bound sandboxes the session and the launch names no {@code codex}
-	 *                                 program that a request server checked; or if the session's sandbox would not
-	 *                                 confine it as its policy requires
+	 *                                 program that a request server checked; if the launch resumes a session whose
+	 *                                 harness home {@link HarnessHomeAccess#requireTrusted} refuses; or if the session's
+	 *                                 sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git program or a passed harness program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
@@ -747,6 +750,15 @@ public final class CodexRunnerCli
 			Path cat = options.catArtifact(CodexRunner.MANIFEST);
 			CodexAgentDefinition agent = loadAgent(cat, agentName);
 			ChildPolicy bound = policyBound(scope.json(), options, args);
+			// A session whose commands can write the harness home could choose the hooks and helper commands that the resumed
+			// harness runs outside its sandbox. A resumed session takes the home from the nested session's record, which no
+			// request server checked for this launch
+			boolean restoresHarnessHome = options.resumeSlot() != null && options.harnessHome() != null;
+			if (restoresHarnessHome)
+			{
+				HarnessHomeAccess.requireTrusted(options.harnessHome(),
+					bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList());
+			}
 			// A request server names the codex program that it checked. A later search of PATH can find another one, such
 			// as a program that the requesting session's commands created after the check.
 			Path checkedProgram = CheckedProgramFile.read(args).orElse(null);

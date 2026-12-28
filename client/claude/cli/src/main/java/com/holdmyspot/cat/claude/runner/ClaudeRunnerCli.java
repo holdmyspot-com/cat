@@ -47,6 +47,7 @@ import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.HarnessHomeAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
@@ -511,8 +512,9 @@ public final class ClaudeRunnerCli
 	 *                                 requesting session's sandbox denies reading a source file, as
 	 *                                 {@link ClaudeAuthentication#requireReadable}
 	 *                                 decides; if a sandboxed session above this one may change the {@code claude}
-	 *                                 program, or CAT cannot tell which file {@code PATH} names; or if the session's
-	 *                                 sandbox would not confine it as its policy requires
+	 *                                 program, or CAT cannot tell which file {@code PATH} names; if the launch resumes
+	 *                                 a session whose harness home {@link HarnessHomeAccess#requireTrusted} refuses; or
+	 *                                 if the session's sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git or {@code claude} program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
@@ -613,6 +615,15 @@ public final class ClaudeRunnerCli
 			// instead of searching PATH
 			Path checkedProgram = CheckedProgramFile.read(args).orElse(null);
 			ChildPolicy bound = policyBound(scope.json(), options, args);
+			// A session whose commands can write the harness home could choose the hooks and helper commands that the resumed
+			// harness runs outside its sandbox. A resumed session takes the home from the nested session's record, which no
+			// request server checked for this launch
+			boolean restoresHarnessHome = options.resumeSlot() != null && options.harnessHome() != null;
+			if (restoresHarnessHome)
+			{
+				HarnessHomeAccess.requireTrusted(options.harnessHome(),
+					bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList());
+			}
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())

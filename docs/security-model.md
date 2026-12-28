@@ -599,18 +599,25 @@ The request server treats every request as the session's and checks it before it
 	Codex session on Codex's shared background server, which Codex uses unless it starts with `--no-daemon`, takes the
 	latest sandbox policy that its rollout records, and is refused until it records one, so start the request server
 	after such a session's first turn.
-- It refuses a launch with `--harness-home` when the session's sandbox lets its commands write the folder, a folder
-	that contains it, or anything in it. The harness reads its configuration, permission rules, hooks, plugins, agents,
-	skills, commands and server settings from files whose names differ by harness and version, so the check does not
-	list them: it resolves every symbolic link anywhere in the folder and checks its target by the same rule, so a link
-	into the session's project is refused too. It skips only the folders where the harness keeps its own history and logs,
-	Claude Code's `projects` and Codex's `sessions`, `archived_sessions` and `log`, which hold no configuration. The
-	folder's configuration decides the new session's sandbox and which commands it runs outside it, so a session that
-	could write it would choose what runs outside its own sandbox.
-	The refusal has status 2, starts nothing and names the first such path; deny the session's commands writes to that
-	path, then start a new session. A launch from a terminal, outside any sandbox, has no such check. A runner that
-	starts such a session refuses a folder whose own configuration widens the session past the runner's policy, and
-	never writes into the folder.
+- It refuses a launch with `--harness-home` when the session's sandbox lets its commands change what the harness reads
+	there. The folder's configuration decides the new session's sandbox and which commands it runs outside it, so a
+	session that could change it would choose what runs outside its own sandbox. CAT refuses the folder when the commands
+	may write it, a folder that contains it, or anything in it. The harness reads its configuration, permission rules,
+	hooks, plugins, agents, skills, commands and server settings from files whose names differ by harness and version, so
+	the check does not list them: it resolves every symbolic link anywhere in the folder and checks its target by the same
+	rule, so a link into the session's project is refused too. It skips only the folders where the harness keeps its own
+	history and logs, Claude Code's `projects` and Codex's `sessions`, `archived_sessions` and `log`, which hold no
+	configuration. CAT also refuses the folder when the commands may write a folder above it, or above a link's target,
+	even where the sandbox denies writes to the folder or the target itself, because the commands could move it away and
+	create another in its place. When CAT cannot read all that the commands may write, it accepts only a folder and link
+	targets that the harness keeps the commands from changing. It checks each policy that it has read for the session on
+	its own, such as the one that it read first and the one that the settings give now, and refuses the folder when any
+	one of them refuses it.
+	The refusal has status 2, starts nothing and names a path; deny the session's commands writes to that path, then check
+	that folder for changes, start a new session and launch again. A resumed session keeps the harness home that it
+	started with, and its runner checks that folder by the same rule before it starts the harness. A session without a
+	sandbox has no such check. A runner that starts a session in a harness home refuses a folder whose own configuration
+	widens the session past the runner's policy, and never writes into the folder.
 - When CAT cannot read a session's sandbox policy safely, such as a settings file that cannot be parsed, a settings
 	file that the session's sandbox lets its commands write, or a harness option that CAT does not know, it starts
 	nothing and says what failed and how to fix it. Fix it, then start a new session.

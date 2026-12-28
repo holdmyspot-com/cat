@@ -1,13 +1,12 @@
-package com.holdmyspot.cat.common.runner;
+package com.holdmyspot.cat.common.runner.policy;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
-import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -19,11 +18,13 @@ import java.util.stream.Stream;
  * permission rules, hooks, plugins, agents, skills, commands and server settings from the harness home, so a session
  * whose commands can write the folder, a folder that holds it, or anything in it, including what a link there leads to,
  * or a folder that holds a symbolic link on the way to any of these, could make the requested session run what the
- * session chose, with the permissions of the user who started the request server.
+ * session chose, with the permissions of the user who started the request server. So could a session that can write a
+ * folder above the harness home, or above what a link there leads to, by moving that folder away and putting another
+ * one in its place.
  * <p>
- * <b>Thread Safety:</b> This class is immutable and thread-safe.
+ * <b>Thread Safety:</b> This class is thread-safe.
  */
-final class HarnessHomeAccess
+public final class HarnessHomeAccess
 {
 	/**
 	 * The folders of a harness home where the harness keeps its own history and logs: Claude Code's {@code projects}
@@ -40,35 +41,115 @@ final class HarnessHomeAccess
 	}
 
 	/**
-	 * Returns why a session's sandbox does not let it have a session run in a harness home. A session whose commands
-	 * have no sandbox needs no check, because nothing separates its commands from the user's own.
+	 * Refuses a harness home in which a reading of a sandboxed session's policy does not let CAT start a session. A
+	 * reading without a sandbox accepts every home, because nothing separates its commands from the user's own.
+	 * <p>
+	 * Each reading is checked alone, because the intersection of the readings drops a write that one of them allows and
+	 * another denies, and the session's commands may have changed the folder while the one that allows it applied.
+	 * <p>
+	 * A reading refuses the home when the session's commands may write it, a folder that holds it, a path inside it, or
+	 * what a symbolic link in it leads to, when they may write a folder that holds a symbolic link on the way to one of
+	 * these, or a folder above the home or above what a link in it leads to, and, when the reading says that the
+	 * commands may write more than it holds, when no protected source holds the home or what a link in it leads to. The
+	 * check does not look for links in the folders where the harness keeps its history.
 	 *
 	 * @param harnessHome the absolute harness home
-	 * @param policy      the requesting session's policy
-	 * @return the reason, which names the first path that the session's commands may write and says to deny the session
-	 *         writes there, or empty if the session's commands may write none of them
+	 * @param readings    the readings of the policies of the sessions whose commands the home must be safe from, or an
+	 *                    empty list if there is none
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code harnessHome} is not absolute
+	 * @throws SessionRefusedException  if a reading refuses the home, with a message that names a path and says how the
+	 *                                  user lets CAT start a session in a home
 	 * @throws IOException              if a symbolic link in a path cannot be read
 	 */
-	static Optional<String> refusal(Path harnessHome, ParentPolicy policy) throws IOException
+	public static void requireTrusted(Path harnessHome, List<ParentPolicy> readings) throws IOException
 	{
 		requireThat(harnessHome, "harnessHome").isNotNull().isAbsolute();
-		requireThat(policy, "policy").isNotNull();
+		requireThat(readings, "readings").isNotNull();
+
+		for (ParentPolicy reading : readings)
+		{
+			Optional<String> refusal = refusal(harnessHome, reading);
+			if (refusal.isPresent())
+				throw new SessionRefusedException(refusal.get());
+		}
+	}
+
+	/**
+	 * Returns why one reading of a session's policy does not let CAT start a session in a harness home.
+	 *
+	 * @param harnessHome the absolute harness home
+	 * @param policy      the reading
+	 * @return the reason, or empty if the reading accepts the home
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	private static Optional<String> refusal(Path harnessHome, ParentPolicy policy) throws IOException
+	{
 		if (!policy.sandboxed())
 			return Optional.empty();
 		Path folder = RealPaths.resolve(harnessHome);
-		Optional<Path> writable = firstWritable(folder, policy);
+		List<Path> links = new ArrayList<>();
+		Optional<Path> writable = firstWritable(folder, policy, links);
 		if (writable.isEmpty())
 			writable = firstWritableLinkFolder(harnessHome, policy, RealPaths.resolveAll(policy.protectedSources()));
-		if (writable.isEmpty())
-			return Optional.empty();
-		Path path = writable.get();
-		return Optional.of("The session's sandbox lets its commands write " + path + ", which is, holds or is held by " +
-			"the harness home " + harnessHome + " or something that a link there leads to, or which holds a symbolic " +
-			"link on the way to one of these. The requested session's harness reads its configuration, permission " +
-			"rules, hooks, plugins, agents and skills there, so CAT does not start a session in that home. Deny the " +
-			"session's commands writes to " + path + ", then run the command again.");
+		if (writable.isPresent())
+		{
+			Path path = writable.get();
+			return Optional.of("The session's sandbox lets its commands write " + path + ", which is, holds or is held " +
+				"by the harness home " + harnessHome + " or something that a link there leads to, or which holds a " +
+				"symbolic link on the way to one of these. The requested session's harness reads its configuration, " +
+				"permission rules, hooks, plugins, agents and skills there, so CAT does not start a session in that home. " +
+				"Deny the session's commands writes to " + path + ", then check that folder for changes, start a new " +
+				"session and launch again.");
+		}
+		// The search above passes a home, and a link's target, that a write denial or a protected source covers although
+		// the commands may replace it, and it takes the policy to hold every path that they may write
+		List<Path> read = new ArrayList<>(List.of(harnessHome));
+		read.addAll(links);
+		for (Path path : read)
+		{
+			Optional<String> refusal = replaceableRefusal(harnessHome, path, policy);
+			if (refusal.isPresent())
+				return refusal;
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns why the session's commands may change what the harness reads at a path, although they may write neither
+	 * what the path leads to nor a folder that holds a symbolic link on the way to it.
+	 *
+	 * @param harnessHome the absolute harness home
+	 * @param path        the harness home, or a symbolic link in it
+	 * @param policy      the session's sandboxed policy
+	 * @return the reason, or empty if the commands cannot change what the harness reads there
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	private static Optional<String> replaceableRefusal(Path harnessHome, Path path, ParentPolicy policy)
+		throws IOException
+	{
+		String refused = "CAT does not start a session in the harness home " + harnessHome + ", where the requested " +
+			"session's harness reads its configuration, permission rules, hooks, plugins, agents and skills: ";
+		try
+		{
+			policy.requireTrustedDespiteUnreadWrites(path);
+		}
+		catch (PolicyRefusal e)
+		{
+			return Optional.of(refused + e.reason() + ". " + e.fix() + ".");
+		}
+		try
+		{
+			policy.requireTrustedWithParents(path, "Move the harness home");
+		}
+		catch (PolicyRefusal e)
+		{
+			// The check above passes, so only a folder that the commands may write is left to refuse, and it names it
+			Path folder = e.source().orElseThrow();
+			return Optional.of(refused + e.reason() + ". Deny the session's commands writes to " + folder +
+				", or move the harness home, then check that folder for changes, start a new session and launch again.");
+		}
+		return Optional.empty();
 	}
 
 	/**
@@ -99,10 +180,12 @@ final class HarnessHomeAccess
 	 *
 	 * @param folder the resolved harness home
 	 * @param policy the session's policy
+	 * @param links  receives the symbolic links that the search follows, which are all of those that the check covers
+	 *               if the result is empty
 	 * @return the path, or empty if the commands may write none
 	 * @throws IOException if a symbolic link in a path cannot be read
 	 */
-	private static Optional<Path> firstWritable(Path folder, ParentPolicy policy) throws IOException
+	private static Optional<Path> firstWritable(Path folder, ParentPolicy policy, List<Path> links) throws IOException
 	{
 		List<Path> protectedSources = RealPaths.resolveAll(policy.protectedSources());
 		List<Path> roots = RealPaths.resolveAll(policy.writeRoots());
@@ -128,7 +211,7 @@ final class HarnessHomeAccess
 			{
 				if (HISTORY_FOLDERS.contains(child.getFileName().toString()))
 					continue;
-				writable = firstWritableTarget(child, roots, policy, protectedSources, visited);
+				writable = firstWritableTarget(child, roots, policy, protectedSources, visited, links);
 				if (writable.isPresent())
 					break;
 			}
@@ -171,11 +254,12 @@ final class HarnessHomeAccess
 	 * @param policy           the session's policy
 	 * @param protectedSources the resolved paths that the session cannot change
 	 * @param visited          the resolved targets that were already examined, which keeps a cycle of links finite
+	 * @param links            receives the symbolic links that the search follows
 	 * @return the path, or empty if the commands may write none
 	 * @throws IOException if a link cannot be read
 	 */
 	private static Optional<Path> firstWritableTarget(Path entry, List<Path> roots, ParentPolicy policy,
-		List<Path> protectedSources, Set<Path> visited) throws IOException
+		List<Path> protectedSources, Set<Path> visited, List<Path> links) throws IOException
 	{
 		if (!Files.isSymbolicLink(entry))
 		{
@@ -186,13 +270,14 @@ final class HarnessHomeAccess
 			{
 				for (Path child : (Iterable<Path>) children::iterator)
 				{
-					writable = firstWritableTarget(child, roots, policy, protectedSources, visited);
+					writable = firstWritableTarget(child, roots, policy, protectedSources, visited, links);
 					if (writable.isPresent())
 						break;
 				}
 			}
 			return writable;
 		}
+		links.add(entry);
 		// Checked for every link, although two may lead to one target by different ways
 		Optional<Path> linkFolder = firstWritableLinkFolder(entry, policy, protectedSources);
 		if (linkFolder.isPresent())
@@ -206,6 +291,6 @@ final class HarnessHomeAccess
 		if (inside.isPresent())
 			return inside;
 		// The target may be a folder with links of its own
-		return firstWritableTarget(target, roots, policy, protectedSources, visited);
+		return firstWritableTarget(target, roots, policy, protectedSources, visited, links);
 	}
 }

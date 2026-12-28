@@ -43,9 +43,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Starts Codex sessions in a harness home of the caller's choice through {@link CodexRunner#start}, with a stand-in for
@@ -209,6 +211,54 @@ public final class CodexHarnessHomeLaunchTest
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains(gone.toString()).contains("existing folder");
 			requireThat(Files.exists(gone), "goneCreated").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a launch that continues a nested session is refused, with a {@link SessionRefusedException} that
+	 * names the recorded harness home, before the runner runs Codex, when the commands of a sandboxed session above it
+	 * may write that folder in one reading of their policy, and that the nested session continues when they may write it
+	 * in no reading.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesResumeInWritableHarnessHome() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			String codex = launch.fakeCodex(true);
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(codex))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Files.writeString(sessionDirectory.resolve("launch.json"), """
+				{"schema_version": 1, "arguments": ["--project", "%s", "--harness-home", "%s"]}
+				""".formatted(launch.project, launch.home));
+			ParentWrites elsewhere = new ParentWrites(List.of(launch.project), List.of(), List.of(), Set.of());
+			ParentWrites overHome = new ParentWrites(List.of(launch.home), List.of(), List.of(), Set.of());
+			JsonNode manifest = launch.jvm.json().readTree(Files.readString(
+				NestedSessionManager.manifestFile(sessionDirectory)));
+			Launch.endOwner(sessionDirectory);
+			Files.delete(launch.runLog);
+
+			try
+			{
+				launch.resume("writable", Path.of(codex), List.of(elsewhere, overHome), launch.issuePermit(manifest));
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").
+					contains("Deny the session's commands writes to " + launch.home + ",");
+			}
+			requireThat(Files.exists(launch.runLog), "codexRanForWritableHome").isFalse();
+
+			launch.resume("unwritable", Path.of(codex), List.of(elsewhere), launch.issuePermit(manifest));
+			requireThat(Files.exists(launch.runLog), "codexRanForUnwritableHome").isTrue();
 		}
 	}
 
@@ -951,6 +1001,56 @@ public final class CodexHarnessHomeLaunchTest
 					toArray(String[]::new),
 				new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), new PrintWriter(Writer.nullWriter()),
 				environment, _ -> capacity);
+		}
+
+		/**
+		 * Issues the permit with which a request server starts the runner that continues a session. The process of the
+		 * session's first runner, which is this test's process, stands for that server.
+		 *
+		 * @param manifest the session's manifest as the first runner wrote it
+		 * @return the permit's generation, which the runner presents
+		 * @throws IOException if the permit cannot be written
+		 */
+		String issuePermit(JsonNode manifest) throws IOException
+		{
+			String generation = UUID.randomUUID().toString();
+			Files.writeString(results.resolve("startup-permit.json"), jvm.json().createObjectNode().
+				put("format_version", 1).put("generation", generation).put("state", "pending").put("manual_resume", false).
+				put("broker_pid", manifest.path("owner_pid").asLong()).
+				put("broker_started_at", manifest.path("owner_started_at").asString()).put("runner_pid", 0).
+				putNull("runner_started_at").toString());
+			return generation;
+		}
+
+		/**
+		 * Continues the nested session in {@link #slot} through {@link CodexRunnerCli#serve}, with input that completes
+		 * the bridge without a turn, under a bound that leaves the session's own commands unconfined.
+		 *
+		 * @param boundFolder    the name of a new folder of the fixture that receives the bound's file
+		 * @param checkedProgram the Codex program that the launch passes
+		 * @param parentWrites   what the commands of the sandboxed sessions above the launch may write
+		 * @param permit         the generation of the startup permit that {@link #issuePermit(JsonNode)} issued
+		 * @throws IOException if a file cannot be written or the launch fails
+		 */
+		void resume(String boundFolder, Path checkedProgram, List<ParentWrites> parentWrites, String permit)
+			throws IOException
+		{
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of("api.openai.com"),
+				false).unsandboxed().withParentWrites(parentWrites);
+			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
+			{
+				throw new AssertionError("The only session waits for no capacity");
+			}, Clock.systemUTC());
+			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), List.of("serve", "--artifact",
+				root.resolve("artifact").toString(), "--results", results.toString(), "--model", "gpt-6-luna", "--effort",
+				"low", "--slot-id", slot, "--resume-slot", THREAD, "--startup-permit", permit), root.resolve(boundFolder),
+				bound);
+
+			CodexRunnerCli.serve(jvm, artifact -> artifact,
+				CheckedProgramFile.runnerArguments(arguments, root.resolve(boundFolder + "/checked-program-file"),
+					checkedProgram).toArray(String[]::new),
+				new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+				environment(), _ -> capacity);
 		}
 
 		@Override

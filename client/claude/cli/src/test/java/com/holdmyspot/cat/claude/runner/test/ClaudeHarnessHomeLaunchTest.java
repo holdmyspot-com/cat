@@ -13,11 +13,13 @@ import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -38,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -240,6 +243,55 @@ public final class ClaudeHarnessHomeLaunchTest
 			requireThat(errors.toString(), "errors").
 				contains(gone.toString()).contains("existing folder");
 			requireThat(Files.exists(gone), "goneCreated").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a launch that continues a nested session is refused, with a {@link SessionRefusedException} that
+	 * names the recorded harness home, before Claude Code starts, when the commands of a sandboxed session above it may
+	 * write that folder in one reading of their policy, and that the nested session continues when they may write it in
+	 * no reading.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesResumeInWritableHarnessHome() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.programs = Files.createDirectories(launch.root.resolve("programs"));
+			Files.createSymbolicLink(launch.programs.resolve("claude"), Path.of(launch.fakeClaude()));
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Files.writeString(sessionDirectory.resolve("launch.json"), """
+				{"schema_version": 1, "arguments": ["--project", "%s", "--harness-home", "%s"]}
+				""".formatted(launch.project, launch.home));
+			ParentWrites elsewhere = new ParentWrites(List.of(launch.project), List.of(), List.of(), Set.of());
+			ParentWrites overHome = new ParentWrites(List.of(launch.home), List.of(), List.of(), Set.of());
+			JsonNode manifest = launch.jvm.json().readTree(Files.readString(
+				NestedSessionManager.manifestFile(sessionDirectory)));
+			Launch.endOwner(sessionDirectory);
+			Files.delete(launch.configurationLog);
+
+			try
+			{
+				launch.resume("writable", List.of(elsewhere, overHome), launch.issuePermit(manifest));
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").
+					contains("Deny the session's commands writes to " + launch.home + ",");
+			}
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForWritableHome").isFalse();
+
+			launch.resume("unwritable", List.of(elsewhere), launch.issuePermit(manifest));
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForUnwritableHome").isTrue();
 		}
 	}
 
@@ -653,13 +705,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		LiveNestedSession start(String executable, Path workspace) throws IOException
 		{
-			Map<String, String> environment = new HashMap<>();
-			String path = System.getenv("PATH");
-			if (programs != null)
-				path = programs + ":" + path;
-			environment.put("PATH", path);
-			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
-				toString());
+			Map<String, String> environment = environment();
 			manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(), Yielding.fileReplacer());
 			if (slot != null)
 				manager = manager.withFixedSlotId(slot);
@@ -681,6 +727,69 @@ public final class ClaudeHarnessHomeLaunchTest
 				workspace, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(),
 				List.of(), "", false, 0, bound, _ -> policyReported = true, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL,
 				resumedSession, authentication, false, harnessHome, stubDirectory);
+		}
+
+		/**
+		 * Returns the runner's environment.
+		 *
+		 * @return the environment, which finds the programs on the {@code PATH} and has a home folder of its own
+		 * @throws IOException if the home folder cannot be created
+		 */
+		private Map<String, String> environment() throws IOException
+		{
+			Map<String, String> environment = new HashMap<>();
+			String path = System.getenv("PATH");
+			if (programs != null)
+				path = programs + ":" + path;
+			environment.put("PATH", path);
+			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
+				toString());
+			return environment;
+		}
+
+		/**
+		 * Issues the permit with which a request server starts the runner that continues a session. The process of the
+		 * session's first runner, which is this test's process, stands for that server.
+		 *
+		 * @param manifest the session's manifest as the first runner wrote it
+		 * @return the permit's generation, which the runner presents
+		 * @throws IOException if the permit cannot be written
+		 */
+		String issuePermit(JsonNode manifest) throws IOException
+		{
+			String generation = UUID.randomUUID().toString();
+			Files.writeString(results.resolve("startup-permit.json"), jvm.json().createObjectNode().
+				put("format_version", 1).put("generation", generation).put("state", "pending").put("manual_resume", false).
+				put("broker_pid", manifest.path("owner_pid").asLong()).
+				put("broker_started_at", manifest.path("owner_started_at").asString()).put("runner_pid", 0).
+				putNull("runner_started_at").toString());
+			return generation;
+		}
+
+		/**
+		 * Continues the nested session in {@link #slot} through {@link ClaudeRunnerCli#serve}, with input that completes
+		 * the bridge without a turn, under a bound that leaves the session's own commands unconfined.
+		 *
+		 * @param boundFolder  the name of a new folder of the fixture that receives the bound's file
+		 * @param parentWrites what the commands of the sandboxed sessions above the launch may write
+		 * @param permit       the generation of the startup permit that {@link #issuePermit(JsonNode)} issued
+		 * @throws IOException if a file cannot be written or the launch fails
+		 */
+		void resume(String boundFolder, List<ParentWrites> parentWrites, String permit) throws IOException
+		{
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
+				unsandboxed().withParentWrites(parentWrites);
+			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
+			{
+				throw new AssertionError("The only session waits for no capacity");
+			}, Clock.systemUTC());
+			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), List.of("--artifact",
+				root.resolve("artifact").toString(), "--results", results.toString(), "--model", "sonnet", "--effort",
+				"low", "--slot-id", slot, "--resume-slot", HARNESS_SESSION, "--startup-permit", permit),
+				root.resolve(boundFolder), bound);
+
+			ClaudeRunnerCli.serve(jvm, arguments.toArray(String[]::new), new StringReader("{\"type\":\"complete\"}\n"),
+				new StringWriter(), environment(), _ -> capacity, new ClaudeRunner(Yielding.waiting(), artifact -> artifact));
 		}
 
 		/**

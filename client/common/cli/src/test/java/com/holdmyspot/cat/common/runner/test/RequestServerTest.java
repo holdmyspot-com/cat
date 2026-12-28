@@ -62,6 +62,7 @@ import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import com.holdmyspot.cat.common.test.RelativePathEntries;
 import com.sun.management.HotSpotDiagnosticMXBean;
@@ -2490,6 +2491,160 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server refuses a request for a session in a harness home that any one reading of the requesting
+	 * session's policy lets its commands write, although another reading denies the write, and says to check the folder
+	 * for changes, without starting a session.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesHarnessHomeWritableInOneReading() throws IOException, InterruptedException
+	{
+		// "at-start": the settings deny the write after the server has read a policy that allows it. "later": the
+		// settings allow it after the server has started. "thread": the asking thread's policy denies what the
+		// session's policy allows.
+		for (String reading : List.of("at-start", "later", "thread"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Path home = Files.createDirectories(fixture.root.resolve("harness-home"));
+				ParentPolicy writable = fixture.policy(List.of(fixture.project, home));
+				ParentPolicy denied = fixture.policy(List.of(fixture.project));
+				ParentPolicy atStart = writable;
+				ParentPolicy afterStart = writable;
+				switch (reading)
+				{
+					case "at-start" -> afterStart = denied;
+					case "later" -> atStart = denied;
+					default -> fixture.askingThread = Optional.of("thread-1");
+				}
+				fixture.policy = new FakeParentPolicySource("Claude Code", atStart);
+				if (reading.equals("thread"))
+					fixture.policy.allowThread("thread-1", denied);
+				fixture.completeSessions();
+				try (Fixture.Running server = fixture.start())
+				{
+					fixture.policy.allow(afterStart);
+					JsonNode response = server.request(fixture.manifest().put("harness_home", home.toString()));
+
+					requireThat(response.path("status").asString(), "status").withContext(reading, "reading").
+						isEqualTo("refused");
+					requireThat(response.path("reason").asString(), "reason").withContext(reading, "reading").
+						contains("Deny the session's commands writes to " + home + ", then check that folder for changes, " +
+							"start a new session and launch again.");
+				}
+				requireThat(fixture.needsArguments, "needsArguments").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a request for a session in a harness home when the requesting session's commands
+	 * may write a folder above the home, or above the folder that a link there leads to, although they may write neither
+	 * the home nor that folder: they could move it away and put another one in its place. The refusal names the writable
+	 * folder.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesHarnessHomeBelowWritableFolder() throws IOException, InterruptedException
+	{
+		// "denied": a write denial covers the home. "protected": the home is a protected source. "linked": the home lies
+		// outside the write roots, and its agents link leads to a denied folder below a writable one.
+		for (String below : List.of("denied", "protected", "linked"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Path holder = Files.createDirectories(fixture.project.resolve("holder"));
+				Path home = holder.resolve("harness-home");
+				List<Path> writeDenials = List.of();
+				List<Path> protectedSources = List.of();
+				switch (below)
+				{
+					case "denied" ->
+					{
+						Files.createDirectories(home);
+						writeDenials = List.of(home);
+					}
+					case "protected" ->
+					{
+						Files.createDirectories(home);
+						protectedSources = List.of(home);
+					}
+					default ->
+					{
+						home = Files.createDirectories(fixture.root.resolve("harness-home"));
+						Path agents = Files.createDirectories(holder.resolve("agents"));
+						Files.createSymbolicLink(home.resolve("agents"), agents);
+						writeDenials = List.of(agents);
+					}
+				}
+				Files.writeString(home.resolve("settings.json"), "{}");
+				fixture.policy = new FakeParentPolicySource("Claude Code", new ParentPolicy(true, List.of(fixture.project),
+					writeDenials, List.of(), List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, protectedSources));
+				fixture.completeSessions();
+				try (Fixture.Running server = fixture.start())
+				{
+					JsonNode response = server.request(fixture.manifest().put("harness_home", home.toString()));
+
+					requireThat(response.path("status").asString(), "status").withContext(below, "below").
+						isEqualTo("refused");
+					requireThat(response.path("reason").asString(), "reason").withContext(below, "below").
+						contains("Deny the session's commands writes to " + holder + ", or move the harness home, then " +
+							"check that folder for changes, start a new session and launch again.");
+				}
+				requireThat(fixture.needsArguments, "needsArguments").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server, when CAT cannot read all of what the requesting session's commands may write, refuses a
+	 * request for a session in a harness home that no protected source holds, and serves one in a home that a protected
+	 * source holds.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesHarnessHomeDespiteUnreadWrites() throws IOException, InterruptedException
+	{
+		for (boolean homeProtected : new boolean[]{false, true})
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				// Outside the fixture's folder, which is protected, so that only the case decides whether the home is
+				Path home = fixture.cleanup.add(Files.createTempDirectory("harness-home-")).toRealPath();
+				List<Path> protectedSources = new ArrayList<>(List.of(fixture.root));
+				if (homeProtected)
+					protectedSources.add(home);
+				fixture.policy = new FakeParentPolicySource("Claude Code", new ParentPolicy(true, List.of(fixture.project),
+					List.of(), List.of(), List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, false, protectedSources,
+					Set.of(WriteUncertainty.MAY_WRITE_MORE)));
+				fixture.completeSessions();
+				try (Fixture.Running server = fixture.start())
+				{
+					JsonNode response = server.request(fixture.manifest().put("harness_home", home.toString()));
+
+					String expected = "refused";
+					if (homeProtected)
+						expected = "completed";
+					requireThat(response.path("status").asString(), "status").withContext(response, "response").
+						isEqualTo(expected);
+					if (!homeProtected)
+					{
+						requireThat(response.path("reason").asString(), "reason").
+							contains("CAT cannot read all of what the session's sandbox lets its commands write").
+							contains(home.toString());
+					}
+				}
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server serves a request for a session in a harness home whose entries are links that the
 	 * requesting session's sandbox does not let its commands write, such as the folder's own link to a plugin store
 	 * outside the requester's write roots.
@@ -4517,6 +4672,21 @@ public final class RequestServerTest
 			codexCheck = Optional.of(RequestedRunner.ProgramCheck.onSearchPath("codex", Map.of("PATH",
 				folder.toString())));
 			return program;
+		}
+
+		/**
+		 * Makes each session that the server starts write its receipt and complete, so that the status of a request's
+		 * response tells a session from a refusal.
+		 */
+		private void completeSessions()
+		{
+			AtomicReference<FakeHarnessCli> process = new AtomicReference<>();
+			child = arguments ->
+			{
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				process.set(new FakeHarnessCli(exitOnCompleteRecord(json, process)));
+				return process.get();
+			};
 		}
 
 		/**

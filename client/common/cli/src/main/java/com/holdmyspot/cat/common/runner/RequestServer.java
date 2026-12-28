@@ -30,6 +30,7 @@ import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.HarnessHomeAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -1413,12 +1414,7 @@ public final class RequestServer
 			}
 			// Before anything is prepared, so that a refused request changes nothing
 			if (request.harnessHome().isPresent())
-			{
-				Optional<String> refusal = HarnessHomeAccess.refusal(request.harnessHome().get(),
-					bound.parentPolicy(askingThread, probe));
-				if (refusal.isPresent())
-					throw new SessionRefusedException(refusal.get());
-			}
+				HarnessHomeAccess.requireTrusted(request.harnessHome().get(), bound.readings(askingThread, probe));
 			RequestedRunner.Resolver launchRunners = runners.forLaunch(probe.orElse(null));
 			RequestedRunner.Selection selected = launchRunners.select(request.harness());
 			List<String> options = new ArrayList<>();
