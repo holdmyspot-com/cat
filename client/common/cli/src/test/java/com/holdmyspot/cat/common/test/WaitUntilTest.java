@@ -984,6 +984,7 @@ public final class WaitUntilTest
 				run(List.of("--deadline", "200ms", "--watch", command));
 
 			requireThat(EscapedWriter.foundPipeClosed(writer), "pipeClosed").isTrue();
+			EscapedWriter.foundPipeClosedLater(writer);
 		}
 	}
 

@@ -191,6 +191,7 @@ public final class ProcessOutputTest
 				}
 				// Lets the writer end
 				EscapedWriter.foundPipeClosed(writer);
+				EscapedWriter.foundPipeClosedLater(writer);
 			}
 		}
 	}
@@ -222,6 +223,7 @@ public final class ProcessOutputTest
 				}
 				// Lets the writer end
 				EscapedWriter.foundPipeClosed(writer);
+				EscapedWriter.foundPipeClosedLater(writer);
 			}
 		}
 	}

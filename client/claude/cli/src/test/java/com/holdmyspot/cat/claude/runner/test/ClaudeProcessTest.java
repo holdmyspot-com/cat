@@ -1654,6 +1654,7 @@ public final class ClaudeProcessTest
 				}
 
 				requireThat(EscapedWriter.foundPipeClosed(writer), "pipeClosed").isTrue();
+				EscapedWriter.foundPipeClosedLater(writer);
 			}
 		}
 	}
