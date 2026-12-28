@@ -61,7 +61,6 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PluginAccess;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
-import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
@@ -241,18 +240,9 @@ public final class CodexRunnerCli
 				Optional.of(CodexHookConfinement.ofBrokeredLaunch(sandbox, launch.sandbox())));
 			HookInspection inspection = CodexStartupHookComparison.resolve(context, request.plugins(), request.production(),
 				request.trial(), trialHome, HookCheck.PROMPT);
-			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, scratch, isolatedHome) ->
-			{
-				try
-				{
-					CodexHookProcess.prepare(builder, scratch, isolatedHome, sandbox, policy, json);
-					return scope.executableFiles().run(builder);
-				}
-				catch (PolicyRefusal e)
-				{
-					throw new IOException(e.messageFor("Codex"), e);
-				}
-			}, request.production(), request.trial(), trialHome, request.workspace(), System::nanoTime);
+			HookCheck.Result result = HookCheck.comparePrepared(inspection,
+				CodexHookProcess.launcher(sandbox, policy, json, scope.executableFiles()), request.production(),
+				request.trial(), trialHome, request.workspace(), System::nanoTime, HookCheck.OutputSource.OWNED_PIPES);
 			HookComparisonResult response = new HookComparisonResult(result.report(), result.failures(),
 				result.unfinished(), result.unapproved().orElseThrow());
 			byte[] bytes = json.writeValueAsBytes(response.document(json));

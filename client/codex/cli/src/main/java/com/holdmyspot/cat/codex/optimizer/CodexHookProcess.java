@@ -8,8 +8,10 @@ import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
 import com.holdmyspot.cat.codex.secrets.CodexHookProcessSecrets;
 import com.holdmyspot.cat.common.CommandLineArguments;
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.optimizer.cli.HookCheck;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
@@ -139,6 +141,39 @@ public final class CodexHookProcess
 			throw new IOException("The startup-hook comparison cannot start Codex's sandbox: the system does not " +
 				"report the program of the Codex process that runs the optimizer.");
 		return Path.of(command.orElseThrow());
+	}
+
+	/**
+	 * Returns what starts each hook of a comparison: it starts the hook under the native sandbox, as {@link #prepare}
+	 * configures it, and keeps the builder's stream redirects, through which the comparison reads the hook's output.
+	 *
+	 * @param sandbox     the native Codex executable and the settings that choose its Windows implementation
+	 * @param policy      the authenticated owner's command policy
+	 * @param json        the sandbox state mapper
+	 * @param executables starts the configured process
+	 * @return the launcher, which fails with an {@link IOException} where {@link #prepare} fails or the process cannot
+	 *   be started
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static HookCheck.Launcher launcher(Sandbox sandbox, ParentPolicy policy, JsonMapper json,
+		ExecutableFiles executables)
+	{
+		requireThat(sandbox, "sandbox").isNotNull();
+		requireThat(policy, "policy").isNotNull();
+		requireThat(json, "json").isNotNull();
+		requireThat(executables, "executables").isNotNull();
+		return (builder, scratch, trialHome) ->
+		{
+			try
+			{
+				prepare(builder, scratch, trialHome, sandbox, policy, json);
+			}
+			catch (PolicyRefusal e)
+			{
+				throw new IOException(e.messageFor("Codex"), e);
+			}
+			return executables.run(builder);
+		};
 	}
 
 	/**

@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
@@ -70,9 +69,7 @@ public final class ProcessOutput extends InputStream
 	 */
 	private static final int LOOKS_BEFORE_GIVING_UP = 25;
 	/**
-	 * The longest that {@link #close()} waits for the pipe to close, and that
-	 * {@link #outlastingExit(Process, InputStream, LongSupplier)} waits to hold it, both of which wait for the JDK's
-	 * drain.
+	 * The longest that {@link #close()} waits for the pipe to close, which waits for the JDK's drain.
 	 */
 	private static final Duration PIPE_LOCK_WAIT = Duration.ofSeconds(1);
 	/**
@@ -99,10 +96,6 @@ public final class ProcessOutput extends InputStream
 	 * ones.
 	 */
 	private final byte[] buffer = new byte[BUFFER_BYTES];
-	/**
-	 * Released once the thread of a stream that outlasts the exit holds the pipe.
-	 */
-	private final CountDownLatch holdsPipe = new CountDownLatch(1);
 	// The fields below are guarded by "lock"
 	private int position;
 	private int limit;
@@ -126,7 +119,6 @@ public final class ProcessOutput extends InputStream
 	private boolean awaitingOutput;
 	private IOException failure;
 	// When the steps of the read happened, as "nanoTime" counts it
-	private OptionalLong heldAt = OptionalLong.empty();
 	private OptionalLong lastOutputAt = OptionalLong.empty();
 	private OptionalLong endAskedAt = OptionalLong.empty();
 	private Optional<ReadEnd> readEnd = Optional.empty();
@@ -190,11 +182,11 @@ public final class ProcessOutput extends InputStream
 	 * started writes afterwards. It ends once every process has closed the pipe. A caller bounds the wait for that with
 	 * {@link #endAfterAvailable()}, after which the stream reads for at most 30 more seconds.
 	 * <p>
-	 * Call this right after starting the process. The stream holds the pipe once this returns, and what is written after
-	 * the exit of a process that exited before that is lost.
+	 * The pipe must be one that stays open when the process exits: a pipe that the caller created, or on Windows the
+	 * process's own stream. On Linux and macOS the JDK closes its own pipe of a process's output at the exit.
 	 *
 	 * @param process  the process that writes the output
-	 * @param stream   the process's output or standard error, which this stream closes
+	 * @param stream   the reader of the pipe of the process's standard output or standard error, which this stream closes
 	 * @param nanoTime the monotonic clock, in nanoseconds, that times the read and its end
 	 * @return the stream
 	 * @throws NullPointerException if any argument is null
@@ -202,14 +194,14 @@ public final class ProcessOutput extends InputStream
 	public static ProcessOutput outlastingExit(Process process, InputStream stream, LongSupplier nanoTime)
 	{
 		ProcessOutput output = new ProcessOutput(process, stream, End.WITH_PIPE_AFTER_EXIT, nanoTime);
-		output.holdPipe();
+		output.startAtOnce();
 		return output;
 	}
 
 	/**
-	 * Starts the pipe's thread and waits until it holds the pipe.
+	 * Starts the pipe's thread without waiting for a first read.
 	 */
-	private void holdPipe()
+	private void startAtOnce()
 	{
 		lock.lock();
 		try
@@ -219,14 +211,6 @@ public final class ProcessOutput extends InputStream
 		finally
 		{
 			lock.unlock();
-		}
-		try
-		{
-			holdsPipe.await(PIPE_LOCK_WAIT.toNanos(), TimeUnit.NANOSECONDS);
-		}
-		catch (InterruptedException _)
-		{
-			Thread.currentThread().interrupt();
 		}
 	}
 
@@ -349,7 +333,7 @@ public final class ProcessOutput extends InputStream
 		try
 		{
 			ReadEnd last = readEnd.orElseThrow(() -> new IllegalStateException("The read has not ended"));
-			return new HookRead(since(startedAt, heldAt), Duration.ofNanos(exitedAt - startedAt),
+			return new HookRead(Duration.ofNanos(exitedAt - startedAt),
 				since(startedAt, lastOutputAt), since(startedAt, endAskedAt), Duration.ofNanos(last.at() - startedAt),
 				last.endedBy(), last.waitingFor(), last.readerState());
 		}
@@ -535,9 +519,7 @@ public final class ProcessOutput extends InputStream
 	private void recordAbandonment()
 	{
 		HookRead.WaitingFor waitingFor;
-		if (end == End.WITH_PIPE_AFTER_EXIT && heldAt.isEmpty())
-			waitingFor = HookRead.WaitingFor.PIPE;
-		else if (awaitingOutput)
+		if (awaitingOutput)
 			waitingFor = HookRead.WaitingFor.OUTPUT;
 		else
 			waitingFor = HookRead.WaitingFor.CALL;
@@ -595,21 +577,8 @@ public final class ProcessOutput extends InputStream
 		try
 		{
 			if (end == End.WITH_PIPE_AFTER_EXIT)
-			{
-				// The JDK drains and closes the pipe at the process's exit once it gets the stream's monitor. Holding the
-				// monitor keeps the pipe open for what is written after the exit. A drain that already started holds the
-				// monitor, so the wait for it counts as a use of the pipe, which lets a caller give up on this thread.
 				identifyReader();
-				startUsingPipe();
-				synchronized (pipe)
-				{
-					recordHold();
-					holdsPipe.countDown();
-					transfer();
-				}
-			}
-			else
-				transfer();
+			transfer();
 			thrown = null;
 		}
 		catch (IOException e)
@@ -650,22 +619,6 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
-	 * Notes when the pipe's thread took hold of the pipe.
-	 */
-	private void recordHold()
-	{
-		lock.lock();
-		try
-		{
-			heldAt = OptionalLong.of(nanoTime.getAsLong());
-		}
-		finally
-		{
-			lock.unlock();
-		}
-	}
-
-	/**
 	 * Notes that the pipe's thread read the last of the output, unless the stream ended or was closed before.
 	 *
 	 * @param endedBy how the read ended
@@ -677,22 +630,6 @@ public final class ProcessOutput extends InputStream
 		{
 			if (!closed && !ended)
 				readEnd = Optional.of(new ReadEnd(nanoTime.getAsLong(), endedBy, Optional.empty(), Optional.empty()));
-		}
-		finally
-		{
-			lock.unlock();
-		}
-	}
-
-	/**
-	 * Records that the pipe's thread is about to wait for the pipe.
-	 */
-	private void startUsingPipe()
-	{
-		lock.lock();
-		try
-		{
-			usingPipe = true;
 		}
 		finally
 		{

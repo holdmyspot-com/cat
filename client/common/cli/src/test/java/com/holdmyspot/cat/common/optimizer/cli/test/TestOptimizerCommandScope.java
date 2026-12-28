@@ -180,6 +180,11 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	 * Times the reads of the startup hooks' output in place of the system's monotonic clock.
 	 */
 	Optional<LongSupplier> hookClock = Optional.empty();
+	/**
+	 * Selects where the startup-hook comparison reads output from in place of the production choice, as a launcher
+	 * that starts fake processes needs.
+	 */
+	Optional<HookCheck.OutputSource> hookOutputs = Optional.empty();
 	Consumer<String> backgroundNotice = _ ->
 	{
 	};
@@ -208,6 +213,12 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	protected LongSupplier hookNanoTime()
 	{
 		return hookClock.orElseGet(super::hookNanoTime);
+	}
+
+	@Override
+	protected HookCheck.OutputSource hookOutputSource()
+	{
+		return hookOutputs.orElseGet(super::hookOutputSource);
 	}
 
 	@Override

@@ -58,6 +58,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.WorkUnit;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Boundaries;
+import com.holdmyspot.cat.common.optimizer.cli.HookCheck;
 import com.holdmyspot.cat.common.optimizer.cli.CommandRefusedException;
 import com.holdmyspot.cat.common.optimizer.cli.CommandResult;
 import com.holdmyspot.cat.common.optimizer.cli.Commands;
@@ -8976,6 +8977,7 @@ public final class OptimizerCoreTest
 	private static void useSlowHooks(Repository repository)
 	{
 		repository.scope().hookClock = Optional.of(new FakeNanoTime(Duration.ofSeconds(2)));
+		repository.scope().hookOutputs = Optional.of(HookCheck.OutputSource.PROCESS_STREAMS);
 		repository.scope().hookLauncher = Optional.of((_, _, _) ->
 		{
 			FakeHarnessCli child = new FakeHarnessCli(_ ->
@@ -9069,6 +9071,7 @@ public final class OptimizerCoreTest
 			trial.closeError();
 			trial.exit();
 			repository.scope().hookClock = Optional.of(new FakeNanoTime(Duration.ofMinutes(1)));
+			repository.scope().hookOutputs = Optional.of(HookCheck.OutputSource.PROCESS_STREAMS);
 			repository.scope().hookLauncher = Optional.of((_, _, trialHome) ->
 			{
 				if (trialHome.isPresent())
@@ -9124,11 +9127,9 @@ public final class OptimizerCoreTest
 		requireThat(read.has("last_output_ms"), "hasLastOutput").isFalse();
 
 		// Each reading of the test's clock moves it, so each time is later than the one before it
-		Duration held = Duration.ofMillis(read.path("held_ms").longValue());
 		Duration exit = Duration.ofMillis(read.path("exit_ms").longValue());
 		Duration endAsked = Duration.ofMillis(read.path("end_asked_ms").longValue());
 		Duration end = Duration.ofMillis(read.path("end_ms").longValue());
-		requireThat(held, "held").isGreaterThan(Duration.ZERO);
 		requireThat(endAsked, "endAsked").isGreaterThan(exit);
 		requireThat(end, "end").isGreaterThanOrEqualTo(endAsked.plusSeconds(30));
 	}

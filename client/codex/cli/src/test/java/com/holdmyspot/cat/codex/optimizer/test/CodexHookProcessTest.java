@@ -8,8 +8,14 @@ import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
 import com.holdmyspot.cat.codex.secrets.CodexHookProcessSecrets;
 import com.holdmyspot.cat.common.CommandLineArguments;
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.cli.HookCheck;
+import com.holdmyspot.cat.common.optimizer.port.HookInspection;
+import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
+import com.holdmyspot.cat.common.optimizer.port.HookPair;
+import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
@@ -17,10 +23,13 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
+import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -643,6 +652,83 @@ public final class CodexHookProcessTest
 				Optional.of("C:\\other.exe"), Optional.empty(), Optional.empty())), owner));
 
 		requireThat(failure.getMessage(), "message").contains("Codex");
+	}
+
+	/**
+	 * Verifies that preparing a hook for its sandbox keeps the files into which the builder redirects the hook's standard
+	 * output and standard error, through which the comparison reads them.
+	 *
+	 * @param platform the platform that the hook is confined on
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the owner could replace the executable
+	 */
+	@Test(dataProvider = "platforms")
+	public void keepsOutputRedirects(Platform platform) throws IOException, PolicyRefusal
+	{
+		requireSearchPathOnHost(platform);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			ProcessBuilder.Redirect output = ProcessBuilder.Redirect.to(fixture.scratch.resolve("output").toFile());
+			ProcessBuilder.Redirect error = ProcessBuilder.Redirect.to(fixture.scratch.resolve("error").toFile());
+			ProcessBuilder builder = fixture.builder().redirectOutput(output).redirectError(error);
+
+			CodexHookProcess.prepare(builder, fixture.scratch, Optional.empty(), fixture.sandbox(platform, Map.of()),
+				fixture.policy(List.of()), JSON);
+
+			requireThat(builder.redirectOutput(), "output").isEqualTo(output);
+			requireThat(builder.redirectError(), "error").isEqualTo(error);
+		}
+	}
+
+	/**
+	 * Verifies that the two outputs of a hook that Codex's launcher starts reach the comparison through the pipes that
+	 * CAT creates.
+	 *
+	 * @throws IOException          if the fixture cannot be created
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	public void launcherDeliversBothOutputs() throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Needs a POSIX shell");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path trial = Files.createDirectory(fixture.scratch.resolve("trial"));
+			Path trialHome = Files.createDirectory(fixture.scratch.resolve("trial-home"));
+			// Stands for Codex's sandbox command, which starts the hook's command that follows the end of its options
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() ->
+			{
+			}, Clock.systemUTC(), prepared ->
+			{
+				List<String> command = prepared.command();
+				List<String> hook = List.copyOf(command.subList(command.lastIndexOf("--") + 1, command.size()));
+				return prepared.command(hook).start();
+			});
+			HookPair printing = new HookPair(
+				new HookInvocation("The printing hook", List.of("sh", "-c", "echo in-session"), Map.of(), "{}",
+					Duration.ofSeconds(5)),
+				new HookInvocation("The printing hook", List.of("sh", "-c", "echo in-trial"), Map.of(), "{}",
+					Duration.ofSeconds(5)));
+			HookPair failing = new HookPair(
+				new HookInvocation("The failing hook", List.of("sh", "-c", "exit 0"), Map.of(), "{}",
+					Duration.ofSeconds(5)),
+				new HookInvocation("The failing hook", List.of("sh", "-c", "echo broken >&2; exit 1"), Map.of(), "{}",
+					Duration.ofSeconds(5)));
+			HookCheck.Launcher launcher = CodexHookProcess.launcher(fixture.sandbox(Platform.current(), Map.of()),
+				fixture.policy(List.of()), JSON, executables);
+
+			HookCheck.Result result = HookCheck.comparePrepared(new HookInspection(List.of(printing, failing),
+				Optional.empty()), launcher, fixture.workspace, trial, trialHome, fixture.scratch, System::nanoTime,
+				HookCheck.OutputSource.OWNED_PIPES);
+
+			requireThat(result.report().differences(), "differences").isEqualTo(List.of(
+				new HookReport.HookDifference("The printing hook", List.of("in-trial"), List.of("in-session"))));
+			requireThat(result.failures(), "failures").isEqualTo(List.of("The failing hook exits with status 1 in " +
+				"a trial's workspace, and its error output ends with: broken"));
+		}
 	}
 
 	/**

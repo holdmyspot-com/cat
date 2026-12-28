@@ -344,6 +344,16 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	}
 
 	/**
+	 * Returns where CAT reads the output of a startup hook from.
+	 *
+	 * @return the source of the hook's standard output and standard error
+	 */
+	protected HookCheck.OutputSource hookOutputSource()
+	{
+		return HookCheck.OutputSource.OWNED_PIPES;
+	}
+
+	/**
 	 * Returns the probe that checks symbolic-link creation in this command's CAT temporary directory.
 	 *
 	 * @return the symbolic-link probe

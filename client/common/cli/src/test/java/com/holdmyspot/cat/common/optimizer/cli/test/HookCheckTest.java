@@ -4,20 +4,27 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.cli.HookCheck;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookPair;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.runner.HookRead;
 import com.holdmyspot.cat.common.runner.fakes.test.EscapedWriter;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeNanoTime;
+import com.holdmyspot.cat.common.test.ChildJvm;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +39,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -72,7 +80,8 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory, System::nanoTime);
+				}, project, project, directory.resolve("home"), directory, System::nanoTime,
+				HookCheck.OutputSource.PROCESS_STREAMS);
 
 			requireThat(result.failures().toString(), "failures").contains("cannot find the hook's configuration");
 		}
@@ -102,7 +111,8 @@ public final class HookCheckTest
 			HookInspection inspection = new HookInspection(List.of(new HookPair(quick, hanging)), Optional.empty());
 
 			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project,
-				project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)));
+				project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)),
+				HookCheck.OutputSource.OWNED_PIPES);
 
 			requireThat(result.unfinished(), "unfinished").
 				isEqualTo(List.of("The hook did not finish its standard output in a trial's workspace"));
@@ -113,9 +123,9 @@ public final class HookCheckTest
 	}
 
 	/**
-	 * Verifies that the comparison ends although the JDK's drain of an exited hook's output, which does not end while a
-	 * process outside the process tree keeps writing, started before the comparison read that output, and that the hook
-	 * then fails as one whose output is unfinished.
+	 * Verifies that the comparison ends although an exited hook's standard output stays open in the user's sessions, as
+	 * while a process outside the hook's process tree holds it, and that the hook then fails as one whose output is
+	 * unfinished.
 	 *
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the wait for the comparison is interrupted
@@ -123,7 +133,7 @@ public final class HookCheckTest
 	 * @throws TimeoutException     if the comparison does not end
 	 */
 	@Test(timeOut = 10_000)
-	public void endsWhileDrainHoldsHookOutput()
+	public void endsWhileOutputStaysOpenAfterExit()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
@@ -136,7 +146,8 @@ public final class HookCheckTest
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
 			Path project = Files.createDirectory(directory.resolve("project"));
-			session.drainForeverAfterExit();
+			session.holdPipesAfterExit();
+			session.closeError();
 			session.exit();
 			trial.exit();
 			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
@@ -148,7 +159,8 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1))));
+				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)),
+				HookCheck.OutputSource.PROCESS_STREAMS));
 			try
 			{
 				Thread.ofVirtual().start(comparison);
@@ -224,9 +236,15 @@ public final class HookCheckTest
 			session.emit("A");
 			trial.emit("B");
 			if (sessionUnread)
-				session.drainForeverAfterExit();
+			{
+				session.holdPipesAfterExit();
+				session.closeError();
+			}
 			if (trialUnread)
-				trial.drainForeverAfterExit();
+			{
+				trial.holdPipesAfterExit();
+				trial.closeError();
+			}
 			session.exit();
 			trial.exit();
 			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
@@ -238,7 +256,8 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1))));
+				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)),
+				HookCheck.OutputSource.PROCESS_STREAMS));
 			try
 			{
 				Thread.ofVirtual().start(comparison);
@@ -293,12 +312,13 @@ public final class HookCheckTest
 				if (trialHome.isPresent())
 					return trial;
 				return session;
-			}, project, project, directory.resolve("home"), directory, time);
+			}, project, project, directory.resolve("home"), directory, time,
+				HookCheck.OutputSource.PROCESS_STREAMS);
 
 			requireThat(result.report().differences(), "differences").isEmpty();
 			requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(new HookReport.SlowRead("The hook",
 				true, HookReport.RunKind.TRIAL, HookReport.StreamKind.OUTPUT, Duration.ofSeconds(5),
-				new HookRead(Optional.of(Duration.ZERO), Duration.ZERO, Optional.of(Duration.ZERO), Optional.empty(),
+				new HookRead(Duration.ZERO, Optional.of(Duration.ZERO), Optional.empty(),
 					Duration.ofMillis(1_500), HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty()))));
 		}
 	}
@@ -368,15 +388,16 @@ public final class HookCheckTest
 				// Time that passes before the hook starts is not part of its reads
 				time.advance(Duration.ofSeconds(7));
 				return trial;
-			}, project, project, directory.resolve("home"), directory, time);
+			}, project, project, directory.resolve("home"), directory, time,
+				HookCheck.OutputSource.PROCESS_STREAMS);
 
 			requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(
 				new HookReport.SlowRead("The hook", true, HookReport.RunKind.TRIAL, HookReport.StreamKind.OUTPUT,
-					Duration.ofSeconds(5), new HookRead(Optional.of(Duration.ofMillis(10)), Duration.ofMillis(120),
+					Duration.ofSeconds(5), new HookRead(Duration.ofMillis(120),
 						Optional.of(Duration.ofMillis(70)), Optional.empty(), Duration.ofMillis(1_220),
 						HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty())),
 				new HookReport.SlowRead("The hook", true, HookReport.RunKind.TRIAL, HookReport.StreamKind.ERROR,
-					Duration.ofSeconds(5), new HookRead(Optional.of(Duration.ofMillis(30)), Duration.ofMillis(120),
+					Duration.ofSeconds(5), new HookRead(Duration.ofMillis(120),
 						Optional.of(Duration.ofMillis(70)), Optional.empty(), Duration.ofMillis(1_250),
 						HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty()))));
 		}
@@ -476,7 +497,8 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory, nanoTime));
+				}, project, project, directory.resolve("home"), directory, nanoTime,
+				HookCheck.OutputSource.PROCESS_STREAMS));
 			try
 			{
 				comparing.set(Thread.ofVirtual().unstarted(comparison));
@@ -489,7 +511,7 @@ public final class HookCheckTest
 				List<HookReport.SlowRead> slowReads = comparison.get(5, TimeUnit.SECONDS).report().slowReads();
 
 				requireThat(slowReads.stream().map(HookReport.SlowRead::read).toList(), "reads").isEqualTo(List.of(
-					new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(100),
+					new HookRead(Duration.ofMillis(100),
 						Optional.of(Duration.ofMillis(2_100)), Optional.of(Duration.ofMillis(40)),
 						Duration.ofMillis(2_100), HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty())));
 			}
@@ -555,7 +577,8 @@ public final class HookCheckTest
 					if (trialHome.isPresent())
 						return trial;
 					return session;
-				}, project, project, directory.resolve("home"), directory, nanoTime));
+				}, project, project, directory.resolve("home"), directory, nanoTime,
+				HookCheck.OutputSource.PROCESS_STREAMS));
 			try
 			{
 				Thread.ofVirtual().start(comparison);
@@ -623,7 +646,8 @@ public final class HookCheckTest
 			HookInspection inspection = new HookInspection(List.of(new HookPair(silent, late)), Optional.empty());
 
 			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project,
-				project, directory.resolve("home"), directory, System::nanoTime);
+				project, directory.resolve("home"), directory, System::nanoTime,
+				HookCheck.OutputSource.OWNED_PIPES);
 
 			requireThat(result.report().differences().toString(), "differences").contains("late");
 		}
@@ -670,7 +694,8 @@ public final class HookCheckTest
 					if (builder.command().equals(quick.command()))
 						return quickChild;
 					return escapingChild;
-				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)));
+				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)),
+				HookCheck.OutputSource.PROCESS_STREAMS);
 
 				requireThat(result.failures(), "failures").isEmpty();
 				requireThat(result.report().differences(), "differences").isEmpty();
@@ -681,6 +706,344 @@ public final class HookCheckTest
 			{
 				escapingChild.releasePipes();
 			}
+		}
+	}
+
+	/**
+	 * Returns each output that a process left behind by a hook can hold open, in either run.
+	 *
+	 * @return the held descriptors, whether the trial's run holds them, and the expected description of the unfinished
+	 *   output
+	 */
+	@DataProvider
+	public Object[][] heldOutputs()
+	{
+		return new Object[][]
+		{
+			{List.of(1), true, "The hook did not finish its standard output in a trial's workspace"},
+			{List.of(2), true, "The hook did not finish its standard error in a trial's workspace"},
+			{List.of(1, 2), true,
+				"The hook did not finish its standard output and standard error in a trial's workspace"},
+			{List.of(1), false, "The hook did not finish its standard output in your sessions"},
+			{List.of(2), false, "The hook did not finish its standard error in your sessions"},
+			{List.of(1, 2), false, "The hook did not finish its standard output and standard error in your sessions"}
+		};
+	}
+
+	/**
+	 * Verifies that a hook that exits before CAT reads it, while a silent process that it started holds its standard
+	 * output, its standard error or both open, fails as one whose output is unfinished, and that no difference is listed.
+	 *
+	 * @param held       the descriptors that stay open: {@code 1} for standard output, {@code 2} for standard error
+	 * @param inTrial    indicates whether the hook of the trial's run leaves the processes behind, rather than the one of
+	 *                   the run in the user's sessions
+	 * @param unfinished the expected description of the unfinished output
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "heldOutputs", timeOut = 20_000)
+	public void failsEarlyExitWhileOutputIsHeld(List<Integer> held, boolean inTrial, String unfinished)
+		throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			Map<Integer, Path> writers = new LinkedHashMap<>();
+			StringBuilder starts = new StringBuilder();
+			for (int descriptor : held)
+			{
+				Path writer = Files.createDirectory(directory.resolve("writer-" + descriptor));
+				writers.put(descriptor, writer);
+				starts.append(EscapedWriter.start(descriptor, writer)).append("; ");
+			}
+			HookInvocation quiet = new HookInvocation("The hook", List.of("sh", "-c", "exit 0"), Map.of(), "{}",
+				Duration.ofMillis(100));
+			HookInvocation leaving = new HookInvocation("The hook", List.of("sh", "-c", starts + "exit 0"), Map.of(),
+				"{}", Duration.ofMillis(100));
+			HookPair pair;
+			if (inTrial)
+				pair = new HookPair(quiet, leaving);
+			else
+				pair = new HookPair(leaving, quiet);
+
+			HookCheck.Result result = HookCheck.comparePrepared(new HookInspection(List.of(pair), Optional.empty()),
+				(builder, _, _) ->
+				{
+					Process process = builder.start();
+					awaitExit(process);
+					if (builder.command().equals(leaving.command()))
+						awaitDrainOfJdkPipes(builder, writers);
+					return process;
+				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)),
+				HookCheck.OutputSource.OWNED_PIPES);
+
+			requireThat(result.unfinished(), "unfinished").isEqualTo(List.of(unfinished));
+			requireThat(result.failures(), "failures").isEmpty();
+			requireThat(result.report().differences(), "differences").isEmpty();
+			for (Path writer : writers.values())
+			{
+				// The read of the held pipe lasts until the writer writes, so only a write after this one can find it closed
+				EscapedWriter.foundPipeClosed(writer);
+				requireThat(EscapedWriter.foundPipeClosedLater(writer), "pipeClosed").isTrue();
+			}
+		}
+	}
+
+
+	/**
+	 * Returns each output that a hook's background process can print after the hook exits.
+	 *
+	 * @return the trial hook's command, and the text that the comparison then reports
+	 */
+	@DataProvider
+	public Object[][] lateOutputs()
+	{
+		return new Object[][]
+		{
+			{"(sleep 0.1; echo late-output) &", "late-output"},
+			// Standard error is not compared, so the hook fails, which reports the end of its standard error
+			{"(sleep 0.1; echo late-error >&2) & exit 1", "late-error"}
+		};
+	}
+
+	/**
+	 * Verifies that output that a hook's background process prints after a hook that exited before CAT read it counts
+	 * in the comparison.
+	 *
+	 * @param command the trial hook's command
+	 * @param late    the text that the background process prints
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "lateOutputs", timeOut = 10_000)
+	public void comparesOutputWrittenAfterEarlyExit(String command, String late)
+		throws IOException, InterruptedException
+	{
+		HookCheck.Result result = compareEarlyExits("exit 0", command);
+
+		requireThat(result.unfinished(), "unfinished").isEmpty();
+		requireThat(result.failures().toString() + result.report().differences(), "reported").contains(late);
+	}
+
+	/**
+	 * Returns outputs of hooks that nothing holds open after the hooks exit.
+	 *
+	 * @return the command in the user's sessions, the trial's command, and the texts that the reported differences hold
+	 */
+	@DataProvider
+	public Object[][] wholeOutputs()
+	{
+		return new Object[][]
+		{
+			{"exit 0", "exit 0", List.of()},
+			{"echo output; echo error >&2", "echo output; echo error >&2", List.of()},
+			{"echo same", "echo same", List.of()},
+			{"echo in-session", "echo in-trial", List.of("in-session", "in-trial")}
+		};
+	}
+
+	/**
+	 * Verifies that the whole output of a hook that exited before CAT read it is read to its end: nothing is reported as
+	 * unfinished or as slow to read, and the outputs are compared.
+	 *
+	 * @param session     the hook's command in the user's sessions
+	 * @param trial       the hook's command in the trial
+	 * @param differences the texts that the reported differences hold
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "wholeOutputs", timeOut = 10_000)
+	public void readsWholeOutputAfterEarlyExit(String session, String trial, List<String> differences)
+		throws IOException, InterruptedException
+	{
+		HookCheck.Result result = compareEarlyExits(session, trial);
+
+		requireThat(result.unfinished(), "unfinished").isEmpty();
+		requireThat(result.failures(), "failures").isEmpty();
+		requireThat(result.report().slowReads(), "slowReads").isEmpty();
+		requireThat(result.report().differences().size(), "differenceCount").
+			isEqualTo(Math.min(1, differences.size()));
+		for (String text : differences)
+			requireThat(result.report().differences().toString(), "differences").contains(text);
+	}
+
+	/**
+	 * Returns each output that the process that a hook left behind keeps open.
+	 *
+	 * @return the output's name, as the program that the hook runs takes it, and as the comparison reports it
+	 */
+	@DataProvider
+	public Object[][] heldStreams()
+	{
+		return new Object[][]
+		{
+			{"output", "standard output"},
+			{"error", "standard error"}
+		};
+	}
+
+	/**
+	 * Verifies that on Windows, where CAT reads the JDK's pipes, a hook that exits before CAT reads it, while a silent
+	 * process that it started keeps one of its outputs open, fails as one whose output is unfinished.
+	 *
+	 * @param held   the output that the process keeps open
+	 * @param stream the output as the comparison names it
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "heldStreams", timeOut = 60_000)
+	public void failsEarlyExitWhileOutputIsHeldOnWindows(String held, String stream)
+		throws IOException, InterruptedException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Elsewhere CAT reads pipes that it creates");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			Path release = Files.createFile(directory.resolve("release"));
+			Path holder = directory.resolve("holder");
+			HookInvocation hook = new HookInvocation("The hook",
+				ChildJvm.command(List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC"), OutputHolderHook.class,
+					"start", held, release.toString(), holder.toString()),
+				Map.of(), "{}", Duration.ofSeconds(30));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
+
+			HookCheck.Result result;
+			// The process that the hook leaves behind runs until it can lock the file, which is once the comparison ended
+			try (FileChannel channel = FileChannel.open(release, StandardOpenOption.WRITE);
+				FileLock _ = channel.lock())
+			{
+				result = HookCheck.comparePrepared(inspection, (builder, _, _) ->
+				{
+					Process process = builder.start();
+					awaitExit(process);
+					return process;
+				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)),
+					HookCheck.OutputSource.OWNED_PIPES);
+			}
+			// Windows cannot remove the folder while the process still has the file open
+			ProcessHandle.of(Long.parseLong(Files.readString(holder))).ifPresent(process -> process.onExit().join());
+
+			requireThat(result.unfinished().toString(), "unfinished").contains(stream);
+		}
+	}
+
+	/**
+	 * Verifies that the two outputs of a hook that the common launcher starts reach the comparison through the pipes
+	 * that CAT creates.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	public void launcherDeliversBothOutputs() throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Needs a POSIX shell");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			HookPair printing = new HookPair(
+				new HookInvocation("The printing hook", List.of("sh", "-c", "echo in-session"), Map.of(), "{}",
+					Duration.ofSeconds(5)),
+				new HookInvocation("The printing hook", List.of("sh", "-c", "echo in-trial"), Map.of(), "{}",
+					Duration.ofSeconds(5)));
+			HookPair failing = new HookPair(
+				new HookInvocation("The failing hook", List.of("sh", "-c", "exit 0"), Map.of(), "{}",
+					Duration.ofSeconds(5)),
+				new HookInvocation("The failing hook", List.of("sh", "-c", "echo broken >&2; exit 1"), Map.of(), "{}",
+					Duration.ofSeconds(5)));
+
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CODEX,
+				"hook-session", project))
+			{
+				HookCheck.Result result = HookCheck.comparePrepared(new HookInspection(List.of(printing, failing),
+					Optional.empty()), scope::startHookProcess, project, project, directory.resolve("home"), directory,
+					System::nanoTime, HookCheck.OutputSource.OWNED_PIPES);
+
+				requireThat(result.report().differences(), "differences").isEqualTo(List.of(
+					new HookReport.HookDifference("The printing hook", List.of("in-trial"), List.of("in-session"))));
+				requireThat(result.failures(), "failures").isEqualTo(List.of("The failing hook exits with status 1 in " +
+					"a trial's workspace, and its error output ends with: broken"));
+			}
+		}
+	}
+
+	/**
+	 * Compares two commands of a hook that each have exited before CAT reads their output.
+	 *
+	 * @param session the command in the user's sessions
+	 * @param trial   the command in the trial
+	 * @return the comparison's result
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 * @throws SkipException        on Windows, which has no POSIX shell
+	 */
+	private static HookCheck.Result compareEarlyExits(String session, String trial)
+		throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Needs a POSIX shell");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			HookPair pair = new HookPair(
+				new HookInvocation("The hook", List.of("sh", "-c", session), Map.of(), "{}", Duration.ofSeconds(5)),
+				new HookInvocation("The hook", List.of("sh", "-c", trial), Map.of(), "{}", Duration.ofSeconds(5)));
+
+			return HookCheck.comparePrepared(new HookInspection(List.of(pair), Optional.empty()), (builder, _, _) ->
+			{
+				Process process = builder.start();
+				awaitExit(process);
+				return process;
+			}, project, project, directory.resolve("home"), directory, System::nanoTime,
+				HookCheck.OutputSource.OWNED_PIPES);
+		}
+	}
+
+	/**
+	 * Waits until a process has exited.
+	 *
+	 * @param process the process
+	 * @throws IOException if the wait is interrupted
+	 */
+	private static void awaitExit(Process process) throws IOException
+	{
+		try
+		{
+			process.waitFor();
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while waiting for the hook", e);
+		}
+	}
+
+	/**
+	 * Waits, for each held output that a hook's builder leaves on the JDK's pipe, until the JDK has drained and closed
+	 * that pipe at the hook's exit. What a reading of the JDK's pipe finds afterwards is then the same however late it
+	 * starts.
+	 *
+	 * @param builder the hook's builder
+	 * @param writers the directory of the process that holds each output, by the output's descriptor
+	 * @throws IOException if a writer does not answer
+	 */
+	private static void awaitDrainOfJdkPipes(ProcessBuilder builder, Map<Integer, Path> writers) throws IOException
+	{
+		for (Map.Entry<Integer, Path> writer : writers.entrySet())
+		{
+			ProcessBuilder.Redirect redirect;
+			if (writer.getKey() == 1)
+				redirect = builder.redirectOutput();
+			else
+				redirect = builder.redirectError();
+			if (redirect == ProcessBuilder.Redirect.PIPE && !EscapedWriter.foundPipeClosed(writer.getValue()))
+				requireThat(EscapedWriter.foundPipeClosedLater(writer.getValue()), "pipeClosed").isTrue();
 		}
 	}
 }

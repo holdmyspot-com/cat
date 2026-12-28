@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -61,12 +62,12 @@ public final class HookComparisonRequestTest
 	public void resultKeepsSlowReads() throws IOException
 	{
 		// Requirement: R-I254
-		HookRead closed = new HookRead(Optional.of(Duration.ofMillis(3)), Duration.ofMillis(40),
+		HookRead closed = new HookRead(Duration.ofMillis(40),
 			Optional.of(Duration.ofMillis(3_000)), Optional.empty(), Duration.ofMillis(3_100), HookRead.EndedBy.CLOSED,
 			Optional.empty(), Optional.empty());
-		HookRead abandoned = new HookRead(Optional.empty(), Duration.ofMillis(40), Optional.empty(),
+		HookRead abandoned = new HookRead(Duration.ofMillis(40), Optional.empty(),
 			Optional.of(Duration.ofMillis(5_000)), Duration.ofMillis(35_000), HookRead.EndedBy.ABANDONED,
-			Optional.of(HookRead.WaitingFor.PIPE), Optional.of("D"));
+			Optional.of(HookRead.WaitingFor.CALL), Optional.of("D"));
 		HookReport report = new HookReport(1, List.of(), List.of(
 			new HookReport.SlowRead("startup hook", false, HookReport.RunKind.SESSION, HookReport.StreamKind.OUTPUT,
 				Duration.ofSeconds(5), closed),
@@ -81,9 +82,35 @@ public final class HookComparisonRequestTest
 		requireThat(JSON.readTree(result.document(JSON).path("slow_reads").toString()), "slowReads").
 			isEqualTo(JSON.readTree("""
 				[{"hook": "startup hook", "compared": false, "run": "session", "stream": "output", "limit_ms": 5000,
-				"held_ms": 3, "exit_ms": 40, "last_output_ms": 3000, "end_ms": 3100, "ended_by": "closed"},
+				"exit_ms": 40, "last_output_ms": 3000, "end_ms": 3100, "ended_by": "closed"},
 				{"hook": "startup hook", "compared": false, "run": "trial", "stream": "error", "limit_ms": 5000,
-				"exit_ms": 40, "end_asked_ms": 5000, "end_ms": 35000, "ended_by": "abandoned", "waiting_for": "pipe",
+				"exit_ms": 40, "end_asked_ms": 5000, "end_ms": 35000, "ended_by": "abandoned", "waiting_for": "call",
+				"reader_state": "D"}]"""));
+	}
+
+	/**
+	 * Confirms that a stored report whose slow read has {@code held_ms}, and {@code pipe} as what it waited for, is read,
+	 * with that read as one that waited in a call, and that writing it again writes neither.
+	 *
+	 * @throws IOException if a document cannot be parsed
+	 */
+	@Test
+	public void readsRetiredReadFields() throws IOException
+	{
+		// Requirement: R-I254
+		JsonNode stored = JSON.readTree("""
+			[{"hook": "startup hook", "compared": false, "run": "trial", "stream": "error", "limit_ms": 5000,
+			"held_ms": 3, "exit_ms": 40, "end_asked_ms": 5000, "end_ms": 35000, "ended_by": "abandoned",
+			"waiting_for": "pipe", "reader_state": "D"}]""");
+
+		HookReport report = new HookReport(1, List.of(), HookComparisonResult.parseSlowReads(stored));
+		HookComparisonResult result = new HookComparisonResult(report, List.of(), List.of(), List.of());
+
+		// Reading the written text again gives numbers of equal values the same node type as the expected text's
+		requireThat(JSON.readTree(result.document(JSON).path("slow_reads").toString()), "slowReads").
+			isEqualTo(JSON.readTree("""
+				[{"hook": "startup hook", "compared": false, "run": "trial", "stream": "error", "limit_ms": 5000,
+				"exit_ms": 40, "end_asked_ms": 5000, "end_ms": 35000, "ended_by": "abandoned", "waiting_for": "call",
 				"reader_state": "D"}]"""));
 	}
 

@@ -245,8 +245,8 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 			CodexOptimizerBoundary.HookOwner owner = boundary.hookOwner();
 			CodexHookProcess.Sandbox sandbox = CodexHookProcess.ownerSandbox(Platform.current(), environment,
 				owner.policy(), owner.sandboxSelection(), owner.harness());
-			CodexHookProcess.prepare(builder, scratch, trialHome, sandbox, owner.policy(), json());
-			return executableFiles().run(builder);
+			return CodexHookProcess.launcher(sandbox, owner.policy(), json(), executableFiles()).start(builder, scratch,
+				trialHome);
 		}
 		catch (PolicyRefusal e)
 		{

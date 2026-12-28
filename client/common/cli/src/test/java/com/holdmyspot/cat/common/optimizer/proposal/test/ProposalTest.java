@@ -2643,7 +2643,7 @@ public final class ProposalTest
 		// Requirement: R-I254
 		String daemon = "the SessionStart hook `daemon` of `.claude/settings.json`";
 		String serve = "the SessionStart hook `serve` of `.claude/settings.json`";
-		HookRead read = new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(),
+		HookRead read = new HookRead(Duration.ofMillis(10), Optional.empty(),
 			Optional.empty(), Duration.ofSeconds(3), HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty());
 		HookReport report = new HookReport(2, List.of(), List.of(
 			new HookReport.SlowRead(daemon, true, HookReport.RunKind.SESSION, HookReport.StreamKind.OUTPUT,

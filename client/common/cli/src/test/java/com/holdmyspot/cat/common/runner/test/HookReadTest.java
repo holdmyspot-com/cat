@@ -40,7 +40,7 @@ public final class HookReadTest
 	 */
 	private static HookRead readFrom(Duration exit, Duration end)
 	{
-		return new HookRead(Optional.of(Duration.ZERO), exit, Optional.empty(), Optional.empty(), end,
+		return new HookRead(exit, Optional.empty(), Optional.empty(), end,
 			HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty());
 	}
 }

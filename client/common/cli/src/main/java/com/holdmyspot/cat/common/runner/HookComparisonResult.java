@@ -39,6 +39,10 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 	private static final Set<String> RESULT_FIELDS = Set.of("checked", "differences", "slow_reads",
 		"failures", "unfinished", "unapproved");
 	private static final Set<String> DIFFERENCE_FIELDS = Set.of("hook", "trial", "session");
+	/**
+	 * The fields that a stored slow read may have. A report that an earlier build of CAT stored can hold
+	 * {@code held_ms}, when the reader took hold of the pipe, which CAT accepts and ignores.
+	 */
 	private static final Set<String> SLOW_READ_FIELDS = Set.of("hook", "compared", "run", "stream", "limit_ms",
 		"held_ms", "exit_ms", "last_output_ms", "end_asked_ms", "end_ms", "ended_by", "waiting_for", "reader_state");
 
@@ -126,7 +130,6 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 			HookRead read = slow.read();
 			ObjectNode item = array.addObject().put("hook", slow.hook()).put("compared", slow.compared()).
 				put("run", name(slow.run())).put("stream", name(slow.stream())).put("limit_ms", slow.limit().toMillis());
-			read.held().ifPresent(time -> item.put("held_ms", time.toMillis()));
 			item.put("exit_ms", read.exit().toMillis());
 			read.lastOutput().ifPresent(time -> item.put("last_output_ms", time.toMillis()));
 			read.endAsked().ifPresent(time -> item.put("end_asked_ms", time.toMillis()));
@@ -257,13 +260,13 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 			throw new IOException("A slow read of hook output must state whether the hook was compared");
 		Optional<HookRead.WaitingFor> waitingFor = Optional.empty();
 		if (item.has("waiting_for"))
-			waitingFor = Optional.of(constant(HookRead.WaitingFor.class, item, "waiting_for"));
+			waitingFor = Optional.of(parseWaitingFor(item));
 		Optional<String> readerState = Optional.empty();
 		if (item.has("reader_state"))
 			readerState = Optional.of(text(item, "reader_state"));
 		try
 		{
-			HookRead read = new HookRead(optionalMillis(item, "held_ms"), millis(item, "exit_ms"),
+			HookRead read = new HookRead(millis(item, "exit_ms"),
 				optionalMillis(item, "last_output_ms"), optionalMillis(item, "end_asked_ms"), millis(item, "end_ms"),
 				constant(HookRead.EndedBy.class, item, "ended_by"), waitingFor, readerState);
 			return new SlowRead(text(item, "hook"), compared.booleanValue(),
@@ -274,6 +277,22 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 		{
 			throw new IOException("Invalid slow read of hook output", e);
 		}
+	}
+
+	/**
+	 * Reads what the reader of an abandoned read was waiting for.
+	 *
+	 * @param item the slow read, which has the field {@code waiting_for}
+	 * @return what the reader was waiting for
+	 * @throws IOException if the field names nothing that a reader waits for
+	 */
+	private static HookRead.WaitingFor parseWaitingFor(JsonNode item) throws IOException
+	{
+		// A report that an earlier build of CAT stored can hold "pipe", for a reader that waited in a call for the JDK
+		// to finish reading the pipe
+		if (text(item, "waiting_for").equals("pipe"))
+			return HookRead.WaitingFor.CALL;
+		return constant(HookRead.WaitingFor.class, item, "waiting_for");
 	}
 
 	/**

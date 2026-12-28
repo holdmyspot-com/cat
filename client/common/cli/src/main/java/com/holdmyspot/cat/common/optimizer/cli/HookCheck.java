@@ -18,6 +18,10 @@ import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
 import com.holdmyspot.cat.common.runner.HookComparisonResult;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
+import com.holdmyspot.cat.common.secrets.HookOutputPipesAccess;
+import com.holdmyspot.cat.common.secrets.HookOutputPipesSecrets;
+import com.holdmyspot.cat.common.secrets.HookPipeFactory;
+import com.holdmyspot.cat.common.secrets.HookPipes;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -58,6 +62,24 @@ public final class HookCheck
 	 */
 	private static final Duration PROCESS_CLOSE_WAIT = Duration.ofSeconds(1);
 
+	static
+	{
+		HookOutputPipesSecrets.setHookOutputPipesAccess(new HookOutputPipesAccess()
+		{
+			@Override
+			public HookPipes open(ProcessBuilder builder, Path directory, HookPipeFactory factory) throws IOException
+			{
+				return HookOutputPipes.open(builder, directory, factory);
+			}
+
+			@Override
+			public HookPipeFactory platformFactory()
+			{
+				return HookOutputPipes.platformFactory();
+			}
+		});
+	}
+
 	/**
 	 * Prevents instantiation.
 	 */
@@ -75,13 +97,15 @@ public final class HookCheck
 	 * @param plugins     the staged plugin inputs for the trial
 	 * @param scratch     a directory that receives the copies and the hooks' output, and is deleted afterwards
 	 * @param nanoTime    the monotonic clock, in nanoseconds, that times the reads of the hooks' output
+	 * @param source      where CAT reads each hook's output from
 	 * @return the hooks that succeed in the user's sessions and fail in trials and the hooks whose output is
 	 *   unfinished, each as a sentence, and the report
 	 * @throws IOException          if a copy cannot be made, a hook cannot be started or its output cannot be read
 	 * @throws InterruptedException if the thread is interrupted while it waits for a hook
 	 */
 	static Result run(HookPairResolver hooks, Launcher launcher, Path trialSource, Path forkSource,
-		List<TrialPluginInput> plugins, Path scratch, LongSupplier nanoTime) throws IOException, InterruptedException
+		List<TrialPluginInput> plugins, Path scratch, LongSupplier nanoTime, OutputSource source)
+		throws IOException, InterruptedException
 	{
 		requireThat(hooks, "hooks").isNotNull();
 		requireThat(launcher, "launcher").isNotNull();
@@ -90,7 +114,7 @@ public final class HookCheck
 			Path trialHome = Files.createDirectories(request.trial().resolveSibling("home"));
 			HookInspection inspection = hooks.read(request.production(), request.trial(), trialHome, request.plugins());
 			return comparePrepared(inspection, launcher, request.production(), request.trial(), trialHome,
-				request.workspace(), nanoTime);
+				request.workspace(), nanoTime, source);
 		});
 	}
 
@@ -160,18 +184,22 @@ public final class HookCheck
 	 * @param trialHome  the fresh trial home
 	 * @param directory  the comparison directory holding the workspaces and home
 	 * @param nanoTime   the monotonic clock, in nanoseconds, that times the reads of the hooks' output
+	 * @param source     where CAT reads each hook's output from
 	 * @return the comparison observations
 	 * @throws IOException          if a hook cannot be started or its output cannot be read
 	 * @throws InterruptedException if the comparison is interrupted
 	 */
 	public static Result comparePrepared(HookInspection inspection, Launcher launcher, Path production, Path trial,
-		Path trialHome, Path directory, LongSupplier nanoTime) throws IOException, InterruptedException
+		Path trialHome, Path directory, LongSupplier nanoTime, OutputSource source)
+		throws IOException, InterruptedException
 	{
 		List<HookComparison.Run> runs = new ArrayList<>();
 		for (HookPair pair : inspection.pairs())
 		{
-			Outcome session = execute(launcher, pair.production(), production, directory, Optional.empty(), nanoTime);
-			Outcome isolated = execute(launcher, pair.trial(), trial, directory, Optional.of(trialHome), nanoTime);
+			Outcome session = execute(launcher, pair.production(), production, directory, Optional.empty(), nanoTime,
+				source);
+			Outcome isolated = execute(launcher, pair.trial(), trial, directory, Optional.of(trialHome), nanoTime,
+				source);
 			runs.add(new HookComparison.Run(pair.production().name(), session, isolated));
 		}
 		HookComparison.Verdict verdict = HookComparison.compare(runs);
@@ -216,12 +244,13 @@ public final class HookCheck
 	 * @param directory the comparison directory
 	 * @param trialHome the isolated trial home, or empty for a production comparison
 	 * @param nanoTime  the monotonic clock that times the reads of the output
+	 * @param source    where CAT reads the hook's output from
 	 * @return how the hook ended
 	 * @throws IOException          if the hook cannot be started or its output cannot be read
 	 * @throws InterruptedException if the thread is interrupted while it waits for the hook
 	 */
 	private static Outcome execute(Launcher launcher, HookInvocation hook, Path project, Path directory,
-		Optional<Path> trialHome, LongSupplier nanoTime)
+		Optional<Path> trialHome, LongSupplier nanoTime, OutputSource source)
 		throws IOException, InterruptedException
 	{
 		ProcessBuilder builder = new ProcessBuilder(hook.command()).directory(project.toFile());
@@ -235,56 +264,61 @@ public final class HookCheck
 		environment.putAll(hook.environment());
 		// The copies lie inside the user's repository, which the hook must not find in place of the project's
 		HarnessEnvironment.preventGitDiscoveryAbove(environment, project.getParent());
-		Process process = launcher.start(builder, directory, trialHome);
-		long started = nanoTime.getAsLong();
-		try (Closeable _ = () -> close(process);
-			ProcessOutput standardOutput = ProcessOutput.outlastingExit(process, process.getInputStream(), nanoTime);
-			ProcessOutput standardError = ProcessOutput.outlastingExit(process, process.getErrorStream(), nanoTime))
+		try (HookPipes pipes = HookOutputPipes.open(builder, directory, source))
 		{
-			long end = System.nanoTime() + hook.timeout().toNanos();
-			FutureTask<String> output = new FutureTask<>(() -> BoundedInput.readUtf8(standardOutput, hook.name(),
-				MAXIMUM_OUTPUT_BYTES, "Startup-hook output"));
-			FutureTask<String> error = new FutureTask<>(() -> BoundedInput.readUtf8(standardError, hook.name(),
-				MAXIMUM_OUTPUT_BYTES, "Startup-hook error output"));
-			Thread.startVirtualThread(output);
-			Thread.startVirtualThread(error);
-			Thread input = Thread.startVirtualThread(() -> sendInput(process, hook.input()));
-			try
+			Process process = launcher.start(builder, directory, trialHome);
+			long started = nanoTime.getAsLong();
+			try (Closeable _ = () -> close(process);
+				ProcessOutput standardOutput = ProcessOutput.outlastingExit(process, pipes.standardOutput(process), nanoTime);
+				ProcessOutput standardError = ProcessOutput.outlastingExit(process, pipes.standardError(process), nanoTime))
 			{
-				Optional<Integer> exitStatus = Optional.empty();
-				long exited;
-				if (process.waitFor(hook.timeout().toMillis(), TimeUnit.MILLISECONDS))
+				long end = System.nanoTime() + hook.timeout().toNanos();
+				FutureTask<String> output = new FutureTask<>(() -> BoundedInput.readUtf8(standardOutput, hook.name(),
+					MAXIMUM_OUTPUT_BYTES, "Startup-hook output"));
+				FutureTask<String> error = new FutureTask<>(() -> BoundedInput.readUtf8(standardError, hook.name(),
+					MAXIMUM_OUTPUT_BYTES, "Startup-hook error output"));
+				Thread.startVirtualThread(output);
+				Thread.startVirtualThread(error);
+				Thread input = Thread.startVirtualThread(() -> sendInput(process, hook.input()));
+				try
 				{
-					exited = nanoTime.getAsLong();
-					exitStatus = Optional.of(process.exitValue());
+					// An output ends only once every process that holds a writing end of its pipe has closed it
+					pipes.closeWritingEnds();
+					Optional<Integer> exitStatus = Optional.empty();
+					long exited;
+					if (process.waitFor(hook.timeout().toMillis(), TimeUnit.MILLISECONDS))
+					{
+						exited = nanoTime.getAsLong();
+						exitStatus = Optional.of(process.exitValue());
+					}
+					else
+					{
+						// What a hook that ran out of time printed ends with the hook, not with a process that it left behind
+						standardOutput.endAtExit();
+						standardError.endAtExit();
+						HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
+						exited = nanoTime.getAsLong();
+					}
+					endReadsBy(end, output, standardOutput, error, standardError);
+					return new Outcome(exitStatus, output.get(), error.get(), hook.timeout(),
+						standardOutput.readTimes(started, exited), standardError.readTimes(started, exited));
 				}
-				else
+				catch (ExecutionException e)
 				{
-					// What a hook that ran out of time printed ends with the hook, not with a process that it left behind
-					standardOutput.endAtExit();
-					standardError.endAtExit();
-					HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
-					exited = nanoTime.getAsLong();
+					throw new IOException("Could not capture " + hook.name(), e.getCause());
 				}
-				endReadsBy(end, output, standardOutput, error, standardError);
-				return new Outcome(exitStatus, output.get(), error.get(), hook.timeout(),
-					standardOutput.readTimes(started, exited), standardError.readTimes(started, exited));
-			}
-			catch (ExecutionException e)
-			{
-				throw new IOException("Could not capture " + hook.name(), e.getCause());
-			}
-			finally
-			{
-				if (process.isAlive())
+				finally
 				{
-					standardOutput.endAtExit();
-					standardError.endAtExit();
-					HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
+					if (process.isAlive())
+					{
+						standardOutput.endAtExit();
+						standardError.endAtExit();
+						HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
+					}
+					input.interrupt();
+					output.cancel(true);
+					error.cancel(true);
 				}
-				input.interrupt();
-				output.cancel(true);
-				error.cancel(true);
 			}
 		}
 	}
@@ -421,13 +455,31 @@ public final class HookCheck
 	}
 
 	/**
+	 * Where CAT reads a hook's standard output and standard error from.
+	 */
+	public enum OutputSource
+	{
+		/**
+		 * On Linux and macOS, pipes that CAT creates and opens for reading before the hook starts; on Windows, the
+		 * process's own streams.
+		 */
+		OWNED_PIPES,
+		/**
+		 * The streams of the process that the launcher returns, for a launcher that does not redirect the builder's
+		 * output.
+		 */
+		PROCESS_STREAMS
+	}
+
+	/**
 	 * Starts a hook under the owning session's tool policy.
 	 */
 	@FunctionalInterface
 	public interface Launcher
 	{
 		/**
-		 * Starts the process in the copied workspace, with the configured event pipes.
+		 * Starts the process in the copied workspace, with the configured event pipes. The process's standard output and
+		 * standard error go where the builder redirects them, so an implementation keeps the builder's redirects.
 		 *
 		 * @param builder the caller's process arguments and environment
 		 * @param directory the comparison directory

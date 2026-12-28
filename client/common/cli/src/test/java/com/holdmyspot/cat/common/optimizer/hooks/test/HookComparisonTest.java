@@ -255,7 +255,7 @@ public final class HookComparisonTest
 	 */
 	private static HookRead closedAt(Duration end)
 	{
-		return new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(), Optional.empty(), end,
+		return new HookRead(Duration.ofMillis(10), Optional.empty(), Optional.empty(), end,
 			HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty());
 	}
 
@@ -269,7 +269,7 @@ public final class HookComparisonTest
 	 */
 	private static HookRead endedOpen(HookRead.EndedBy endedBy, Optional<HookRead.WaitingFor> waitingFor)
 	{
-		return new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(),
+		return new HookRead(Duration.ofMillis(10), Optional.empty(),
 			Optional.of(Duration.ofSeconds(1)), Duration.ofSeconds(31), endedBy, waitingFor, Optional.empty());
 	}
 

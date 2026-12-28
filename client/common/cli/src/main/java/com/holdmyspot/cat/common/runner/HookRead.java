@@ -11,8 +11,6 @@ import java.util.Optional;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param held        when the reader took hold of the pipe; later than {@code exit}, the reader started late and
- *                    earlier output may be lost
  * @param exit        when CAT saw the hook end
  * @param lastOutput  when the last bytes were read
  * @param endAsked    when CAT asked for the output to end
@@ -22,9 +20,8 @@ import java.util.Optional;
  * @param readerState the letter that the kernel gives for the state of the reader's thread, only for an abandoned read
  *                    on Linux, and empty if it could not be read
  */
-public record HookRead(Optional<Duration> held, Duration exit, Optional<Duration> lastOutput,
-	Optional<Duration> endAsked, Duration end, EndedBy endedBy, Optional<WaitingFor> waitingFor,
-	Optional<String> readerState)
+public record HookRead(Duration exit, Optional<Duration> lastOutput, Optional<Duration> endAsked, Duration end,
+	EndedBy endedBy, Optional<WaitingFor> waitingFor, Optional<String> readerState)
 {
 	/**
 	 * A read is slow when it ends more than this after CAT saw the hook end.
@@ -34,7 +31,6 @@ public record HookRead(Optional<Duration> held, Duration exit, Optional<Duration
 	/**
 	 * Creates the times of a read.
 	 *
-	 * @param held        when the reader took hold of the pipe
 	 * @param exit        when CAT saw the hook end
 	 * @param lastOutput  when the last bytes were read
 	 * @param endAsked    when CAT asked for the output to end
@@ -49,7 +45,6 @@ public record HookRead(Optional<Duration> held, Duration exit, Optional<Duration
 	 */
 	public HookRead
 	{
-		requireThat(held, "held").isNotNull();
 		requireThat(exit, "exit").isNotNull();
 		requireThat(lastOutput, "lastOutput").isNotNull();
 		requireThat(endAsked, "endAsked").isNotNull();
@@ -59,7 +54,6 @@ public record HookRead(Optional<Duration> held, Duration exit, Optional<Duration
 		requireThat(readerState, "readerState").isNotNull();
 		requireNotNegative(exit, "exit");
 		requireNotNegative(end, "end");
-		held.ifPresent(time -> requireNotNegative(time, "held"));
 		lastOutput.ifPresent(time -> requireNotNegative(time, "lastOutput"));
 		endAsked.ifPresent(time -> requireNotNegative(time, "endAsked"));
 		boolean abandoned = endedBy == EndedBy.ABANDONED;
@@ -124,10 +118,6 @@ public record HookRead(Optional<Duration> held, Duration exit, Optional<Duration
 	 */
 	public enum WaitingFor
 	{
-		/**
-		 * The JDK's own reading of the pipe at the hook's exit held the pipe.
-		 */
-		PIPE,
 		/**
 		 * A read of a pipe with nothing to read.
 		 */

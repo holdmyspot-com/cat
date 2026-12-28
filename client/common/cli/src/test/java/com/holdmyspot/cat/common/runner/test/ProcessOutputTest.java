@@ -471,7 +471,7 @@ public final class ProcessOutputTest
 	/**
 	 * Verifies the times and the kind of end that a stream that outlasts the exit records: for a pipe that every
 	 * process closed, for one that was read up to what it held when the end was asked for, and for a read that was
-	 * given up, while it waited for output and while the JDK's drain held the pipe.
+	 * given up while it waited for output.
 	 *
 	 * @throws IOException          if a stream cannot be read or closed
 	 * @throws InterruptedException if a wait is interrupted
@@ -483,13 +483,13 @@ public final class ProcessOutputTest
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		// Requirement: R-I254
-		requireThat(readOfClosedPipe(), "closed").isEqualTo(new HookRead(Optional.of(Duration.ZERO), Duration.ZERO,
+		requireThat(readOfClosedPipe(), "closed").isEqualTo(new HookRead(Duration.ZERO,
 			Optional.of(Duration.ofMillis(10)), Optional.empty(), Duration.ofMillis(20), HookRead.EndedBy.CLOSED,
 			Optional.empty(), Optional.empty()));
-		requireThat(readOfDrainedPipe(), "drained").isEqualTo(new HookRead(Optional.of(Duration.ZERO), Duration.ZERO,
+		requireThat(readOfDrainedPipe(), "drained").isEqualTo(new HookRead(Duration.ZERO,
 			Optional.of(Duration.ofMillis(10)), Optional.of(Duration.ofMillis(20)), Duration.ofMillis(30_020),
 			HookRead.EndedBy.DRAINED, Optional.empty(), Optional.empty()));
-		requireAbandonedReads();
+		requireAbandonedRead();
 	}
 
 	/**
@@ -546,61 +546,45 @@ public final class ProcessOutputTest
 	}
 
 	/**
-	 * Gives up a read that waits for output and a read behind the JDK's drain at the same time, and requires what each
-	 * records.
+	 * Gives up a read that waits for output, and requires what it records.
 	 *
-	 * @throws IOException          if a stream cannot be closed
+	 * @throws IOException          if the stream cannot be closed
 	 * @throws InterruptedException if a wait is interrupted
-	 * @throws ExecutionException   if a read fails
-	 * @throws TimeoutException     if a read does not end
+	 * @throws ExecutionException   if the read fails
+	 * @throws TimeoutException     if the read does not end
 	 */
-	private static void requireAbandonedReads()
+	private static void requireAbandonedRead()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (FakeHarnessCli silent = new FakeHarnessCli(_ ->
 		{
-		});
-			FakeHarnessCli draining = new FakeHarnessCli(_ ->
-			{
-			}))
+		}))
 		{
 			FakeNanoTime time = new FakeNanoTime(Duration.ZERO);
 			silent.holdPipesAfterExit();
 			silent.exit();
-			draining.holdPipesAfterExit();
-			draining.drainForeverAfterExit();
-			draining.exit();
-			try (ProcessOutput waiting = ProcessOutput.outlastingExit(silent, silent.getInputStream(), time);
-				ProcessOutput behindDrain = outlastingExitWithoutWaiting(draining, time))
+			try (ProcessOutput waiting = ProcessOutput.outlastingExit(silent, silent.getInputStream(), time))
 			{
 				requireThat(silent.awaitPendingRead(READ_LIMIT), "readPending").isTrue();
 				time.advance(Duration.ofMillis(10));
 				waiting.endAfterAvailable();
-				behindDrain.endAfterAvailable();
 				time.advance(Duration.ofSeconds(30));
 				FutureTask<byte[]> waitingRead = new FutureTask<>(waiting::readAllBytes);
-				FutureTask<byte[]> behindDrainRead = new FutureTask<>(behindDrain::readAllBytes);
 				Thread.ofVirtual().start(waitingRead);
-				Thread.ofVirtual().start(behindDrainRead);
 				waitingRead.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS);
-				behindDrainRead.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS);
 
 				Optional<String> parked = Optional.empty();
 				if (Platform.current().isLinux())
 					parked = Optional.of("S");
 				Duration asked = Duration.ofMillis(10);
 				Duration ended = asked.plusSeconds(30);
-				requireThat(waiting.readTimes(0, 0), "waiting").isEqualTo(new HookRead(Optional.of(Duration.ZERO),
-					Duration.ZERO, Optional.empty(), Optional.of(asked), ended, HookRead.EndedBy.ABANDONED,
-					Optional.of(HookRead.WaitingFor.OUTPUT), parked));
-				requireThat(behindDrain.readTimes(0, 0), "behindDrain").isEqualTo(new HookRead(Optional.empty(),
-					Duration.ZERO, Optional.empty(), Optional.of(asked), ended, HookRead.EndedBy.ABANDONED,
-					Optional.of(HookRead.WaitingFor.PIPE), parked));
+				requireThat(waiting.readTimes(0, 0), "waiting").isEqualTo(new HookRead(Duration.ZERO, Optional.empty(),
+					Optional.of(asked), ended, HookRead.EndedBy.ABANDONED, Optional.of(HookRead.WaitingFor.OUTPUT),
+					parked));
 			}
 			finally
 			{
 				silent.releasePipes();
-				draining.releasePipes();
 			}
 		}
 	}
@@ -620,12 +604,12 @@ public final class ProcessOutputTest
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		// Requirement: R-I254
-		requireThat(readWithStalledClose(false), "closed").isEqualTo(new HookRead(Optional.of(Duration.ZERO),
-			Duration.ZERO, Optional.of(Duration.ofMillis(10)), Optional.empty(), Duration.ofMillis(20),
-			HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty()));
-		requireThat(readWithStalledClose(true), "drained").isEqualTo(new HookRead(Optional.of(Duration.ZERO),
-			Duration.ZERO, Optional.of(Duration.ofMillis(10)), Optional.of(Duration.ofMillis(20)),
-			Duration.ofMillis(30_020), HookRead.EndedBy.DRAINED, Optional.empty(), Optional.empty()));
+		requireThat(readWithStalledClose(false), "closed").isEqualTo(new HookRead(Duration.ZERO,
+			Optional.of(Duration.ofMillis(10)), Optional.empty(), Duration.ofMillis(20), HookRead.EndedBy.CLOSED,
+			Optional.empty(), Optional.empty()));
+		requireThat(readWithStalledClose(true), "drained").isEqualTo(new HookRead(Duration.ZERO,
+			Optional.of(Duration.ofMillis(10)), Optional.of(Duration.ofMillis(20)), Duration.ofMillis(30_020),
+			HookRead.EndedBy.DRAINED, Optional.empty(), Optional.empty()));
 	}
 
 	/**
@@ -674,27 +658,6 @@ public final class ProcessOutputTest
 			{
 				process.releasePipes();
 			}
-		}
-	}
-
-	/**
-	 * Creates a stream that outlasts the exit without waiting for its thread to hold the pipe, which an interrupted
-	 * caller does not do. This spares a test the wait for a thread that cannot get the pipe.
-	 *
-	 * @param process the process
-	 * @param time    the clock
-	 * @return the stream
-	 */
-	private static ProcessOutput outlastingExitWithoutWaiting(FakeHarnessCli process, FakeNanoTime time)
-	{
-		Thread.currentThread().interrupt();
-		try
-		{
-			return ProcessOutput.outlastingExit(process, process.getInputStream(), time);
-		}
-		finally
-		{
-			Thread.interrupted();
 		}
 	}
 
@@ -752,48 +715,6 @@ public final class ProcessOutputTest
 				{
 					try (ProcessOutput output = new ProcessOutput(process, process.getInputStream()))
 					{
-						return output.read();
-					}
-				});
-				Thread.ofVirtual().start(read);
-
-				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "read").isEqualTo(-1);
-			}
-			finally
-			{
-				process.releasePipes();
-			}
-		}
-	}
-
-	/**
-	 * Verifies that a stream that outlasts the exit, whose thread has not taken hold of the pipe when the JDK starts
-	 * draining it, can still be ended and closed without waiting for the drain.
-	 *
-	 * @throws IOException          if the stream cannot be closed
-	 * @throws InterruptedException if the wait for the read is interrupted
-	 * @throws ExecutionException   if the read fails
-	 * @throws TimeoutException     if the read or the close does not end
-	 */
-	@Test(timeOut = 10_000)
-	public void endsWhileDrainHeldStreamFirst()
-		throws IOException, InterruptedException, ExecutionException, TimeoutException
-	{
-		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
-		{
-		}))
-		{
-			process.holdPipesAfterExit();
-			process.drainForeverAfterExit();
-			process.exit();
-			try
-			{
-				FutureTask<Integer> read = new FutureTask<>(() ->
-				{
-					try (ProcessOutput output = ProcessOutput.outlastingExit(process, process.getInputStream(),
-						new FakeNanoTime(Duration.ofMinutes(1))))
-					{
-						output.endAfterAvailable();
 						return output.read();
 					}
 				});
