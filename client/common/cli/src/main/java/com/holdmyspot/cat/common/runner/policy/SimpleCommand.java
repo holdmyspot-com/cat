@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.runner.policy;
 
+import static java.util.Map.entry;
+import static java.util.regex.Pattern.CASE_INSENSITIVE;
 import static java.util.regex.Pattern.DOTALL;
 
 import java.util.ArrayList;
@@ -7,12 +9,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Finds in the words of one simple command of a POSIX shell the words that name the programs and script files that it
- * runs: the command's program; the program that {@code exec}, {@code command}, {@code time} or {@code env} runs; the
- * file that {@code .} or {@code source} reads; the script file that a shell, Python, Node.js, Perl or Ruby runs; and
- * what the inline code of a shell runs. It also finds whether a shell reads its script from its input.
+ * runs: the command's program; the program that {@code exec}, {@code command} or a program that starts another one,
+ * such as {@code env}, {@code timeout} or {@code xargs}, runs; the file that {@code .} or {@code source} reads; the
+ * script file that a shell or an interpreter runs; and what the inline code of a shell runs. It follows only the
+ * programs that
+ * {@link CodeRunningPrograms} lists. For one whose options it does not read, the first later word that looks like the
+ * path or the name of a script counts as its script. It also finds whether a shell or an interpreter reads its code
+ * from its input.
  */
 final class SimpleCommand
 {
@@ -28,7 +35,8 @@ final class SimpleCommand
 	/**
 	 * The shells whose inline code is read for the programs that it runs.
 	 */
-	private static final Set<String> SHELLS = Set.of("sh", "bash", "dash", "zsh");
+	private static final Set<String> SHELLS = Set.of("sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "rbash", "csh",
+		"tcsh", "fish");
 	/**
 	 * The names under which a program opens its own standard input, matched against a command's words as they are
 	 * written. They name no file that a command can change.
@@ -39,17 +47,77 @@ final class SimpleCommand
 	 */
 	private static final Options PYTHON = new Options(Set.of(), Set.of("--check-hash-based-pycs"), "cm", "WXQ", "");
 	/**
+	 * How Node.js reads its options.
+	 */
+	private static final Options NODE = new Options(Set.of("-e", "--eval", "-p", "--print", "-pe"), Set.of("-r",
+		"--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--env-file",
+		"--env-file-if-exists", "--input-type", "--title", "--run"), "", "", "");
+	/**
+	 * How Ruby reads its options.
+	 */
+	private static final Options RUBY = new Options(Set.of(), Set.of(), "e", "rICXE", "FixK:");
+	/**
 	 * How the interpreters that are not shells read the options ahead of their script, by the interpreter's name. The
 	 * entries follow each interpreter's manual; an option that they do not name takes no word of its own.
 	 */
 	private static final Map<String, Options> INTERPRETERS = Map.of(
 		"python", PYTHON,
-		"python3", PYTHON,
-		"node", new Options(Set.of("-e", "--eval", "-p", "--print", "-pe"), Set.of("-r", "--require", "--import",
-			"--loader", "--experimental-loader", "-C", "--conditions", "--env-file", "--env-file-if-exists",
-			"--input-type", "--title", "--run"), "", "", ""),
+		"pythonw", PYTHON,
+		"pypy", PYTHON,
+		"node", NODE,
+		"nodejs", NODE,
 		"perl", new Options(Set.of(), Set.of(), "eE", "IMm", "FixCD:"),
-		"ruby", new Options(Set.of(), Set.of(), "e", "rICXE", "FixK:"));
+		"ruby", RUBY,
+		"jruby", RUBY,
+		"php", new Options(Set.of(), Set.of("--php-ini", "--define"), "rBRE", "cdztS", ""));
+	/**
+	 * How the programs that start another program read the words ahead of it, by the program's name. The entries follow
+	 * each program's manual; an option that they do not name takes no word of its own.
+	 */
+	private static final Map<String, Wrapper> WRAPPERS = Map.ofEntries(
+		entry("nohup", new Wrapper("", Set.of(), 0)),
+		entry("setsid", new Wrapper("", Set.of(), 0)),
+		entry("builtin", new Wrapper("", Set.of(), 0)),
+		entry("busybox", new Wrapper("", Set.of(), 0)),
+		entry("toybox", new Wrapper("", Set.of(), 0)),
+		entry("nice", new Wrapper("n", Set.of("--adjustment"), 0)),
+		entry("timeout", new Wrapper("ks", Set.of("--kill-after", "--signal"), 1)),
+		entry("sudo", new Wrapper("aCcDghpRrtTUu", Set.of("--auth-type", "--close-from", "--login-class", "--chdir",
+			"--group", "--host", "--prompt", "--chroot", "--role", "--type", "--command-timeout", "--other-user",
+			"--user"), 0)),
+		entry("doas", new Wrapper("uCa", Set.of(), 0)),
+		entry("stdbuf", new Wrapper("ioe", Set.of("--input", "--output", "--error"), 0)),
+		entry("ionice", new Wrapper("cnpPu", Set.of("--class", "--classdata", "--pid", "--pgid", "--uid"), 0)),
+		entry("chrt", new Wrapper("TPD", Set.of("--sched-runtime", "--sched-period", "--sched-deadline"), 1)),
+		entry("taskset", new Wrapper("", Set.of(), 1)),
+		entry("unshare", new Wrapper("SGRw", Set.of("--setuid", "--setgid", "--root", "--wd", "--map-user",
+			"--map-group", "--propagation"), 0)),
+		entry("nsenter", new Wrapper("tSG", Set.of("--target", "--setuid", "--setgid"), 0)),
+		entry("chroot", new Wrapper("", Set.of(), 1)),
+		entry("strace", new Wrapper("abeEIoOpPsSuXU", Set.of("--output", "--attach", "--user", "--env"), 0)),
+		entry("ltrace", new Wrapper("aADeFlnopsuwx", Set.of("--output"), 0)),
+		entry("xargs", new Wrapper("adEILnPs", Set.of("--arg-file", "--delimiter", "--max-args", "--max-procs",
+			"--max-chars", "--process-slot-var"), 0)),
+		entry("prlimit", new Wrapper("po", Set.of("--pid", "--output"), 0)),
+		entry("systemd-run", new Wrapper("HMuEp", Set.of("--host", "--machine", "--unit", "--property",
+			"--description", "--slice", "--service-type", "--uid", "--gid", "--nice", "--working-directory",
+			"--setenv", "--on-active", "--on-boot", "--on-calendar"), 0)));
+	/**
+	 * The letters of the options that take a value, apart from {@code -f}, of each tool whose {@code -f} names the script
+	 * that it runs, by the tool's name. The other words of these tools are their program texts and their data.
+	 */
+	private static final Map<String, String> SCRIPT_FILE_TOOLS = Map.of("awk", "vFei", "gawk", "vFei", "mawk", "vFei",
+		"nawk", "vFei", "sed", "el", "make", "CIoW", "gmake", "CIoW");
+	/**
+	 * The options of {@code find} after which the words name a command that it runs.
+	 */
+	private static final Set<String> FIND_COMMAND_OPTIONS = Set.of("-exec", "-execdir", "-ok", "-okdir");
+	/**
+	 * A word that starts a path under the current folder or its parent, or ends with the extension of a script.
+	 */
+	private static final Pattern SCRIPT_WORD = Pattern.compile("\\.\\.?/.*|.*\\.(sh|bash|zsh|ksh|fish|py|pyw|js|" +
+		"mjs|cjs|ts|rb|pl|php|lua|tcl|exp|awk|sed|mk|java|jar|class|kts|scala|groovy|swift|jl|r|scm|lisp|rkt|hs|go|" +
+		"ps1|bat|cmd|osascript|applescript|scpt)", CASE_INSENSITIVE | DOTALL);
 	/**
 	 * The words of the command, which {@code env -S} replaces from its string on with the words that the string holds.
 	 */
@@ -74,6 +142,10 @@ final class SimpleCommand
 	 * Indicates whether zsh reads its script from its input.
 	 */
 	private boolean zshReadsScriptFromInput;
+	/**
+	 * Indicates whether a shell or an interpreter reads its code from its input.
+	 */
+	private boolean readsCodeFromInput;
 	/**
 	 * The index of the next word to read.
 	 */
@@ -104,7 +176,18 @@ final class SimpleCommand
 		reader.skipWordsBeforeProgram();
 		reader.readProgram();
 		return new ShellCommand.Programs(reader.programs, reader.readsScriptFromInput, reader.zshReadsScriptFromInput,
-			reader.documents);
+			reader.readsCodeFromInput, reader.documents);
+	}
+
+	/**
+	 * Indicates whether a word is a name under which a program opens its own standard input.
+	 *
+	 * @param text the word
+	 * @return {@code true} for a name such as {@code /dev/stdin}
+	 */
+	static boolean isStandardInput(String text)
+	{
+		return STANDARD_INPUT_FILES.contains(text);
 	}
 
 	/**
@@ -192,7 +275,7 @@ final class SimpleCommand
 				else
 					readSourcedFile(ShellCommand.Lookup.SOURCED_FILE);
 			}
-			default -> readStartedProgram(programName(program.text()));
+			default -> CodeRunningPrograms.findName(program.text()).ifPresent(this::readStartedProgram);
 		}
 	}
 
@@ -288,32 +371,28 @@ final class SimpleCommand
 		nextOption();
 		if (!hasNext())
 			return;
-		if (STANDARD_INPUT_FILES.contains(peek().text()))
-			readsScriptFromInput = true;
+		if (isStandardInput(peek().text()))
+			readScriptFromInput(false);
 		else
 			add(next(), lookup);
 	}
 
 	/**
-	 * Returns the name of a program without its folder and without the extension of a Windows program.
+	 * Records that a shell reads its script from its input.
 	 *
-	 * @param program the word that names the program
-	 * @return the name
+	 * @param isZshScript indicates whether that shell is zsh
 	 */
-	private static String programName(String program)
+	private void readScriptFromInput(boolean isZshScript)
 	{
-		int start = Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1;
-		String name = program.substring(start);
-		if (name.endsWith(".exe"))
-			return name.substring(0, name.length() - ".exe".length());
-		return name;
+		readsScriptFromInput = true;
+		readsCodeFromInput = true;
+		zshReadsScriptFromInput |= isZshScript;
 	}
 
 	/**
-	 * Reads the words of a program that runs another program or a script file, and leaves the words of any other
-	 * program, which are its arguments.
+	 * Reads the words of a program that runs other code: the program or script file that it runs, or its inline code.
 	 *
-	 * @param name the program's name
+	 * @param name the program's name, as {@link CodeRunningPrograms} lists it
 	 */
 	private void readStartedProgram(String name)
 	{
@@ -321,14 +400,299 @@ final class SimpleCommand
 		{
 			case "time" -> readTime();
 			case "env" -> readEnv();
+			case "eval" -> readJoinedCode();
+			case "watch" -> readWatch();
+			case "trap" -> readTrap();
+			case "find" -> readFind();
+			case "su", "runuser" -> readUserSwitch();
+			case "script" -> readScriptProgram();
+			case "flock" -> readFlock();
+			case "setarch" -> readSetarch();
 			case String shell when SHELLS.contains(shell) -> readShell(shell.equals("zsh"));
 			case String interpreter when INTERPRETERS.containsKey(interpreter) ->
 				readScript(INTERPRETERS.get(interpreter));
-			default ->
+			case String wrapper when WRAPPERS.containsKey(wrapper) -> readWrapped(WRAPPERS.get(wrapper));
+			case String tool when SCRIPT_FILE_TOOLS.containsKey(tool) -> readScriptFiles(SCRIPT_FILE_TOOLS.get(tool));
+			default -> readScriptWord();
+		}
+	}
+
+	/**
+	 * Reads the options and operands of a program that starts another program, and then that program.
+	 *
+	 * @param wrapper how the program reads the words ahead of the one that it starts
+	 */
+	private void readWrapped(Wrapper wrapper)
+	{
+		skipOptions(wrapper);
+		skipWordsBeforeProgram();
+		readProgram();
+	}
+
+	/**
+	 * Skips the options of a program that starts another program, and its operands ahead of that program.
+	 *
+	 * @param wrapper how the program reads these words
+	 */
+	private void skipOptions(Wrapper wrapper)
+	{
+		for (String option = nextOption(); option != null; option = nextOption())
+		{
+			if (takesNextWord(option, wrapper.valueLetters(), wrapper.valueOptions()))
+				skipWord();
+		}
+		position += wrapper.operands();
+	}
+
+	/**
+	 * Reads what follows {@code flock}: the file that it locks, and then a program or, after {@code -c}, shell code.
+	 */
+	private void readFlock()
+	{
+		skipOptions(new Wrapper("wE", Set.of("--timeout", "--wait", "--conflict-exit-code"), 1));
+		boolean runsCode = hasNext() && (peek().text().equals("-c") || peek().text().equals("--command"));
+		if (runsCode)
+			readCommandString(next().text());
+		else
+			readProgram();
+	}
+
+	/**
+	 * Reads what follows {@code setarch}: an architecture, which may be left out, options and a program.
+	 */
+	private void readSetarch()
+	{
+		if (hasNext() && !peek().text().startsWith("-"))
+			skipWord();
+		readWrapped(new Wrapper("", Set.of(), 0));
+	}
+
+	/**
+	 * Reads an option that gives shell code as a string, {@code -c} or {@code --command}, and the code.
+	 *
+	 * @param option the word that has been read
+	 * @return {@code true} if the word is such an option
+	 */
+	private boolean readCommandString(String option)
+	{
+		if (option.startsWith("--command="))
+		{
+			readInlineCode(option.substring("--command=".length()), false);
+			return true;
+		}
+		boolean isCluster = option.length() > 1 && option.charAt(0) == '-' && option.charAt(1) != '-';
+		boolean takesCode = option.equals("--command") || (isCluster && option.endsWith("c"));
+		if (takesCode && hasNext())
+			readInlineCode(next().text(), false);
+		return takesCode;
+	}
+
+	/**
+	 * Reads what follows {@code su} or {@code runuser}: the code of {@code -c}; with the {@code -u} of {@code runuser},
+	 * a program; and otherwise the user's name and the arguments of the user's shell, whose first is its script file.
+	 */
+	private void readUserSwitch()
+	{
+		boolean namesUserByOption = false;
+		List<ShellCommand.Word> operands = new ArrayList<>();
+		while (hasNext())
+		{
+			ShellCommand.Word word = next();
+			String text = word.text();
+			if (readCommandString(text))
+				return;
+			boolean isOption = text.length() > 1 && text.charAt(0) == '-';
+			if (isOption)
 			{
-				// The words are the program's arguments
+				namesUserByOption |= text.startsWith("-u") || text.startsWith("--user");
+				if (takesNextWord(text, "ugGsw", Set.of("--user", "--group", "--supp-group", "--shell",
+					"--whitelist-environment")))
+					skipWord();
+			}
+			else if (namesUserByOption)
+			{
+				--position;
+				readProgram();
+				return;
+			}
+			else if (!text.equals("-"))
+				operands.add(word);
+		}
+		if (operands.size() > 1)
+			add(operands.get(1), ShellCommand.Lookup.CURRENT_FOLDER);
+	}
+
+	/**
+	 * Reads what follows {@code script}, which runs the code of {@code -c}; its other words name the files of its
+	 * record.
+	 */
+	private void readScriptProgram()
+	{
+		while (hasNext())
+		{
+			if (readCommandString(next().text()))
+				return;
+		}
+	}
+
+	/**
+	 * Reads the words that are left, joined by blanks, as shell code, as {@code eval} does.
+	 */
+	private void readJoinedCode()
+	{
+		// Reads "--" ahead of the code
+		nextOption();
+		String code = words.subList(Math.min(position, words.size()), words.size()).stream().
+			map(ShellCommand.Word::text).
+			collect(Collectors.joining(" "));
+		position = words.size();
+		readInlineCode(code, isZsh);
+	}
+
+	/**
+	 * Reads what follows {@code watch}: its options, and then the words of the shell code that it runs.
+	 */
+	private void readWatch()
+	{
+		skipOptions(new Wrapper("nq", Set.of("--interval", "--equexit"), 0));
+		readJoinedCode();
+	}
+
+	/**
+	 * Reads what follows {@code trap}, whose first operand is the shell code that a signal runs.
+	 */
+	private void readTrap()
+	{
+		// The options print the traps or the signals
+		String option = nextOption();
+		while (option != null)
+			option = nextOption();
+		if (hasNext())
+			readInlineCode(next().text(), isZsh);
+	}
+
+	/**
+	 * Reads what follows {@code find}: the commands that its options such as {@code -exec} run.
+	 */
+	private void readFind()
+	{
+		while (hasNext())
+		{
+			if (!FIND_COMMAND_OPTIONS.contains(next().text()))
+				continue;
+			List<ShellCommand.Word> command = new ArrayList<>();
+			while (hasNext() && !peek().text().equals(";") && !peek().text().equals("+"))
+				command.add(next());
+			addAll(read(command, isZsh));
+		}
+	}
+
+	/**
+	 * Reads what follows a tool whose {@code -f} names the script that it runs.
+	 *
+	 * @param valueLetters the letters of the tool's other options that take a value
+	 */
+	private void readScriptFiles(String valueLetters)
+	{
+		while (hasNext())
+		{
+			ShellCommand.Word word = next();
+			String text = word.text();
+			if (text.equals("--file") || text.equals("--makefile"))
+				addNextScript();
+			else if (text.startsWith("--file=") || text.startsWith("--makefile="))
+				addScript(text.substring(text.indexOf('=') + 1), word);
+			else if (text.length() > 1 && text.charAt(0) == '-' && text.charAt(1) != '-')
+				readToolCluster(word, valueLetters);
+		}
+	}
+
+	/**
+	 * Reads a cluster of short options of a tool whose {@code -f} names the script that it runs.
+	 *
+	 * @param word         the cluster
+	 * @param valueLetters the letters of the tool's other options that take a value
+	 */
+	private void readToolCluster(ShellCommand.Word word, String valueLetters)
+	{
+		String text = word.text();
+		for (int i = 1; i < text.length(); ++i)
+		{
+			char letter = text.charAt(i);
+			boolean isLast = i == text.length() - 1;
+			if (letter == 'f')
+			{
+				if (isLast)
+					addNextScript();
+				else
+					addScript(text.substring(i + 1), word);
+				return;
+			}
+			if (valueLetters.indexOf(letter) >= 0)
+			{
+				if (isLast)
+					skipWord();
+				return;
 			}
 		}
+	}
+
+	/**
+	 * Adds the next word as a script file, if there is one.
+	 */
+	private void addNextScript()
+	{
+		if (hasNext())
+			addScriptFile(next());
+	}
+
+	/**
+	 * Adds a script file that is attached to an option.
+	 *
+	 * @param script the file's word
+	 * @param option the option's word that holds it
+	 */
+	private void addScript(String script, ShellCommand.Word option)
+	{
+		addScriptFile(new ShellCommand.Word(script, 0, option.expands()));
+	}
+
+	/**
+	 * Adds the word that names the script file of an interpreter or a tool. With {@code -} or a name of standard input,
+	 * the program reads its code from its input, so no file is added.
+	 *
+	 * @param script the word
+	 */
+	private void addScriptFile(ShellCommand.Word script)
+	{
+		boolean isInput = script.text().equals("-") || isStandardInput(script.text());
+		if (isInput)
+			readsCodeFromInput = true;
+		else
+			add(script, ShellCommand.Lookup.CURRENT_FOLDER);
+	}
+
+	/**
+	 * Reads the words of a program whose options are not read: the first word that looks like a script counts as its
+	 * script, and a program without an operand reads its code from its input.
+	 */
+	private void readScriptWord()
+	{
+		boolean hasOperand = false;
+		while (hasNext())
+		{
+			ShellCommand.Word word = next();
+			if (word.text().startsWith("-"))
+				continue;
+			hasOperand = true;
+			if (SCRIPT_WORD.matcher(word.text()).matches())
+			{
+				add(word, ShellCommand.Lookup.CURRENT_FOLDER);
+				return;
+			}
+		}
+		if (!hasOperand)
+			readsCodeFromInput = true;
 	}
 
 	/**
@@ -454,12 +818,9 @@ final class SimpleCommand
 				readInlineCode(next().text(), startsZsh);
 			return;
 		}
-		boolean runsItsInput = readsInput || !hasNext() || STANDARD_INPUT_FILES.contains(peek().text());
+		boolean runsItsInput = readsInput || !hasNext() || isStandardInput(peek().text());
 		if (runsItsInput)
-		{
-			readsScriptFromInput = true;
-			zshReadsScriptFromInput |= startsZsh;
-		}
+			readScriptFromInput(startsZsh);
 		else
 			add(next(), ShellCommand.Lookup.CURRENT_FOLDER);
 	}
@@ -472,11 +833,21 @@ final class SimpleCommand
 	 */
 	private void readInlineCode(String code, boolean byZsh)
 	{
-		ShellCommand.Programs inline = ShellCommand.read(code, byZsh);
-		programs.addAll(inline.words());
-		documents.addAll(inline.documents());
-		readsScriptFromInput |= inline.readsScriptFromInput();
-		zshReadsScriptFromInput |= inline.zshReadsScriptFromInput();
+		addAll(ShellCommand.read(code, byZsh));
+	}
+
+	/**
+	 * Adds what a command that the words of this one hold runs.
+	 *
+	 * @param held what that command runs
+	 */
+	private void addAll(ShellCommand.Programs held)
+	{
+		programs.addAll(held.words());
+		documents.addAll(held.documents());
+		readsScriptFromInput |= held.readsScriptFromInput();
+		zshReadsScriptFromInput |= held.zshReadsScriptFromInput();
+		readsCodeFromInput |= held.readsCodeFromInput();
 	}
 
 	/**
@@ -506,12 +877,10 @@ final class SimpleCommand
 			if (options.takesNextWord(option))
 				skipWord();
 		}
-		if (!hasNext())
-			return;
-		// "-" and the names of standard input have the interpreter read its script from its input
-		String script = peek().text();
-		if (!script.equals("-") && !STANDARD_INPUT_FILES.contains(script))
-			add(next(), ShellCommand.Lookup.CURRENT_FOLDER);
+		if (hasNext())
+			addScriptFile(next());
+		else
+			readsCodeFromInput = true;
 	}
 
 	/**
@@ -576,5 +945,16 @@ final class SimpleCommand
 			}
 			return -1;
 		}
+	}
+
+	/**
+	 * How a program that starts another program reads the words ahead of it.
+	 *
+	 * @param valueLetters the letters of an option cluster whose value is the rest of the cluster or the next word
+	 * @param valueOptions the long options whose value is the next word
+	 * @param operands     the number of operands between the options and the program
+	 */
+	private record Wrapper(String valueLetters, Set<String> valueOptions, int operands)
+	{
 	}
 }

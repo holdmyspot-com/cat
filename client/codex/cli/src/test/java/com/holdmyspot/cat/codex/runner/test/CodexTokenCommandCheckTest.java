@@ -308,32 +308,39 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
-	 * Returns commands that name their script file by a relative path.
+	 * Returns commands that name their script file, or the program that another program runs for them, by a relative
+	 * path.
 	 *
-	 * @return the program, and the script that its argument names
+	 * @return the program followed by its arguments, and the relative path
 	 */
 	@DataProvider
 	public static Object[][] relativeScripts()
 	{
-		return new Object[][]{{"sh", "./token.sh"}, {"bash", "token.sh"}, {"python3", "scripts/token.py"}};
+		return new Object[][]{{List.of("sh", "./token.sh"), "./token.sh"}, {List.of("bash", "token.sh"), "token.sh"},
+			{List.of("python3", "scripts/token.py"), "scripts/token.py"},
+			{List.of("eval", "./print-key"), "./print-key"}, {List.of("nohup", "./print-key"), "./print-key"},
+			{List.of("timeout", "5", "./print-key"), "./print-key"}, {List.of("python3.12", "gen.py"), "gen.py"},
+			{List.of("php", "gen.php"), "gen.php"}, {List.of("ksh", "x.sh"), "x.sh"},
+			{List.of("awk", "-f", "x.awk"), "x.awk"}, {List.of("sh", "-c", "sh < ./key.sh"), "./key.sh"}};
 	}
 
 	/**
-	 * Verifies that a launch is refused when the command's interpreter runs a script file that it names by a relative
-	 * path.
+	 * Verifies that a launch is refused when the command's program runs a script file, or another program, that the
+	 * command names by a relative path.
 	 *
-	 * @param program the command's program
-	 * @param script  the script
+	 * @param commandLine the command's program followed by its arguments
+	 * @param script      the relative path
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test(dataProvider = "relativeScripts")
-	public void refusesRelativeCommandScript(String program, String script) throws IOException
+	public void refusesRelativeCommandScript(List<String> commandLine, String script) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Folders folders = Folders.create(cleanup, jvm);
-			useCommand(folders.home(), program, script);
+			String[] arguments = commandLine.subList(1, commandLine.size()).toArray(String[]::new);
+			useCommand(folders.home(), commandLine.getFirst(), arguments);
 
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of());
 
@@ -351,7 +358,7 @@ public final class CodexTokenCommandCheckTest
 	public static Object[][] programsThatRunOtherCode()
 	{
 		return new Object[][]{{"sh"}, {"bash"}, {"env"}, {"nohup"}, {"timeout"}, {"xargs"}, {"eval"}, {"node"},
-			{"python"}, {"ruby"}, {"perl"}, {"/usr/bin/env"}};
+			{"python"}, {"ruby"}, {"perl"}, {"/usr/bin/env"}, {"setarch"}, {"prlimit"}, {"systemd-run"}, {"go"}};
 	}
 
 	/**

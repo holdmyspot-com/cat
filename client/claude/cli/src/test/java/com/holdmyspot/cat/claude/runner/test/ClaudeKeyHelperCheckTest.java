@@ -557,7 +557,10 @@ public final class ClaudeKeyHelperCheckTest
 	{
 		return new Object[][]{{"python3 gen.py", "gen.py"}, {"sh ./key.sh", "./key.sh"}, {"node key.js", "key.js"},
 			{"env python3 gen.py", "gen.py"}, {"sh -c './print-key'", "./print-key"},
-			{"bash -c 'exec ./print-key'", "./print-key"}};
+			{"bash -c 'exec ./print-key'", "./print-key"}, {"eval ./print-key", "./print-key"},
+			{"nohup ./print-key", "./print-key"}, {"timeout 5 ./print-key", "./print-key"},
+			{"python3.12 gen.py", "gen.py"}, {"php gen.php", "gen.php"}, {"ksh x.sh", "x.sh"},
+			{"awk -f x.awk", "x.awk"}, {"sh < ./key.sh", "./key.sh"}};
 	}
 
 	/**
@@ -637,7 +640,7 @@ public final class ClaudeKeyHelperCheckTest
 	public static Object[][] unsandboxedShellHelpers()
 	{
 		return new Object[][]{{"$TOOL --key"}, {"${TOOL} --key"}, {"$(cat ~/name) --key"}, {"`cat ~/name` --key"},
-			{"eval ./print-key"}, {"%s --key"}, {"exec %s"}, {"sh %s"}, {"print-key | cat ~/key && %s; true"},
+			{"%s --key"}, {"exec %s"}, {"sh %s"}, {"print-key | cat ~/key && %s; true"},
 			{"KEY=1 %s >/dev/null 2>&1"}};
 	}
 
@@ -723,7 +726,7 @@ public final class ClaudeKeyHelperCheckTest
 	{
 		return new Object[][]{{"sh"}, {"bash"}, {"env"}, {"nohup"}, {"timeout"}, {"xargs"}, {"eval"}, {"node"},
 			{"python"}, {"ruby"}, {"perl"}, {"python3.12"}, {"/usr/bin/env"}, {"bash.exe"}, {"exec"}, {"command"},
-			{"source"}, {"."}};
+			{"source"}, {"."}, {"setarch"}, {"prlimit"}, {"systemd-run"}, {"go"}};
 	}
 
 	/**

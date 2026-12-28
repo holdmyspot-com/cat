@@ -458,15 +458,20 @@ a program.
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.
 
-- The command names a program or script by a relative path, such as `./print-key` or `python3 gen.py`, or the `PATH`
-  that runs it names a folder by a relative path or has an empty entry. This applies to every launch.
+- The command names a program or script by a relative path, such as `./print-key`, `python3 gen.py`,
+  `nohup ./print-key` or `sh < ./key.sh`, or the `PATH` that runs it names a folder by a relative path or has an empty
+  entry. This applies to every launch. CAT finds such a name behind the programs that it knows to run code, such as
+  `nohup`, `timeout`, `eval`, `sh`, `python3.12`, `php` or `awk -f`. For one whose options it does not read, such as
+  `java` or `go`, the first later word that starts with `./` or `../`, or ends with a script's extension such as `.go`,
+  counts as the script.
 - A sandboxed session requests the launch, and the command is not one program followed by its arguments. The program
   is an absolute path, a `~/` path or a name without a folder. CAT refuses every shell construct: operators,
   redirections, expansions, command substitutions, here-documents, variable assignments, unquoted pattern characters,
   a `~` that does not start a path under `~/`, comments and shell words such as `if`.
 - A sandboxed session requests the launch, and the program is a shell, an interpreter or a program that runs another
-  command, such as `sh`, `bash`, `env`, `nohup`, `timeout`, `xargs`, `eval`, `node`, `python`, `ruby` or `perl`, or a
-  symbolic link whose final target is one, such as a `print-key` that links to `python3`.
+  command, such as `sh`, `bash`, `env`, `nohup`, `timeout`, `xargs`, `setarch`, `prlimit`, `systemd-run`, `eval`,
+  `node`, `python`, `ruby`, `perl` or `go`, or a symbolic link whose final target is one, such as a `print-key` that
+  links to `python3`.
 - The requesting session or the new session is sandboxed, and its commands can change a program, file or folder that
   the command names, or what a folder of `PATH` holds: by writing it, by writing the target of a symbolic link, or by
   writing a folder on the way to it. The command names a file or folder with an argument, with the part of an argument
@@ -486,6 +491,8 @@ These checks have limits, which your sandboxed sessions could use to change what
   the `@/path` of curl's `-d`.
 - CAT recognizes a program that runs other code by its name and by the name of its link's final target, so a copy or a
   hard link of an interpreter under another name passes.
+- CAT does not follow a program that it does not know to run code: it reads the words after such a program as that
+  program's arguments, although the program may run one of them.
 
 Before it starts the session, and with status 2, `claude-runner` refuses a source home that holds none of the
 credentials above, a `/login` login alone included, a CAT credential file that is not `{"format_version": 1, "token":
@@ -535,10 +542,12 @@ commands:
   hold any of `% " & | < > ^ ,` or a line break, because `cmd.exe` reads a batch file's command line again. CAT
   refuses to start a session, naming the setting and its file, in these cases:
   - The command names a program or script by a relative path, or the `PATH` that runs it names a folder by a relative
-    path or has an empty entry. This applies to every launch.
+    path or has an empty entry. This applies to every launch. CAT finds such a name behind the programs that run code
+    as it does for the `apiKeyHelper` command above. As Codex does, CAT reads no `~` in a token command's program as
+    your home folder, so it refuses a program such as `~/print-key` as a relative path.
   - A sandboxed session requests the launch, and the command's program is a shell, an interpreter or a program that
-    runs another command, such as `sh`, `env`, `timeout`, `node` or `python`, or a symbolic link whose final target is
-    one.
+    runs another command, such as `sh`, `env`, `timeout`, `setarch`, `node`, `python` or `go`, or a symbolic link whose
+    final target is one.
   - The requesting session or the new session is sandboxed, and its commands can change the command's program, a file
     or folder that its arguments name, or what a folder of `PATH` holds: by writing it, by writing the target of a
     symbolic link, or by writing a folder on the way to it. An argument names a file or folder as a whole, with its part

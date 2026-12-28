@@ -33,12 +33,13 @@ public final class CodeRunningPrograms
 		"powershell", "pwsh",
 		"env", "nohup", "timeout", "xargs", "nice", "setsid", "sudo", "doas", "su", "runuser", "stdbuf", "ionice", "chrt",
 		"taskset", "flock", "unshare", "nsenter", "chroot", "strace", "ltrace", "find", "parallel", "watch", "script",
+		"setarch", "prlimit", "systemd-run",
 		"eval", "exec", "command", "builtin", ".", "source", "trap", "enable", "mapfile", "readarray", "compgen",
 		"complete", "fc", "bind", "time",
 		"python", "pythonw", "pypy", "node", "nodejs", "deno", "bun", "ruby", "jruby", "perl", "php", "lua", "luajit",
 		"tclsh", "wish", "expect", "awk", "gawk", "mawk", "nawk", "sed", "make", "gmake", "osascript", "java", "jshell",
 		"rscript", "julia", "groovy", "kotlin", "scala", "swift", "guile", "sbcl", "racket", "ghci", "runhaskell",
-		"runghc", "irb",
+		"runghc", "irb", "go",
 		"npx", "npm", "yarn", "pnpm", "uv", "uvx", "pipx", "poetry");
 	/**
 	 * The extension with which Windows names a program or a batch file.
@@ -68,10 +69,24 @@ public final class CodeRunningPrograms
 	public static boolean includes(String program)
 	{
 		requireThat(program, "program").isNotNull();
+		return findName(program).isPresent();
+	}
+
+	/**
+	 * Finds the name under which this class lists a program.
+	 *
+	 * @param program the word that names the program: a bare name or a path, with {@code /} or {@code \} as its
+	 *                separator
+	 * @return the listed name that {@link #includes} matches the program's file to, or empty if it matches none
+	 */
+	static Optional<String> findName(String program)
+	{
 		int start = Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1;
 		String fileName = program.substring(start).toLowerCase(Locale.ROOT);
 		String name = WINDOWS_EXTENSION.matcher(fileName).replaceFirst("");
-		return NAMES.contains(name) || NAMES.contains(VERSION_SUFFIX.matcher(name).replaceFirst(""));
+		if (NAMES.contains(name))
+			return Optional.of(name);
+		return Optional.of(VERSION_SUFFIX.matcher(name).replaceFirst("")).filter(NAMES::contains);
 	}
 
 	/**

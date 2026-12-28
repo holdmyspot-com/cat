@@ -15,12 +15,13 @@ import java.util.regex.Pattern;
 /**
  * Reads from a command of a POSIX shell the words that name the programs and script files that it runs. It splits the
  * command at the operators that join and group commands, and {@link SimpleCommand} finds those words in each part. It
- * reads the command's text only: it expands nothing, so it does not see the commands that an expansion, a script file
- * or {@code eval} runs.
+ * reads the command's text only: it expands nothing, so it does not see the commands that an expansion or a script file
+ * runs.
  * <p>
  * The patterns of a {@code case} command are not commands. Neither are the lines of a here-document. When a shell that
  * the command runs reads its script from its input, that input may be any here-document of the command, so the lines of
- * each one are read as commands.
+ * each one are read as commands, and so is the word of a here-string. When a shell or an interpreter reads its code
+ * from its input, the file that a redirection {@code <} gives that input is a script file.
  * <p>
  * It also tells whether a command is one program followed by its arguments, and which words of a command may name
  * files.
@@ -55,13 +56,21 @@ public final class ShellCommand
 	 */
 	private final String command;
 	/**
-	 * The commands that have been read, each as its words without the targets of its redirections.
+	 * The commands that have been read.
 	 */
-	private final List<List<Word>> commands = new ArrayList<>();
+	private final List<CommandText> commands = new ArrayList<>();
 	/**
 	 * The words of the command that is being read, without the targets of its redirections.
 	 */
 	private final List<Word> words = new ArrayList<>();
+	/**
+	 * The files that a redirection {@code <} of the command that is being read gives as its input.
+	 */
+	private final List<Word> inputFiles = new ArrayList<>();
+	/**
+	 * The words of the here-strings of the command that is being read.
+	 */
+	private final List<Word> hereStrings = new ArrayList<>();
 	/**
 	 * The characters of the word that is being read, without its quotes.
 	 */
@@ -173,7 +182,7 @@ public final class ShellCommand
 			return Optional.of(reader.construct);
 
 		// Without a construct, the command has no operator, so its words are those of one command
-		List<Word> words = reader.commands.getFirst();
+		List<Word> words = reader.commands.getFirst().words();
 		if (words.isEmpty() || words.getFirst().text().isEmpty())
 			return Optional.of("no program name");
 		Word program = words.getFirst();
@@ -323,15 +332,67 @@ public final class ShellCommand
 		List<String> documents = new ArrayList<>(reader.documents);
 		boolean readsScriptFromInput = false;
 		boolean zshReadsScriptFromInput = false;
-		for (List<Word> simpleCommand : reader.commands)
+		boolean readsCodeFromInput = false;
+		// The commands after which a redirection belongs to a group or a loop, such as "done < file"
+		List<CommandText> closingCommands = new ArrayList<>();
+		for (CommandText simpleCommand : reader.commands)
 		{
-			Programs found = SimpleCommand.read(simpleCommand, isZsh);
+			Programs found = SimpleCommand.read(simpleCommand.words(), isZsh);
 			programs.addAll(found.words());
 			documents.addAll(found.documents());
 			readsScriptFromInput |= found.readsScriptFromInput();
 			zshReadsScriptFromInput |= found.zshReadsScriptFromInput();
+			readsCodeFromInput |= found.readsCodeFromInput();
+			if (holdsOnlySyntaxWords(simpleCommand.words()))
+				closingCommands.add(simpleCommand);
+			else
+			{
+				addInput(simpleCommand, found.readsCodeFromInput(), found.readsScriptFromInput(),
+					found.zshReadsScriptFromInput(), programs, documents);
+			}
 		}
-		return new Programs(programs, readsScriptFromInput, zshReadsScriptFromInput, documents);
+		for (CommandText closing : closingCommands)
+		{
+			addInput(closing, readsCodeFromInput, readsScriptFromInput, zshReadsScriptFromInput, programs,
+				documents);
+		}
+		return new Programs(programs, readsScriptFromInput, zshReadsScriptFromInput, readsCodeFromInput, documents);
+	}
+
+	/**
+	 * Adds what the redirected input of a command runs.
+	 *
+	 * @param command                 the command whose redirections give the input
+	 * @param readsCodeFromInput      indicates whether a shell or an interpreter reads its code from that input
+	 * @param readsScriptFromInput    indicates whether a shell reads its script from that input
+	 * @param zshReadsScriptFromInput indicates whether zsh is such a shell
+	 * @param programs                the words that name programs and script files, which the input's words join
+	 * @param documents               the lines of here-documents, which those of a here-string's code join
+	 */
+	private static void addInput(CommandText command, boolean readsCodeFromInput, boolean readsScriptFromInput,
+		boolean zshReadsScriptFromInput, List<ProgramWord> programs, List<String> documents)
+	{
+		if (readsCodeFromInput)
+		{
+			for (Word file : command.inputFiles())
+			{
+				if (!file.text().isEmpty() && !SimpleCommand.isStandardInput(file.text()))
+				{
+					programs.add(new ProgramWord(file.text(), file.startsWithHomeTilde(), file.expands(),
+						Lookup.CURRENT_FOLDER));
+				}
+			}
+		}
+		if (readsScriptFromInput)
+		{
+			// A shell reads the word of a here-string as its script
+			for (Word script : command.hereStrings())
+			{
+				Programs found = read(script.text(), zshReadsScriptFromInput);
+				programs.addAll(found.words());
+				documents.addAll(found.documents());
+			}
+		}
 	}
 
 	/**
@@ -347,7 +408,7 @@ public final class ShellCommand
 		ShellCommand reader = new ShellCommand(string);
 		reader.readToEnd();
 		return reader.commands.stream().
-			flatMap(List::stream).
+			flatMap(simpleCommand -> simpleCommand.words().stream()).
 			toList();
 	}
 
@@ -471,6 +532,8 @@ public final class ShellCommand
 			{
 				// The file that a redirection names is not a word of the command
 			}
+			case INPUT_FILE -> inputFiles.add(new Word(word.toString(), unquotedPrefix, expands));
+			case HERE_STRING -> hereStrings.add(new Word(word.toString(), unquotedPrefix, expands));
 			case DELIMITER -> startDocument(false);
 			case INDENTED_DELIMITER -> startDocument(true);
 		}
@@ -584,7 +647,18 @@ public final class ShellCommand
 	 */
 	private boolean followsOnlySyntaxWords()
 	{
-		return words.stream().allMatch(previous -> WORDS_BEFORE_RESERVED_WORD.contains(previous.text()) &&
+		return holdsOnlySyntaxWords(words);
+	}
+
+	/**
+	 * Indicates whether a command holds no word apart from those of the shell's own syntax.
+	 *
+	 * @param command the command's words
+	 * @return {@code true} if the command has no word, or only words such as {@code then} or {@code done}
+	 */
+	private static boolean holdsOnlySyntaxWords(List<Word> command)
+	{
+		return command.stream().allMatch(previous -> WORDS_BEFORE_RESERVED_WORD.contains(previous.text()) &&
 			isUnquoted(previous, previous.text()));
 	}
 
@@ -619,8 +693,10 @@ public final class ShellCommand
 	private void endCommand()
 	{
 		endWord();
-		commands.add(List.copyOf(words));
+		commands.add(new CommandText(words, inputFiles, hereStrings));
 		words.clear();
+		inputFiles.clear();
+		hereStrings.clear();
 		target = Target.WORD;
 	}
 
@@ -747,9 +823,14 @@ public final class ShellCommand
 			hereDocumentOrString();
 			return;
 		}
+		// "<&" copies a file descriptor, so its word names no file
+		boolean isInputFile = first == '<' && !nextIsOneOf("&");
 		while (nextIsOneOf("<>&|"))
 			++position;
-		target = Target.FILE;
+		if (isInputFile)
+			target = Target.INPUT_FILE;
+		else
+			target = Target.FILE;
 	}
 
 	/**
@@ -761,7 +842,7 @@ public final class ShellCommand
 		{
 			// The word of "<<<" is the command's input, which is not a word of the command
 			++position;
-			target = Target.FILE;
+			target = Target.HERE_STRING;
 		}
 		else if (nextIsOneOf("-"))
 		{
@@ -934,9 +1015,17 @@ public final class ShellCommand
 		 */
 		WORD,
 		/**
-		 * The word names the file or the text of a redirection.
+		 * The word names the file or the file descriptor of a redirection that gives the command no input file.
 		 */
 		FILE,
+		/**
+		 * The word names the file that a redirection gives as the command's input.
+		 */
+		INPUT_FILE,
+		/**
+		 * The word is the text of a here-string.
+		 */
+		HERE_STRING,
 		/**
 		 * The word ends a here-document.
 		 */
@@ -983,15 +1072,42 @@ public final class ShellCommand
 	}
 
 	/**
+	 * One command of those that an operator or a line break separates.
+	 *
+	 * @param words       its words, without the targets of its redirections
+	 * @param inputFiles  the files that its redirections {@code <} give as its input
+	 * @param hereStrings the words of its here-strings
+	 */
+	private record CommandText(List<Word> words, List<Word> inputFiles, List<Word> hereStrings)
+	{
+		/**
+		 * Creates a command.
+		 *
+		 * @param words       its words, without the targets of its redirections
+		 * @param inputFiles  the files that its redirections {@code <} give as its input
+		 * @param hereStrings the words of its here-strings
+		 * @throws NullPointerException if any of the arguments are null
+		 */
+		CommandText
+		{
+			words = List.copyOf(words);
+			inputFiles = List.copyOf(inputFiles);
+			hereStrings = List.copyOf(hereStrings);
+		}
+	}
+
+	/**
 	 * What a command runs.
 	 *
 	 * @param words                   the words that name programs and script files, apart from those of here-documents
 	 * @param readsScriptFromInput    indicates whether a shell of the command reads its script from its input
 	 * @param zshReadsScriptFromInput indicates whether zsh is such a shell
+	 * @param readsCodeFromInput      indicates whether a shell or an interpreter of the command reads its code from its
+	 *                                input
 	 * @param documents               the lines of each here-document of the command, without the line that ends it
 	 */
 	record Programs(List<ProgramWord> words, boolean readsScriptFromInput, boolean zshReadsScriptFromInput,
-		List<String> documents)
+		boolean readsCodeFromInput, List<String> documents)
 	{
 		/**
 		 * Creates what a command runs.
@@ -1000,6 +1116,8 @@ public final class ShellCommand
 		 *                                here-documents
 		 * @param readsScriptFromInput    indicates whether a shell of the command reads its script from its input
 		 * @param zshReadsScriptFromInput indicates whether zsh is such a shell
+		 * @param readsCodeFromInput      indicates whether a shell or an interpreter of the command reads its code from
+		 *                                its input
 		 * @param documents               the lines of each here-document of the command, without the line that ends it
 		 * @throws NullPointerException if {@code words} or {@code documents} are null
 		 */
