@@ -306,10 +306,11 @@ credential:
   gateway, run `claude setup-token` and save the token that it prints with `claude-credential set`, or save a token
   that your Claude account issued for sessions (it starts with `sk-ant-usr`) the same way. To bill another
   credential, such as an API key, have the agent name another home folder with `--home <dir>`, whose
-  `.claude/settings.json` holds, for example, only an `apiKeyHelper`. Each file that holds the credential must be
-  readable by you alone, such as after `chmod go= <file>`, and the session's commands cannot read it. The runner refuses
-  to start a session without such a credential. "Login" in the [security model](security-model.md#login) gives the
-  details.
+  `.claude/settings.json` holds, for example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that
+  holds a token must be readable by you alone, such as after `chmod go= <file>`. The session's commands cannot read
+  those files, or a key file that the `apiKeyHelper` command names by an absolute path or a `~/` path. The runner
+  refuses to start a session without such a credential. "Login" in the [security model](security-model.md#login) gives
+  the details.
 - A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the
   one that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in
   its `auth.json` or in the operating system's keyring, or the credential of the model provider that its
@@ -321,8 +322,10 @@ credential:
   session can reach the keyring itself; otherwise set `cli_auth_credentials_store = "file"` in your Codex
   `config.toml` and sign in again. To bill another credential, have the agent name another home folder with
   `--home <dir>`, and when the provider's `base_url` or `openai_base_url` names a gateway, tell the agent the kind of
-  login that it bills, as for Claude. Each file that holds the credential must be readable by you alone, and the
-  session's commands cannot read it. "Login" in the [security model](security-model.md#login) gives the details.
+  login that it bills, as for Claude. The `auth.json` that the login uses, and a `config.toml` that holds a secret,
+  must be readable by you alone. The session's commands cannot read those files, or a key file that an argument of a
+  token command names by an absolute path or a `~/` path. "Login" in the [security model](security-model.md#login) gives
+  the details.
 - A Codex session that a runner starts reaches its model, so Codex's sandbox needs network access on. On Linux,
   `codex-runner` also needs bubblewrap (`bwrap`) on your `PATH`.
 
