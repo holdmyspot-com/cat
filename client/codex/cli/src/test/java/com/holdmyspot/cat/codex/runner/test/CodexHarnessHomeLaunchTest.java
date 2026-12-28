@@ -47,6 +47,7 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
@@ -73,8 +74,8 @@ import tools.jackson.dataformat.toml.TomlMapper;
  * file's name and a marker that the user keeps there, however the session ends. It also shows that the project that
  * such a launch prepares commits the workspace's files in its baseline commit, apart from those of a
  * stub directory, which {@code codex} program a sandboxed session's launch starts, and what a session's
- * configuration records about trust in the working directory that the stand-in receives, by whether the session that
- * requests it has a sandbox.
+ * configuration, which a session in a harness home takes on its command line, records about trust in the working
+ * directory that the stand-in receives, by whether the session that requests it has a sandbox.
  */
 public final class CodexHarnessHomeLaunchTest
 {
@@ -758,6 +759,42 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session that a sandboxed session requests with {@code --harness-home}, in a harness home whose
+	 * {@code config.toml} records the session's working directory as trusted, receives on its Codex command line a
+	 * {@code projects} setting that marks exactly that directory as untrusted, when it starts and when a launch resumes
+	 * it.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void marksUntrustedInHarnessHome() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.sandboxedInHarnessHome = true;
+			launch.systemPath = "/usr/bin:/bin";
+			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			String workingDirectory = launch.results.resolve("codex").resolve(slot).resolve("project").toString();
+			Files.writeString(launch.home.resolve("config.toml"), """
+				[projects."%s"]
+				trust_level = "trusted"
+				""".formatted(workingDirectory), StandardOpenOption.APPEND);
+			Path codex = Path.of(launch.fakeCodex(true));
+
+			serveAbandonedStart(launch, codex, slot, List.of("--harness-home", launch.home.toString()));
+			requireThat(launch.requestedDirectory("thread/start"), "startedDirectory").isEqualTo(workingDirectory);
+			requireOnlyProject(launch.readCommandLineProjects(), workingDirectory, "untrusted", "startedProjects");
+
+			// The arguments that the start recorded must not stand in for those of the resume
+			Files.delete(launch.arguments);
+			serveResume(launch, codex, slot);
+			requireThat(launch.requestedDirectory("thread/resume"), "resumedDirectory").isEqualTo(workingDirectory);
+			requireOnlyProject(launch.readCommandLineProjects(), workingDirectory, "untrusted", "resumedProjects");
+		}
+	}
+
+	/**
 	 * Returns the options that the prompt optimizer gives the runner that starts a trial, apart from the artifact, the
 	 * project, the results folder, the model and the effort, which {@link Launch#serve} names for the fixture.
 	 *
@@ -859,6 +896,35 @@ public final class CodexHarnessHomeLaunchTest
 		launch.systemPath = "/usr/bin:/bin";
 		String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 		Path codex = Path.of(launch.fakeCodex(true));
+
+		serveAbandonedStart(launch, codex, slot, startOptions);
+		Path sessionDirectory = launch.results.resolve("codex").resolve(slot);
+		String workingDirectory = launch.requestedDirectory("thread/start");
+		JsonNode started = parsedConfiguration(sessionDirectory);
+		recordTrust(sessionDirectory, workingDirectory);
+
+		serveResume(launch, codex, slot);
+		requireThat(launch.requestedDirectory("thread/resume"), "resumedDirectory").isEqualTo(workingDirectory);
+		JsonNode resumed = parsedConfiguration(sessionDirectory);
+		// The file that the resume read lacks this key, so the resume wrote the configuration read here
+		requireThat(resumed.has("project_root_markers"), "resumeWroteConfiguration").isTrue();
+		return new Configurations(workingDirectory, started, resumed);
+	}
+
+	/**
+	 * Serves a launch that starts a session for a sandboxed requester that goes away before completing it, which leaves
+	 * the session in its slot resumable.
+	 *
+	 * @param launch       the fixture, set to start a session that a sandboxed session requests
+	 * @param codex        the Codex program that the launch passes
+	 * @param slot         the slot of the session
+	 * @param startOptions the options that the start adds
+	 * @throws IOException if a file cannot be written, or the launch fails for a reason other than the requester going
+	 *                     away
+	 */
+	private static void serveAbandonedStart(Launch launch, Path codex, String slot, List<String> startOptions)
+		throws IOException
+	{
 		List<String> options = new ArrayList<>(List.of("--slot-id", slot));
 		options.addAll(startOptions);
 
@@ -872,10 +938,21 @@ public final class CodexHarnessHomeLaunchTest
 		{
 			requireThat(e.getMessage(), "message").isEqualTo("Bridge input ended without a complete message");
 		}
+	}
+
+	/**
+	 * Serves a launch that resumes the session that {@link #serveAbandonedStart} left, as a request server starts one.
+	 * The launch names the session's slot and thread and a startup permit, and none of the options that the session's
+	 * start fixed.
+	 *
+	 * @param launch the fixture
+	 * @param codex  the Codex program that the launch passes
+	 * @param slot   the slot of the session
+	 * @throws IOException if a file cannot be written or the launch fails
+	 */
+	private static void serveResume(Launch launch, Path codex, String slot) throws IOException
+	{
 		Path sessionDirectory = launch.results.resolve("codex").resolve(slot);
-		String workingDirectory = launch.requestedDirectory("thread/start");
-		JsonNode started = parsedConfiguration(sessionDirectory);
-		recordTrust(sessionDirectory, workingDirectory);
 		// The permit keeps the resume from treating the session whose runner ended as abandoned
 		JsonNode manifest = launch.jvm.json().readTree(Files.readString(
 			NestedSessionManager.manifestFile(sessionDirectory)));
@@ -884,11 +961,6 @@ public final class CodexHarnessHomeLaunchTest
 
 		launch.serve(codex, true, List.of("--slot-id", slot, "--resume-slot", THREAD,
 			RunnerArguments.STARTUP_PERMIT_OPTION, permit));
-		requireThat(launch.requestedDirectory("thread/resume"), "resumedDirectory").isEqualTo(workingDirectory);
-		JsonNode resumed = parsedConfiguration(sessionDirectory);
-		// The file that the resume read lacks this key, so the resume wrote the configuration read here
-		requireThat(resumed.has("project_root_markers"), "resumeWroteConfiguration").isTrue();
-		return new Configurations(workingDirectory, started, resumed);
 	}
 
 	/**
@@ -1055,6 +1127,10 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private NestedSessionManager manager;
 		private final Path homeLog;
+		/**
+		 * The file to which the stand-in for the {@code codex} program writes the arguments of a run that is neither a
+		 * version nor a feature query, one to a line, replacing those of an earlier run.
+		 */
 		private final Path arguments;
 		private CodexSessionLogin login;
 
@@ -1090,9 +1166,9 @@ public final class CodexHarnessHomeLaunchTest
 
 		/**
 		 * Writes a stand-in for the {@code codex} program that records each of its runs, lists the feature that limits a
-		 * session's network, prints a version, and otherwise records its arguments and its Codex home, answers the
-		 * app-server handshake, keeping the request that starts or continues the thread, writes a rollout there as
-		 * Codex does, and runs until its input closes.
+		 * session's network, prints a version, and otherwise records its arguments, one to a line, and its Codex home,
+		 * answers the app-server handshake, keeping the request that starts or continues the thread, writes a rollout
+		 * there as Codex does, and runs until its input closes.
 		 *
 		 * @param answers {@code true} if the stand-in answers the handshake, {@code false} if it ends at once
 		 * @return the program's path
@@ -1107,7 +1183,7 @@ public final class CodexHarnessHomeLaunchTest
 				append("case \"$*\" in *'--version') echo 'codex-cli 0.1.0'; exit;; esac\n").
 				append("echo \"$CODEX_HOME\" > '").append(homeLog).append("'\n").
 				append("echo \"$PATH\" > '").append(pathLog).append("'\n").
-				append("echo \"$@\" > '").append(arguments).append("'\n");
+				append("printf '%s\\n' \"$@\" > '").append(arguments).append("'\n");
 			if (answers)
 			{
 				script.append("read line\n").
@@ -1203,6 +1279,28 @@ public final class CodexHarnessHomeLaunchTest
 		}
 
 		/**
+		 * Returns the {@code projects} setting that the stand-in for the {@code codex} program received on its command line
+		 * in its last run that recorded its arguments. The test fails unless that run received exactly one such setting.
+		 *
+		 * @return a configuration that holds the setting alone
+		 * @throws IOException if the recorded arguments cannot be read, such as when no run recorded any
+		 */
+		JsonNode readCommandLineProjects() throws IOException
+		{
+			List<String> options = Files.readAllLines(arguments);
+			List<String> projectSettings = new ArrayList<>();
+			for (int index = 1; index < options.size(); ++index)
+			{
+				String option = options.get(index);
+				boolean setsProjects = options.get(index - 1).equals("-c") && option.startsWith("projects");
+				if (setsProjects)
+					projectSettings.add(option);
+			}
+			requireThat(projectSettings, "projectSettings").size().isEqualTo(1);
+			return TomlMapper.builder().build().readTree(projectSettings.getFirst());
+		}
+
+		/**
 		 * Gives the sessions that start the workspace directory {@code tools} as their stub directory, which holds a stub
 		 * of {@code cat-fixture-tool}, and puts a program of that name first on the caller's command search path.
 		 *
@@ -1283,7 +1381,8 @@ public final class CodexHarnessHomeLaunchTest
 
 		/**
 		 * Writes the limits of a launch, which let a session's commands write the fixture's directory, and which confine
-		 * the commands and let them reach OpenAI's API if {@link #sandboxed} is set.
+		 * the commands and let them reach OpenAI's API if {@link #sandboxed} is set, and ChatGPT's host too if
+		 * {@link #sandboxedInHarnessHome} is also set.
 		 *
 		 * @return the options that name the limits' file and its digest
 		 * @throws IOException if the file cannot be written
@@ -1292,7 +1391,12 @@ public final class CodexHarnessHomeLaunchTest
 		{
 			String hosts = "";
 			if (sandboxed)
+			{
 				hosts = "\"api.openai.com\"";
+				// The runner cannot tell which kind of login a harness home holds, so it requires both model hosts
+				if (sandboxedInHarnessHome)
+					hosts += ", \"chatgpt.com\"";
+			}
 			Path bound = Files.writeString(root.resolve("bound.json"), """
 				{"format_version": 4, "sandboxed": %s, "write_roots": ["%s"], "write_denials": [],
 				 "read_denials": [], "parent_read_denials": [], "read_reallowances": [],
