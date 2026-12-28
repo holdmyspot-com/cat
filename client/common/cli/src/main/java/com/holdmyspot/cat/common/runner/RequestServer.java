@@ -25,6 +25,7 @@ import com.holdmyspot.cat.common.runner.launcher.ProcessTable;
 import com.holdmyspot.cat.common.runner.launcher.RunnerChildNeeds;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
+import com.holdmyspot.cat.common.runner.login.LoginFolderRefusal;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
@@ -113,7 +114,8 @@ public final class RequestServer
 	 *                      for the session's main thread
 	 * @param harness       the session's harness process, whose end ends the server
 	 * @param configurationDirectory the absolute configuration folder of the session's harness, which holds the folder
-	 *                               in which the session's commands create the files of their sandbox probes
+	 *                               in which the session's commands create the files of their sandbox probes, and which
+	 *                               the server prefers for the folder of its login service's socket
 	 */
 	public record Session(ParentPolicySource policy, Path transcript, Path project, Optional<String> askingThread,
 		ProcessIdentity harness, Path configurationDirectory)
@@ -129,7 +131,8 @@ public final class RequestServer
 		 * @param harness       the session's harness process, whose end ends the server
 		 * @param configurationDirectory the absolute configuration folder of the session's harness, which holds the
 		 *                               folder in which the session's commands create the files of their sandbox
-		 *                               probes
+		 *                               probes, and which the server prefers for the folder of its login service's
+		 *                               socket
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code transcript}, {@code project} or {@code configurationDirectory} are
 		 *                                  not absolute
@@ -203,10 +206,12 @@ public final class RequestServer
 		/**
 		 * Starts the service.
 		 *
-		 * @param parent   the folder that holds the service's folder
+		 * @param parent   the folder that the service prefers to create its folder in
 		 * @param topLevel reads the policy of the session that runs the server, for its main thread
 		 * @return the service, which the caller closes
-		 * @throws IOException if the service cannot start
+		 * @throws LoginFolderRefusal if the session's commands may change every folder that could hold the service's
+		 *                            folder, which the server serves without a login service
+		 * @throws IOException        if the service cannot start for another reason
 		 */
 		CodexLoginService start(Path parent, CodexLoginService.TopLevelPolicy topLevel) throws IOException;
 	}
@@ -1033,9 +1038,10 @@ public final class RequestServer
 
 	/**
 	 * Serves the session's requests until its harness process ends, then stops every session that the server started
-	 * and answers each request that remains with the reason {@code ended}. A login service in the session directory
-	 * serves the Codex logins of the sessions that the server starts, and of the sessions that they request, until the
-	 * server ends.
+	 * and answers each request that remains with the reason {@code ended}. A login service whose socket the session's
+	 * commands cannot replace serves the Codex logins of the sessions that the server starts, and of the sessions that
+	 * they request, until the server ends. Without such a folder for the socket, the server has no login service, and
+	 * each session that needs one is refused.
 	 *
 	 * @param session   the session
 	 * @param directory the session's CAT session directory
@@ -1057,43 +1063,17 @@ public final class RequestServer
 		Path responses = directory(directory.directory().resolve(RESPONSES));
 		SessionSlots slots = new SessionSlots(directory.directory().resolve(RUNS), HarnessCapacity.MAXIMUM_CONCURRENCY,
 			new ProcessHandleLiveness(), fileLocks);
-		// The service checks a keyring login against the policy of the session's main thread, which bounds every
-		// launch of the session, whichever thread or nested session asks for it
-		try (CodexLoginService logins = host.logins().start(directory.directory(), topLevelPolicy(bound)))
+		// The service's address and key reach each runner through its environment alone, so no request or response holds
+		// them
+		try (LoginRunners runners = LoginRunners.start(session, bound, host))
 		{
-			// The address and key reach each runner through its environment alone, so no request or response holds them
-			RequestedRunner.Resolver runners = host.starter().apply(logins.runnerVariables());
 			ServerSite site = new ServerSite(requests, responses, slots, fileLocks, bound, session.askingThread(),
 				directory, new WorktreeService(new GitWorktreeRegistrar()), host.harness(), runners, cleanup,
-				comparison.map(service -> withCheckedGit(service.open(session, bound, runners), bound, session.askingThread(),
-					host.git())),
+				comparison.map(service -> withCheckedGit(service.open(session, bound,
+					harness -> runners.forLaunch(null).select(harness)), bound, session.askingThread(), host.git())),
 				host.sandboxStatus(), probes, host.git());
 			serve(session, site, host, errors);
 		}
-	}
-
-	/**
-	 * Returns the reader of the policy of the session's main thread that the login service uses.
-	 *
-	 * @param bound the bound of the session's launches
-	 * @return the reader
-	 */
-	private static CodexLoginService.TopLevelPolicy topLevelPolicy(ChildBound bound)
-	{
-		return new CodexLoginService.TopLevelPolicy()
-		{
-			@Override
-			public ParentPolicy read() throws IOException
-			{
-				return bound.parentPolicy(Optional.empty());
-			}
-
-			@Override
-			public List<ParentPolicy> readings() throws IOException
-			{
-				return bound.readings(Optional.empty());
-			}
-		};
 	}
 
 	/**
@@ -1243,7 +1223,7 @@ public final class RequestServer
 	 *                     session's transcript names
 	 * @param worktrees    carries out the session's worktree requests
 	 * @param ownerHarness the harness of the session this server serves
-	 * @param runners      selects the installed runner for each requested harness
+	 * @param runners      selects the installed runner for each requested harness of each launch
 	 * @param cleanup      removes temporary policy probe directories
 	 * @param hookComparison the authenticated hook comparison service, when available
 	 * @param status       reports what the session's sandbox lets its commands do with each folder on {@code PATH}
@@ -1252,7 +1232,7 @@ public final class RequestServer
 	 */
 	private record ServerSite(Path requests, Path responses, SessionSlots slots, FileLocks fileLocks, ChildBound bound,
 		Optional<String> askingThread, SessionDirectory session, WorktreeService worktrees,
-		String ownerHarness, RequestedRunner.Resolver runners, TemporaryDirectories cleanup,
+		String ownerHarness, LoginRunners runners, TemporaryDirectories cleanup,
 		Optional<SessionRequestBroker.HookComparisonService> hookComparison, SandboxStatus status, Path probes,
 		RequestedRunner.ProgramCheck git)
 		implements SessionRequestBroker.Site
@@ -1439,7 +1419,8 @@ public final class RequestServer
 				if (refusal.isPresent())
 					throw new SessionRefusedException(refusal.get());
 			}
-			RequestedRunner.Selection selected = runners.select(request.harness());
+			RequestedRunner.Resolver launchRunners = runners.forLaunch(probe.orElse(null));
+			RequestedRunner.Selection selected = launchRunners.select(request.harness());
 			List<String> options = new ArrayList<>();
 			request.capacityWait().ifPresent(seconds ->
 				options.addAll(List.of("--capacity-wait", String.valueOf(seconds))));
@@ -1461,7 +1442,7 @@ public final class RequestServer
 					selected.programCheck().requireTrusted(policies).ifPresent(checkedProgram::set);
 					git.requireTrusted(policies).ifPresent(checkedGit::set);
 					if (codexCheckNeeded)
-						codexRequestsRefusal(policies, checkedProgram).ifPresent(codexRefusal::set);
+						codexRequestsRefusal(launchRunners, policies, checkedProgram).ifPresent(codexRefusal::set);
 				});
 			String withheldReason = null;
 			if (codexRefusal.get() == null)
@@ -1494,11 +1475,13 @@ public final class RequestServer
 		 * policy has no sandbox, when no Codex installation is found, or when the check accepts the Codex runner files and
 		 * the {@code codex} program.
 		 *
-		 * @param policies the individual policies of the session that runs the server
-		 * @param program  receives the {@code codex} program that the check accepts, if it checks one
+		 * @param launchRunners selects the runners of the launch
+		 * @param policies      the individual policies of the session that runs the server
+		 * @param program       receives the {@code codex} program that the check accepts, if it checks one
 		 * @return what the check found, without a final period, or empty if the requested session may request sessions
 		 */
-		private Optional<String> codexRequestsRefusal(List<ParentPolicy> policies, AtomicReference<Path> program)
+		private Optional<String> codexRequestsRefusal(RequestedRunner.Resolver launchRunners, List<ParentPolicy> policies,
+			AtomicReference<Path> program)
 		{
 			if (policies.stream().noneMatch(ParentPolicy::sandboxed))
 				return Optional.empty();
@@ -1507,7 +1490,7 @@ public final class RequestServer
 			RequestedRunner.Selection codex;
 			try
 			{
-				codex = runners.select(codexHarness);
+				codex = launchRunners.select(codexHarness);
 			}
 			catch (IOException _)
 			{

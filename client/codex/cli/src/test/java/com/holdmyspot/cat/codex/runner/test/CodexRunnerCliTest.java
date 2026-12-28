@@ -2214,7 +2214,7 @@ public final class CodexRunnerCliTest
 				CodexSourceHomes.ownerOnly(Files.writeString(source.resolve(".codex/auth.json"), login));
 			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
 			environment.put("GATEWAY_HEADER", CodexSourceHomes.SECRET);
-			environment.putAll(service.runnerVariables());
+			environment.putAll(service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)));
 			List<String> options = List.of("--home", source.toString());
 			StringWriter errors = new StringWriter();
 
@@ -2254,7 +2254,7 @@ public final class CodexRunnerCliTest
 			Path source = CodexSourceHomes.create(root, "source");
 			CodexSourceHomes.configuration(source.resolve(".codex"), "cli_auth_credentials_store = \"keyring\"\n");
 			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
-			environment.putAll(service.runnerVariables());
+			environment.putAll(service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)));
 			StringWriter errors = new StringWriter();
 
 			int status = launchWithAuthentication(root, List.of("--home", source.toString()), environment, errors);

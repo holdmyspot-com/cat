@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -46,6 +47,12 @@ import tools.jackson.databind.node.ObjectNode;
  * The login service of a request server: it holds the source home's Codex login, outside every session's sandbox,
  * and serves each nested session a bearer token, and nothing else, over an owner-only local socket.
  * <p>
+ * The socket is in a folder that no reading of the policy of the session that runs the server lets that session's
+ * commands change, neither through the folder that holds it, nor through a folder above that one or above a symbolic
+ * link on the way to it. A command that could change it could put its own socket in the service's place and receive the
+ * key that the next runner presents. The service therefore does not start, and gives a launch no address or key, when
+ * the commands may change every folder that could hold its socket.
+ * <p>
  * A runner opens a session's login before it starts the session's harness, presenting the key that the server gave
  * its runners, and receives the session's credential, which it writes into the session's key file and which the
  * session's token command presents for each token. A login that the operating system's keyring holds opens only when
@@ -82,6 +89,11 @@ public final class CodexLoginService implements AutoCloseable
 	 */
 	public static final String KEY_VARIABLE = "CAT_CODEX_LOGIN_KEY";
 	/**
+	 * The variable through which the server tells each runner why it gives it no socket and no key, so that the runner
+	 * can name the reason when it refuses a session that needs the service.
+	 */
+	public static final String UNAVAILABLE_VARIABLE = "CAT_CODEX_LOGIN_UNAVAILABLE";
+	/**
 	 * The name of the service's socket in its folder.
 	 */
 	static final String SOCKET_NAME = "s";
@@ -104,6 +116,11 @@ public final class CodexLoginService implements AutoCloseable
 	 */
 	private static final int MAXIMUM_ADDED_BYTES = 1 + FOLDER_PREFIX.length() + FOLDER_NAME_DIGITS + 1 +
 		SOCKET_NAME.length();
+	/**
+	 * The most bytes that the path of the folder that holds the service's folder may have, so that the socket's path
+	 * stays within {@value #MAXIMUM_SOCKET_PATH} bytes.
+	 */
+	private static final int MAXIMUM_PARENT_BYTES = MAXIMUM_SOCKET_PATH - MAXIMUM_ADDED_BYTES;
 	private static final int CREDENTIAL_BYTES = 32;
 	/**
 	 * The most bytes of a token command's output that the service reads.
@@ -225,12 +242,12 @@ public final class CodexLoginService implements AutoCloseable
 	}
 
 	/**
-	 * Returns the folders in which a server's service creates its folder and which it sweeps, in the order of
-	 * preference: the server's folder, the temporary folder of the process and, on platforms other than Windows,
-	 * {@code /tmp}. A session directory, and a temporary folder that a session chose, can be too deep, while
-	 * {@code /tmp} exists on every such platform with a short path.
+	 * Returns the folders in which a server's service may create its folder and which it sweeps, in the order of
+	 * preference: the given folder, the temporary folder of the process and, on platforms other than Windows,
+	 * {@code /tmp}. The given folder, and a temporary folder that a session chose, can be too deep, while {@code /tmp}
+	 * exists on every such platform with a short path.
 	 *
-	 * @param parent   the server's folder
+	 * @param parent   the folder that the server prefers
 	 * @param platform the platform that the server runs on
 	 * @return the folders
 	 * @throws NullPointerException if any of the arguments are null
@@ -247,10 +264,12 @@ public final class CodexLoginService implements AutoCloseable
 
 	/**
 	 * Starts a service whose socket is in an owner-only folder that it creates in the first of the candidate folders
-	 * whose path leaves room for the socket within the length that a socket's address holds. Once the service runs, it
-	 * removes the folders that earlier servers of the same user left in any of the candidate folders, as
-	 * {@link LoginFolderSweep} decides, and keeps what it found in {@link #swept()}. It reads no folder other than the
-	 * candidates, so a caller that must not touch the machine's temporary folders names only its own.
+	 * that qualifies: its path leaves room for the socket within the length that a socket's address holds, and no
+	 * reading of {@code topLevel} lets the session's commands change it, a folder above it, or a folder above a symbolic
+	 * link on the way to it. Once the service runs, it removes the folders that earlier servers of the same user left in
+	 * any of the candidate folders, as {@link LoginFolderSweep} decides, and keeps what it found in {@link #swept()}. It
+	 * looks for login folders in the candidates alone, so a caller that must not touch the machine's temporary folders
+	 * names only its own.
 	 *
 	 * @param candidates  the folders that may hold the service's folder, in the order of preference, which are also the
 	 *                    folders that the service sweeps; {@link #candidateFolders(Path, Platform)} returns the server's
@@ -262,9 +281,12 @@ public final class CodexLoginService implements AutoCloseable
 	 * @return the service
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code candidates} is empty
-	 * @throws IOException              if the folder or the socket cannot be created, or no candidate's path leaves
-	 *                                  room for the socket within the 100 bytes that every platform's socket address
-	 *                                  holds
+	 * @throws LoginFolderRefusal       if a candidate has room for the socket, but the session's commands may change
+	 *                                  every candidate that has, or {@code topLevel} cannot be read; no folder is
+	 *                                  created
+	 * @throws IOException              if the folder or the socket cannot be created, or no candidate is a folder whose
+	 *                                  path leaves room for the socket within the 100 bytes that every platform's socket
+	 *                                  address holds
 	 */
 	// The service's close() closes the channel
 	@SuppressWarnings("PMD.CloseResource")
@@ -278,7 +300,7 @@ public final class CodexLoginService implements AutoCloseable
 		requireThat(environment, "environment").isNotNull();
 		requireThat(clock, "clock").isNotNull();
 		List<Path> absolute = candidates.stream().map(Path::toAbsolutePath).toList();
-		Path folderParent = socketParent(absolute);
+		Path folderParent = socketParent(absolute, topLevel);
 		Path folder = Files.createTempDirectory(folderParent, FOLDER_PREFIX, SecretFile.ownerOnlyFolder(folderParent));
 		Path socket = folder.resolve(SOCKET_NAME);
 		int socketBytes = socket.toString().getBytes(UTF_8).length;
@@ -345,39 +367,111 @@ public final class CodexLoginService implements AutoCloseable
 	}
 
 	/**
-	 * Returns the folder in which the service creates its own folder: the first of the candidates whose path leaves
-	 * room in a socket's address for the service's folder and its socket.
+	 * Returns the folder in which the service creates its own folder: the first of the candidates that has room in a
+	 * socket's address for the service's folder and its socket, and that no reading of the policy lets the session's
+	 * commands change.
 	 *
 	 * @param candidates the folders in which the service may create its own folder, in the order of preference
+	 * @param topLevel   reads the policy of the session that runs the server
 	 * @return the folder
-	 * @throws IOException if no folder's path is short enough
+	 * @throws LoginFolderRefusal if a candidate has room, but the session's commands may change every candidate that
+	 *                            has, or the policy cannot be read
+	 * @throws IOException        if no candidate has room
 	 */
-	private static Path socketParent(List<Path> candidates) throws IOException
+	private static Path socketParent(List<Path> candidates, TopLevelPolicy topLevel) throws IOException
 	{
-		for (Path candidate : candidates)
+		if (candidates.stream().allMatch(candidate -> roomRefusal(candidate).isPresent()))
 		{
-			if (candidate.toString().getBytes(UTF_8).length <= MAXIMUM_SOCKET_PATH - MAXIMUM_ADDED_BYTES &&
-				Files.isDirectory(candidate))
+			StringBuilder tried = new StringBuilder();
+			for (Path candidate : candidates)
 			{
-				return candidate;
+				if (!tried.isEmpty())
+					tried.append(", ");
+				tried.append(candidate).append(" (").append(candidate.toString().getBytes(UTF_8).length).append(" bytes)");
 			}
+			throw new IOException("The login service cannot create its socket: a folder that holds it may have at most " +
+				MAXIMUM_PARENT_BYTES + " bytes in its path, so that the socket's path stays within the " +
+				MAXIMUM_SOCKET_PATH + " bytes that a socket's address holds on every platform, and no folder that it " +
+				"tried is one: " + tried + ". Run the session in a project, or with a temporary folder, whose path is " +
+				"shorter.");
 		}
-		StringBuilder tried = new StringBuilder();
+
+		List<ParentPolicy> readings;
+		try
+		{
+			readings = topLevel.readings();
+		}
+		catch (IOException e)
+		{
+			throw new LoginFolderRefusal("The request server has no login service, because CAT cannot read the sandbox " +
+				"policy of the session that runs it, which says whether that session's commands could replace the " +
+				"service's socket: " + e.getMessage(), e);
+		}
+		List<String> refused = new ArrayList<>();
 		for (Path candidate : candidates)
 		{
-			if (!tried.isEmpty())
-				tried.append(", ");
-			tried.append(candidate).append(" (").append(candidate.toString().getBytes(UTF_8).length).append(" bytes)");
+			Optional<String> refusal = roomRefusal(candidate).or(() -> writeRefusal(candidate, readings));
+			if (refusal.isEmpty())
+				return candidate;
+			refused.add(candidate + ": " + refusal.get());
 		}
-		throw new IOException("The login service cannot create its socket: a folder that holds it may have at most " +
-			(MAXIMUM_SOCKET_PATH - MAXIMUM_ADDED_BYTES) + " bytes in its path, so that the socket's path stays within " +
-			"the " + MAXIMUM_SOCKET_PATH + " bytes that a socket's address holds on every platform, and no folder " +
-			"that it tried is one: " + tried + ". Run the session in a project, or with a temporary folder, whose " +
-			"path is shorter.");
+		throw new LoginFolderRefusal("The request server has no login service, because no folder that it tried can " +
+			"hold the service's socket where the session's commands cannot replace it: " + String.join("; ", refused) +
+			". Deny the session's commands writes to one of these folders and to each folder that holds it, then start " +
+			"a new session and launch again.");
 	}
 
 	/**
-	 * Returns the folder that holds the socket, which every session's commands are denied.
+	 * Returns why the service cannot create its folder in a candidate, whatever the session's policy.
+	 *
+	 * @param candidate the folder
+	 * @return the reason, without a final period, or empty if the candidate is a folder whose path leaves room for the
+	 *   socket
+	 */
+	private static Optional<String> roomRefusal(Path candidate)
+	{
+		int bytes = candidate.toString().getBytes(UTF_8).length;
+		if (bytes > MAXIMUM_PARENT_BYTES)
+		{
+			return Optional.of("its path has " + bytes + " bytes, more than the " + MAXIMUM_PARENT_BYTES + " that leave " +
+				"room for the socket");
+		}
+		if (!Files.isDirectory(candidate))
+			return Optional.of("it is not a folder");
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns why the session's commands could put another socket in place of one below a folder.
+	 *
+	 * @param parent   the folder that holds the service's folder
+	 * @param readings the readings of the policy of the session that runs the server
+	 * @return the reason, without a final period, from the first reading that lets the commands change the folder, a
+	 *   folder above it, or a folder above a symbolic link on the way to it, or that cannot be checked; empty if no
+	 *   reading does
+	 */
+	private static Optional<String> writeRefusal(Path parent, List<ParentPolicy> readings)
+	{
+		for (ParentPolicy reading : readings)
+		{
+			try
+			{
+				reading.requireTrustedWithParents(parent, "Deny the session's commands writes to " + parent);
+			}
+			catch (PolicyRefusal e)
+			{
+				return Optional.of(e.reason());
+			}
+			catch (IOException e)
+			{
+				return Optional.of("CAT cannot tell whether the session's commands can change it: " + e);
+			}
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns the folder that holds the socket, which each runner denies the commands of the session that it starts.
 	 *
 	 * @return the folder
 	 */
@@ -397,14 +491,42 @@ public final class CodexLoginService implements AutoCloseable
 	}
 
 	/**
-	 * Returns the variables that the server adds to each runner's environment, which each runner passes on to its
-	 * child runners and never to a harness.
+	 * Returns the variables that the server adds to the environment of a launch's runner, which passes them on to its
+	 * child runners and never to a harness: the service's socket and key, or, when a reading of the policy lets the
+	 * session's commands change the folder that holds the service's folder, what
+	 * {@link #unavailableVariables(String)} returns for that reason.
 	 *
+	 * @param readings the readings of the policy of the session that runs the server
 	 * @return the variables
+	 * @throws NullPointerException if {@code readings} is null
 	 */
-	public Map<String, String> runnerVariables()
+	public Map<String, String> runnerVariables(List<ParentPolicy> readings)
 	{
+		requireThat(readings, "readings").isNotNull();
+		Path parent = folder.getParent();
+		Optional<String> refusal = writeRefusal(parent, readings);
+		if (refusal.isPresent())
+		{
+			return unavailableVariables("The request server gives this launch no login service, because the service's " +
+				"socket is below " + parent + ", and " + refusal.get() + ". Deny the session's commands writes to " +
+				parent + " and to each folder that holds it, then launch again.");
+		}
 		return Map.of(SOCKET_VARIABLE, socket.toString(), KEY_VARIABLE, key);
+	}
+
+	/**
+	 * Returns the variables of a runner that gets no login service: a blank socket and key, which replace any that the
+	 * server's own environment holds, and the reason.
+	 *
+	 * @param reason why the runner gets no login service, as complete sentences
+	 * @return the variables
+	 * @throws NullPointerException     if {@code reason} is null
+	 * @throws IllegalArgumentException if {@code reason} is blank
+	 */
+	public static Map<String, String> unavailableVariables(String reason)
+	{
+		requireThat(reason, "reason").isNotBlank();
+		return Map.of(SOCKET_VARIABLE, "", KEY_VARIABLE, "", UNAVAILABLE_VARIABLE, reason);
 	}
 
 	/**

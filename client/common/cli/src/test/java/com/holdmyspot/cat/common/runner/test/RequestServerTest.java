@@ -627,7 +627,7 @@ public final class RequestServerTest
 				service = fixture.loginServices.getFirst();
 				requireThat(fixture.runnerVariables, "runnerVariables").isNotEmpty();
 				for (Map<String, String> variables : fixture.runnerVariables)
-					requireThat(variables, "variables").isEqualTo(service.runnerVariables());
+					requireThat(variables, "variables").isEqualTo(service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)));
 				requireThat(Files.exists(service.socket()), "socketExists").isTrue();
 				requireThat(fixture.topLevels.getFirst().read().writeRoots(), "topLevelWriteRoots").
 					isEqualTo(List.of(fixture.project));
@@ -640,7 +640,7 @@ public final class RequestServerTest
 			}
 			// The server's files are read once it has ended: while it runs, it replaces some through temporary files
 			// and locks others, which Windows then refuses to let another handle read
-			List<String> secrets = List.copyOf(service.runnerVariables().values());
+			List<String> secrets = List.copyOf(service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)).values());
 			List<Path> files;
 			try (Stream<Path> paths = Files.walk(fixture.sessionDirectory()))
 			{
@@ -653,6 +653,116 @@ public final class RequestServerTest
 					requireThat(content.contains(secret), "holdsServiceVariable").withContext(file, "file").isFalse();
 			}
 			requireThat(Files.exists(service.socket()), "socketRemains").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the server gives its login service, as the first folder in which to create the service's folder,
+	 * the harness's configuration folder, which no reading of the session's policy lets its commands write.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void keepsLoginServiceOutsideSessionWrites() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.launch(fixture.manifest());
+
+			requireThat(fixture.loginParents.size(), "loginParents.size()").isEqualTo(1);
+			Path parent = fixture.loginParents.getFirst();
+			for (ParentPolicy reading : fixture.topLevels.getFirst().readings())
+				requireThat(reading.mayWrite(parent), "mayWrite").withContext(parent, "parent").isFalse();
+			requireThat(parent, "parent").isEqualTo(fixture.configuration);
+		}
+	}
+
+	/**
+	 * Verifies that a server whose session's commands may write every folder in which its login service could create
+	 * its folder creates none, still serves a session that needs no login service, and gives each runner no address or
+	 * key but the reason, which names each rejected folder.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesWhenSessionMayWriteEveryParent() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path configuration = fixture.shortFolder();
+			Path fallback = fixture.shortFolder();
+			fixture.configuration = configuration;
+			fixture.loginFallback = fallback;
+			fixture.policy.allow(fixture.policy(List.of(fixture.project, configuration, fallback)));
+
+			fixture.launch(fixture.manifest());
+
+			requireThat(fixture.runnerVariables, "runnerVariables").isNotEmpty();
+			for (Map<String, String> variables : fixture.runnerVariables)
+			{
+				requireThat(variables.get(CodexLoginService.SOCKET_VARIABLE), "socket").isEmpty();
+				requireThat(variables.get(CodexLoginService.KEY_VARIABLE), "key").isEmpty();
+				requireThat(variables.get(CodexLoginService.UNAVAILABLE_VARIABLE), "reason").
+					contains(configuration.toString()).contains(fallback.toString()).
+					contains("the session's sandbox lets its commands write");
+			}
+			for (Path folder : List.of(configuration, fallback))
+			{
+				try (Stream<Path> entries = Files.list(folder))
+				{
+					requireThat(entries.map(entry -> entry.getFileName().toString()).
+						filter(name -> name.startsWith("login-")).toList(), "loginFolders").withContext(folder, "folder").
+						isEmpty();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that once the session's settings let its commands write the folder that holds the login service's folder,
+	 * the server gives the runners of later launches no address or key but the reason, which names that folder.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesLaunchOnceLoginParentIsWritable() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path configuration = fixture.shortFolder();
+			fixture.configuration = configuration;
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+				child.set(process);
+				return process;
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest());
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(fixture.runnerVariables.getLast().get(CodexLoginService.SOCKET_VARIABLE), "socket").
+					isNotEmpty();
+
+				fixture.policy.allow(fixture.policy(List.of(fixture.project, configuration)));
+				response = server.request("1b7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f", fixture.manifest());
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+
+				Map<String, String> variables = fixture.runnerVariables.getLast();
+				requireThat(variables.get(CodexLoginService.SOCKET_VARIABLE), "socket").isEmpty();
+				requireThat(variables.get(CodexLoginService.KEY_VARIABLE), "key").isEmpty();
+				requireThat(variables.get(CodexLoginService.UNAVAILABLE_VARIABLE), "reason").
+					contains(configuration.toString()).contains("the session's sandbox lets its commands write");
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
 		}
 	}
 
@@ -4309,6 +4419,15 @@ public final class RequestServerTest
 		 */
 		private final List<CodexLoginService> loginServices = new CopyOnWriteArrayList<>();
 		/**
+		 * The first folder in which the server let each login service create its folder.
+		 */
+		private final List<Path> loginParents = new CopyOnWriteArrayList<>();
+		/**
+		 * The second folder in which the server lets each login service create its folder, or {@code null} for a new short
+		 * folder.
+		 */
+		private Path loginFallback;
+		/**
 		 * The readers of the top-level session's policy that the server gave its login services.
 		 */
 		private final List<CodexLoginService.TopLevelPolicy> topLevels = new CopyOnWriteArrayList<>();
@@ -4565,8 +4684,12 @@ public final class RequestServerTest
 			}, () -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), serverGit),
 				(parent, topLevel) ->
 			{
+				loginParents.add(parent);
 				topLevels.add(topLevel);
-				CodexLoginService service = CodexLoginService.start(List.of(parent, shortFolder()), topLevel,
+				Path fallback = loginFallback;
+				if (fallback == null)
+					fallback = shortFolder();
+				CodexLoginService service = CodexLoginService.start(List.of(parent, fallback), topLevel,
 					CodexLoginSource.system(Platform.current(), Map.of(), topLevel), Platform.current(), Map.of(),
 					Clock.systemUTC());
 				loginServices.add(service);

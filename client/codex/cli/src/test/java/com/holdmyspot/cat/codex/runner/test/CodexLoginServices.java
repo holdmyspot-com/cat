@@ -147,7 +147,7 @@ public final class CodexLoginServices
 	{
 		Map<String, String> environment = new HashMap<>(variables);
 		environment.put("PATH", Objects.requireNonNullElse(System.getenv("PATH"), ""));
-		environment.putAll(service.runnerVariables());
+		environment.putAll(service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)));
 		return environment;
 	}
 }

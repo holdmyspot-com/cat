@@ -1002,7 +1002,7 @@ public final class CodexRunnerTest
 				args = ["-c", "cat ~/key"]
 				""");
 			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
-			environment.putAll(service.runnerVariables());
+			environment.putAll(service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)));
 			Path socketFolder = service.socket().getParent();
 			CodexAuthentication authentication = CodexAuthentication.read(named(source), environment,
 				Platform.current());

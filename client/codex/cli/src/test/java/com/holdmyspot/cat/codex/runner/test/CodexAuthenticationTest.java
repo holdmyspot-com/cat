@@ -583,6 +583,30 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Verifies that a launch that needs the login service is refused with the server's reason when the server says why
+	 * it gives its runners none.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusalNamesWhyNoService() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			CodexSourceHomes.ownerOnly(Files.writeString(source.resolve(".codex/auth.json"), CodexLoginServices.signIn()));
+			Map<String, String> environment = Map.of("PATH", "", CodexLoginService.SOCKET_VARIABLE, "",
+				CodexLoginService.KEY_VARIABLE, "", CodexLoginService.UNAVAILABLE_VARIABLE,
+				"The server rejected each folder");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				open(new Launch(source, environment)));
+			requireThat(refusal.getMessage(), "refusal").contains("The server rejected each folder");
+		}
+	}
+
+	/**
 	 * Verifies that a source with no usable login is refused, naming the files, the keyring item and the variables
 	 * that the runner read.
 	 *

@@ -1050,8 +1050,9 @@ public final class CodexAuthentication
 	 * @param environment     the runner's environment
 	 * @param sessionProvider the identifier of the session's provider
 	 * @return the session's login
-	 * @throws SessionRefusedException if the service is not named, is gone or refuses, or the opened login does not
-	 *                                 suit the source's settings
+	 * @throws SessionRefusedException if the environment names no service, with the reason that the server gave if it
+	 *                                 holds one, or the service is gone or refuses, or the opened login does not suit
+	 *                                 the source's settings
 	 */
 	private CodexSessionLogin openServed(CodexLoginPlan plan, Map<String, String> environment,
 		String sessionProvider) throws SessionRefusedException
@@ -1060,9 +1061,16 @@ public final class CodexAuthentication
 		String serviceKey = environment.getOrDefault(CodexLoginService.KEY_VARIABLE, "");
 		if (socketText.isBlank() || serviceKey.isBlank())
 		{
-			throw new SessionRefusedException("CAT does not start the session: the source home " +
-				source.directory() + " keeps a Codex login that only the request server's login service reads and " +
-				"serves (" + String.join(", ", loginParts) + "), and the runner was started without one: " +
+			String needed = "CAT does not start the session: the source home " + source.directory() +
+				" keeps a Codex login that only the request server's login service reads and serves (" +
+				String.join(", ", loginParts) + "), and ";
+			String unavailable = environment.getOrDefault(CodexLoginService.UNAVAILABLE_VARIABLE, "");
+			if (!unavailable.isBlank())
+			{
+				throw new SessionRefusedException(needed + "the request server gives this launch none. " + unavailable +
+					" Or name a source home that holds an API key with " + AuthenticationOptions.HOME_OPTION + ".");
+			}
+			throw new SessionRefusedException(needed + "the runner was started without one: " +
 				CodexLoginService.SOCKET_VARIABLE + " is not set. Start the session through the request server of a " +
 				"CAT session, or name a source home that holds an API key with " + AuthenticationOptions.HOME_OPTION +
 				".");

@@ -497,14 +497,23 @@ commands:
   when its sandbox lets its commands reach local services; and on Windows, only unsandboxed. Every launch, whichever
   nested session requests it, is checked against the policy of the top-level session's main thread.
 
-The service listens on a socket in a folder of the request server's session directory that only you can open. The
-socket's address, and the key with which a runner opens a session's login, go from the server to each runner, and from
-each runner to the runners that it starts, in their environment alone, and are in no request, no response and no file
-that a session reads. When a runner opens a session's login, the service issues a credential for that session alone,
-which the runner writes into the key file; CAT's token command presents it, and the service answers with a bearer token
-and nothing else. When the session's Codex app-server ends, the runner removes the key file and ends the credential, so
-the service serves that session no more tokens; a resume writes a new key file and opens a new credential. The service
-ends with the request server. A session's commands cannot run `codex login` or `codex logout`.
+The service listens on a socket in a new folder that only your user account can open. The request server creates the
+folder below the configuration folder of your top-level session's harness, such as `~/.claude` or `~/.codex`, or else
+below its temporary folder or, outside Windows, `/tmp`. It takes the first of these that it can tell your top-level
+session's commands cannot change: neither that folder, nor a folder that holds it, nor a folder that holds a symbolic
+link on the way to it. A command that could change one of them could put its own socket in the service's place and
+receive the key that opens your login. When no folder qualifies, the server starts without a login service and refuses
+each session that needs one, naming each folder, why it does not qualify and what to deny. The server checks the folder
+again before each launch, so once your settings let the session's commands change it, a launch that needs the service is
+refused.
+
+The socket's address, and the key with which a runner opens a session's login, go from the server to each runner, and
+from each runner to the runners that it starts, in their environment alone, and are in no request, no response and no
+file that a session reads. When a runner opens a session's login, the service issues a credential for that session
+alone, which the runner writes into the key file; CAT's token command presents it, and the service answers with a bearer
+token and nothing else. When the session's Codex app-server ends, the runner removes the key file and ends the
+credential, so the service serves that session no more tokens; a resume writes a new key file and opens a new
+credential. The service ends with the request server. A session's commands cannot run `codex login` or `codex logout`.
 
 No hook, MCP server, profile or other setting of the source's `config.toml` reaches the session. The session's Codex
 receives neither `CODEX_API_KEY` nor `OPENAI_API_KEY` from the environment that starts the runner, and a system or
@@ -525,12 +534,12 @@ its table; a `gateway_oauth` sign-in without `credential_export`; an `env_key` o
 variable that the runner's environment does not set; secret headers without the provider's `base_url`, or with
 `requires_openai_auth`; a `cli_auth_credentials_store` that names no store that CAT reads; a `forced_login_method` that
 the source's login does not match; and a secret file that fails the checks. It also refuses a login that the login
-service serves when the runner was not started by a request server or cannot reach its service, and a keyring login that
-your top-level session cannot reach, naming the keyring store and the reason: start the top-level session with that
-access, set `cli_auth_credentials_store = "file"` in the source home and sign in again, or name another source home with
-`--home`. Its message never quotes a secret. The session's `session.json`, its receipt and each response record the
-source home, the names of the parts that CAT read, such as `.codex/auth.json` or `keyring:Codex Auth`, never their
-values.
+service serves when the runner was not started by a request server, got no service from its request server, or cannot
+reach the service, and a keyring login that your top-level session cannot reach, naming the keyring store and the
+reason: start the top-level session with that access, set `cli_auth_credentials_store = "file"` in the source home and
+sign in again, or name another source home with `--home`. Its message never quotes a secret. The session's
+`session.json`, its receipt and each response record the source home, the names of the parts that CAT read, such as
+`.codex/auth.json` or `keyring:Codex Auth`, never their values.
 
 ### The request server
 

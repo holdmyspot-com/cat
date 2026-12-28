@@ -129,8 +129,8 @@ public final class CodexLoginServiceTest
 	 */
 	private static CodexLoginClient.Opened open(CodexLoginService service, CodexLoginPlan plan) throws IOException
 	{
-		return CodexLoginClient.open(service.socket(), service.runnerVariables().get(CodexLoginService.KEY_VARIABLE),
-			plan);
+		Map<String, String> variables = service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED));
+		return CodexLoginClient.open(service.socket(), variables.get(CodexLoginService.KEY_VARIABLE), plan);
 	}
 
 	/**
@@ -229,7 +229,7 @@ public final class CodexLoginServiceTest
 				folder = service.folder();
 				requireThat(service.socket().getParent(), "socketFolder").isEqualTo(folder);
 				requireThat(LoginFixtures.ownerOnly(folder), "ownerOnly").isTrue();
-				requireThat(service.runnerVariables().keySet(), "runnerVariables").
+				requireThat(service.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)).keySet(), "runnerVariables").
 					containsExactly(List.of(CodexLoginService.SOCKET_VARIABLE, CodexLoginService.KEY_VARIABLE));
 			}
 			requireThat(Files.exists(folder), "folderExists").isFalse();
@@ -410,6 +410,131 @@ public final class CodexLoginServiceTest
 				return cleanup.add(Files.createDirectory(root.resolve("p".repeat(bytes - rootBytes - 1))));
 		}
 		throw new SkipException("No temporary folder has a path short enough to hold a folder of " + bytes + " bytes");
+	}
+
+	/**
+	 * Verifies that a service creates no folder in a candidate that the session's commands may write, and creates it in
+	 * the next one.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void skipsParentThatSessionMayWrite() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path writable = shortFolder(cleanup);
+			Path fallback = shortFolder(cleanup);
+			try (CodexLoginService service = startBelow(List.of(writable, fallback), () -> writing(writable)))
+			{
+				requireThat(service.folder().getParent(), "parent").isEqualTo(fallback);
+			}
+		}
+	}
+
+	/**
+	 * Returns a sandboxed policy whose commands may write folders.
+	 *
+	 * @param folders the folders
+	 * @return the policy
+	 */
+	private static ParentPolicy writing(Path... folders)
+	{
+		return new ParentPolicy(true, List.of(folders), List.of(), List.of(), List.of(), HostAccess.ALL, false, false,
+			List.of());
+	}
+
+	/**
+	 * Starts a service that may create its folder in candidates.
+	 *
+	 * @param candidates the candidates, in the order of preference
+	 * @param topLevel   reads the top-level session's policy
+	 * @return the service
+	 * @throws IOException if it cannot start
+	 */
+	private static CodexLoginService startBelow(List<Path> candidates, CodexLoginService.TopLevelPolicy topLevel)
+		throws IOException
+	{
+		return CodexLoginService.start(candidates, topLevel, new CodexLoginSource(new LoginFixtures.Keyring(null)),
+			Platform.current(), Map.of(), () -> NOW);
+	}
+
+	/**
+	 * Verifies that a service creates no folder in a candidate that one reading of the session's policy lets its
+	 * commands write, even when the readings' intersection lets them write nothing.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void skipsParentThatAnyReadingMayWrite() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path writable = shortFolder(cleanup);
+			Path fallback = shortFolder(cleanup);
+			CodexLoginService.TopLevelPolicy widenedEarlier = new CodexLoginService.TopLevelPolicy()
+			{
+				@Override
+				public ParentPolicy read()
+				{
+					return writing();
+				}
+
+				@Override
+				public List<ParentPolicy> readings()
+				{
+					return List.of(writing(writable), writing());
+				}
+			};
+			try (CodexLoginService service = startBelow(List.of(writable, fallback), widenedEarlier))
+			{
+				requireThat(service.folder().getParent(), "parent").isEqualTo(fallback);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a service creates no folder in a candidate that a symbolic link in a folder that the session's
+	 * commands may write leads to, since they could point the link elsewhere.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void skipsParentReachedThroughWritableLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path writable = shortFolder(cleanup);
+			Path link = Files.createSymbolicLink(writable.resolve("l"), shortFolder(cleanup));
+			Path fallback = shortFolder(cleanup);
+			try (CodexLoginService service = startBelow(List.of(link, fallback), () -> writing(writable)))
+			{
+				requireThat(service.folder().getParent(), "parent").isEqualTo(fallback);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a service creates no folder in a candidate that the session's commands may not write but whose
+	 * containing folder they may write, since they could move the candidate away and put a socket at its path.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void skipsParentBelowWritableFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path writable = shortFolder(cleanup);
+			Path denied = Files.createDirectory(writable.resolve("p"));
+			Path fallback = shortFolder(cleanup);
+			ParentPolicy policy = new ParentPolicy(true, List.of(writable), List.of(denied), List.of(), List.of(),
+				HostAccess.ALL, false, false, List.of());
+			try (CodexLoginService service = startBelow(List.of(denied, fallback), () -> policy))
+			{
+				requireThat(service.folder().getParent(), "parent").isEqualTo(fallback);
+			}
+		}
 	}
 
 	/**
@@ -601,6 +726,8 @@ public final class CodexLoginServiceTest
 				return policy.get();
 			}, new CodexLoginSource(keyring), () -> NOW))
 			{
+				// The service read the policy to choose its folder's parent; count the readings that logins cause
+				readings.set(0);
 				for (CodexLoginPlan.Store store : List.of(CodexLoginPlan.Store.KEYRING, CodexLoginPlan.Store.AUTO))
 				{
 					LoginRefusal refusal = expectThrows(LoginRefusal.class, () -> open(service, source.stored(store)));
@@ -646,6 +773,8 @@ public final class CodexLoginServiceTest
 				return NO_LOCAL_SERVICES;
 			}, new CodexLoginSource(new LoginFixtures.Keyring(null)), () -> NOW))
 			{
+				// The service read the policy to choose its folder's parent; count the readings that logins cause
+				readings.set(0);
 				for (CodexLoginPlan.Store store : List.of(CodexLoginPlan.Store.FILE, CodexLoginPlan.Store.AUTO))
 				{
 					CodexLoginClient.Opened opened = open(service, source.stored(store));
