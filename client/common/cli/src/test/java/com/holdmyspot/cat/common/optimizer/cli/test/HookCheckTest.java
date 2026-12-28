@@ -80,7 +80,7 @@ public final class HookCheckTest
 
 	/**
 	 * Verifies that a process that left a timed-out hook's process tree, and holds the hook's output open, does not
-	 * keep the comparison waiting, and that the comparison closes the pipe.
+	 * keep the comparison waiting, and that the hook then fails as one whose output is unfinished.
 	 *
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the comparison is interrupted
@@ -100,10 +100,13 @@ public final class HookCheckTest
 				Duration.ofMillis(200));
 			HookInspection inspection = new HookInspection(List.of(new HookPair(quick, hanging)), Optional.empty());
 
-			HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project, project,
-				directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)));
+			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project,
+				project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)));
 
-			requireThat(EscapedWriter.foundPipeClosed(writer), "pipeClosed").isTrue();
+			requireThat(result.unfinished(), "unfinished").
+				isEqualTo(List.of("The hook did not finish its standard output in a trial's workspace"));
+			// The read of the held pipe lasts until the writer writes, so this lets CAT close the pipe and the writer exit
+			EscapedWriter.foundPipeClosed(writer);
 		}
 	}
 
