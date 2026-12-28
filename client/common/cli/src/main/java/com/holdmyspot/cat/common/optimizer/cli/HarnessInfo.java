@@ -47,6 +47,12 @@ final class HarnessInfo
 	static final String INSTALLED = "installed-plugins";
 	static final String EARLY_HOOKS = "early-hooks";
 	static final String EXPAND_TRIAL_STORIES = "expand-trial-stories";
+	/**
+	 * The {@code reason} of the error result that names a configuration file of the project that an observation could
+	 * not read. The result's {@code message} quotes nothing that the file holds, so a harness that runs this command for
+	 * another harness shows that message to its caller.
+	 */
+	static final String CONFIGURATION_FILE_REASON = "configuration_file";
 	private static final String USAGE = COMMAND +
 		" <absolute-project> <absolute-staged-source> <relative-target> [<absolute-plugin-bases-file>] or " +
 		COMMAND + " " + INSTALLED + " <absolute-project> <plugin>@<marketplace> or " + COMMAND + " " + EARLY_HOOKS +
@@ -142,7 +148,8 @@ final class HarnessInfo
 
 	/**
 	 * Reports a configuration file that the observation could not read, quoting nothing that the file holds. The report
-	 * names a file of the project or of its staged copy by its path in the project, and names no other file.
+	 * names a file of the project or of its staged copy by its path in the project and has the {@code reason}
+	 * {@value #CONFIGURATION_FILE_REASON}. For another file, the report names no file and has no {@code reason}.
 	 *
 	 * @param scope   the harness's scope
 	 * @param out     the command output
@@ -158,10 +165,14 @@ final class HarnessInfo
 		// The staged copy can lie inside the project, so a file of that copy is matched against it first
 		Optional<Path> projectPath = Stream.of(staged, project).filter(failure.file()::startsWith).
 			map(root -> root.relativize(failure.file())).findFirst();
-		String message = projectPath.map(path -> harness.productName() + " could not read the configuration file `" +
-			PortablePaths.text(path) + "`: " + failure.problem() + ". Fix the file and retry.").
-			orElseGet(() -> unreadableSourcesMessage(harness));
-		return PromptOptimizerCli.fail(scope.json(), out, message);
+		if (projectPath.isEmpty())
+			return PromptOptimizerCli.fail(scope.json(), out, unreadableSourcesMessage(harness));
+		ObjectNode report = Commands.statusNode(scope.json(), "error", harness.productName() +
+			" could not read the configuration file `" + PortablePaths.text(projectPath.get()) + "`: " +
+			failure.problem() + ". Fix the file and retry.");
+		report.put("reason", CONFIGURATION_FILE_REASON);
+		out.println(scope.json().writeValueAsString(report));
+		return 1;
 	}
 
 	/**

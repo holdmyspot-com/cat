@@ -50,7 +50,7 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 	Optional<UnloadedSettings> unloadedSettings)
 {
 	private static final int FORMAT_VERSION = 2;
-	private static final int MAXIMUM_REPORT_BYTES = 1_048_576;
+	static final int MAXIMUM_REPORT_BYTES = 1_048_576;
 	private static final String OBSERVATIONS = "observations";
 	private static final String LOADER_PATHS = "loader_paths";
 	private static final String UNLOADED_SETTINGS = "unloaded_settings";

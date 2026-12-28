@@ -1125,7 +1125,7 @@ public final class Commands
 	 * @param message the explanation
 	 * @return the JSON object
 	 */
-	private static ObjectNode statusNode(JsonMapper json, String status, String message)
+	static ObjectNode statusNode(JsonMapper json, String status, String message)
 	{
 		ObjectNode root = json.createObjectNode();
 		root.put("status", status);

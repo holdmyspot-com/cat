@@ -5509,6 +5509,70 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code start} of a shared campaign names a settings file that Git does not track and that the peer
+	 * harness cannot parse, and quotes nothing that the file holds.
+	 *
+	 * This test can exceed one second because it prepares a project and two scripted session ports.
+	 *
+	 * @throws Exception if a fixture or command fails
+	 */
+	// Requirement: R-I258
+	@Test(expectedExceptions = CommandRefusedException.class, expectedExceptionsMessageRegExp =
+		"Could not validate the Codex harness\\. Codex could not read the configuration file `settings/peer\\.json`: " +
+		"it does not parse \\(line \\d+, column \\d+\\)\\. Fix the file and retry\\.")
+	public void sharedCampaignNamesUnparsableSettings() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Path settings = Path.of("settings/peer.json");
+			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
+				Set.of(target, entry));
+			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+			Files.writeString(repository.root().resolve(".gitignore"), "settings/\n");
+			Files.createDirectories(repository.root().resolve("settings"));
+			Files.writeString(repository.root().resolve(settings), "{ secret-value");
+			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
+			SessionScript peer = sharedPeer(repository, target, entry, cleanup);
+			peer.port().leavingUnloadedFiles(List.of(settings));
+
+			repository.core().start(target, Campaign.DEFAULT_CEILING, null, null, Set.of(Harness.CLAUDE, Harness.CODEX));
+		}
+	}
+
+	/**
+	 * Verifies that {@code start} of a shared campaign quotes nothing from a peer harness that fails for a reason other
+	 * than a settings file.
+	 *
+	 * This test can exceed one second because it prepares a project and two scripted session ports.
+	 *
+	 * @throws Exception if a fixture or command fails
+	 */
+	// Requirement: R-I258
+	@Test(expectedExceptions = CommandRefusedException.class, expectedExceptionsMessageRegExp =
+		"Could not validate the Codex harness\\. Codex did not return harness metadata\\.")
+	public void sharedCampaignHidesOtherPeerFailures() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
+				Set.of(target, entry));
+			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
+			SessionScript peer = sharedPeer(repository, target, entry, cleanup);
+			peer.port().loading((_, _) ->
+			{
+				throw new UncheckedIOException(new IOException("The peer's loader failed"));
+			});
+
+			repository.core().start(target, Campaign.DEFAULT_CEILING, null, null, Set.of(Harness.CLAUDE, Harness.CODEX));
+		}
+	}
+
+	/**
 	 * Verifies that a shared campaign whose stored harness reports record no unloaded settings is confirmed.
 	 *
 	 * This test can exceed one second because it starts and confirms a campaign through two scripted session ports.
@@ -6569,18 +6633,18 @@ public final class OptimizerCoreTest
 		repository.scope().launchProcesses(builder ->
 		{
 			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			int exit;
 			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{
 				List<String> args = builder.command().subList(1, builder.command().size());
 				if (args.getFirst().equals("--resolve-profile"))
 					return peerProfile(args.get(args.indexOf("--agent") + 1));
-				int exit = PromptOptimizerCli.run(args.toArray(String[]::new), _ -> new TestOptimizerCommandScope<>(
+				exit = PromptOptimizerCli.run(args.toArray(String[]::new), _ -> new TestOptimizerCommandScope<>(
 					Harness.CODEX, repository.root(), Set.of(target, entry), _ -> peer.port()), ZoneOffset.UTC, out);
-				requireThat(exit, "metadataExit").isEqualTo(0);
 			}
 			FakeHarnessCli process = new FakeHarnessCli(_ ->
 			{
-			}, 0);
+			}, exit);
 			process.emit(bytes.toString(StandardCharsets.UTF_8).stripTrailing());
 			process.exit();
 			return process;

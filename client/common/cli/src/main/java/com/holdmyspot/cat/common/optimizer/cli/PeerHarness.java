@@ -16,8 +16,10 @@ import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Serial;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -50,7 +52,9 @@ final class PeerHarness
 	 * @param target     the target path relative to the project and staged source
 	 * @param authentication the caller's source home, which the peer takes for the trials that it will run
 	 * @return the peer's report
-	 * @throws IOException          if the process cannot start, does not report by its timeout, or fails
+	 * @throws IOException          if the process cannot start, does not report by its timeout, or fails. When the peer
+	 *                              reports a project configuration file that it cannot read, the message is the peer's,
+	 *                              which names the file by its path in the project.
 	 * @throws InterruptedException if the caller is interrupted while waiting
 	 */
 	static HarnessMetadata read(JsonMapper json, ExecutableFiles executable, Path artifact, Harness harness,
@@ -77,7 +81,9 @@ final class PeerHarness
 	 * @param temporary the caller's temporary directory
 	 * @param authentication the caller's source home, which the peer takes for the trials that it will run
 	 * @return the peer's metadata report
-	 * @throws IOException if the input cannot be written or the peer does not produce a report
+	 * @throws IOException if the input cannot be written or the peer does not produce a report. When the peer reports a
+	 *   project configuration file that it cannot read, the message is the peer's, which names the file by its path in
+	 *   the project.
 	 * @throws InterruptedException if the caller is interrupted
 	 */
 	static HarnessMetadata read(JsonMapper json, ExecutableFiles executable, Path artifact, Harness harness,
@@ -200,9 +206,30 @@ final class PeerHarness
 		Harness harness, Path project, List<String> arguments) throws IOException, InterruptedException
 	{
 		HarnessMetadata metadata = launch(executable, artifact, harness, project, arguments,
-			input -> HarnessMetadata.read(json, input));
+			input -> readInspection(json, harness, input));
 		requireHarness(harness, metadata.harness());
 		return metadata;
+	}
+
+	/**
+	 * Reads what the peer's inspection command printed.
+	 *
+	 * @param json the report mapper
+	 * @param harness the requested peer
+	 * @param input the process output
+	 * @return the peer's metadata report
+	 * @throws UnreadableConfigurationException if the peer printed that it cannot read a project configuration file
+	 * @throws IOException if the output holds neither a valid report nor that failure
+	 */
+	private static HarnessMetadata readInspection(JsonMapper json, Harness harness, InputStream input)
+		throws IOException
+	{
+		byte[] output = BoundedInput.readBytes(input, harness.productName(), HarnessMetadata.MAXIMUM_REPORT_BYTES,
+			"The harness metadata report");
+		JsonNode result = json.readTree(output);
+		if (result.path("reason").asString("").equals(HarnessInfo.CONFIGURATION_FILE_REASON))
+			throw new UnreadableConfigurationException(HarnessPluginBases.text(result, "message"));
+		return HarnessMetadata.read(json, new ByteArrayInputStream(output));
 	}
 
 	/**
@@ -320,6 +347,9 @@ final class PeerHarness
 		}
 		catch (ExecutionException e)
 		{
+			// Another failure can quote the user's configuration or command output, so only this one is passed on
+			if (e.getCause() instanceof UnreadableConfigurationException configuration)
+				throw new IOException(configuration.getMessage(), configuration);
 			throw new IOException(harness.productName() + " did not return harness metadata.", e.getCause());
 		}
 		catch (TimeoutException e)
@@ -332,6 +362,26 @@ final class PeerHarness
 			if (process.isAlive())
 				HarnessProcessTermination.terminateImmediately(process);
 			response.cancel(true);
+		}
+	}
+
+	/**
+	 * The peer's failure to read a project configuration file. The message names the file by its path in the project and
+	 * quotes nothing that the file holds.
+	 */
+	private static final class UnreadableConfigurationException extends IOException
+	{
+		@Serial
+		private static final long serialVersionUID = 1L;
+
+		/**
+		 * Creates the failure that the peer printed.
+		 *
+		 * @param message the peer's message
+		 */
+		private UnreadableConfigurationException(String message)
+		{
+			super(message);
 		}
 	}
 
