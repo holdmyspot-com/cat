@@ -587,7 +587,7 @@ public final class RouteSimulationTest
 	@Test
 	public void shippedRulesReadOncePerContext() throws IOException, URISyntaxException
 	{
-		List<String> editKinds = List.of("code", "tests");
+		List<String> editKinds = List.of("changes", "code", "tests_and_builds");
 		List<String> editNeeds = List.of("include/common/backward-design.md", "include/common/design-quality.md",
 			"include/common/write-clearly/change-claims.md", "include/common/tdd.md", "include/common/testing.md",
 			"include/common/error-handling.md", "include/common/semantic-blank-lines.md",
@@ -595,11 +595,11 @@ public final class RouteSimulationTest
 			"include/java/javadoc.md");
 		List<Step> steps = List.of(
 			action("main", "read", List.of(), List.of("common/java.md")),
-			action("main", "explain", List.of(), List.of("include/common/write-clearly/explanations.md")),
+			action("main", "explain", List.of("writing"), List.of("include/common/write-clearly/explanations.md")),
 			action("main", "edit", editKinds, editNeeds),
-			action("main", "report", List.of(), List.of("include/common/write-clearly/replies.md",
-				"include/common/check-assumptions.md", "include/common/build-verification.md",
-				"include/common/write-clearly/explanations.md")),
+			action("main", "report", List.of("writing", "tests_and_builds"),
+				List.of("include/common/write-clearly/replies.md", "include/common/check-assumptions.md",
+					"include/common/build-verification.md", "include/common/write-clearly/explanations.md")),
 			new Compaction("main"),
 			action("main", "edit-after-compaction", editKinds, editNeeds),
 			action("child", "edit-in-child", editKinds, editNeeds));

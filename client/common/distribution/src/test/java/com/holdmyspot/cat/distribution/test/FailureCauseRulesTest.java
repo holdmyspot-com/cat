@@ -31,7 +31,7 @@ public final class FailureCauseRulesTest
 	/**
 	 * The bundled routing index for testing and build decisions, relative to the class path.
 	 */
-	private static final String TESTING_ROUTING = "rules/include/common/rule-routing/builds.md";
+	private static final String TESTING_ROUTING = "rules/include/common/rule-routing/tests-and-builds.md";
 
 	/** Creates a test instance. */
 	public FailureCauseRulesTest()

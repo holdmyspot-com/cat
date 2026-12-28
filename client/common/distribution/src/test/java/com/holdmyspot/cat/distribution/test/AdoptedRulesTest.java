@@ -18,9 +18,21 @@ import org.testng.annotations.Test;
 public final class AdoptedRulesTest
 {
 	/**
-	 * The bundled routing index, relative to the class path.
+	 * The bundled top-level routing, relative to the class path.
 	 */
 	private static final String ROUTING = "rules/common/rule-routing.md";
+	/**
+	 * The bundled routing index for changes, relative to the class path.
+	 */
+	private static final String CHANGE_ROUTING = "rules/include/common/rule-routing/changes.md";
+	/**
+	 * The bundled routing index for tests, builds and evidence, relative to the class path.
+	 */
+	private static final String BUILD_ROUTING = "rules/include/common/rule-routing/tests-and-builds.md";
+	/**
+	 * The bundled routing index for text written for a reader, relative to the class path.
+	 */
+	private static final String WRITING_ROUTING = "rules/include/common/rule-routing/writing.md";
 	/**
 	 * The bundled routing index for code writing, relative to the class path.
 	 */
@@ -29,10 +41,6 @@ public final class AdoptedRulesTest
 	 * The bundled routing index for Java, relative to the class path.
 	 */
 	private static final String JAVA_ROUTING = "rules/common/java.md";
-	/**
-	 * The bundled routing index for interfaces, relative to the class path.
-	 */
-	private static final String INTERFACES_ROUTING = "rules/include/common/rule-routing/interfaces.md";
 
 	/** Creates a test instance. */
 	public AdoptedRulesTest()
@@ -86,8 +94,7 @@ public final class AdoptedRulesTest
 			contains("`gh run rerun <run> --failed --debug`").
 			contains("`ACTIONS_STEP_DEBUG`").
 			contains("`ACTIONS_RUNNER_DEBUG`");
-		String routing = "rules/include/common/rule-routing/builds.md";
-		requireThat(bundled(routing), routing).contains("lazy load `../fragile-hosted-builds.md`").
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).contains("lazy load `../fragile-hosted-builds.md`").
 			contains("dispatching, pushing or rerunning a hosted build");
 	}
 
@@ -113,8 +120,8 @@ public final class AdoptedRulesTest
 			contains("rerun every coverage check and the relevant quality gate").
 			doesNotContain("CAT").
 			doesNotContain("codex");
-		String routing = bundled(ROUTING);
-		requireThat(routing, ROUTING).contains("lazy load `../include/common/requirement-coverage.md`").
+		String routing = bundled(CHANGE_ROUTING);
+		requireThat(routing, CHANGE_ROUTING).contains("lazy load `../requirement-coverage.md`").
 			contains("apply a convention, policy, standard, migration, or systematic correction across existing " +
 				"artifacts");
 	}
@@ -169,7 +176,7 @@ public final class AdoptedRulesTest
 
 	/**
 	 * Verifies that output that another program consumes is a stable contract with a payload-only standard output,
-	 * and that the interface routing index loads the rule for such a command.
+	 * and that the code routing index loads the rule for such a command.
 	 *
 	 * @throws IOException if a rule cannot be read
 	 */
@@ -182,14 +189,14 @@ public final class AdoptedRulesTest
 			contains("field names, line endings, ordering, and error behavior deterministic").
 			contains("separately assert standard output, standard error, and exit status").
 			contains("verify the consumer's current documentation");
-		String routing = bundled(INTERFACES_ROUTING);
-		requireThat(routing, INTERFACES_ROUTING).contains("lazy load `../cli-output.md`");
+		String routing = bundled(CODE_ROUTING);
+		requireThat(routing, CODE_ROUTING).contains("lazy load `../cli-output.md`");
 	}
 
 	/**
 	 * Verifies that documentation states what an operation that discards state or needs a precondition does, shows
 	 * one invocation per command mode, uses a short example for an unclear label, and lets an audience find every
-	 * entry, update and exit action, with the existing documentation routes loading each rule.
+	 * entry, update and exit action, with the writing routing index loading each rule.
 	 *
 	 * @throws IOException if a rule cannot be read
 	 */
@@ -208,8 +215,7 @@ public final class AdoptedRulesTest
 		requireThat(bundled(standalone), standalone).
 			contains("find every entry, update, and exit or").
 			contains("install, upgrade, and uninstall");
-		String routing = "rules/include/common/rule-routing/documentation.md";
-		requireThat(bundled(routing), routing).
+		requireThat(bundled(WRITING_ROUTING), WRITING_ROUTING).
 			contains("lazy load `../../documentation/interface-contracts.md`").
 			contains("lazy load `../../documentation/standalone-documents.md`");
 	}
@@ -231,14 +237,14 @@ public final class AdoptedRulesTest
 			contains("ISO 8601 basic format, such as `20261005T155805Z`").
 			contains("keeps that format at that tool's boundary").
 			contains("convert it to ISO 8601 before storing or showing it");
-		String routing = bundled(ROUTING);
-		requireThat(routing, ROUTING).contains("lazy load `../include/common/user-timezone.md`");
+		String routing = bundled(WRITING_ROUTING);
+		requireThat(routing, WRITING_ROUTING).contains("lazy load `../user-timezone.md`");
 	}
 
 	/**
 	 * Verifies that the hidden-member routes state their condition by visibility: the Java rule matches a member that
-	 * access or module rules keep from the code, and the area indexes match an override of access control only when it
-	 * reaches a non-public member.
+	 * access or module rules keep from the code, and the code routing index matches an override of access control only
+	 * when it reaches a non-public member.
 	 *
 	 * @throws IOException if a rule cannot be read
 	 */
@@ -248,11 +254,8 @@ public final class AdoptedRulesTest
 		requireThat(bundled(JAVA_ROUTING), JAVA_ROUTING).
 			contains("that needs a member that Java's access or module rules keep from it, such as a private method " +
 				"that a test checks, or that obtains a class or member by name");
-		for (String index : List.of(CODE_ROUTING, "rules/include/common/rule-routing/tests.md"))
-		{
-			requireThat(bundled(index), index).
-				contains("or overrides access control to reach a non-public member, lazy load `../reflection.md`");
-		}
+		requireThat(bundled(CODE_ROUTING), CODE_ROUTING).
+			contains("or overrides access control to reach a non-public member, lazy load `../reflection.md`");
 	}
 
 	/**
@@ -297,8 +300,8 @@ public final class AdoptedRulesTest
 			contains("write the complete command to a file that shell can read").
 			contains("check the effect at the session's paths").
 			doesNotContain("/home/gili");
-		String routing = bundled(ROUTING);
-		requireThat(routing, ROUTING).contains("lazy load `../include/common/user-run-commands.md`");
+		String routing = bundled(WRITING_ROUTING);
+		requireThat(routing, WRITING_ROUTING).contains("lazy load `../user-run-commands.md`");
 	}
 
 	/**
@@ -362,8 +365,9 @@ public final class AdoptedRulesTest
 	@Test
 	public void testsRunOnPlatformWithMostRunners() throws IOException
 	{
-		requireThat(bundled(ROUTING), ROUTING).contains("when a job of such a run that you started has failed while " +
-			"other jobs of it are queued or running, lazy load `../include/common/expensive-verification-runs.md`");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
+			contains("when a job of such a run that you started has failed while other jobs of it are queued or " +
+				"running, lazy load `../expensive-verification-runs.md`");
 		String name = "rules/include/common/expensive-verification-runs.md";
 		requireThat(bundled(name), name).
 			contains("differ in how many runners they allow at once or how long their jobs queue").
@@ -415,9 +419,9 @@ public final class AdoptedRulesTest
 		requireThat(bundled(git), git).
 			contains("Before running a command that sets, unsets or overrides Git's author or committer identity, or " +
 				"after a commit fails because Git has no configured identity, lazy load `../git-identity.md`.").
-			contains("commit-identity and publishing-run decision");
+			contains("commit-identity and staging decision");
 		requireThat(bundled(ROUTING), ROUTING).
-			contains("setting Git's identity, or pushing, tagging or publishing: read " +
+			contains("setting Git's identity or writing commands that do, pushing or tagging: read " +
 				"`../include/common/rule-routing/git.md`");
 		String harnessRunners = "rules/include/common/harness-runners.md";
 		requireThat(bundled(harnessRunners), harnessRunners).

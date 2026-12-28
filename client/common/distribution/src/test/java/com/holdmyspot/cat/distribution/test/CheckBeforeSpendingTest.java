@@ -45,6 +45,14 @@ public final class CheckBeforeSpendingTest
 	 * The bundled routing that every agent receives at startup, relative to the class path.
 	 */
 	private static final String RULE_ROUTING = "rules/common/rule-routing.md";
+	/**
+	 * The bundled routing index for tests, builds and evidence, relative to the class path.
+	 */
+	private static final String BUILD_ROUTING = "rules/include/common/rule-routing/tests-and-builds.md";
+	/**
+	 * The bundled routing index for changes, relative to the class path.
+	 */
+	private static final String CHANGE_ROUTING = "rules/include/common/rule-routing/changes.md";
 
 	/** Creates a test instance. */
 	public CheckBeforeSpendingTest()
@@ -226,13 +234,14 @@ public final class CheckBeforeSpendingTest
 		requireThat(bundled(FAILURE_PREVENTION), FAILURE_PREVENTION).contains(repeated);
 
 		// The routes that load the changed rules
-		requireThat(bundled(RULE_ROUTING), RULE_ROUTING).
+		requireThat(bundled(WORKFLOWS_ROUTING), WORKFLOWS_ROUTING).
 			contains("to another step, program, or model, or before defining the format of a structured input that a " +
-				"model reads or of a structured output that a model writes, lazy load " +
-				"`../include/common/agent-handoffs.md`.").
-			contains("lazy load `../include/common/expensive-verification-runs.md`.").
+				"model reads or of a structured output that a model writes, lazy load `../agent-handoffs.md`.");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
+			contains("lazy load `../expensive-verification-runs.md`.");
+		requireThat(bundled(CHANGE_ROUTING), CHANGE_ROUTING).
 			contains("Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a " +
-				"model, lazy load `../include/common/prompt-vs-cli.md`");
+				"model, lazy load `../prompt-vs-cli.md`");
 	}
 
 	/**

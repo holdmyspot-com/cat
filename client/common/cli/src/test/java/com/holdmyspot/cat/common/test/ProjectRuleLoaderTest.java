@@ -39,7 +39,8 @@ public final class ProjectRuleLoaderTest
 	}
 
 	/**
-	 * Verifies bundled progress reporting is routed only to the main agent, including after a subagent loads workflows.
+	 * Verifies bundled progress reporting is routed only to the main agent: neither start context routes it, the writing
+	 * index routes it under a condition on the main agent, and the workflow index does not route it.
 	 *
 	 * @throws IOException if the rules or test filesystem cannot be read
 	 */
@@ -54,10 +55,14 @@ public final class ProjectRuleLoaderTest
 
 			String main = loader.loadForMainAgent(plugin, project, "harnessa");
 			String subagent = loader.loadForSubagent(plugin, project, "harnessa", "reviewer");
+			String writing = loader.loadRule(plugin, Path.of("include/common/rule-routing/writing.md"));
 			String workflows = loader.loadRule(plugin, Path.of("include/common/rule-routing/workflows.md"));
 
-			requireThat(main, "main").contains("progress-reporting.md");
+			requireThat(main, "main").doesNotContain("progress-reporting.md");
 			requireThat(subagent, "subagent").doesNotContain("progress-reporting.md");
+			requireThat(writing, "writing").
+				contains("When you are the main agent and a task is expected to run for multiple minutes").
+				contains("progress-reporting.md");
 			requireThat(workflows, "workflows").doesNotContain("progress-reporting.md");
 		}
 	}

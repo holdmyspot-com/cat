@@ -370,19 +370,20 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
-	 * Verifies that the routing table loads the auto-approval rule when a sandboxed command failed before it ran.
+	 * Verifies that the command routing index loads the auto-approval rule when a sandboxed command failed before it
+	 * ran.
 	 *
 	 * @throws IOException if the rule cannot be read
 	 */
 	@Test
 	public void routingLoadsApprovalRuleOnStartFailure() throws IOException
 	{
-		List<URL> routing = resources("rules/common/rule-routing.md");
+		List<URL> routing = resources("rules/include/common/rule-routing/commands.md");
 		requireThat(routing, "routing").size().isEqualTo(1);
 		String text = read(routing.getFirst()).replaceAll("\\s+", " ");
-		requireThat(text, "rule-routing.md").
+		requireThat(text, "commands.md").
 			contains("and when a Bash command run in the sandbox fails with a sandbox start error such as " +
-				"`bwrap: Can't get type of source`, lazy load `../include/common/auto-approval.md`.");
+				"`bwrap: Can't get type of source`, lazy load `../auto-approval.md`.");
 	}
 
 	/**

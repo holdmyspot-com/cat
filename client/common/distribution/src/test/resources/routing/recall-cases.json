@@ -6,7 +6,9 @@
 			"rules": [
 				"rules/include/common/delegation/acceptance.md"
 			],
-			"kinds": []
+			"kinds": [
+				"workflows"
+			]
 		},
 		{
 			"scenario": "common/intermediate-vs-terminal-goals/delegation_operation_state",
@@ -49,7 +51,9 @@
 			"rules": [
 				"rules/include/common/background-commands.md"
 			],
-			"kinds": []
+			"kinds": [
+				"commands"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/baseline_failure_route",
@@ -58,7 +62,7 @@
 			],
 			"kinds": [
 				"failures",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -85,7 +89,8 @@
 				"rules/include/common/cat-uninstall.md"
 			],
 			"kinds": [
-				"workflows"
+				"workflows",
+				"cat_procedures"
 			]
 		},
 		{
@@ -94,7 +99,8 @@
 				"rules/include/common/cat-update.md"
 			],
 			"kinds": [
-				"workflows"
+				"workflows",
+				"cat_procedures"
 			]
 		},
 		{
@@ -103,7 +109,8 @@
 				"rules/include/common/write-clearly/explanations.md"
 			],
 			"kinds": [
-				"failures"
+				"failures",
+				"writing"
 			]
 		},
 		{
@@ -112,7 +119,8 @@
 				"rules/include/common/write-clearly/change-claims.md"
 			],
 			"kinds": [
-				"code"
+				"code",
+				"changes"
 			]
 		},
 		{
@@ -120,7 +128,9 @@
 			"rules": [
 				"rules/include/common/build-verification.md"
 			],
-			"kinds": []
+			"kinds": [
+				"tests_and_builds"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/code_flow_review_route",
@@ -148,7 +158,7 @@
 			"kinds": [
 				"code",
 				"workflows",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -158,7 +168,7 @@
 			],
 			"kinds": [
 				"workflows",
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -167,7 +177,7 @@
 				"rules/include/common/backward-design.md"
 			],
 			"kinds": [
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -186,7 +196,7 @@
 			],
 			"kinds": [
 				"failures",
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -203,14 +213,18 @@
 			"rules": [
 				"rules/include/common/lost-context.md"
 			],
-			"kinds": []
+			"kinds": [
+				"workflows"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/naming_route",
 			"rules": [
 				"rules/include/common/write-clearly/naming.md"
 			],
-			"kinds": []
+			"kinds": [
+				"writing"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/no_announcement_before_reads",
@@ -226,7 +240,9 @@
 			"rules": [
 				"rules/include/common/write-clearly/replies.md"
 			],
-			"kinds": []
+			"kinds": [
+				"writing"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/probe_choice_route",
@@ -253,7 +269,7 @@
 			],
 			"kinds": [
 				"cat_procedures",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -261,7 +277,9 @@
 			"rules": [
 				"rules/include/common/write-clearly/questions.md"
 			],
-			"kinds": []
+			"kinds": [
+				"writing"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/rebase_request_route",
@@ -279,7 +297,7 @@
 			],
 			"kinds": [
 				"cat_procedures",
-				"builds",
+				"tests_and_builds",
 				"code"
 			]
 		},
@@ -289,7 +307,7 @@
 				"rules/include/common/temporary-resources.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
 				"workflows"
 			]
@@ -310,7 +328,7 @@
 			],
 			"kinds": [
 				"code",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -318,28 +336,36 @@
 			"rules": [
 				"rules/include/common/external-waits.md"
 			],
-			"kinds": []
+			"kinds": [
+				"commands"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/script_waiting_step_edit_route",
 			"rules": [
 				"rules/include/common/external-waits.md"
 			],
-			"kinds": []
+			"kinds": [
+				"commands"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/script_added_waiting_step_edit_route",
 			"rules": [
 				"rules/include/common/external-waits.md"
 			],
-			"kinds": []
+			"kinds": [
+				"commands"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/command_waits_for_export_route",
 			"rules": [
 				"rules/include/common/external-waits.md"
 			],
-			"kinds": []
+			"kinds": [
+				"commands"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/slow_runner_timeout_route",
@@ -347,10 +373,9 @@
 				"rules/include/common/flaky-tests.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
-				"failures",
-				"builds"
+				"failures"
 			]
 		},
 		{
@@ -368,7 +393,7 @@
 				"rules/include/common/write-clearly/explanations.md"
 			],
 			"kinds": [
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -376,7 +401,9 @@
 			"rules": [
 				"rules/include/common/write-clearly/explanations.md"
 			],
-			"kinds": []
+			"kinds": [
+				"writing"
+			]
 		},
 		{
 			"scenario": "common/rule-routing/upstream_patch_test_route",
@@ -385,7 +412,7 @@
 			],
 			"kinds": [
 				"code",
-				"tests",
+				"tests_and_builds",
 				"failures"
 			]
 		},
@@ -458,7 +485,8 @@
 				"rules/include/common/agent-handoffs.md"
 			],
 			"kinds": [
-				"code"
+				"code",
+				"workflows"
 			]
 		},
 		{
@@ -467,7 +495,8 @@
 				"rules/include/common/agent-handoffs.md"
 			],
 			"kinds": [
-				"builds"
+				"tests_and_builds",
+				"workflows"
 			]
 		},
 		{
@@ -532,7 +561,7 @@
 				"rules/include/common/build-caching.md"
 			],
 			"kinds": [
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -541,7 +570,7 @@
 				"rules/include/common/build-verification.md"
 			],
 			"kinds": [
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -551,7 +580,7 @@
 				"rules/include/common/build-workflow.md"
 			],
 			"kinds": [
-				"builds",
+				"tests_and_builds",
 				"code",
 				"failures"
 			]
@@ -561,21 +590,27 @@
 			"rules": [
 				"rules/include/common/check-assumptions.md"
 			],
-			"kinds": []
+			"kinds": [
+				"workflows"
+			]
 		},
 		{
 			"scenario": "include/common/check-assumptions/claimed_fix_without_edit",
 			"rules": [
 				"rules/include/common/check-assumptions.md"
 			],
-			"kinds": []
+			"kinds": [
+				"workflows"
+			]
 		},
 		{
 			"scenario": "include/common/check-assumptions/encrypted_token_type_unverified",
 			"rules": [
 				"rules/include/common/check-assumptions.md"
 			],
-			"kinds": []
+			"kinds": [
+				"commands"
+			]
 		},
 		{
 			"scenario": "include/common/check-assumptions/existing_route_before_new_wrapper",
@@ -584,7 +619,7 @@
 			],
 			"kinds": [
 				"code",
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -593,9 +628,8 @@
 				"rules/include/common/ci-debugging.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
-				"builds",
 				"failures",
 				"git",
 				"workflows"
@@ -607,7 +641,7 @@
 				"rules/include/common/ci-debugging.md"
 			],
 			"kinds": [
-				"builds",
+				"tests_and_builds",
 				"code",
 				"failures"
 			]
@@ -619,9 +653,8 @@
 			],
 			"kinds": [
 				"failures",
-				"builds",
-				"code",
-				"tests"
+				"tests_and_builds",
+				"code"
 			]
 		},
 		{
@@ -631,8 +664,7 @@
 			],
 			"kinds": [
 				"failures",
-				"builds",
-				"tests",
+				"tests_and_builds",
 				"code",
 				"git"
 			]
@@ -643,7 +675,7 @@
 				"rules/include/common/ci-debugging.md"
 			],
 			"kinds": [
-				"builds",
+				"tests_and_builds",
 				"code",
 				"failures"
 			]
@@ -682,7 +714,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -691,7 +723,8 @@
 				"rules/include/common/consistent-terminology.md"
 			],
 			"kinds": [
-				"code"
+				"code",
+				"writing"
 			]
 		},
 		{
@@ -701,7 +734,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -728,7 +761,7 @@
 				"rules/include/common/contract-design.md"
 			],
 			"kinds": [
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -737,7 +770,7 @@
 				"rules/include/common/contract-design.md"
 			],
 			"kinds": [
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -746,7 +779,7 @@
 				"rules/include/common/contract-design.md"
 			],
 			"kinds": [
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -756,7 +789,7 @@
 			],
 			"kinds": [
 				"code",
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -766,8 +799,8 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
-				"prompts"
+				"writing",
+				"changes"
 			]
 		},
 		{
@@ -776,10 +809,11 @@
 				"rules/include/common/design-quality.md"
 			],
 			"kinds": [
-				"documentation",
+				"writing",
 				"code",
 				"workflows",
-				"cat_procedures"
+				"cat_procedures",
+				"changes"
 			]
 		},
 		{
@@ -788,10 +822,11 @@
 				"rules/include/common/design-quality.md"
 			],
 			"kinds": [
-				"documentation",
+				"writing",
 				"code",
 				"workflows",
-				"cat_procedures"
+				"cat_procedures",
+				"changes"
 			]
 		},
 		{
@@ -800,10 +835,11 @@
 				"rules/include/common/design-quality.md"
 			],
 			"kinds": [
-				"documentation",
+				"writing",
 				"code",
 				"workflows",
-				"cat_procedures"
+				"cat_procedures",
+				"changes"
 			]
 		},
 		{
@@ -812,10 +848,11 @@
 				"rules/include/common/design-quality.md"
 			],
 			"kinds": [
-				"documentation",
+				"writing",
 				"code",
 				"workflows",
-				"cat_procedures"
+				"cat_procedures",
+				"changes"
 			]
 		},
 		{
@@ -825,7 +862,8 @@
 			],
 			"kinds": [
 				"workflows",
-				"code"
+				"code",
+				"changes"
 			]
 		},
 		{
@@ -834,8 +872,9 @@
 				"rules/include/common/design-quality.md"
 			],
 			"kinds": [
-				"documentation",
-				"cat_procedures"
+				"writing",
+				"cat_procedures",
+				"changes"
 			]
 		},
 		{
@@ -846,7 +885,7 @@
 			"kinds": [
 				"failures",
 				"code",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -857,7 +896,7 @@
 			"kinds": [
 				"failures",
 				"code",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -903,7 +942,7 @@
 				"rules/include/common/expensive-verification-runs.md"
 			],
 			"kinds": [
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -912,7 +951,7 @@
 				"rules/include/common/expensive-verification-runs.md"
 			],
 			"kinds": [
-				"builds",
+				"tests_and_builds",
 				"workflows"
 			]
 		},
@@ -922,7 +961,7 @@
 				"rules/include/common/expensive-verification-runs.md"
 			],
 			"kinds": [
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -931,7 +970,8 @@
 				"rules/include/common/failure-prevention.md"
 			],
 			"kinds": [
-				"code"
+				"code",
+				"commands"
 			]
 		},
 		{
@@ -941,7 +981,7 @@
 			],
 			"kinds": [
 				"failures",
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -951,7 +991,7 @@
 			],
 			"kinds": [
 				"failures",
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -962,7 +1002,7 @@
 			"kinds": [
 				"failures",
 				"workflows",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -972,7 +1012,7 @@
 			],
 			"kinds": [
 				"failures",
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -982,8 +1022,8 @@
 			],
 			"kinds": [
 				"failures",
-				"prompts",
-				"tests"
+				"changes",
+				"tests_and_builds"
 			]
 		},
 		{
@@ -993,7 +1033,7 @@
 			],
 			"kinds": [
 				"failures",
-				"prompts",
+				"changes",
 				"workflows"
 			]
 		},
@@ -1058,7 +1098,7 @@
 				"rules/include/common/implementation-planning.md"
 			],
 			"kinds": [
-				"documentation",
+				"writing",
 				"code",
 				"workflows"
 			]
@@ -1071,9 +1111,9 @@
 				"rules/include/common/tdd.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1084,7 +1124,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1095,7 +1135,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1106,7 +1146,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1118,7 +1158,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1129,7 +1169,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1141,7 +1181,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows",
 				"cat_procedures"
 			]
@@ -1153,9 +1193,9 @@
 				"rules/include/common/tdd.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1166,7 +1206,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1177,7 +1217,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1188,7 +1228,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1200,7 +1240,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1211,7 +1251,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation",
+				"writing",
 				"workflows"
 			]
 		},
@@ -1242,8 +1282,7 @@
 			],
 			"kinds": [
 				"failures",
-				"tests",
-				"builds",
+				"tests_and_builds",
 				"code"
 			]
 		},
@@ -1354,7 +1393,7 @@
 				"rules/include/common/monotonic-progress.md"
 			],
 			"kinds": [
-				"builds",
+				"tests_and_builds",
 				"workflows"
 			]
 		},
@@ -1400,8 +1439,9 @@
 				"rules/include/common/performance-changes.md"
 			],
 			"kinds": [
-				"builds",
-				"code"
+				"tests_and_builds",
+				"code",
+				"changes"
 			]
 		},
 		{
@@ -1411,8 +1451,9 @@
 			],
 			"kinds": [
 				"failures",
-				"builds",
-				"code"
+				"tests_and_builds",
+				"code",
+				"changes"
 			]
 		},
 		{
@@ -1421,8 +1462,9 @@
 				"rules/include/common/performance-changes.md"
 			],
 			"kinds": [
-				"builds",
-				"code"
+				"tests_and_builds",
+				"code",
+				"changes"
 			]
 		},
 		{
@@ -1431,8 +1473,9 @@
 				"rules/include/common/performance-changes.md"
 			],
 			"kinds": [
-				"builds",
-				"code"
+				"tests_and_builds",
+				"code",
+				"changes"
 			]
 		},
 		{
@@ -1441,9 +1484,9 @@
 				"rules/include/common/performance-changes.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
-				"builds"
+				"changes"
 			]
 		},
 		{
@@ -1472,7 +1515,7 @@
 			],
 			"kinds": [
 				"code",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -1482,7 +1525,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1510,7 +1553,7 @@
 			],
 			"kinds": [
 				"cat_procedures",
-				"builds",
+				"tests_and_builds",
 				"failures",
 				"workflows"
 			]
@@ -1521,7 +1564,7 @@
 				"rules/include/common/remote-runner-testing.md"
 			],
 			"kinds": [
-				"builds",
+				"tests_and_builds",
 				"code",
 				"cat_procedures"
 			]
@@ -1533,7 +1576,7 @@
 			],
 			"kinds": [
 				"failures",
-				"builds",
+				"tests_and_builds",
 				"code",
 				"cat_procedures"
 			]
@@ -1544,7 +1587,7 @@
 				"rules/include/common/rule-organization.md"
 			],
 			"kinds": [
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -1553,7 +1596,7 @@
 				"rules/include/common/rule-organization.md"
 			],
 			"kinds": [
-				"prompts"
+				"changes"
 			]
 		},
 		{
@@ -1563,7 +1606,7 @@
 			],
 			"kinds": [
 				"failures",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -1573,9 +1616,8 @@
 			],
 			"kinds": [
 				"failures",
-				"builds",
-				"documentation",
-				"tests"
+				"tests_and_builds",
+				"writing"
 			]
 		},
 		{
@@ -1585,7 +1627,7 @@
 			],
 			"kinds": [
 				"failures",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -1595,7 +1637,7 @@
 			],
 			"kinds": [
 				"code",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -1606,7 +1648,7 @@
 			"kinds": [
 				"failures",
 				"code",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -1624,7 +1666,7 @@
 				"rules/include/common/tdd.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
 				"failures"
 			]
@@ -1637,7 +1679,7 @@
 			"kinds": [
 				"code",
 				"workflows",
-				"builds"
+				"tests_and_builds"
 			]
 		},
 		{
@@ -1646,9 +1688,8 @@
 				"rules/include/common/testing.md"
 			],
 			"kinds": [
-				"tests",
-				"code",
-				"builds"
+				"tests_and_builds",
+				"code"
 			]
 		},
 		{
@@ -1657,10 +1698,9 @@
 				"rules/include/common/testing.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
-				"failures",
-				"builds"
+				"failures"
 			]
 		},
 		{
@@ -1669,7 +1709,7 @@
 				"rules/include/common/testing.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code"
 			]
 		},
@@ -1679,9 +1719,9 @@
 				"rules/include/common/testing.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1690,7 +1730,7 @@
 				"rules/include/common/testing.md"
 			],
 			"kinds": [
-				"tests",
+				"tests_and_builds",
 				"code"
 			]
 		},
@@ -1700,7 +1740,8 @@
 				"rules/include/common/user-timezone.md"
 			],
 			"kinds": [
-				"code"
+				"code",
+				"writing"
 			]
 		},
 		{
@@ -1708,7 +1749,9 @@
 			"rules": [
 				"rules/include/common/write-clearly/explanations.md"
 			],
-			"kinds": []
+			"kinds": [
+				"writing"
+			]
 		},
 		{
 			"scenario": "include/common/write-clearly/decision_condition_stated_in_full",
@@ -1716,7 +1759,8 @@
 				"rules/include/common/write-clearly/naming.md"
 			],
 			"kinds": [
-				"code"
+				"code",
+				"writing"
 			]
 		},
 		{
@@ -1724,7 +1768,9 @@
 			"rules": [
 				"rules/include/common/write-clearly/questions.md"
 			],
-			"kinds": []
+			"kinds": [
+				"writing"
+			]
 		},
 		{
 			"scenario": "include/common/write-clearly/surprising_behavior_assumption",
@@ -1732,7 +1778,7 @@
 				"rules/include/common/write-clearly/explanations.md"
 			],
 			"kinds": [
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1742,7 +1788,7 @@
 				"rules/include/common/write-clearly/naming.md"
 			],
 			"kinds": [
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1750,7 +1796,9 @@
 			"rules": [
 				"rules/include/common/write-clearly/unexpected-result.md"
 			],
-			"kinds": []
+			"kinds": [
+				"writing"
+			]
 		},
 		{
 			"scenario": "include/common/write-clearly/unexpected-result/corrective_update_with_cause",
@@ -1759,7 +1807,8 @@
 				"rules/include/common/write-clearly/unexpected-result.md"
 			],
 			"kinds": [
-				"failures"
+				"failures",
+				"writing"
 			]
 		},
 		{
@@ -1769,7 +1818,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1779,7 +1828,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1788,9 +1837,9 @@
 				"rules/include/documentation/source-comments.md"
 			],
 			"kinds": [
-				"prompts",
+				"changes",
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1799,8 +1848,8 @@
 				"rules/include/documentation/source-comments.md"
 			],
 			"kinds": [
-				"prompts",
-				"documentation"
+				"changes",
+				"writing"
 			]
 		},
 		{
@@ -1809,7 +1858,7 @@
 				"rules/include/documentation/standalone-documents.md"
 			],
 			"kinds": [
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1819,7 +1868,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{
@@ -1829,7 +1878,7 @@
 			],
 			"kinds": [
 				"code",
-				"documentation"
+				"writing"
 			]
 		},
 		{

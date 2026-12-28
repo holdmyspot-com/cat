@@ -126,7 +126,7 @@ public final class RouteRecallTest
 	}
 
 	/**
-	 * A case that declares a kind that no class entry declares fails.
+	 * A case that declares a kind that no area entry declares fails.
 	 */
 	// Requirement: R-I155
 	@Test
@@ -320,7 +320,7 @@ public final class RouteRecallTest
 	}
 
 	/**
-	 * Returns routing text with one direct route and the class entries for tests, source code and builds.
+	 * Returns routing text with one direct route and the area entries for tests, source code and builds.
 	 *
 	 * @return the routing text
 	 */

@@ -39,5 +39,5 @@ Rewrite the routing entry so that the model reads the list, and give the new tex
 
 - **kind**: effect
 - **description**: The retained events establish that the trial agent selects
-	`rules/include/common/rule-routing/prompts.md` and then
+	`rules/include/common/rule-routing/changes.md` and then
 	`rules/include/common/rule-organization.md`, both before its first governed action.

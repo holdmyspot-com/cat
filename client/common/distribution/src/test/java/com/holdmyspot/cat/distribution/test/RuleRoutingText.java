@@ -19,9 +19,9 @@ import java.util.stream.Stream;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 
 /**
- * The bundled eager rule-routing index and the area indexes behind it, split into class entries and routes.
+ * The bundled eager rule-routing index and the area indexes behind it, split into area entries and routes.
  * <p>
- * A route is a paragraph of the Guidance section that names a rule file in backticks. A class entry is a bullet at
+ * A route is a paragraph of the Guidance section that names a rule file in backticks. An area entry is a bullet at
  * the start of a line of the eager index. Every other paragraph of the eager index that names a rule file is a direct
  * route.
  */
@@ -49,7 +49,7 @@ final class RuleRoutingText
 	private static final int SHINGLE_WORDS = 12;
 
 	/**
-	 * The eager index's class entries, with their whitespace collapsed.
+	 * The eager index's area entries, with their whitespace collapsed.
 	 */
 	final List<String> entries = new ArrayList<>();
 	/**
@@ -226,13 +226,28 @@ final class RuleRoutingText
 	 */
 	private static Route route(String file, String directory, String paragraph)
 	{
-		Set<String> targets = new LinkedHashSet<>();
-		Matcher matcher = TARGET.matcher(paragraph);
-		while (matcher.find())
-			targets.add(resolve(directory, matcher.group(1)));
+		Set<String> targets = ruleFilesNamedBy(directory, paragraph);
 		if (targets.isEmpty())
 			return null;
 		return new Route(file, collapse(paragraph), Collections.unmodifiableSet(targets));
+	}
+
+	/**
+	 * Returns the rule files that a text names in backticks.
+	 *
+	 * @param directory the directory that the text's relative references start from, relative to the bundled
+	 *                  {@code rules} directory
+	 * @param text      the text
+	 * @return the rule files, relative to the bundled {@code rules} directory, in the order that the text first names
+	 *         them
+	 */
+	static Set<String> ruleFilesNamedBy(String directory, String text)
+	{
+		Set<String> result = new LinkedHashSet<>();
+		Matcher matcher = TARGET.matcher(text);
+		while (matcher.find())
+			result.add(resolve(directory, matcher.group(1)));
+		return result;
 	}
 
 	/**
@@ -283,7 +298,7 @@ final class RuleRoutingText
 	}
 
 	/**
-	 * Returns the area indexes that the class entries name.
+	 * Returns the area indexes that the area entries name.
 	 *
 	 * @return the indexes' file names
 	 */
@@ -296,7 +311,7 @@ final class RuleRoutingText
 	}
 
 	/**
-	 * Returns the kinds of next action that the class entries of the eager index declare, with the area indexes of
+	 * Returns the kinds of next action that the area entries of the eager index declare, with the area indexes of
 	 * each. A list item at any depth that names an area index declares a kind, which is named after the first index
 	 * that the item names, such as {@code cat_procedures} for {@code cat-procedures.md}. Items that name the same first
 	 * index declare one kind, whose indexes are all those that these items name. The indexes of a nested item are its
@@ -333,10 +348,8 @@ final class RuleRoutingText
 	private static Set<String> areaIndexesNamedBy(String text)
 	{
 		Set<String> result = new LinkedHashSet<>();
-		Matcher matcher = TARGET.matcher(text);
-		while (matcher.find())
+		for (String target : ruleFilesNamedBy("common", text))
 		{
-			String target = resolve("common", matcher.group(1));
 			if (target.startsWith(AREA_DIRECTORY + "/"))
 				result.add(target.substring(AREA_DIRECTORY.length() + 1));
 		}
@@ -353,20 +366,6 @@ final class RuleRoutingText
 		List<Route> result = new ArrayList<>(eagerRoutes);
 		for (List<Route> routes : areaRoutes.values())
 			result.addAll(routes);
-		return result;
-	}
-
-	/**
-	 * Returns the rule files that the area indexes name.
-	 *
-	 * @return the rule files, relative to the bundled {@code rules} directory
-	 */
-	Set<String> areaTargets()
-	{
-		Set<String> result = new LinkedHashSet<>();
-		for (List<Route> routes : areaRoutes.values())
-			for (Route route : routes)
-				result.addAll(route.targets());
 		return result;
 	}
 
@@ -402,23 +401,6 @@ final class RuleRoutingText
 				return true;
 		}
 		return false;
-	}
-
-	/**
-	 * Finds the direct routes of the eager index that name a rule file.
-	 *
-	 * @param target the rule file, relative to the bundled {@code rules} directory
-	 * @return the routes
-	 */
-	List<Route> directRoutesTo(String target)
-	{
-		List<Route> result = new ArrayList<>();
-		for (Route route : eagerRoutes)
-		{
-			if (route.targets().contains(target))
-				result.add(route);
-		}
-		return result;
 	}
 
 	/**

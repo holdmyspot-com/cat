@@ -113,7 +113,7 @@ record RouteRecall(int reachedCount, List<String> failures, String report)
 	 * Measures the route recall of recall cases.
 	 * <p>
 	 * A case fails if its scenario is not in {@code assertions}, its scenario's assertions do not name an expected rule,
-	 * no route names an expected rule, or a kind of the case is not one that the eager index's class entries declare.
+	 * no route names an expected rule, or a kind of the case is not one that the eager index's area entries declare.
 	 * Such a case is not reached. An unreached expectation fails unless it is a known gap, and a known gap that no case
 	 * leaves unreached fails. A negative scenario fails if its scenario is not in {@code assertions} or its scenario's
 	 * assertions do not name a listed rule; whether an assertion that names the rule asserts that it is not selected is
@@ -197,7 +197,7 @@ record RouteRecall(int reachedCount, List<String> failures, String report)
 	 *
 	 * @param recallCase the case
 	 * @param assertions the assertions' text of every scenario, by scenario
-	 * @param kinds      the kinds that the class entries declare
+	 * @param kinds      the kinds that the area entries declare
 	 * @param routed     the rules that a route names
 	 * @return one line for each problem; empty if the case fits
 	 */
@@ -220,7 +220,7 @@ record RouteRecall(int reachedCount, List<String> failures, String report)
 		for (String kind : recallCase.kinds())
 		{
 			if (!kinds.contains(kind))
-				result.add(scenario + ": no class entry declares the kind " + kind + "; the kinds are " + kinds);
+				result.add(scenario + ": no area entry declares the kind " + kind + "; the kinds are " + kinds);
 		}
 		return result;
 	}

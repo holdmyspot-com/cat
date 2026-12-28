@@ -85,10 +85,10 @@ public final class BundledRuleAudienceTest
 		"Clear Writing's rule on writing for the reader and the place they read", List.of(CLEAR_WRITING_REPLIES),
 		"the foundational Clear Writing success-update guidance", List.of(CLEAR_WRITING_REPLIES),
 		// The general writing routes later in the same file
-		"the general Clear Writing routes below", List.of("common/rule-routing.md"));
+		"the general Clear Writing routes below", List.of("include/common/rule-routing/writing.md"));
 	/**
-	 * The condition, on one line, under which both the rule routing and the rest of the clear-writing rule have the
-	 * writer read the explanation guidance and the guidance on claims about a change.
+	 * The condition, on one line, under which both the writing area index and the rest of the clear-writing rule
+	 * have the writer read the explanation guidance and the guidance on claims about a change.
 	 */
 	private static final String EXPLANATION_TRIGGER = "When the text explains a cause, a diagnosis, a behavior that " +
 		"its reader would not predict, or what places a case inside a category, threshold, or decision setting, or " +
@@ -145,8 +145,8 @@ public final class BundledRuleAudienceTest
 	 * Verifies a subagent receives CAT's rule routing and request-execution rule in both harnesses, so it can
 	 * lazy load engineering rules such as design quality, TDD and testing and decide which gaps to escalate, while the
 	 * rules about interacting with the user stay with the main agent. Neither agent receives the design-quality rule
-	 * itself at startup, nor the decision-area indexes that route to rules such as build workflow and failure
-	 * regression promotion; both receive the routes to those indexes.
+	 * itself at startup, nor the area indexes that route to rules such as build workflow and failure regression
+	 * promotion; both receive the routes to those indexes.
 	 * <p>
 	 * Copying and routing the complete bundled rule trees, then loading all four audience/harness combinations, can take
 	 * over one second. A smaller synthetic tree would miss regressions in shipped audience metadata and dependencies.
@@ -167,8 +167,8 @@ public final class BundledRuleAudienceTest
 				String subagent = loader.loadForSubagent(plugin, project, harness, "cat:reviewer");
 				requireThat(subagent, harness + "Subagent").contains("# CAT Rule Routing").
 					contains("include/common/design-quality.md`").doesNotContain("# Design Quality").
-					contains("include/common/rule-routing/builds.md`").
-					doesNotContain("# Build and CI Rule Routing").doesNotContain("# Test Rule Routing").
+					contains("include/common/rule-routing/tests-and-builds.md`").
+					doesNotContain("# Test and Build Rule Routing").
 					contains("include/common/rule-routing/failures.md`").
 					doesNotContain("# Failure and Workaround Rule Routing").
 					contains("lazy load `").contains("# Request Execution").
@@ -177,8 +177,8 @@ public final class BundledRuleAudienceTest
 				String main = loader.loadForMainAgent(plugin, project, harness);
 				requireThat(main, harness + "Main").contains("# CAT Rule Routing").
 					contains("# Request Execution").contains("# User Request Scheduling").contains("# File Links").
-					contains("include/common/rule-routing/builds.md`").contains("include/common/rule-routing/tests.md`").
-					doesNotContain("# Build and CI Rule Routing").doesNotContain("# Test Rule Routing").
+					contains("include/common/rule-routing/tests-and-builds.md`").
+					doesNotContain("# Test and Build Rule Routing").
 					doesNotContain("# Build Workflow Development").
 					doesNotContain("# Remote Runner Testing").doesNotContain("# Design Quality");
 			}
@@ -201,8 +201,8 @@ public final class BundledRuleAudienceTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
 			BundledRules.copy(plugin.resolve("rules"));
-			requireThat(Files.readString(plugin.resolve("rules/common/rule-routing.md")), "routing").
-				contains("Before saving a memory").contains("include/common/persistent-guidance-placement.md");
+			requireThat(Files.readString(plugin.resolve("rules/include/common/rule-routing/changes.md")), "changeIndex").
+				contains("Before saving a memory").contains("`../persistent-guidance-placement.md`");
 			requireThat(Files.readString(plugin.resolve("rules/include/common/persistent-guidance-placement.md")),
 				"rule").contains("the project's rules").doesNotContain("Claude").doesNotContain("Codex");
 		}
@@ -468,7 +468,7 @@ public final class BundledRuleAudienceTest
 	 * Verifies a session receives the bundled Java and Bash routes only through instructions to load their routing
 	 * files when it reads or edits a matching file, so a session that never touches such a file does not carry them,
 	 * while the route for choosing a Java API, which arises while designing before any Java file exists, stays
-	 * reachable from the always-loaded routing through the interface-design area index. The main agent of either harness
+	 * reachable from the always-loaded routing through the code area index. The main agent of either harness
 	 * receives that routing.
 	 * <p>
 	 * The case copies the bundled rule tree, routes it and parses the routing YAML, which takes about 0.3 s alone
@@ -487,25 +487,25 @@ public final class BundledRuleAudienceTest
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.toAbsolutePath().normalize().resolve("rules/include/common");
-			Path interfaces = include.resolve("rule-routing/interfaces.md");
+			Path codeIndex = include.resolve("rule-routing/code.md");
 
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
 			String context = loader.loadForMainAgent(plugin, project, "claude");
 			String codexContext = loader.loadForMainAgent(plugin, project, "codex");
 
 			requireThat(codexContext, "codexContext").contains("# CAT Rule Routing").
-				contains("include/common/rule-routing/interfaces.md`");
+				contains("include/common/rule-routing/code.md`");
 			requireThat(context, "context").contains("# CAT Rule Routing").
 				contains("Load `" + include.resolve("java.md") + "` only when you read or edit a file").
 				contains("Load `" + include.resolve("bash.md") + "` only when you read or edit a file").
-				contains("include/common/rule-routing/interfaces.md`").
+				contains("include/common/rule-routing/code.md`").
 				doesNotContain("when selecting a platform or available project API").
 				doesNotContain("When selecting a Java platform or available project API, lazy load").
 				doesNotContain("When handling Java exceptions").doesNotContain("Before writing or editing Javadoc").
 				doesNotContain("PipedInputStream").doesNotContain("When writing or reviewing Java control flow").
 				doesNotContain("When defining Java POSIX permission values").
 				doesNotContain("When documenting Bash functions");
-			requireThat(Files.readString(interfaces), "interfaceIndex").
+			requireThat(Files.readString(codeIndex), "codeIndex").
 				contains("When selecting a Java platform or available project API, lazy load " +
 					"`${CAT_PLUGIN_ROOT}/rules/include/java/standard-apis.md`.");
 			requireThat(plugin.resolve("rules/include/java/standard-apis.md"), "standardApis").isRegularFile();
@@ -1347,10 +1347,9 @@ public final class BundledRuleAudienceTest
 				contains("recommend a cheaper or faster way to do the work in progress").
 				contains("switch to it in the same turn");
 
-			String testingIndex = oneLine(Files.readString(include.resolve("rule-routing/tests.md")));
+			String testingIndex = oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md")));
 			requireThat(testingIndex, "testingIndex").
-				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/flaky-tests.md`");
-			requireThat(oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md"))), "routing").
+				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/flaky-tests.md`").
 				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/expensive-verification-runs.md`");
 		}
 	}
@@ -1377,9 +1376,7 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
 
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests.md"))), "testingIndex").
-				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/flaky-tests.md`");
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/builds.md"))), "buildIndex").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md"))), "testingIndex").
 				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/flaky-tests.md`");
 			requireThat(oneLine(Files.readString(include.resolve("flaky-tests.md"))), "flakyTests").
 				contains("whether a failure comes from your change or was already there").
@@ -1400,9 +1397,9 @@ public final class BundledRuleAudienceTest
 	/**
 	 * Verifies an agent that is about to rerun a failed operation that is expensive to run in full, or to count a
 	 * conclusion that compares separate runs, can reach the packaged rule for that decision: the failure area index
-	 * routes to the diagnostic-run rule, and the rule routing that every agent of either harness receives at startup
-	 * routes to the run-comparison rule, so a comparison that is neither test nor build evidence reaches it too. The
-	 * testing and build area index does not repeat that route.
+	 * routes to the diagnostic-run rule, and the testing and build area index routes to the run-comparison rule,
+	 * including for a comparison that is neither test nor build evidence. The rule routing that every agent of either
+	 * harness receives at startup names that index.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1424,17 +1421,16 @@ public final class BundledRuleAudienceTest
 				startsWith("# Diagnostic Runs\n");
 			requireThat(Files.readString(include.resolve("run-comparisons.md")), "runComparisons").
 				startsWith("# Run Comparisons\n");
-			requireThat(Files.readString(include.resolve("rule-routing/builds.md")), "buildIndex").
-				doesNotContain("run-comparisons.md");
-			requireThat(Files.readString(include.resolve("rule-routing/tests.md")), "testIndex").
-				doesNotContain("run-comparisons.md");
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md"))), "testingIndex").
+				contains("including an ad-hoc comparison that is neither test nor build evidence, lazy load " +
+					"`${CAT_PLUGIN_ROOT}/rules/include/common/run-comparisons.md`");
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
 			for (String harness : List.of("claude", "codex"))
 			{
 				requireThat(loader.loadForMainAgent(plugin, project, harness), harness + "Main").
-					contains("include/common/run-comparisons.md`");
+					contains("include/common/rule-routing/tests-and-builds.md`");
 				requireThat(loader.loadForSubagent(plugin, project, harness, "cat:reviewer"), harness + "Subagent").
-					contains("include/common/run-comparisons.md`");
+					contains("include/common/rule-routing/tests-and-builds.md`");
 			}
 		}
 	}
@@ -1442,8 +1438,9 @@ public final class BundledRuleAudienceTest
 	/**
 	 * Verifies that every agent of either harness reaches the build-verification rule when it offers a CI run as
 	 * evidence that the tests pass, and the external-workaround rule when it writes a patch to another project's code
-	 * or updates what such a patch targets: the routing that agents receive at startup carries each trigger, and the
-	 * area index that it names routes to the rule.
+	 * or updates what such a patch targets: the routing that agents receive at startup names the testing and build
+	 * area index, which routes to the build-verification rule, and the code area index, which routes to the
+	 * external-workaround rule.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1459,15 +1456,12 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
 
-			requireThat(oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md"))), "routing").
-				contains("as evidence that a project's build or tests pass, lazy load " +
-					"`${CAT_PLUGIN_ROOT}/rules/include/common/build-verification.md`");
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md"))), "testingIndex").
+				contains("selecting or reporting a command or a CI run as evidence that a project's build or tests " +
+					"pass, lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/build-verification.md`");
 			String patchClause = "writing a local patch or workaround to another project's code, including an edit to " +
 				"a vendored copy that this project keeps of a library, or updating a dependency or upstream base that " +
 				"such a patch targets";
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/failures.md"))), "failureIndex").
-				contains(patchClause).
-				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/external-workarounds.md`");
 			requireThat(oneLine(Files.readString(include.resolve("rule-routing/code.md"))), "codeIndex").
 				contains(patchClause).
 				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/external-workarounds.md`");
@@ -1478,10 +1472,8 @@ public final class BundledRuleAudienceTest
 					oneLine(loader.loadForSubagent(plugin, project, harness, "cat:reviewer"))))
 				{
 					requireThat(rules, harness + "Rules").
-						contains("selecting or reporting a command or a CI run as evidence that a project's build or " +
-							"tests pass").
-						contains("include/common/rule-routing/code.md`").
-						contains("include/common/rule-routing/failures.md`");
+						contains("include/common/rule-routing/tests-and-builds.md`").
+						contains("include/common/rule-routing/code.md`");
 				}
 			}
 		}
@@ -1511,7 +1503,7 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
 
-			requireThat(oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md"))), "routing").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md"))), "testingIndex").
 				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/expensive-verification-runs.md`").
 				contains("when a change lands while such a run that you started is in progress");
 			requireThat(Files.readString(include.resolve("rule-routing/failures.md")), "failureIndex").
@@ -1534,7 +1526,7 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies an agent that waits for a hosted workflow run with several jobs, or sees one of its jobs fail while
-	 * others still run, can reach the packaged rules for those decisions: the workflow area index routes to the
+	 * others still run, can reach the packaged rules for those decisions: the command area index routes to the
 	 * external-waits rule, whose guidance ends the wait on the first failed job, sends the agent to the
 	 * expensive-verification-runs rule before any new wait, and directs it to fix the failure at once; the testing and
 	 * build area index routes the failed-job situation to the expensive-verification-runs rule, whose guidance decides
@@ -1554,11 +1546,11 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
 
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/commands.md"))), "commandIndex").
 				contains("another session's turn ending").
 				contains("poll it, sleep").
 				contains("lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/external-waits.md`");
-			requireThat(oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md"))), "routing").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md"))), "testingIndex").
 				contains("has failed while other jobs of it are queued or running, lazy load " +
 					"`${CAT_PLUGIN_ROOT}/rules/include/common/expensive-verification-runs.md`");
 
@@ -1605,7 +1597,7 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
 
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/builds.md"))), "buildIndex").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md"))), "buildIndex").
 				contains("After you read the log of a job that failed on another machine, and before you choose a fix, " +
 					"lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/upstream-fallbacks.md` when the log shows a " +
 					"download from an upstream server that failed because the server could not be reached").
@@ -1629,12 +1621,12 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies an agent that is about to install, update or uninstall CAT or a plugin can reach the packaged rule for
-	 * that decision: the workflow area index routes to the install-running-work rule, whose guidance has the agent
+	 * that decision: the CAT procedure index routes to the install-running-work rule, whose guidance has the agent
 	 * check for running work that uses the installed copy, wait for it or confirm that it uses its own copied runtime,
 	 * and tell the user what an install they requested waits for.
 	 * <p>
 	 * The test copies the bundled rule tree to a temporary plugin and applies the real artifact router before
-	 * reading the workflow index and routed rule. This physical packaging boundary verifies that the references
+	 * reading the CAT procedure index and routed rule. This physical packaging boundary verifies that the references
 	 * reach the shipped files rather than only checking the source text.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
@@ -1650,7 +1642,7 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
 
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/cat-procedures.md"))), "catIndex").
 				contains("Before installing, updating or uninstalling CAT or any plugin, lazy load " +
 					"`${CAT_PLUGIN_ROOT}/rules/include/common/install-running-work.md`.");
 
@@ -1666,11 +1658,12 @@ public final class BundledRuleAudienceTest
 	/**
 	 * Verifies an agent that has created a temporary file or directory, clone, worktree, or branch for its own work can
 	 * reach the packaged rule on deleting it: the rule routing that every agent of either harness receives at startup
-	 * routes to the workflow area index after a merge, when a step or work item finishes, when work is abandoned, and
-	 * before a hand-back or final reply; the index and the temporary-resources rule route to the agent-cleanup rule,
-	 * whose guidance has the agent delete a merged or abandoned clone or worktree with its branch, build output, and
-	 * scratch files, including folders in its own session directory, keep what work still meant to be merged, an
-	 * undelivered report, or a running process needs, and never delete what another session or the user owns.
+	 * names the workflow area index for holding such an artifact; the index routes to the agent-cleanup rule after a
+	 * merge, when a step or work item finishes, when work is abandoned, and before a hand-back or final reply, and
+	 * the temporary-resources rule routes to it too. That rule's guidance has the agent delete a merged or abandoned
+	 * clone or worktree with its branch, build output, and scratch files, including folders in its own session
+	 * directory, keep what work still meant to be merged, an undelivered report, or a running process needs, and never
+	 * delete what another session or the user owns.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1687,11 +1680,10 @@ public final class BundledRuleAudienceTest
 			Path include = plugin.resolve("rules/include/common");
 			String route = "lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/temporary-resources/agent-cleanup.md`";
 
-			requireThat(oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md"))), "routing").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
 				contains("and while you hold one: after you merge a clone's or worktree's changes, when a step or " +
 					"work item finishes, when you abandon work, and before you hand back your result or send your " +
-					"final reply, " + route);
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
+					"final reply, " + route).
 				contains("lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/temporary-resources.md`");
 			requireThat(oneLine(Files.readString(include.resolve("temporary-resources.md"))), "temporaryResources").
 				contains("that you created through your own tool calls, " + route);
@@ -1715,10 +1707,8 @@ public final class BundledRuleAudienceTest
 					loader.loadForSubagent(plugin, project, harness, "cat:reviewer")))
 				{
 					requireThat(oneLine(context), harness + "Context").
-						contains("and while you hold one: after you merge a clone's or worktree's changes, when a step " +
-							"or work item finishes, when you abandon work, and before you hand back your result or " +
-							"send your final reply, lazy load " +
-							"`${CAT_PLUGIN_ROOT}/rules/include/common/temporary-resources/agent-cleanup.md`").
+						contains("creating, holding or handing off a temporary file, directory, clone, worktree or " +
+							"branch").
 						contains("include/common/rule-routing/workflows.md`").
 						doesNotContain("# Cleaning Up Your Working Files");
 				}
@@ -1748,7 +1738,7 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
 
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests.md"))), "testIndex").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md"))), "testIndex").
 				contains("When designing, changing, running to verify a change, or reviewing tests, lazy load " +
 					"`${CAT_PLUGIN_ROOT}/rules/include/common/testing.md`.");
 			String rule = oneLine(Files.readString(include.resolve("testing.md")));
@@ -1785,7 +1775,7 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
 
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests.md"))), "testIndex").
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/tests-and-builds.md"))), "testIndex").
 				contains("When designing, changing, running to verify a change, or reviewing tests, lazy load " +
 					"`${CAT_PLUGIN_ROOT}/rules/include/common/testing.md`.");
 			String rule = oneLine(Files.readString(include.resolve("testing.md")));
@@ -1826,11 +1816,12 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies an agent of either harness, main or subagent, can reach the two credential-hygiene rules from the rule
-	 * routing that it receives at startup, without receiving either rule itself: the rule on printing another process's
-	 * command line has the agent replace the password of every URL in it with {@code ***} and prefer a listing of
-	 * process IDs and command names, and the rule on credential files has the agent keep a copy of one where no session,
-	 * results folder, trial project or commit can reach it and prefer a helper that reads the credential at runtime.
+	 * Verifies an agent of either harness, main or subagent, can reach the two credential-hygiene rules without receiving
+	 * either rule itself: the rule routing that it receives at startup names the command area index, which routes to
+	 * both. The rule on printing another process's command line has the agent replace the password of every URL in it
+	 * with {@code ***} and prefer a listing of process IDs and command names, and the rule on credential files has the
+	 * agent keep a copy of one where no session, results folder, trial project or commit can reach it and prefer a
+	 * helper that reads the credential at runtime.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1854,15 +1845,18 @@ public final class BundledRuleAudienceTest
 				contains("`auth.json`").contains("`.credentials.json`").contains("reads the credential at runtime").
 					contains("`env | cut -d= -f1`").contains("recommend rotating it");
 
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/commands.md"))), "commandIndex").
+				contains("lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/process-command-lines.md`").
+				contains("printing an environment value").
+				contains("lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/credential-copies.md`");
+
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
 			for (String harness : List.of("claude", "codex"))
 			{
 				for (String context : List.of(loader.loadForMainAgent(plugin, project, harness),
 					loader.loadForSubagent(plugin, project, harness, "cat:reviewer")))
 				{
-					requireThat(context, harness + "Context").contains("include/common/process-command-lines.md`").
-						contains("include/common/credential-copies.md`").
-							contains("printing an environment value").
+					requireThat(context, harness + "Context").contains("include/common/rule-routing/commands.md`").
 						doesNotContain("# Process Command Lines").doesNotContain("# Credential Copies");
 				}
 			}
@@ -2115,7 +2109,7 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies the routed rule routing reads the clear-writing rule before writing a prompt or rule file, another
+	 * Verifies the routed writing area index reads the clear-writing rule before writing a prompt or rule file, another
 	 * document, a source comment, command help text, or an error message; reads its naming guidance before naming a new
 	 * concept in any text; has an agent other than the main agent read the reply guidance before a response or report;
 	 * adds the explanation guidance and the guidance on claims about a change when the writer does what
@@ -2136,7 +2130,8 @@ public final class BundledRuleAudienceTest
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
 
-			String routing = oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md")));
+			String writingIndex = oneLine(Files.readString(
+				plugin.resolve("rules/include/common/rule-routing/writing.md")));
 			String route = "Before writing or editing a prompt or rule file, another document, a source comment or " +
 				"Javadoc, command help text, or an error message whose new evidence does not change the action the author " +
 				"planned to take, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md` after the task gives the " +
@@ -2152,9 +2147,9 @@ public final class BundledRuleAudienceTest
 				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md`, which every response and report " +
 				"follows: do not add a general reporting or failure-analysis rule merely because the update names a " +
 				"failure.";
-			requireThat(routing, "routing").
+			requireThat(writingIndex, "writingIndex").
 				contains(unexpected).
-				contains("Do not replace it with the general Clear Writing routes below. " + route + " Before ").
+				contains("Do not replace it with the general Clear Writing routes below. " + route).
 				contains("or when a response, report or other reader-facing text reports a tool, skill, subagent, " +
 					"command, test, or investigation as completed, failed, or unavailable (a task-supplied result " +
 					"is still a reported claim)").
@@ -2183,8 +2178,8 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			String root = "${CAT_PLUGIN_ROOT}/rules/include/common/";
 
-			String routing = oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md")));
-			requireThat(routing, "routing").contains("lazy load `" + root + "backward-design.md`, then `" + root +
+			String changeIndex = oneLine(Files.readString(plugin.resolve("rules/include/common/rule-routing/changes.md")));
+			requireThat(changeIndex, "changeIndex").contains("lazy load `" + root + "backward-design.md`, then `" + root +
 				"design-quality.md`, then `" + root + "write-clearly/change-claims.md`. A local rename");
 
 			String questions = oneLine(Files.readString(
@@ -2433,7 +2428,7 @@ public final class BundledRuleAudienceTest
 	/**
 	 * Joins the lines of rendered rules, so that a sentence matches wherever the rule wraps it. HTML comments that are
 	 * not {@code cat:} directives are removed first, as {@code SourceOnlyContent} removes them from the bundled rules,
-	 * so that a comment between two paragraphs, such as an eager-route marker, does not separate them.
+	 * so that a comment between two paragraphs does not separate them.
 	 *
 	 * @param rules the rendered rules
 	 * @return the rules without comments, with every run of whitespace replaced by one space

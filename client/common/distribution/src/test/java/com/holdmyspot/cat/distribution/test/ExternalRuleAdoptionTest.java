@@ -17,9 +17,9 @@ import org.testng.annotations.Test;
 public final class ExternalRuleAdoptionTest
 {
 	/**
-	 * The bundled routing index, relative to the class path.
+	 * The bundled routing index for changes, relative to the class path.
 	 */
-	private static final String ROUTING = "rules/common/rule-routing.md";
+	private static final String CHANGE_ROUTING = "rules/include/common/rule-routing/changes.md";
 	/**
 	 * The bundled rule on backward design, relative to the class path.
 	 */
@@ -53,9 +53,9 @@ public final class ExternalRuleAdoptionTest
 			contains("another project's rules, a repository, a document, a web page, or another tool's instructions").
 			contains("including when the user only asks whether any candidate should be adopted").
 			contains("before recommending, adopting, extending, or editing it");
-		String routing = bundled(ROUTING);
-		requireThat(routing, ROUTING).contains("lazy load `../include/common/backward-design.md`, then " +
-			"`../include/common/design-quality.md`").
+		String routing = bundled(CHANGE_ROUTING);
+		requireThat(routing, CHANGE_ROUTING).contains("lazy load `../backward-design.md`, then " +
+			"`../design-quality.md`").
 			contains("recommending or adopting a rule, guideline, or prompt text taken from an external source, even " +
 				"when the user only asks whether to adopt it");
 	}
@@ -76,9 +76,10 @@ public final class ExternalRuleAdoptionTest
 				"name").
 			contains("report the duplicate with its location").
 			contains("name every source searched");
-		String routing = bundled(ROUTING);
-		requireThat(routing, ROUTING).contains("before recommending that a rule, guideline, or prompt text be adopted, " +
-			"added, or created, or reporting one as not covered");
+		String routing = bundled(CHANGE_ROUTING);
+		requireThat(routing, CHANGE_ROUTING).
+			contains("Before recommending that a rule, guideline, or prompt text be adopted, added, or created, or " +
+				"reporting one as not covered");
 	}
 
 	/**
@@ -91,11 +92,11 @@ public final class ExternalRuleAdoptionTest
 	@Test
 	public void adoptionInstructionAndBriefGetMethod() throws IOException
 	{
-		String routing = bundled(ROUTING);
-		requireThat(routing, ROUTING).
+		String routing = bundled(CHANGE_ROUTING);
+		requireThat(routing, CHANGE_ROUTING).
 			contains("When a request asks you to adopt, copy, port, or bring over rules, guidelines, or prompt text " +
-				"from another project or an external source, lazy load `../include/common/backward-design.md`").
-			contains("before you open a candidate or brief an agent to evaluate one. <!-- eager: backward-design -->");
+				"from another project or an external source, lazy load `../backward-design.md`").
+			contains("before you open a candidate or brief an agent to evaluate one.");
 		String delegation = bundled(DELEGATION);
 		requireThat(delegation, DELEGATION).
 			contains("lazy load that rule before you brief the delegate and state its requirements in the brief").

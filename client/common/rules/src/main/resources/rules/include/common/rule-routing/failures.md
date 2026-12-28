@@ -2,25 +2,34 @@
 
 ## Design Goals
 
-- Route each decision about handling, analyzing, preventing, suppressing, or working around a failure or limitation to
+- Route each decision about explaining, analyzing, preventing, retrying or working around a failure or limitation to
 	its focused rule before the reader acts on that failure, and tell a reader that does not load a rule what to do
 	instead.
 
 ## Guidance
 
-When adding, catching, translating, or reporting a failure, lazy load `../error-handling.md`.
+### Cause
+
+When the user asks why something still fails, or why a fix, change or update did not work or had no effect, lazy load
+`../distinguishing-causes.md` before you investigate or answer.
 
 When diagnosing the cause of a failure or unexpected result, choosing which cause to report, judging whether a
 change fixed a failure, or proposing another change after a run that should have carried the change, lazy load
 `../distinguishing-causes.md`.
 
-Before classifying a failure or other behavior as an external or upstream defect, accepting it in a baseline, or
-excluding it from a gate, when considering a workaround for an external defect, and when adopting an upstream fix for a
-defect that a `WORKAROUND:` marker names, lazy load `../external-workarounds.md`.
+Before accepting a stated cause, lazy load `../check-assumptions.md`.
 
-When writing a local patch or workaround to another project's code, including an edit to a vendored copy that this
-project keeps of a library, or updating a dependency or upstream base that such a patch targets, lazy load
-`../external-workarounds.md`.
+When a run of changed code shows a failure, a timeout or an intermittent result, before you say or act on whether the
+change caused it, and before you accept a failure as a baseline entry that lets a gate pass despite it, lazy load
+`../run-comparisons/failure-baseline.md`.
+
+When finding why a program starts slowly, or why a startup cache, a profile or another file that only adds speed does
+not work, lazy load `../speed-only-files.md`.
+
+### Prevention and Retry
+
+When the user reports that you or another agent ignored or misapplied a rule or instruction, or asks why that happened,
+lazy load `../failure-prevention.md` before you explain it, read a record of it or propose a fix.
 
 When analyzing a reported or newly observed unexpected failure, discovering that an earlier action violated the
 user-authorized scope, diagnosing why an agent ignored or misapplied an instruction, or designing a prevention, and
@@ -36,25 +45,26 @@ this rule for installed/cache, third-party, or unknown-owner guidance. A subagen
 guidance: it reports the confirmed failure, the affected guidance and the attribution evidence to the agent that
 delegated its work, then continues only work that does not depend on the correction.
 
-When a compiler, linter, or static-analysis check reports a warning or finding, lazy load `../diagnostic-suppression.md`
-before choosing how to resolve it, including before searching the project for how it handled the same finding.
-
-When finding why a program starts slowly, or why a startup cache, a profile or another file that only adds speed does
-not work, lazy load `../speed-only-files.md`.
-
 Before starting another run of an operation that failed and that is expensive to run in full, such as a hosted build,
 a long local build, or a long probe, lazy load `../diagnostic-runs.md`.
 
-When a run of changed code shows a failure, a timeout or an intermittent result, before you say or act on whether the
-change caused it, and before you accept a failure as a baseline entry that lets a gate pass despite it, lazy load
-`../run-comparisons/failure-baseline.md`.
+### External Defects and Limits
+
+Before classifying a failure or other behavior as an external or upstream defect, accepting it in a baseline, or
+excluding it from a gate, when considering a workaround for an external defect, and when adopting an upstream fix for a
+defect that a `WORKAROUND:` marker names, lazy load `../external-workarounds.md`.
 
 When assessing an apparently absent condition, a helper's apparent limitation, or a proposed workaround, or when a
 restriction, refusal or failed precondition stops an attempted path, lazy load `../limitations-and-workarounds.md`.
 
+When a safeguard stops an operation or the available turn record shows a non-retryable policy or invalid-request error,
+lazy load `../terminal-turn-errors.md`.
+
+### Findings and Rejected Output
+
+When a compiler, linter, or static-analysis check reports a warning or finding, lazy load `../diagnostic-suppression.md`
+before choosing how to resolve it, including before searching the project for how it handled the same finding.
+
 When executing a maintained instruction, prompt, skill, rule, or workflow exposes an incorrect or unavailable
 dependency, when a validator, capture, review, or other workflow gate rejects generated output, or when a required
 gate is skipped, substituted, or weakened, lazy load `../workflow-error-reporting.md` before handoff.
-
-Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
-`../diagnostic-suppression.md`.
