@@ -18,6 +18,15 @@ import java.util.Objects;
 /**
  * Runs Git commands for one repository. Each command starts the {@code git} that the system finds on {@code PATH}, or
  * the program that {@link #useProgram(Path)} chose for the thread that runs the command.
+ * <p>
+ * A command runs no program that the repository names, so that code which can write the repository cannot have a
+ * program run wherever this class runs Git. The repository's hooks do not run, nor do the programs that its
+ * configuration names to watch, filter or convert files or to maintain the repository; filters that the system's or the
+ * user's configuration names still run. A command cannot reach a remote, so one that needs an object that the
+ * repository lacks fails. Before a command that reads file content, Git lists the filters of the repository and of its
+ * submodules, and the command fails if one of those repositories sets a filter whose name holds {@code =}. A filter
+ * that another process configures after that listing is not covered. Commands of an object that
+ * {@link #inCatRepository(Path, Map, ExecutableFiles.ProcessLauncher)} creates run as given.
  */
 public final class Git
 {
@@ -105,8 +114,29 @@ public final class Git
 		return useProgram(Path.of(program));
 	}
 
+	/**
+	 * Creates a Git access object for a repository that CAT created and that only CAT has written. Its commands run as
+	 * given, so they run the programs and hooks that the repository's configuration names.
+	 *
+	 * @param repository  the repository directory
+	 * @param environment the complete environment for each Git process
+	 * @param launcher    starts each Git process
+	 * @return Git for the repository
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Git inCatRepository(Path repository, Map<String, String> environment,
+		ExecutableFiles.ProcessLauncher launcher)
+	{
+		requireThat(repository, "repository").isNotNull();
+		return new Git(repository, environment, true, false, launcher);
+	}
+
 	private final Path repository;
 	private final Map<String, String> environment;
+	/**
+	 * Indicates whether each command is kept from running a program that the repository names.
+	 */
+	private final boolean blocksRepositoryPrograms;
 	/**
 	 * Starts each Git process.
 	 */
@@ -119,7 +149,7 @@ public final class Git
 	 */
 	public Git(Path repository)
 	{
-		this(repository, null, false, CodeLoadingVariables::start);
+		this(repository, null, false, true, CodeLoadingVariables::start);
 	}
 
 	/**
@@ -131,7 +161,7 @@ public final class Git
 	 */
 	public Git(Path repository, ExecutableFiles.ProcessLauncher launcher)
 	{
-		this(repository, null, false, launcher);
+		this(repository, null, false, true, launcher);
 	}
 
 	/**
@@ -144,7 +174,7 @@ public final class Git
 	 */
 	public Git(Path repository, Map<String, String> environment, ExecutableFiles.ProcessLauncher launcher)
 	{
-		this(repository, environment, true, launcher);
+		this(repository, environment, true, true, launcher);
 	}
 
 	/**
@@ -153,10 +183,11 @@ public final class Git
 	 * @param repository the repository directory
 	 * @param environment the complete environment, or null to inherit
 	 * @param isolateEnvironment whether to clear inherited values
+	 * @param blocksRepositoryPrograms indicates whether to keep commands from running programs that the repository names
 	 * @param launcher starts Git
 	 */
 	private Git(Path repository, Map<String, String> environment, boolean isolateEnvironment,
-		ExecutableFiles.ProcessLauncher launcher)
+		boolean blocksRepositoryPrograms, ExecutableFiles.ProcessLauncher launcher)
 	{
 		requireThat(launcher, "launcher").isNotNull();
 		this.repository = repository;
@@ -164,6 +195,7 @@ public final class Git
 			this.environment = Map.copyOf(environment);
 		else
 			this.environment = null;
+		this.blocksRepositoryPrograms = blocksRepositoryPrograms;
 		this.launcher = launcher;
 	}
 
@@ -322,6 +354,8 @@ public final class Git
 			builder.environment().clear();
 			builder.environment().putAll(this.environment);
 		}
+		if (blocksRepositoryPrograms)
+			RepositoryPrograms.block(builder, launcher);
 		return launcher.start(builder);
 	}
 

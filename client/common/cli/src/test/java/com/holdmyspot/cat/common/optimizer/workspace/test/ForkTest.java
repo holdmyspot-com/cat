@@ -9,9 +9,12 @@ import static com.holdmyspot.cat.common.optimizer.workspace.test.ProjectFixtures
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
+import com.holdmyspot.cat.common.fakes.test.MarkerPrograms;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
@@ -30,6 +33,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
@@ -695,6 +699,86 @@ public final class ForkTest
 			requireThat(Files.readString(ignoreFile(base), UTF_8), "gitignore").isEqualTo(ignoreBefore);
 			requireThat(Files.readString(excludeFile(base), UTF_8), "exclude").isEqualTo(excludeBefore);
 			requireThat(git.lines("status", "--porcelain", "--untracked-files=all"), "status").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that creating a fork of a repository, diffing a file and removing the fork, all of which CAT does outside
+	 * the sandbox, run no program that the repository's Git configuration names: not the monitor, a hook, a filter, a
+	 * text converter, a filter that the configuration defines only inside linked worktrees, or the monitor or filter of
+	 * a submodule.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void forkingRunsNoConfiguredProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			Path base = repository(root);
+			Git git = new Git(base);
+			Path submodule = GitWorkTrees.create(base.resolve("submodule"));
+			writeFile(submodule.resolve("part.md"), "part", READ_WRITE);
+			GitWorkTrees.recordFiles(submodule);
+			git.run("add", "submodule");
+			git.run("commit", "--quiet", "-m", "add submodule");
+
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsMonitor(base);
+			programs.nameAsFilter(base, "local", "prompt.md");
+			MarkerPrograms.addAttributes(base, "prompt.md diff=converted");
+			git.run("config", "diff.converted.textconv", programs.copyingCommand("textconv"));
+			String conditional = root.resolve("conditional").toString();
+			git.run("config", "--file", conditional, "filter.linked.clean", programs.copyingCommand("linked-clean"));
+			git.run("config", "--file", conditional, "filter.linked.smudge", programs.copyingCommand("linked-smudge"));
+			git.run("config", "includeIf.gitdir:**/worktrees/**.path", conditional);
+			MarkerPrograms.addAttributes(base, ".gitignore filter=linked");
+			programs.nameAsMonitor(submodule);
+			programs.nameAsFilter(submodule, "nested", "*.md");
+			// Git reads a file through its clean filter when the file's time differs from the recorded one
+			Files.setLastModifiedTime(base.resolve("prompt.md"), FileTime.fromMillis(0));
+			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.fromMillis(0));
+			programs.installHook(base, "post-checkout");
+			programs.installHook(base, "post-index-change");
+			programs.installHook(base, "reference-transaction");
+			Path campaign = base.resolve(CAMPAIGNS + "/c1");
+
+			Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR);
+			Files.writeString(base.resolve("prompt.md"), "edited", UTF_8);
+			String diff = Fork.diff(base, List.of(Path.of("prompt.md")));
+			REGISTRAR.remove(base, campaign);
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(diff, "diff").contains("+edited");
+		}
+	}
+
+	/**
+	 * Verifies that adding a worktree whose files cannot be checked out fails and leaves neither the worktree nor its
+	 * registration.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void failedCheckoutLeavesNoWorktree() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			Path base = repository(root);
+			Git git = new Git(base);
+			String blob = git.lines("rev-parse", "HEAD:prompt.md").getFirst();
+			Path object = base.resolve(".git/objects").resolve(blob.substring(0, 2)).resolve(blob.substring(2));
+			// Windows refuses to delete a file that is read-only, as Git makes its objects
+			requireThat(object.toFile().setWritable(true), "writable").isTrue();
+			Files.delete(object);
+			Path campaign = root.resolve("campaign");
+
+			expectThrows(IOException.class, () -> REGISTRAR.add(base, campaign));
+
+			requireThat(worktreeCount(git), "registeredWorktrees").isEqualTo(1L);
+			requireThat(Files.exists(campaign.resolve("worktree"), NOFOLLOW_LINKS), "worktree").isFalse();
 		}
 	}
 

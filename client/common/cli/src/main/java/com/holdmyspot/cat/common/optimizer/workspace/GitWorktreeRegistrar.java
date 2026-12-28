@@ -17,7 +17,8 @@ import java.util.Optional;
 
 /**
  * The {@link WorktreeRegistrar} that runs Git itself, in place, with the file system access of the process that runs
- * it. Every Git operation runs through {@link Git}, in the project.
+ * it. Every Git operation runs through {@link Git}: the checkout of a new worktree's files in that worktree, and every
+ * other operation in the project.
  * <p>
  * CAT writes the links of a moved worktree itself instead of running {@code git worktree repair}. That command also
  * rewrites the {@code .git} file of every other worktree that the repository registers, and in a copied project those
@@ -98,7 +99,27 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		// A worktree that sandboxed code deleted leaves a registration that makes Git refuse to add it again
 		git.run("worktree", "prune");
 		Files.createDirectories(commonDirectory(normalizedProject).resolve("worktrees"));
-		git.run("worktree", "add", "--detach", worktreeOf(campaign.toAbsolutePath().normalize()).toString(), "HEAD");
+		Path worktree = worktreeOf(campaign.toAbsolutePath().normalize());
+		// Git lists a filter that the configuration sets only for linked worktrees inside one of them, so the files are
+		// checked out by a command that runs in the new worktree, where that filter is overridden
+		git.run("worktree", "add", "--no-checkout", "--detach", worktree.toString(), "HEAD");
+		try
+		{
+			new Git(worktree).run("reset", "--hard", "--quiet", "--no-recurse-submodules");
+		}
+		catch (IOException e)
+		{
+			// A worktree without its files must not stay registered, as when "worktree add" fails to check them out
+			try
+			{
+				git.run("worktree", "remove", "--force", worktree.toString());
+			}
+			catch (IOException removalFailure)
+			{
+				e.addSuppressed(removalFailure);
+			}
+			throw e;
+		}
 	}
 
 	@Override

@@ -49,7 +49,7 @@ public final class Repositories
 		Map<String, String> gitEnvironment = safeEnvironment(cohort, environment);
 		Path sourceRepository = cohort.resolve("source/repository");
 		Files.createDirectories(sourceRepository);
-		Git sourceGit = new Git(sourceRepository, gitEnvironment, launcher);
+		Git sourceGit = Git.inCatRepository(sourceRepository, gitEnvironment, launcher);
 		sourceGit.run("init", "--quiet", "--initial-branch=main");
 		configureRepository(sourceRepository, sourceGit);
 		for (SourceSnapshot.Entry entry : snapshot.entries())
@@ -75,9 +75,9 @@ public final class Repositories
 		{
 			Path workProject = cohort.resolve("work").resolve(workId).resolve("project");
 			Files.createDirectories(workProject.getParent());
-			new Git(sourceRepository, gitEnvironment, launcher).run("clone", "--quiet", "--shared", "--no-checkout",
+			sourceGit.run("clone", "--quiet", "--shared", "--no-checkout",
 				sourceRepository.toString(), workProject.toString());
-			Git workGit = new Git(workProject, gitEnvironment, launcher);
+			Git workGit = Git.inCatRepository(workProject, gitEnvironment, launcher);
 			configureRepository(workProject, workGit);
 			workGit.run("checkout", "--quiet", "--detach", snapshotCommit);
 			snapshot.materializeReplacing(workProject);

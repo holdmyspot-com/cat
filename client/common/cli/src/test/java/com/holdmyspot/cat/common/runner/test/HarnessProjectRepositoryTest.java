@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
+import com.holdmyspot.cat.common.fakes.test.MarkerPrograms;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
@@ -226,6 +227,41 @@ public final class HarnessProjectRepositoryTest
 			requireThat(git.lines("config", "--local", "maintenance.auto"), "maintenance.auto").
 				isEqualTo(List.of("false"));
 			requireThat(git.lines("config", "--local", "gc.auto"), "gc.auto").isEqualTo(List.of("0"));
+		}
+	}
+
+	/**
+	 * Verifies that initialization, which CAT runs outside the sandbox, commits a copy whose workspace brought its own
+	 * Git metadata without running a program that the metadata's configuration names: not the monitor, a filter or a
+	 * hook.
+	 *
+	 * @throws IOException if the fixture cannot be created or initialization fails
+	 */
+	@Test
+	public void baselineRunsNoConfiguredProgram() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-marks-"));
+			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
+			Path sessionFolder = root.resolve("session");
+			Path project = GitWorkTrees.create(sessionFolder.resolve("project"));
+			Files.writeString(project.resolve("file.txt"), "content", UTF_8);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsMonitor(project);
+			programs.nameAsFilter(project, "local", "*.txt");
+			programs.installHook(project, "post-commit");
+			programs.installHook(project, "post-index-change");
+			programs.installHook(project, "prepare-commit-msg");
+			programs.installHook(project, "reference-transaction");
+			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+
+			HarnessProjectRepository.initialize(sourceProject, project, sessionFolder,
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of("file.txt"));
 		}
 	}
 

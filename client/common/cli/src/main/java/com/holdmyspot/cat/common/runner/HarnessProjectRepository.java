@@ -5,6 +5,7 @@ import static java.nio.file.StandardOpenOption.APPEND;
 import static java.nio.file.StandardOpenOption.CREATE;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.git.Git;
@@ -60,7 +61,8 @@ public final class HarnessProjectRepository
 	 * Makes a copied project a clean repository whose baseline is the copied fixture, apart from its stub directory, and
 	 * that never starts background maintenance. Its baseline and later commits use the source project's Git user name
 	 * and email, resolved with the parent environment. If either value is missing, both use
-	 * {@code CAT fixture <cat-fixture@example.invalid>}. It starts the Git program that {@link Git#program()} returns.
+	 * {@code CAT fixture <cat-fixture@example.invalid>}. It starts the Git program that {@link Git#program()} returns,
+	 * and runs no program that the copied project names, as {@link Git} describes.
 	 * <p>
 	 * The stub programs stay in the project, but the baseline leaves their directory out, with any link that leads to
 	 * it, and the repository ignores them, so that Git neither tracks their files nor reports them as untracked: an agent
@@ -98,12 +100,19 @@ public final class HarnessProjectRepository
 		Path gitHome = sessionFolder.resolve("git-home");
 		Files.createDirectories(gitHome);
 		Map<String, String> environment = environment(parentEnvironment, gitHome);
-		HarnessCommand.execute(List.of(Git.program(), "init", "--quiet"), project, environment, executables);
+		Git git = new Git(project, environment, builder ->
+		{
+			// ProcessBuilder would search this process's PATH for the program, not the PATH that Git runs with
+			List<String> command = builder.command();
+			command.set(0, Platform.current().findProgram(command.getFirst(), builder.environment()));
+			return executables.run(builder);
+		});
+		git.run("init", "--quiet");
 		// Before any file is added, so that the baseline commit cannot hold the directory
 		if (stubDirectory != null)
 			ignore(project, stubDirectory);
-		for (List<String> command : commands(identity.name(), identity.email()))
-			HarnessCommand.execute(command, project, environment, executables);
+		for (List<String> arguments : commands(identity.name(), identity.email()))
+			git.run(arguments.toArray(String[]::new));
 		// After the baseline commit, so that it holds the fixture's own files below the CAT session directories
 		exclude(project, SessionIgnore.ENTRY + "\n");
 	}
@@ -254,23 +263,23 @@ public final class HarnessProjectRepository
 	}
 
 	/**
-	 * Returns the commands that configure the identity of the copy's new repository and create its baseline, in order.
+	 * Returns the Git commands that configure the identity of the copy's new repository and create its baseline, in
+	 * order.
 	 *
 	 * @param name  the Git user name
 	 * @param email the Git user email
-	 * @return the baseline commands
+	 * @return the arguments of each command
 	 */
 	private static List<List<String>> commands(String name, String email)
 	{
-		String git = Git.program();
 		return List.of(
 			// Detached maintenance outlives the command that starts it and races the deletion of the session folder
-			List.of(git, "config", "maintenance.auto", "false"),
-			List.of(git, "config", "gc.auto", "0"),
-			List.of(git, "config", "user.name", name),
-			List.of(git, "config", "user.email", email),
-			List.of(git, "add", "--all"),
-			List.of(git, "-c", "commit.gpgSign=false", "commit", "--quiet", "--allow-empty", "--no-verify", "-m",
+			List.of("config", "maintenance.auto", "false"),
+			List.of("config", "gc.auto", "0"),
+			List.of("config", "user.name", name),
+			List.of("config", "user.email", email),
+			List.of("add", "--all"),
+			List.of("-c", "commit.gpgSign=false", "commit", "--quiet", "--allow-empty", "--no-verify", "-m",
 				"CAT fixture baseline"));
 	}
 

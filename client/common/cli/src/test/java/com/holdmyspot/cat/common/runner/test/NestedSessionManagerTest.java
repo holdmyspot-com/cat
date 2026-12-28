@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
+import com.holdmyspot.cat.common.fakes.test.MarkerPrograms;
 import com.holdmyspot.cat.common.fakes.test.ProcessFolder;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.UndeletableDirectory;
@@ -1432,6 +1433,37 @@ public final class NestedSessionManagerTest
 			requireThat(Files.exists(copy.resolve("build")), "ignoredFolder").isFalse();
 			requireThat(Files.exists(copy.resolve("debug.log")), "ignoredFile").isFalse();
 			requireThat(Files.isRegularFile(copy.resolve(".gitignore")), "gitignore").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that finding a project's ignored files, which the manager does outside the sandbox, runs no program that
+	 * the project's Git configuration names, and still leaves the ignored files out of the copy.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void listingIgnoredFilesRunsNoProgram() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path marks = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-marks-"));
+			Path project = ignoringProject(cleanup, jvm);
+			MarkerPrograms programs = new MarkerPrograms(marks.resolve("ran"));
+			programs.nameAsMonitor(project);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			manager.skipGitignored(true);
+			NestedSession nestedSession = manager.create("harness");
+
+			manager.copyProject(project, nestedSession);
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.exists(copy.resolve("build")), "ignoredFolder").isFalse();
 			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
 		}
 	}

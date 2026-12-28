@@ -8,10 +8,13 @@ import com.holdmyspot.cat.common.CodeLoadingVariables;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.delegation.Repositories;
 import com.holdmyspot.cat.common.delegation.SourceSnapshot;
+import com.holdmyspot.cat.common.fakes.test.MarkerPrograms;
 import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.test.ExitedProcess;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -223,6 +226,116 @@ public final class GitTest
 			requireThat(Files.readString(beta.resolve("source.txt")), "betaBytes").isEqualTo("dirty source");
 			requireThat(betaAlphaConfig, "betaDoesNotHaveAlphaConfig").isEqualTo(1);
 			requireThat(Files.readString(project.resolve("source.txt")), "parentBytes").isEqualTo("dirty source");
+		}
+	}
+
+	/**
+	 * Verifies that a command that needs an object that the repository lacks fetches nothing, so the program that the
+	 * repository names for its remote does not run.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void fetchesNoMissingObject() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Git git = repository(cleanup);
+			Path gitDirectory = Path.of(git.lines("rev-parse", "--absolute-git-dir").getFirst());
+			Path directory = gitDirectory.getParent();
+			Files.writeString(directory.resolve("file.txt"), "content", UTF_8);
+			git.run("add", "file.txt");
+			git.run("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit",
+				"--quiet", "--message", "file");
+			String tree = git.lines("rev-parse", "HEAD^{tree}").getFirst();
+			Path object = gitDirectory.resolve("objects").resolve(tree.substring(0, 2)).resolve(tree.substring(2));
+			// Windows refuses to delete a file that is read-only, as Git makes its objects
+			requireThat(object.toFile().setWritable(true), "writable").isTrue();
+			Files.delete(object);
+			Path marks = cleanup.add(Files.createTempDirectory("cat-marks-"));
+			MarkerPrograms programs = new MarkerPrograms(marks.resolve("ran"));
+			git.run("config", "core.repositoryformatversion", "1");
+			git.run("config", "extensions.partialClone", "marker");
+			git.run("config", "remote.marker.url", directory.toString());
+			git.run("config", "remote.marker.promisor", "true");
+			git.run("config", "remote.marker.uploadpack", programs.command("uploadpack"));
+
+			git.outcome("status", "--porcelain");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a command that reads file content runs with each filter program that the repository itself
+	 * configures replaced by the one that the user's or the system's configuration names, or by no program, so that the
+	 * user's own filters still run and the repository's do not.
+	 * <p>
+	 * The scripted process prints what {@code git config --null --show-scope --get-regexp} prints in Git 2.43.0.
+	 *
+	 * @throws IOException if Git fails
+	 */
+	@Test
+	public void keepsOnlyUnconfiguredFilters() throws IOException
+	{
+		String configured = "system\0filter.site.smudge\nsite-smudge\0" +
+			"global\0filter.lfs.clean\ngit-lfs clean -- %f\0" +
+			"global\0filter.lfs.required\ntrue\0" +
+			"local\0filter.lfs.clean\nmarker\0" +
+			"local\0filter.local.smudge\nmarker\0" +
+			"local\0filter.local.required\ntrue\0" +
+			"worktree\0filter.tree.process\nmarker\0";
+
+		List<String> command = commandAfterListing(configured);
+
+		requireThat(command, "command").contains("filter.lfs.clean=git-lfs clean -- %f").
+			contains("filter.local.smudge=").contains("filter.local.required=false").contains("filter.tree.process=");
+		boolean overridesTheUsersKey = command.stream().anyMatch(argument ->
+			argument.startsWith("filter.site.") || argument.startsWith("filter.lfs.required="));
+		requireThat(overridesTheUsersKey, "overridesTheUsersKey").isFalse();
+	}
+
+	/**
+	 * Verifies that Git does not read file content in a repository that configures a filter whose name a command line
+	 * cannot override, because Git ends the name of a configuration entry that it takes from the command line at the
+	 * first equals sign.
+	 */
+	@Test
+	public void refusesFilterThatCannotBeOverridden()
+	{
+		IOException refusal = expectThrows(IOException.class,
+			() -> commandAfterListing("local\0filter.a=b.smudge\nmarker\0"));
+
+		requireThat(refusal.getMessage(), "message").contains("filter.a=b.smudge");
+	}
+
+	/**
+	 * Runs {@code git status} through a scripted Git, which reports the given filter configuration and succeeds at every
+	 * command without output otherwise.
+	 *
+	 * @param configured what Git prints when it is asked for the filter configuration
+	 * @return the command that ran {@code status}
+	 * @throws IOException if Git fails
+	 */
+	private static List<String> commandAfterListing(String configured) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-git-"));
+			List<List<String>> started = new ArrayList<>();
+			Git git = new Git(directory, builder ->
+			{
+				List<String> command = List.copyOf(builder.command());
+				started.add(command);
+				String printed = "";
+				if (command.contains("--get-regexp"))
+					printed = configured;
+				return new ExitedProcess(builder, 0, printed, "");
+			});
+
+			git.run("status");
+
+			return started.getLast();
 		}
 	}
 
