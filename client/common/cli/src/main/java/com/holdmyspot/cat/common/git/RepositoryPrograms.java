@@ -292,8 +292,9 @@ final class RepositoryPrograms
 				return;
 			String entry = decode(record, folder);
 			Path submodule = workTree.resolve(entry.substring(entry.indexOf('\t') + 1)).normalize();
-			// A submodule that is not checked out holds no ".git", and Git starts nothing for it
-			if (Files.isDirectory(submodule, NOFOLLOW_LINKS) && Files.exists(submodule.resolve(".git"), NOFOLLOW_LINKS))
+			// A submodule that is not checked out holds no ".git", and Git starts nothing for it. Git enters a symbolic
+			// link that replaces the submodule's folder.
+			if (Files.isDirectory(submodule) && Files.exists(submodule.resolve(".git"), NOFOLLOW_LINKS))
 				submodules.add(submodule);
 		});
 		return submodules;

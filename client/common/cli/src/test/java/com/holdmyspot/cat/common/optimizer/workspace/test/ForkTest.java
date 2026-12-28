@@ -794,6 +794,40 @@ public final class ForkTest
 	}
 
 	/**
+	 * Verifies that no filter of a submodule runs when a symbolic link replaces the submodule's folder. Git reports the
+	 * link as a changed type, so creating a fork is refused, but Git enters the linked folder to find that out.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void forkingRunsNoFilterInLinkedSubmodule() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			Path base = repository(root);
+			Git git = new Git(base);
+			Path submodule = GitWorkTrees.create(base.resolve("submodule"));
+			writeFile(submodule.resolve("part.md"), "part", READ_WRITE);
+			GitWorkTrees.recordFiles(submodule);
+			git.run("add", "submodule");
+			git.run("commit", "--quiet", "-m", "add submodule");
+			Path target = Files.move(submodule, root.resolve("target"));
+			Files.createSymbolicLink(submodule, target);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsFilter(target, "linked", "*.md");
+			// Git reads a file through its clean filter when the file's time differs from the recorded one
+			Files.setLastModifiedTime(target.resolve("part.md"), FileTime.fromMillis(0));
+			Path campaign = base.resolve(CAMPAIGNS + "/c1");
+
+			expectThrows(WorkspaceException.class,
+				() -> Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR));
+
+			requireThat(programs.ran(), "ran").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that adding a worktree whose files cannot be checked out fails and leaves neither the worktree nor its
 	 * registration.
 	 *
