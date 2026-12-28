@@ -11289,7 +11289,12 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	12. High, conditional. The login service's socket folder may be writable by the top-level parent, which could then
 	    take the service key; `open` accepts any command plan from a holder of the key.
 - **Done (fb13e7fe15, 2a8f44de80):** a sandboxed session gives a Claude child session requests only when it cannot change the Codex files the child's requests would run, and a withheld permission states its reason. No run shows its first tests failing without the change (auto mode denied those runs); clean full verify and Bats pass on Linux.
-- **Also open (test failures):** `RequestServerTest.concurrentLaunchesReadTheirOwnProbeFiles` failed once (a request got no response in 20 s; cause unknown, 600 reruns passed): have it take a thread dump and name the launch when its wait ends. `CodexRunnerCliTest.refusesCodexSourceWithoutAuthentication` fails when the temporary folder's path holds "claude"; repair its assertion.
+- **Done (479f15dc78 to 497c4a1037, requirements review findings fixed, clean verify and gate 1 Bats passed on Linux):**
+  the check of programs that the parent's commands can change covers `claude`, and the startup-hook comparison runs the
+  checked Git. This closes the builder's report of 2026-12-27 and the `claude` ruling above.
+- **Done (cb1075948d, 980578bf19, requirements review approved):** the Codex refusal test passes whatever its temporary
+  folder is named, and a request that gets no response in time is reported with its launch and a thread dump. The cause
+  of the one 20 s non-response is still unknown.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
 	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`; `NestedSessionLaunch`,
 	`SessionRequestBroker`, `RequestedRunner`, `RunnerInputFile` and the slot and response folders.
