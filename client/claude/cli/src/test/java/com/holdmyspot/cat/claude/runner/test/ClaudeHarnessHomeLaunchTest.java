@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
@@ -53,7 +54,8 @@ import tools.jackson.databind.json.JsonMapper;
  * settings, the key file's name and a marker that the user keeps there, however the session ends. It also shows that
  * the project that such a launch prepares commits the workspace's files in its baseline commit, apart from those of a
  * stub directory, and what the settings of a session with a stub directory add, in a harness home and in an isolated
- * one.
+ * one. It shows too what a session is denied of the folder of the Codex login service's socket that its runner
+ * receives.
  */
 public final class ClaudeHarnessHomeLaunchTest
 {
@@ -523,6 +525,120 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session whose runner receives the login service's socket, key and folder is denied reading and
+	 * writing that folder, by its sandbox and by its file tools.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void deniesSessionLoginFolder() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path folder = Files.createDirectory(launch.root.resolve("login-1"));
+			launch.loginVariables = Map.of(CodexLoginService.SOCKET_VARIABLE, folder.resolve("s").toString(),
+				CodexLoginService.KEY_VARIABLE, "key", CodexLoginService.FOLDER_VARIABLE, folder.toString());
+
+			String settings;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				settings = launch.settings(session);
+			}
+
+			requireFolderDenied(launch.jvm.json().readTree(settings), folder);
+		}
+	}
+
+	/**
+	 * Verifies that a session whose runner receives the login service's folder and no socket, because the launch gets no
+	 * login service, is denied reading and writing that folder, where the service listens for other sessions.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void deniesLoginFolderWithoutSocket() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path folder = Files.createDirectory(launch.root.resolve("login-1"));
+			Map<String, String> variables = new HashMap<>(CodexLoginService.unavailableVariables("No login service."));
+			variables.put(CodexLoginService.FOLDER_VARIABLE, folder.toString());
+			launch.loginVariables = variables;
+
+			String settings;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				settings = launch.settings(session);
+			}
+
+			requireFolderDenied(launch.jvm.json().readTree(settings), folder);
+		}
+	}
+
+	/**
+	 * Verifies that a resumed session is denied reading and writing the login service's folder that the resuming runner
+	 * receives, which differs from that of the first launch when another request server serves the resume.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void resumeDeniesLoginFolder() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path firstFolder = Files.createDirectory(launch.root.resolve("login-1"));
+			launch.loginVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, firstFolder.toString());
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = HARNESS_SESSION;
+			Path resumeFolder = Files.createDirectory(launch.root.resolve("login-2"));
+			launch.loginVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, resumeFolder.toString());
+
+			String settings;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				settings = launch.settings(session);
+			}
+
+			requireFolderDenied(launch.jvm.json().readTree(settings), resumeFolder);
+		}
+	}
+
+	/**
+	 * Verifies that a login folder that does not exist, as that of a request server that ended, adds no denial, because
+	 * Claude Code's sandbox creates an empty file at a missing denied path.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void addsNoDenialForMissingLoginFolder() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path folder = launch.root.resolve("login-gone");
+			launch.loginVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, folder.toString());
+
+			String settings;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				settings = launch.settings(session);
+			}
+
+			requireFolderNotDenied(launch.jvm.json().readTree(settings), folder);
+		}
+	}
+
+	/**
 	 * Requires that the settings of a session without a stub directory hold no hook, that those of a session with stubs
 	 * of two programs hold the hook that removes their shell functions, and that neither session changes the harness
 	 * home.
@@ -560,6 +676,49 @@ public final class ClaudeHarnessHomeLaunchTest
 			}
 			requireThat(snapshot(launch.home), "harnessHome").isEqualTo(before);
 		}
+	}
+
+	/**
+	 * Requires that the settings of a session deny its commands, through the sandbox, and its file tools, through
+	 * permission rules, both reading and writing a folder.
+	 *
+	 * @param settings the session's settings
+	 * @param folder   the absolute path of the folder
+	 */
+	private static void requireFolderDenied(JsonNode settings, Path folder)
+	{
+		JsonNode filesystem = settings.path("sandbox").path("filesystem");
+		requireThat(strings(filesystem.path("denyRead")), "denyRead").contains(folder.toString());
+		requireThat(strings(filesystem.path("denyWrite")), "denyWrite").contains(folder.toString());
+		// A rule path that starts with "//" is absolute
+		requireThat(strings(settings.path("permissions").path("deny")), "deny").
+			containsAll(List.of("Read(/" + folder + "/**)", "Edit(/" + folder + "/**)"));
+	}
+
+	/**
+	 * Requires that the settings of a session deny neither its commands nor its file tools reading or writing a folder.
+	 *
+	 * @param settings the session's settings
+	 * @param folder   the absolute path of the folder
+	 */
+	private static void requireFolderNotDenied(JsonNode settings, Path folder)
+	{
+		JsonNode filesystem = settings.path("sandbox").path("filesystem");
+		requireThat(strings(filesystem.path("denyRead")), "denyRead").doesNotContain(folder.toString());
+		requireThat(strings(filesystem.path("denyWrite")), "denyWrite").doesNotContain(folder.toString());
+		requireThat(strings(settings.path("permissions").path("deny")), "deny").
+			doesNotContain("Read(/" + folder + "/**)").doesNotContain("Edit(/" + folder + "/**)");
+	}
+
+	/**
+	 * Returns the strings of a JSON array.
+	 *
+	 * @param array the array, or a missing node
+	 * @return the strings, none for a missing node
+	 */
+	private static List<String> strings(JsonNode array)
+	{
+		return array.valueStream().map(JsonNode::asString).toList();
 	}
 
 	/**
@@ -620,6 +779,15 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * A directory of programs that the caller's command search path names first, or {@code null} for none.
 		 */
 		private Path programs;
+		/**
+		 * {@code true} to give the sessions that start a sandbox.
+		 */
+		private boolean sandboxed;
+		/**
+		 * The variables with which a request server tells the runner about its login service, which the runner's
+		 * environment holds.
+		 */
+		private Map<String, String> loginVariables = Map.of();
 		/**
 		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
 		 */
@@ -709,8 +877,13 @@ public final class ClaudeHarnessHomeLaunchTest
 			manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(), Yielding.fileReplacer());
 			if (slot != null)
 				manager = manager.withFixedSlotId(slot);
-			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
-				unsandboxed();
+			// A session with a parent that has no sandbox gets none
+			ChildPolicy bound = null;
+			if (!sandboxed)
+			{
+				bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
+					unsandboxed();
+			}
 			ClaudeAuthentication authentication;
 			Path harnessHome = null;
 			if (isolatedHome)
@@ -744,7 +917,25 @@ public final class ClaudeHarnessHomeLaunchTest
 			environment.put("PATH", path);
 			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
 				toString());
+			environment.putAll(loginVariables);
 			return environment;
+		}
+
+		/**
+		 * Gives the sessions that start a sandbox: no policy bounds them, and stand-ins for the programs with which Claude
+		 * Code starts its sandbox come first on the caller's command search path.
+		 *
+		 * @throws IOException if a stand-in cannot be written
+		 */
+		void confine() throws IOException
+		{
+			sandboxed = true;
+			programs = Files.createDirectories(root.resolve("programs"));
+			for (String name : List.of("bwrap", "socat"))
+			{
+				Path program = Files.writeString(programs.resolve(name), "#!/bin/sh\nexit 0\n");
+				Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwxr-xr-x"));
+			}
 		}
 
 		/**

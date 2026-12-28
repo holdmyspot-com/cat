@@ -45,6 +45,7 @@ import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SetupCommands;
 import com.holdmyspot.cat.common.runner.TurnMode;
 import com.holdmyspot.cat.common.runner.UserRuleTree;
+import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -538,9 +539,9 @@ public final class ClaudeRunner
 				hostConfiguration.resolve("settings.json"), settingsFile,
 				claudeTemporaryDirectory, isolatedProcessHome, caches.directories(), nestedSession.directory(),
 				sessionDeniedReads(manager, nestedSession, unreadable, environment, harnessHome != null),
-				readOnlyEvidence, instructionFilesMode, requestAccess, worktree, nestedSession.directory(), bound,
-				extraPermissions, authentication.modelHost(), promptCacheTtl(role), sandboxed(role), tools(role),
-				authentication, readOnlyLinks, harnessHome != null);
+				CodexLoginService.findFolder(environment).stream().toList(), readOnlyEvidence, instructionFilesMode,
+				requestAccess, worktree, nestedSession.directory(), bound, extraPermissions, authentication.modelHost(),
+				promptCacheTtl(role), sandboxed(role), tools(role), authentication, readOnlyLinks, harnessHome != null);
 			StubFunctionRemovalHook.addTo(scope.json(), settingsFile, stubbedCommands);
 			requireNoWidening(scope, Platform.current(), worktree, policy, isolatedProcessHome, harnessHome);
 			policyListener.accept(policy);
@@ -1290,8 +1291,10 @@ public final class ClaudeRunner
 
 	/**
 	 * Returns the files and directories that a session of a nested session must not read: those that the caller denies,
-	 * the results folder, and every harness's login and configuration files in the session's home and in the user's
-	 * home, as {@link SessionCommandLimits#harnessFiles(Map, Platform)} names them. The runner puts no login file in the
+	 * the results folder, the folder of the request server's Codex login service that
+	 * {@link CodexLoginService#findFolder(Map)} finds in {@code environment}, and every harness's login and
+	 * configuration files in the session's home and in the user's home, as
+	 * {@link SessionCommandLimits#harnessFiles(Map, Platform)} names them. The runner puts no login file in the
 	 * session's home: the session's Claude Code takes its credential from the source home, whose files that hold a
 	 * secret the caller denies the session through {@code deniedReads}, as {@link ClaudeAuthentication#withDeniedReads}
 	 * adds them. No command receives a credential in its environment, so a Claude process that a command starts directly
@@ -1315,7 +1318,8 @@ public final class ClaudeRunner
 	 * @param manager       the nested-session manager
 	 * @param nestedSession the session's nested session
 	 * @param deniedReads   the files and directories that the caller denies the session reading
-	 * @param environment   the caller's environment, which names the user's home and harness directories
+	 * @param environment   the caller's environment, which names the user's home and harness directories and the login
+	 *                      service's folder
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments are null
 	 */
@@ -1333,7 +1337,8 @@ public final class ClaudeRunner
 	 * @param manager       the nested-session manager
 	 * @param nestedSession the session's nested session
 	 * @param deniedReads   the files and directories that the caller denies the session reading
-	 * @param environment   the caller's environment, which names the user's home and harness directories
+	 * @param environment   the caller's environment, which names the user's home and harness directories and the login
+	 *                      service's folder
 	 * @param harnessHome   {@code true} if the session runs in a harness home of the caller's choice
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments are null
@@ -1349,6 +1354,11 @@ public final class ClaudeRunner
 		Set<Path> result = new LinkedHashSet<>();
 		result.addAll(deniedReads);
 		result.add(manager.root());
+		// Keeps the session's commands and file tools out of the folder where the request server's Codex login service
+		// listens: a command that could change it could put its own socket in the service's place and receive the key
+		// that the next runner presents. The service listens there for every session of its server, so a runner that
+		// got no socket of its own denies the folder too
+		CodexLoginService.findFolder(environment).ifPresent(result::add);
 		// The Claude process reads the logins and settings itself; the denial confines only the session's tools and
 		// commands
 		Platform platform = Platform.current();

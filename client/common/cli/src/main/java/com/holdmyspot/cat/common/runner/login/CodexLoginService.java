@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner.login;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.Platform;
@@ -536,6 +537,28 @@ public final class CodexLoginService implements AutoCloseable
 	{
 		requireThat(reason, "reason").isNotBlank();
 		return Map.of(SOCKET_VARIABLE, "", KEY_VARIABLE, "", UNAVAILABLE_VARIABLE, reason);
+	}
+
+	/**
+	 * Returns the folder of a request server's login service that a runner's environment names in
+	 * {@link #FOLDER_VARIABLE}.
+	 *
+	 * @param environment the runner's environment
+	 * @return the folder's absolute path, or an empty value if the environment names no folder, or the path that it
+	 *   names is not a directory, a symbolic link to a directory included
+	 * @throws NullPointerException if {@code environment} is null
+	 */
+	public static Optional<Path> findFolder(Map<String, String> environment)
+	{
+		requireThat(environment, "environment").isNotNull();
+		String folderName = environment.getOrDefault(FOLDER_VARIABLE, "");
+		// A blank name would give the path of the runner's working directory
+		if (folderName.isBlank())
+			return Optional.empty();
+		Path serviceFolder = Path.of(folderName).toAbsolutePath();
+		if (!Files.isDirectory(serviceFolder, NOFOLLOW_LINKS))
+			return Optional.empty();
+		return Optional.of(serviceFolder);
 	}
 
 	/**

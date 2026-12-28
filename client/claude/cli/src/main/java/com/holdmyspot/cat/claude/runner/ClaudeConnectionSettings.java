@@ -649,14 +649,16 @@ public final class ClaudeConnectionSettings
 		throws IOException
 	{
 		return writeIsolatedSettings(scope, source, destination, claudeTemporaryDirectory, claudeHome, dependencyCaches,
-			isolationRoot, deniedReads, readOnlyEvidence, instructionFilesMode, requestAccess, project, sessionFolder, bound,
-			extraPermissions, modelHost, promptCacheTtl, sandboxed, tools, authentication, readOnlyLinks, false);
+			isolationRoot, deniedReads, List.of(), readOnlyEvidence, instructionFilesMode, requestAccess, project,
+			sessionFolder, bound, extraPermissions, modelHost, promptCacheTtl, sandboxed, tools, authentication,
+			readOnlyLinks, false);
 	}
 
 	/**
 	 * Writes settings for an isolated Claude instance, as the overload without {@code inHarnessHome} does, and for an
 	 * instance whose Claude Code runs in a harness home that the caller chose, the file that Claude Code takes through
-	 * {@code --settings} instead of from its configuration directory.
+	 * {@code --settings} instead of from its configuration directory. The settings also deny the instance's commands and
+	 * file tools writing each directory in {@code deniedWrites}.
 	 * <p>
 	 * With {@code inHarnessHome}, {@code destination} is the file that holds only the settings that the runner adds. The
 	 * sandbox denies the instance's commands writing that file, which stands in for the plugins folder that an isolated
@@ -671,6 +673,7 @@ public final class ClaudeConnectionSettings
 	 * @param dependencyCaches         the parent's shared dependency caches that the isolated instance may write
 	 * @param isolationRoot            the directory above which the isolated instance loads no instruction file
 	 * @param deniedReads              the existing files and directories that the isolated instance must not read
+	 * @param deniedWrites             the existing directories that the isolated instance must not write
 	 * @param readOnlyEvidence         the completed evidence directories and files that the isolated instance reads
 	 * @param instructionFilesMode     the choice of which instruction files load, or an empty string to keep the
 	 *                                 parent's choice
@@ -693,21 +696,22 @@ public final class ClaudeConnectionSettings
 	 * @param inHarnessHome            {@code true} if {@code destination} is passed to Claude Code through
 	 *                                 {@code --settings} and lies outside its configuration directory
 	 * @return the instance's sandbox policy
-	 * @throws NullPointerException     if {@code readOnlyEvidence}, {@code instructionFilesMode},
-	 *                                  {@code sessionFolder}, {@code extraPermissions}, {@code modelHost},
-	 *                                  {@code promptCacheTtl} or {@code tools} are null
+	 * @throws NullPointerException     if {@code deniedWrites}, {@code readOnlyEvidence},
+	 *                                  {@code instructionFilesMode}, {@code sessionFolder}, {@code extraPermissions},
+	 *                                  {@code modelHost}, {@code promptCacheTtl} or {@code tools} are null
 	 * @throws IllegalArgumentException if {@code modelHost} is blank
 	 * @throws SessionRefusedException  as the overload without {@code inHarnessHome} does
 	 * @throws IOException              if settings I/O fails
 	 */
 	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
 		Path claudeTemporaryDirectory, Path claudeHome, List<Path> dependencyCaches, Path isolationRoot,
-		List<Path> deniedReads, List<Path> readOnlyEvidence, String instructionFilesMode,
+		List<Path> deniedReads, List<Path> deniedWrites, List<Path> readOnlyEvidence, String instructionFilesMode,
 		SessionRequestAccess requestAccess, Path project, Path sessionFolder, ChildPolicy bound,
 		ExtraPermissions extraPermissions, String modelHost, String promptCacheTtl, boolean sandboxed,
 		List<String> tools, ClaudeAuthentication authentication, boolean readOnlyLinks, boolean inHarnessHome)
 		throws IOException
 	{
+		requireThat(deniedWrites, "deniedWrites").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		requireThat(promptCacheTtl, "promptCacheTtl").isNotNull();
 		requireThat(instructionFilesMode, "instructionFilesMode").isNotNull();
@@ -792,6 +796,8 @@ public final class ClaudeConnectionSettings
 		ChildPolicy sandboxPolicy = policy.leavingReadable(leftReadable);
 		List<Path> unwritable = new ArrayList<>();
 		for (Path directory : ClaudeRunner.evidenceDirectories(readOnlyEvidence))
+			unwritable.add(RealPaths.resolve(directory.toAbsolutePath().normalize()));
+		for (Path directory : deniedWrites)
 			unwritable.add(RealPaths.resolve(directory.toAbsolutePath().normalize()));
 		List<Path> unwritableInSandbox = new ArrayList<>(unwritable);
 		unwritableInSandbox.addAll(readOnlyTargets);
@@ -966,8 +972,8 @@ public final class ClaudeConnectionSettings
 	 * @param policy         the session's sandbox policy
 	 * @param implicitWrites the paths that Claude Code lets the commands write without a setting, which the settings
 	 *                       therefore do not list
-	 * @param unwritable     the directories that the session reads through added directories, which Claude Code would
-	 *                       let its commands write, and which the commands may not write
+	 * @param unwritable     the directories that the commands may not write, such as those that the session reads through
+	 *                       added directories, which Claude Code would otherwise let its commands write
 	 * @throws IOException if a symbolic link in a path cannot be read
 	 */
 	private static void putSandbox(ObjectNode settings, ChildPolicy policy, List<Path> implicitWrites,
@@ -1717,11 +1723,12 @@ public final class ClaudeConnectionSettings
 	}
 
 	/**
-	 * Denies the isolated instance's file tools editing the directories that it reads through added directories, which
-	 * Claude Code would otherwise let them edit, with each rule naming its path as {@link #rulePattern(Path)} gives it.
+	 * Denies the isolated instance's file tools editing each directory that the instance may not write, with each rule
+	 * naming its path as {@link #rulePattern(Path)} gives it.
 	 *
 	 * @param settings   the isolated settings
-	 * @param unwritable the directories that the instance may read and not write
+	 * @param unwritable the directories that the instance may not write, such as those that it reads through added
+	 *                   directories, which Claude Code would otherwise let its file tools edit
 	 */
 	private static void denyEditRules(ObjectNode settings, List<Path> unwritable)
 	{

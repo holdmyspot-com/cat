@@ -786,4 +786,19 @@ public final class CodexLoginServiceTest
 			}
 		}
 	}
+
+	/**
+	 * Verifies that an environment that names no login folder, or names it with an empty string, gives no folder, so
+	 * that a runner denies its session nothing for it. A path made from the empty string would name the runner's working
+	 * directory.
+	 */
+	@Test
+	public void findsNoFolderWithoutName()
+	{
+		Map<String, String> unnamed = CodexLoginService.unavailableVariables("No login service.");
+		requireThat(CodexLoginService.findFolder(unnamed), "unnamed").isEqualTo(Optional.empty());
+
+		Map<String, String> empty = Map.of(CodexLoginService.FOLDER_VARIABLE, "");
+		requireThat(CodexLoginService.findFolder(empty), "empty").isEqualTo(Optional.empty());
+	}
 }

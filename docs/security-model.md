@@ -505,8 +505,10 @@ link on the way to it. A command that could change one of them could put its own
 receive the key that opens your login. When no folder qualifies, the server starts without a login service and refuses
 each session that needs one, naming each folder, why it does not qualify and what to deny. The server checks the folder
 again before each launch, so once your settings let the session's commands change it, a launch that needs the service is
-refused. A launch that gets no socket for this reason still learns where the folder is, so that CAT denies the folder to
-the commands of its Codex session too.
+refused. The commands and file tools of every sandboxed session that the server's runners start or resume, Claude Code
+or Codex, can neither read nor change the folder, also when the launch is refused the socket for that reason, except
+that Codex's `unelevated` Windows sandbox cannot deny reads (see
+[Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 The socket's address, and the key with which a runner opens a session's login, go from the server to each runner, and
 from each runner to the runners that it starts, in their environment alone, and are in no request, no response and no

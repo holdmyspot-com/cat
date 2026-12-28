@@ -2026,13 +2026,7 @@ public final class CodexRunner
 		// The token command reaches the request server's login service through its socket; the session's commands may
 		// not, so that only the token command presents the session's credential. A runner that gets no socket is denied the
 		// folder too, because the service listens there for the other sessions
-		String loginFolder = environment.getOrDefault(CodexLoginService.FOLDER_VARIABLE, "");
-		if (!loginFolder.isBlank())
-		{
-			Path serviceFolder = Path.of(loginFolder).toAbsolutePath();
-			if (Files.isDirectory(serviceFolder, NOFOLLOW_LINKS))
-				result.add(serviceFolder);
-		}
+		CodexLoginService.findFolder(environment).ifPresent(result::add);
 		return List.copyOf(result);
 	}
 

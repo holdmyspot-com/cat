@@ -6,6 +6,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.claude.runner.ClaudeRunner;
+import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -18,6 +19,8 @@ import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.RequestedSessionStarter;
 import com.holdmyspot.cat.common.runner.contract.test.RequestedSessionStarterContract;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
+import com.holdmyspot.cat.common.runner.login.CodexLoginService;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -26,6 +29,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -146,6 +150,41 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 	}
 
 	/**
+	 * Verifies that the runner that a session's {@code claude-runner} starts for the session's request receives the
+	 * folder of the Codex login service's socket that the session's runner received from the request server, so that it
+	 * denies that folder to its own session too.
+	 *
+	 * @throws IOException if a starter fails
+	 */
+	@Test
+	public void laterRunnerReceivesLoginFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope();
+			LauncherStarts starts = new LauncherStarts(Map.of(CodexLoginService.FOLDER_VARIABLE, "/run/login-1",
+				"CLAUDECODE", "1")))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-folder-"));
+			Path nestedDirectory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "nested-folder-"));
+
+			try (Process runner = starts.starter().start(HARNESS_ID, List.of("--model", "model-a"), directory))
+			{
+				runner.destroy();
+			}
+			RequestedSessionStarter sessionStarter = starts.sessionStarter(starts.environments().getFirst(), directory);
+			try (Process later = sessionStarter.start(HARNESS_ID, List.of("--model", "model-a"), nestedDirectory))
+			{
+				later.destroy();
+			}
+
+			List<Map<String, String>> environments = starts.environments();
+			requireThat(environments.size(), "started").isEqualTo(2);
+			requireThat(environments.getLast().get(CodexLoginService.FOLDER_VARIABLE), "folder").
+				isEqualTo("/run/login-1");
+		}
+	}
+
+	/**
 	 * The request server's starter over a stand-in for the operating system's process start.
 	 */
 	private static final class LauncherStarts implements Starts
@@ -153,6 +192,7 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 		private final FakeProcessLauncher processes = new FakeProcessLauncher(RUNNER_STDERR);
 		private final TestJvmScope build = new TestJvmScope();
 		private final TestJvmScope jvm;
+		private final Path artifact;
 		private final RequestedSessionStarter starter;
 		private final Path launcher;
 
@@ -168,7 +208,7 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 			{
 			}, new ManualClock(Instant.EPOCH), processes);
 			this.jvm = new TestJvmScope(build.temporaryDirectory(), executables);
-			Path artifact = Path.of("/plugins/cat/1.0").toAbsolutePath();
+			this.artifact = Path.of("/plugins/cat/1.0").toAbsolutePath();
 			this.starter = ClaudeRequestServerCli.starter(jvm, artifact, environment, Map.of());
 			this.launcher = artifact.resolve("bin/claude-runner");
 		}
@@ -177,6 +217,20 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 		public RequestedSessionStarter starter()
 		{
 			return starter;
+		}
+
+		/**
+		 * Returns the starter with which the {@code claude-runner} of a session starts the runners of the sessions that
+		 * its session requests, over the same stand-in as {@link #starter()}.
+		 *
+		 * @param environment the environment that the session's runner holds
+		 * @param project     the session's project, which its sandbox lets it write
+		 * @return the starter
+		 */
+		RequestedSessionStarter sessionStarter(Map<String, String> environment, Path project)
+		{
+			ChildPolicy policy = new ChildPolicy(List.of(project), List.of(), List.of(), List.of(), Set.of(), false);
+			return ClaudeRunnerCli.requestedStarter(jvm, artifact, environment, null, () -> policy);
 		}
 
 		@Override
