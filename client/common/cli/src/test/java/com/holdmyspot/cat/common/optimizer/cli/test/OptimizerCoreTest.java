@@ -8805,11 +8805,12 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that {@code start} refuses, before the contract author starts, a hook that succeeds in both places but
-	 * leaves a process that still holds its output open when CAT stops waiting, and names the file that holds the times
-	 * of the reads. Reading gives up on the held stream only after about half a second.
+	 * leaves a process that still holds its output open when CAT stops waiting. The refusal names the campaign's
+	 * {@code hooks.json}, which records the abandoned read of that output and its times. Reading gives up on the held
+	 * stream only after about half a second.
 	 *
 	 * @throws CommandRefusedException if the command is refused before it reads the hooks
-	 * @throws IOException             if a project fixture cannot be written
+	 * @throws IOException             if a project fixture cannot be written, or the report cannot be read
 	 * @throws InterruptedException    if the command is interrupted
 	 */
 	@Test(timeOut = 30_000)
@@ -8843,19 +8844,58 @@ public final class OptimizerCoreTest
 			{
 				CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
+				Path report = repository.directory(result.status().campaignId()).resolve("hooks.json");
 				requireThat(result.proposalFile(), "proposalFile").isNull();
 				requireThat(result.message(), "message").isNotNull().
 					contains("the SessionStart hook `serve` of `.claude/settings.json` did not finish its standard " +
 						"output in a trial's workspace").
-					contains("hooks.json").
+					contains(". " + report + " holds the times of each read.").
 					doesNotContain("fail in a trial's workspace");
 				requireThat(repository.sessions().roles(), "roles").isEmpty();
+				requireAbandonedTrialOutput(JSON.readTree(Files.readString(report)),
+					"the SessionStart hook `serve` of `.claude/settings.json`", Duration.ofMillis(20));
 			}
 			finally
 			{
 				trial.releasePipes();
 			}
 		}
+	}
+
+	/**
+	 * Requires a report to record one read of a hook's standard output in a trial's workspace, which CAT abandoned
+	 * while it waited for output that never came.
+	 *
+	 * @param report the report's document
+	 * @param hook   the hook's name
+	 * @param limit  the hook's time limit
+	 */
+	private static void requireAbandonedTrialOutput(JsonNode report, String hook, Duration limit)
+	{
+		List<JsonNode> reads = new ArrayList<>();
+		for (JsonNode read : report.path("slow_reads"))
+		{
+			if (read.path("run").asString().equals("trial") && read.path("stream").asString().equals("output"))
+				reads.add(read);
+		}
+		requireThat(reads, "reads").size().isEqualTo(1);
+
+		JsonNode read = reads.getFirst();
+		requireThat(read.path("hook").asString(), "hook").isEqualTo(hook);
+		requireThat(read.path("compared").booleanValue(), "compared").isFalse();
+		requireThat(read.path("ended_by").asString(), "ended_by").isEqualTo("abandoned");
+		requireThat(read.path("waiting_for").asString(), "waiting_for").isEqualTo("output");
+		requireThat(read.path("limit_ms").longValue(), "limit_ms").isEqualTo(limit.toMillis());
+		requireThat(read.has("last_output_ms"), "hasLastOutput").isFalse();
+
+		// Each reading of the test's clock moves it, so each time is later than the one before it
+		Duration held = Duration.ofMillis(read.path("held_ms").longValue());
+		Duration exit = Duration.ofMillis(read.path("exit_ms").longValue());
+		Duration endAsked = Duration.ofMillis(read.path("end_asked_ms").longValue());
+		Duration end = Duration.ofMillis(read.path("end_ms").longValue());
+		requireThat(held, "held").isGreaterThan(Duration.ZERO);
+		requireThat(endAsked, "endAsked").isGreaterThan(exit);
+		requireThat(end, "end").isGreaterThanOrEqualTo(endAsked.plusSeconds(30));
 	}
 
 	/**
