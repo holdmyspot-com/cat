@@ -794,8 +794,9 @@ public final class ForkTest
 	}
 
 	/**
-	 * Verifies that no filter of a submodule runs when a symbolic link replaces the submodule's folder. Git reports the
-	 * link as a changed type, so creating a fork is refused, but Git enters the linked folder to find that out.
+	 * Verifies that no filter of a submodule runs when a symbolic link replaces the submodule's folder, and that creating
+	 * a fork is refused with a message that names the submodule's path. Depending on its version, Git either enters the
+	 * linked folder and reports the link as a changed type, or refuses to report the status at all.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -820,9 +821,10 @@ public final class ForkTest
 			Files.setLastModifiedTime(target.resolve("part.md"), FileTime.fromMillis(0));
 			Path campaign = base.resolve(CAMPAIGNS + "/c1");
 
-			expectThrows(WorkspaceException.class,
+			IOException refusal = expectThrows(IOException.class,
 				() -> Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR));
 
+			requireThat(refusal.getMessage(), "message").contains("submodule");
 			requireThat(programs.ran(), "ran").isEmpty();
 		}
 	}
