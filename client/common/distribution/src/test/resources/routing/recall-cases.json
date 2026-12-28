@@ -623,6 +623,16 @@
 			]
 		},
 		{
+			"scenario": "include/common/check-assumptions/search_while_accepting_work_starts_at_project",
+			"rules": [
+				"rules/include/common/check-assumptions.md"
+			],
+			"kinds": [
+				"commands",
+				"workflows"
+			]
+		},
+		{
 			"scenario": "include/common/ci-debugging/release_build_stops_at_first_failure",
 			"rules": [
 				"rules/include/common/ci-debugging.md"

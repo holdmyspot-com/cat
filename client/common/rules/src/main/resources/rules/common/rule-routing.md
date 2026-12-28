@@ -64,11 +64,13 @@ condition holds, whichever heading it is under.
 	build, CI, hosted, publishing or probe run, also one that a push or a release tag starts; a build or test failure,
 	also one handed to you; choosing how much evidence to collect, relying on a result or comparing runs:
 	read `../include/common/rule-routing/tests-and-builds.md`.
-- Commands and waiting: writing or running a script or command, however short, that sleeps, polls, waits, starts a
-	background process or may run long; waiting for anything; stopping a process or background task; finishing while a
-	command still runs, or finding that one was interrupted; searching a directory tree or printing output of unknown
-	size; showing command lines, environment values or credentials; changing many files; needing approval or meeting a
-	sandbox error; using a file that the user named: read `../include/common/rule-routing/commands.md`.
+- Searching, commands and waiting: looking for a file, directory or clone, such as with `find` or `ls -R`, also as one
+	part of a longer command or one step of another task, such as taking in an agent's work; writing or running a script
+	or command, however short, that sleeps, polls, waits, starts a background process or may run long; waiting for
+	anything; stopping a process or background task; finishing while a command still runs, or finding that one was
+	interrupted; printing output of unknown size; showing command lines, environment values or credentials; changing
+	many files; needing approval or meeting a sandbox error; using a file that the user named:
+	read `../include/common/rule-routing/commands.md`.
 - Agents and work: an agent other than you has finished work or hands you its report, patch, commits or data;
 	delegating or continuing work, such as delegating to or messaging an agent, starting a session, planning multi-step
 	work, running work units in parallel or in sequence; starting model calls or work that costs money; passing data to

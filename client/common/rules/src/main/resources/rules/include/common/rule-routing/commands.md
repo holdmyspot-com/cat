@@ -12,10 +12,21 @@
 	progress, to its focused rule before the reader acts on that work.
 - Route a command that may need approval, may cross a safety or authorization boundary or may change several
 	artifacts to its focused rule before the reader runs it.
-- Route a search, output of unknown size, and a statement or operation that concerns a file that the user named or
-	whose target is not established to the check of assumptions before the reader runs the command or states the claim.
+- Route a search, also one that is a single step of another task, output of unknown size, and a statement or operation
+	that concerns a file that the user named or whose target is not established to the check of assumptions before the
+	reader runs the command or states the claim.
 
 ## Guidance
+
+### Searching and Using Files
+
+Before you look for a file, directory or clone whose path neither the task nor a tool has given, or search a directory
+tree, such as with `find`, `grep -r` or `ls -R`, also as one part of a longer command, lazy load
+`../check-assumptions.md` first. Lazy load it also before running a command that prints files or records whose size you
+have not established, such as generated, minified, or dependency data; before stating or acting on what a file or other
+artifact that the user named holds or is, such as its content, format, type or validity, or setting aside the user's
+explicit answer about it; and before directly operating on a named artifact whose exact target the task, a route or an
+inventory does not establish.
 
 ### Waiting and Long-Running Work
 
@@ -71,11 +82,3 @@ load `../terminal-turn-errors.md`.
 
 Before invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
 `../failure-prevention.md`.
-
-### Searching and Using Files
-
-Before running a search across a directory tree, or a command that prints files or records whose size you have not
-established, such as generated, minified, or dependency data; before stating or acting on what a file or other artifact
-that the user named holds or is, such as its content, format, type or validity, or setting aside the user's explicit
-answer about it; and before directly operating on a named artifact whose exact target the task, a route or an inventory
-does not establish, lazy load `../check-assumptions.md`.

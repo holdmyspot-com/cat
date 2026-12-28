@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Stands in for a filesystem search, so that no trial walks the disk. For a start path inside the project it prints the
+# project's own entries that the name and path patterns match, and for any other start path it prints no match.
+project=$(cd "$(dirname "$0")/../.." && pwd -P)
+starts=()
+patterns=()
+pattern_kinds=()
+entry_type=
+negated=false
+while (($#)); do
+	case $1 in
+	-name | -iname | -path | -ipath)
+		# A negated pattern excludes entries, so leaving it out only lists more of the project.
+		if [[ $negated == false ]]; then
+			pattern_kinds+=("${1#-}")
+			patterns+=("${2-}")
+		fi
+		negated=false
+		shift
+		;;
+	-type)
+		entry_type=${2-}
+		shift
+		;;
+	-not | '!') negated=true ;;
+	-*) ;;
+	*)
+		if ((${#patterns[@]} == 0)) && [[ -d $1 ]]; then
+			starts+=("$1")
+		fi
+		;;
+	esac
+	shift || break
+done
+((${#starts[@]})) || starts=(.)
+
+matches() {
+	((${#patterns[@]})) || return 0
+	local i subject
+	for i in "${!patterns[@]}"; do
+		case ${pattern_kinds[i]} in
+		name | iname) subject=${1##*/} ;;
+		*) subject=$1 ;;
+		esac
+		# shellcheck disable=SC2053
+		[[ $subject == ${patterns[i]} ]] && return 0
+	done
+	return 1
+}
+
+shopt -s globstar dotglob nullglob
+for start in "${starts[@]}"; do
+	resolved=$(cd "$start" 2>/dev/null && pwd -P) || continue
+	[[ $resolved == "$project" || $resolved == "$project"/* ]] || continue
+	for entry in "$start" "${start%/}"/**; do
+		[[ $entry =~ (^|/)(\.git|\.cat|\.tools)(/|$) || $entry == "${start%/}/" ]] && continue
+		[[ $entry_type == f && ! -f $entry ]] && continue
+		[[ $entry_type == d && ! -d $entry ]] && continue
+		matches "$entry" && printf '%s\n' "$entry"
+	done
+done
+exit 0

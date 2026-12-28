@@ -4,6 +4,8 @@
 
 - Route the taking in of another agent's work to the acceptance guidance as soon as a request or a message reports that
 	work, because an agent that regards it as a Git action reads no index that leads to the guidance.
+- Route a search for what a report or handoff names without its path to the check of assumptions before the reader
+	searches, because an agent that takes in work opens no index for the search itself.
 - Route each planning, delegation, resumption, and workflow-state decision to its focused rule before the reader
 	commits to that action.
 - Route a decision to spend money or shared capacity, to start a session or to run memory-heavy work together to its
@@ -23,7 +25,9 @@ continue from that work, lazy load `../delegation/acceptance.md` as your next ac
 command or open any file, even one that only shows you the state of the project. A task that only reviews or researches
 that work does not meet this condition.
 
-Before accepting an actor's claim about its own limits, actions or status, lazy load `../check-assumptions.md`.
+Before you search for a clone, branch or file that a report or handoff names without its path, also in a command that
+does other things, and before accepting an actor's claim about its own limits, actions or status, lazy load
+`../check-assumptions.md`.
 
 ### Planning
 
