@@ -58,10 +58,11 @@ import tools.jackson.databind.node.ObjectNode;
  * folder, so sessions never refresh, write or replace the user's login. Nothing else of the source home reaches the
  * session.
  * <p>
- * The session's {@code apiKeyHelper} runs {@code cat}, or {@code env} and {@code sh}, by the absolute paths that the
+ * Claude Code runs the session's {@code apiKeyHelper} outside every sandbox, so every launch passes its authentication
+ * through {@link #withTrustedHelper} before the session's settings receive the helper. When a session that the check
+ * covers has a sandbox, the helper runs {@code cat}, or {@code env} and {@code sh}, by the absolute paths that the
  * runner's {@code PATH} leads to, so that a program of the same name in a folder that a launch adds to the session's
- * {@code PATH} does not replace them. Claude Code runs the helper outside every sandbox, so every launch passes its
- * authentication through {@link #withTrustedHelper} before the session's settings receive the helper.
+ * {@code PATH} does not replace them.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -165,8 +166,10 @@ public final class ClaudeAuthentication
 	 */
 	private final HelperPrograms programs;
 	/**
-	 * The {@code PATH} that the session's {@code apiKeyHelper} runs with, as a POSIX shell reads it, or {@code null} if
-	 * the helper runs with the {@code PATH} of the session's Claude process.
+	 * The runner's {@code PATH}, as a POSIX shell reads it, if a session that a check of the helper covers has a sandbox:
+	 * a source's helper then runs with it, and the session's {@code apiKeyHelper} names {@code cat}, {@code env} and
+	 * {@code sh} by their absolute paths. {@code null} otherwise: the {@code apiKeyHelper} then runs with the
+	 * {@code PATH} of the session's Claude process and names these programs without a folder.
 	 */
 	private final String helperPath;
 	private final String helperLifetime;
@@ -221,10 +224,11 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Creates a copy of an authentication whose helper runs with a {@code PATH} of its own.
+	 * Creates a copy of an authentication for a launch in which a session that a check of the helper covers has a
+	 * sandbox.
 	 *
 	 * @param authentication the authentication
-	 * @param helperPath     the helper's {@code PATH}, as a POSIX shell reads it
+	 * @param helperPath     the runner's {@code PATH}, as a POSIX shell reads it
 	 */
 	private ClaudeAuthentication(ClaudeAuthentication authentication, String helperPath)
 	{
@@ -718,12 +722,12 @@ public final class ClaudeAuthentication
 	 * home as its home folder, so that a {@code ~} in it names the same file as for the user, together with the helper's
 	 * key lifetime when the source sets one.
 	 * <p>
-	 * The helper names {@code cat}, {@code env} and {@code sh} by the absolute paths that the {@code PATH} of the runner
-	 * that {@linkplain #read read} this authentication leads to. It names a program by its bare name when that
-	 * {@code PATH} leads to no file of the program by an absolute path. The source's helper runs with the {@code PATH}
-	 * of the session's Claude process, unless this authentication comes from {@link #withTrustedHelper} for a requester
-	 * or a session with a sandbox; it then runs with the runner's {@code PATH}, which holds no folder that the launch
-	 * adds.
+	 * When this authentication comes from {@link #withTrustedHelper} for a requester or a session with a sandbox, the
+	 * helper names {@code cat}, {@code env} and {@code sh} by the absolute paths that the {@code PATH} of the runner that
+	 * {@linkplain #read read} this authentication leads to, or by its bare name a program that this {@code PATH} leads
+	 * to no file of by an absolute path, and the source's helper runs with the runner's {@code PATH}, which holds no
+	 * folder that the launch adds. Otherwise the helper names these programs by their bare names, and the source's helper
+	 * runs with the {@code PATH} of the session's Claude process.
 	 *
 	 * @param sessionSettings the session's settings
 	 * @param claudeFolder    the session's Claude folder, which holds its key file
@@ -737,15 +741,15 @@ public final class ClaudeAuthentication
 			return;
 		if (token != null)
 		{
-			sessionSettings.put(HELPER, commandWord(programs.cat()) + " " +
+			sessionSettings.put(HELPER, wrapperWord("cat", programs.cat()) + " " +
 				shellQuoted(keyFile(claudeFolder).toAbsolutePath().toString()));
 			return;
 		}
 		String searchPath = "";
 		if (helperPath != null)
 			searchPath = " PATH=" + shellQuoted(helperPath);
-		sessionSettings.put(HELPER, commandWord(programs.env()) + " HOME=" +
-			shellQuoted(source.directory().toString()) + searchPath + " " + commandWord(programs.sh()) + " -c " +
+		sessionSettings.put(HELPER, wrapperWord("env", programs.env()) + " HOME=" +
+			shellQuoted(source.directory().toString()) + searchPath + " " + wrapperWord("sh", programs.sh()) + " -c " +
 			shellQuoted(helper));
 		if (helperLifetime == null)
 			return;
@@ -759,16 +763,20 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns a program of the session's helper as the first word of a POSIX shell command.
+	 * Returns a program that the session's {@code apiKeyHelper} runs by itself, around the source's helper or in place
+	 * of it, as the first word of a POSIX shell command.
 	 *
-	 * @param program the program's absolute path, or its bare name
-	 * @return an absolute path in single quotes, or the bare name, which the shell looks up on its {@code PATH}
+	 * @param name    the program's bare name
+	 * @param program the file that the runner's {@code PATH} leads to from the name, or the bare name
+	 * @return the file's absolute path in single quotes if a session that a check covers has a sandbox and the file is
+	 *         known; otherwise the bare name, which the shell looks up on its {@code PATH}
 	 */
-	private static String commandWord(Path program)
+	private String wrapperWord(String name, Path program)
 	{
-		if (program.isAbsolute())
+		// A sandboxed session's commands could put a program of the same name ahead of this one on the session's PATH
+		if (helperPath != null && program.isAbsolute())
 			return shellQuoted(program.toString());
-		return program.toString();
+		return name;
 	}
 
 	/**
@@ -871,16 +879,19 @@ public final class ClaudeAuthentication
 	 * the final target of the program's symbolic links.
 	 * <p>
 	 * For every launch, a source's helper must name no program or script file by a relative path, and the runner's
-	 * {@code PATH}, on which the helper runs, must name no folder by a relative path or hold an empty entry. The
-	 * {@code PATH} is checked for a token's helper too when it leads to no {@code cat} by an absolute path.
+	 * {@code PATH}, on which the helpers' programs are found, must name no folder by a relative path or hold an empty
+	 * entry.
 	 * <p>
-	 * Under a requesting session with a sandbox, its commands must further be unable to change what the helper uses:
+	 * Under a requesting session with a sandbox, no word that names a program or script file may hold an expansion, such
+	 * as {@code $PWD} or a {@code ~} prefix other than {@code ~/}, and the session's commands must further be unable to
+	 * change what the helper uses:
 	 * {@code cat} for a token's helper; {@code env}, {@code sh}, the folders of the runner's {@code PATH}, the programs
 	 * that the helper runs, every file that its command names by an absolute path or a path under {@code ~/}, and every
 	 * existing file or folder that an argument names, as
 	 * {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it, for a source's helper. A relative name of an
-	 * argument is one in each folder of {@code projectFolders}. The helper of the result then runs with the runner's
-	 * {@code PATH}, without its entries that name no folder and without the folders that a launch adds.
+	 * argument is one in each folder of {@code projectFolders}. The helper of the result then names {@code cat},
+	 * {@code env} and {@code sh} by their absolute paths, and a source's helper runs with the runner's {@code PATH},
+	 * without its entries that name no folder and without the folders that a launch adds.
 	 *
 	 * @param readings       what the commands of each session above the launched one may write
 	 * @param projectFolders the absolute paths of the folders whose files the session's project holds, where the helper
@@ -932,15 +943,14 @@ public final class ClaudeAuthentication
 			"the " + HELPER + " of " + settings);
 		try
 		{
+			check.requireAbsoluteSearchPath();
 			if (helper == null)
 			{
-				// The session's settings name cat by its bare name when the PATH leads to no file of it by an absolute path
-				if (!programs.cat().isAbsolute())
-					check.requireAbsoluteSearchPath();
 				requireTrustedWrapper("cat", check, programsMustBeFound);
-				return this;
+				if (readings.stream().noneMatch(ParentPolicy::sandboxed))
+					return this;
+				return new ClaudeAuthentication(this, shellSearchPath());
 			}
-			check.requireAbsoluteSearchPath();
 			List<ShellCommand.ProgramWord> words = ShellCommand.programWords(helper);
 			for (ShellCommand.ProgramWord word : words)
 				requireNoRelativePath(word);
@@ -1077,28 +1087,31 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Checks a program or script file that the source's helper runs. A word that holds an expansion, and a path in the
-	 * home folder of a user whom the word names, pass unchecked.
+	 * Checks a program or script file that the source's helper runs under a session with a sandbox. A word that holds an
+	 * expansion, such as {@code $PWD/print-key} or {@code ~+/print-key}, is refused: CAT cannot tell which file it
+	 * names.
 	 *
 	 * @param word  the word that names the program or script file, which is no relative path
 	 * @param check the check of the helper
 	 * @throws PolicyRefusal           if a session's commands may change the file that the word names, or if no folder of
 	 *                                 the {@code PATH} holds a bare name that {@code .} or {@code source} reads
-	 * @throws SessionRefusedException if the platform is Windows and the word begins with {@code /} without naming a
-	 *                                 drive
+	 * @throws SessionRefusedException if the word holds an expansion, or if the platform is Windows and the word begins
+	 *                                 with {@code /} without naming a drive
 	 * @throws IOException             if the file cannot be resolved
 	 */
 	private void requireTrustedProgram(ShellCommand.ProgramWord word, UnsandboxedCommandCheck check)
 		throws IOException, PolicyRefusal
 	{
 		String text = word.text();
-		// The shell knows what an expansion leads to only when the helper runs
-		if (word.expands() || text.isBlank())
+		// The shell reads every ~ prefix but ~/ as a folder that only it knows, such as ~+ for the current one
+		boolean namesUnknownFolder = word.startsWithTilde() && !text.startsWith("~/");
+		if (word.expands() || namesUnknownFolder)
+			throw helperRefusal("names a program or script through an expansion");
+		if (text.isBlank())
 			return;
 		if (word.startsWithTilde())
 		{
-			if (text.startsWith("~/"))
-				check.requireTrustedFile(source.directory().resolve(text.substring(1).replaceFirst("^/+", "")));
+			check.requireTrustedFile(source.directory().resolve(text.substring(1).replaceFirst("^/+", "")));
 			return;
 		}
 		if (isAbsolute(text))

@@ -229,9 +229,9 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
-	 * Verifies that the helper that hands a session a token runs {@code cat} by the absolute path at which the runner's
-	 * {@code PATH} holds it, so that a {@code cat} that the session's {@code PATH} names first, such as one of a stub
-	 * folder, does not receive the key file.
+	 * Verifies that, under a sandboxed requesting session, the helper that hands a session a token runs {@code cat} by
+	 * the absolute path at which the runner's {@code PATH} holds it, so that a {@code cat} that the session's
+	 * {@code PATH} names first, such as one of a stub folder, does not receive the key file.
 	 *
 	 * @throws IOException if the fixture cannot be written or read
 	 */
@@ -247,7 +247,8 @@ public final class ClaudeAuthenticationTest
 			Path claudeFolder = root.resolve("session/.claude");
 
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
-				environment(root, programs), Platform.current(), SourceHomes.PLUGIN);
+				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
+				withTrustedHelper(List.of(sandboxedRequester(root)), List.of());
 
 			requireThat(helper(authentication, claudeFolder), "helper").isEqualTo("'" +
 				program(programs, "cat") + "' '" + claudeFolder.resolve("cat-api-key") + "'");
@@ -255,14 +256,39 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
-	 * Verifies that the wrapper of the source's {@code apiKeyHelper} runs {@code env} and {@code sh} by the absolute
-	 * paths at which the runner's {@code PATH} holds them, so that a program of either name that the session's
-	 * {@code PATH} names first, such as one of a stub folder, does not run in its place.
+	 * Verifies that, with no sandboxed requesting session, the helper that hands a session a token names {@code cat}
+	 * bare.
 	 *
 	 * @throws IOException if the fixture cannot be written or read
 	 */
 	@Test
-	public void keyHelperIgnoresStubsOfEnvAndShell() throws IOException
+	public void unsandboxedTokenHelperNamesBareCat() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("key-helper-")).toRealPath();
+			Path programs = helperPrograms(root.resolve("programs"));
+			Path source = SourceHomes.create(root, "source");
+			SourceHomes.catCredential(source, SourceHomes.SETUP_TOKEN);
+			Path claudeFolder = root.resolve("session/.claude");
+
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
+				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
+				withTrustedHelper(List.of(), List.of());
+
+			requireThat(helper(authentication, claudeFolder), "helper").isEqualTo(
+				"cat '" + claudeFolder.resolve("cat-api-key") + "'");
+		}
+	}
+
+	/**
+	 * Verifies that, with no sandboxed requesting session, the wrapper of the source's {@code apiKeyHelper} names
+	 * {@code env} and {@code sh} bare and sets no {@code PATH}.
+	 *
+	 * @throws IOException if the fixture cannot be written or read
+	 */
+	@Test
+	public void unsandboxedKeyHelperNamesBareWrapper() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -274,10 +300,11 @@ public final class ClaudeAuthenticationTest
 				""");
 
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
-				environment(root, programs), Platform.current(), SourceHomes.PLUGIN);
+				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
+				withTrustedHelper(List.of(), List.of());
 
-			requireThat(helper(authentication, root.resolve("session/.claude")), "helper").isEqualTo("'" +
-				program(programs, "env") + "' HOME='" + source + "' '" + program(programs, "sh") + "' -c 'print-key'");
+			requireThat(helper(authentication, root.resolve("session/.claude")), "helper").isEqualTo(
+				"env HOME='" + source + "' sh -c 'print-key'");
 		}
 	}
 
@@ -299,12 +326,9 @@ public final class ClaudeAuthenticationTest
 			SourceHomes.settings(source, """
 				{"apiKeyHelper": "print-key"}
 				""");
-			ParentPolicy requester = new ParentWrites(List.of(root.resolve("written")), List.of(), List.of(), Set.of()).
-				asParentPolicy();
-
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
 				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
-				withTrustedHelper(List.of(requester), List.of());
+				withTrustedHelper(List.of(sandboxedRequester(root)), List.of());
 
 			String searchPath = programs.toString();
 			// The shell of Git for Windows reads a PATH of its own form, such as /c/tools
@@ -364,6 +388,17 @@ public final class ClaudeAuthenticationTest
 		if (Platform.current().isWindows())
 			return folder.resolve(name + ".exe");
 		return folder.resolve(name);
+	}
+
+	/**
+	 * Returns a sandboxed requesting session whose commands may write one folder of the test's.
+	 *
+	 * @param root the test's folder
+	 * @return the session
+	 */
+	private static ParentPolicy sandboxedRequester(Path root)
+	{
+		return new ParentWrites(List.of(root.resolve("written")), List.of(), List.of(), Set.of()).asParentPolicy();
 	}
 
 	/**

@@ -514,6 +514,30 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Verifies that, with no sandboxed requesting session, the check leaves the token command as the source's
+	 * configuration names it.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(timeOut = 60_000)
+	public void unsandboxedCheckKeepsCommand() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-unchecked-")).toRealPath();
+			Launch launch = bareCommandLaunch(root, service, "https://gateway.example/v1", "");
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(launch.home()), false), launch.environment(), Platform.current());
+
+			CodexAuthentication checked = authentication.withTrustedCommand(List.of(ParentPolicy.UNSANDBOXED),
+				launch.environment());
+
+			requireThat(checked, "checked").isReferenceEqualTo(authentication, "authentication");
+		}
+	}
+
+	/**
 	 * Verifies that, for a sandboxed requesting session, the login service starts the file that was checked: the one
 	 * that the runner's {@code PATH} leads the command's bare program name to.
 	 *

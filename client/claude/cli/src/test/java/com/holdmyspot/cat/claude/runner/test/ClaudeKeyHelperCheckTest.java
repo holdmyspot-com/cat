@@ -107,20 +107,36 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
+	 * Returns whether the requesting session is sandboxed, with whether a token selects the helper that prints the
+	 * session's key file.
+	 *
+	 * @return each combination
+	 */
+	@DataProvider
+	public static Object[][] relativePathLaunches()
+	{
+		return new Object[][]{{false, false}, {true, false}, {false, true}, {true, true}};
+	}
+
+	/**
 	 * Verifies that every launch is refused when the helper's {@code PATH} names a folder by a relative path, under
 	 * which a bare program name could lead to a file of the session's project.
 	 *
 	 * @param sandboxed whether the requesting session is sandboxed
+	 * @param token     whether a token selects the helper that prints the session's key file
 	 * @throws IOException if the fixture cannot be written
 	 */
-	@Test(dataProvider = "requesterSandboxes")
-	public void refusesKeyHelperOnRelativePath(boolean sandboxed) throws IOException
+	@Test(dataProvider = "relativePathLaunches")
+	public void refusesKeyHelperOnRelativePath(boolean sandboxed, boolean token) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Folders folders = Folders.create(cleanup, jvm);
-			useHelper(folders.home(), "print-key");
+			if (token)
+				SourceHomes.catCredential(folders.home(), SourceHomes.SETUP_TOKEN);
+			else
+				useHelper(folders.home(), "print-key");
 			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
 			Map<String, String> environment = folders.environment();
 			environment.put("PATH", folders.programs() + File.pathSeparator + ".");

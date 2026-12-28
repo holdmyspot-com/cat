@@ -30,6 +30,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -229,6 +230,68 @@ public final class CodexTokenCommandChildCheckTest
 	}
 
 	/**
+	 * Returns launched sessions, each with code of a token command that names a program through an expansion.
+	 *
+	 * @return whether the session is sandboxed, and the code
+	 */
+	@DataProvider
+	public static Object[][] expandingCommands()
+	{
+		return new Object[][]{{true, "\"${PWD:+echo}\" fixture-token"}, {true, "~+/print-key"},
+			{false, "\"${PWD:+echo}\" fixture-token"}};
+	}
+
+	/**
+	 * Verifies that a launch of a sandboxed session is refused when the code of the token command names a program
+	 * through an expansion, because CAT cannot tell which file runs, and that a session without a sandbox starts.
+	 *
+	 * @param sandboxed whether the launched session is sandboxed
+	 * @param code      the command's inline code
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "expandingCommands", timeOut = 60_000)
+	public void refusesExpandingProgramIfSandboxed(boolean sandboxed, String code) throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The token command's code is that of a POSIX shell");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-command-child-")).
+				toRealPath();
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path scripts = Files.createDirectory(root.resolve("scripts"));
+			Path shell = Files.createSymbolicLink(programs.resolve("sh"), Path.of("/bin/sh"));
+			// The first code's expansion leads to echo, so that command prints a token when the login service runs it
+			TokenCommand command = new TokenCommand(shell, Files.writeString(scripts.resolve("unused"), ""),
+				List.of("-c", code));
+			Path source = command.source(root);
+			Map<String, String> environment = command.environment(service, root);
+
+			try (CodexSessionLogin login = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), environment, Platform.current()).
+				open(environment))
+			{
+				if (sandboxed)
+				{
+					ParentPolicy child = new ParentPolicy(true, List.of(root.resolve("written")), List.of(), List.of(),
+						List.of(), HostAccess.ALL, false, List.of());
+
+					SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+						() -> login.requireUnchangeableBy(child));
+
+					requireThat(refusal.getMessage(), "message").
+						contains("names a program or script through an expansion").
+						contains("model_providers.gateway.auth");
+				}
+				else
+					login.requireUnchangeableBy(ParentPolicy.UNSANDBOXED);
+			}
+		}
+	}
+
+	/**
 	 * A token command: a stand-in for the platform's shell under another name, which runs the script that its argument
 	 * names.
 	 *
@@ -275,9 +338,10 @@ public final class CodexTokenCommandChildCheckTest
 				[model_providers.gateway]
 				base_url = "https://gateway.example/v1"
 				[model_providers.gateway.auth]
-				command = "print-token"
+				command = %s
 				args = %s
-				""".formatted(JSON.writeValueAsString(arguments))));
+				""".formatted(JSON.writeValueAsString(program.getFileName().toString()),
+				JSON.writeValueAsString(arguments))));
 			return source;
 		}
 

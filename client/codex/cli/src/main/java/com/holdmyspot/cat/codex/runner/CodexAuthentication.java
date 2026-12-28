@@ -1050,16 +1050,18 @@ public final class CodexAuthentication
 	 * When a requesting session has a sandbox, the program must also run no other code, as a shell, a wrapper or an
 	 * interpreter does, and the sessions' commands must be unable to change, replace or create the program, a folder of
 	 * {@code PATH}, or a file that the arguments name by an absolute path or a path under {@code ~/}. {@code PATH} must
-	 * lead a bare name of the program to a file.
+	 * lead a bare name of the program to a file, and no word that names a program or script file may hold an expansion,
+	 * such as {@code $PWD} or a {@code ~} prefix other than {@code ~/}.
+	 * When a requesting session has a sandbox, the login service starts the program's file that {@code PATH} leads to,
+	 * by its absolute path; otherwise it starts the program as the command names it.
 	 * <p>
-	 * The login service starts the program's file that {@code PATH} leads to, by its absolute path. Who may read the
-	 * files that the command names does not count. A launch whose source runs no command passes.
+	 * Who may read the files that the command names does not count. A launch whose source runs no command passes.
 	 *
 	 * @param readings    what the commands of each session above the launched one may write
 	 * @param environment the runner's environment, whose {@code PATH} leads to a program that the command names without a
 	 *                    folder
-	 * @return this authentication when the source runs no command or {@code PATH} leads to no file of its program, or
-	 *   else one whose login service starts that file
+	 * @return this authentication when the source runs no command or no requesting session has a sandbox, or else one
+	 *   whose login service starts the program's file
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if the command or {@code PATH} breaks one of the rules above, or the platform
 	 *                                 cannot name the program. The reason names the setting and its file, and how to

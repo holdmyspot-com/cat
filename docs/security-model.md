@@ -472,6 +472,8 @@ refuses to start a session in these cases. Each refusal names the settings file.
   command, such as `sh`, `bash`, `env`, `nohup`, `timeout`, `xargs`, `setarch`, `prlimit`, `systemd-run`, `eval`,
   `node`, `python`, `ruby`, `perl` or `go`, or a symbolic link whose final target is one, such as a `print-key` that
   links to `python3`.
+- The requesting session or the new session is sandboxed, and a word that names a program or script holds an
+  expansion, such as `"$PWD/print-key"` or `~+/print-key`, so that CAT cannot know which file runs.
 - The requesting session or the new session is sandboxed, and its commands can change a program, file or folder that
   the command names, or what a folder of `PATH` holds: by writing it, by writing the target of a symbolic link, or by
   writing a folder on the way to it. The command names a file or folder with an argument, with the part of an argument
@@ -537,10 +539,11 @@ commands:
 - A provider's token command and a `gateway_oauth` provider's `credential_export` command run in the server, with the
   source home as their home folder. The server keeps the token for the provider's `refresh_interval_ms`, or Codex's
   default of 300000 when it sets none, and runs the command for each request when it is 0. The session's settings and
-  environment do not name the command. The server starts the program's file that the launch's `PATH` leads to from
-  its name. On Windows, CAT refuses to run a batch-file (`.cmd` or `.bat`) token command whose path or arguments
-  hold any of `% " & | < > ^ ,` or a line break, because `cmd.exe` reads a batch file's command line again. CAT
-  refuses to start a session, naming the setting and its file, in these cases:
+  environment do not name the command. When a sandboxed session requests the launch, the server starts the program's
+  file that the launch's `PATH` leads to from its name. On Windows, CAT refuses to run a batch-file (`.cmd` or
+  `.bat`) token command whose path or arguments hold any of `% " & | < > ^ ,` or a line break, because `cmd.exe`
+  reads a batch file's command line again. CAT refuses to start a session, naming the setting and its file, in these
+  cases:
   - The command names a program or script by a relative path, or the `PATH` that runs it names a folder by a relative
     path or has an empty entry. This applies to every launch. CAT finds such a name behind the programs that run code
     as it does for the `apiKeyHelper` command above. As Codex does, CAT reads no `~` in a token command's program as
@@ -548,6 +551,8 @@ commands:
   - A sandboxed session requests the launch, and the command's program is a shell, an interpreter or a program that
     runs another command, such as `sh`, `env`, `timeout`, `setarch`, `node`, `python` or `go`, or a symbolic link whose
     final target is one.
+  - The requesting session or the new session is sandboxed, and a word of the command's inline shell code that names a
+    program or script holds an expansion, such as `sh -c '"$PWD/print-key"'`.
   - The requesting session or the new session is sandboxed, and its commands can change the command's program, a file
     or folder that its arguments name, or what a folder of `PATH` holds: by writing it, by writing the target of a
     symbolic link, or by writing a folder on the way to it. An argument names a file or folder as a whole, with its part

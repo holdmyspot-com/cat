@@ -189,6 +189,65 @@ public final class ClaudeKeyHelperChildCheckTest
 	}
 
 	/**
+	 * Returns helper commands that name a program through an expansion.
+	 *
+	 * @return each command
+	 */
+	@DataProvider
+	public static Object[][] expandingPrograms()
+	{
+		return new Object[][]{{"\"$PWD/print-key\""}, {"sh -c '\"$PWD/print-key\"'"}, {"~+/print-key"},
+			{"\"${PWD:+echo}\" fixture-token"}};
+	}
+
+	/**
+	 * Verifies that a launch of a sandboxed session is refused when the helper names a program through an expansion,
+	 * because CAT cannot tell which file runs.
+	 *
+	 * @param command the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "expandingPrograms")
+	public void refusesExpandingProgram(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = Fixture.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(fixture.programs(), "sh");
+			Path source = fixture.source(command);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> fixture.writeSettings(scope, source, true, fixture.programs().toString()));
+
+			requireThat(refusal.getMessage(), "message").contains("names a program or script through an expansion").
+				contains(source.resolve(".claude/settings.json").toString());
+		}
+	}
+
+	/**
+	 * Verifies that a session with no sandbox starts with a helper that names its program through an expansion.
+	 *
+	 * @throws IOException if the fixture cannot be written or read
+	 */
+	@Test
+	public void startsUnsandboxedExpandingProgram() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = Fixture.create(cleanup, jvm);
+			Path source = fixture.source("\"$PWD/print-key\"");
+
+			String helper = fixture.writeSettings(scope, source, false);
+
+			requireThat(helper, "helper").contains("$PWD/print-key");
+		}
+	}
+
+	/**
 	 * Returns a path as a word of a helper's command, which a POSIX shell reads.
 	 *
 	 * @param path the path

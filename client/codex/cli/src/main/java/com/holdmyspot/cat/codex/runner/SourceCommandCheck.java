@@ -143,12 +143,13 @@ final class SourceCommandCheck
 	 *
 	 * @param readings what the commands of each session that must not change what the command uses may write: the
 	 *                 sessions above the launched one, or the launched session itself
-	 * @return the file of the command's program: the one that {@code PATH} leads to from a bare name; empty if it leads
-	 *   to none and no session has a sandbox
+	 * @return if a session has a sandbox, the file of the command's program: the one that {@code PATH} leads to from a
+	 *   bare name; empty if no session has a sandbox
 	 * @throws SessionRefusedException if the platform cannot name the program; if a word of the command that names a
 	 *                                 program or script file, or an entry of {@code PATH}, is a relative path; if a
 	 *                                 session's commands may change what the command uses; or if a session has a sandbox
-	 *                                 and {@code PATH} leads a bare name of the program to no file
+	 *                                 and a word that names a program or script file holds an expansion or {@code PATH}
+	 *                                 leads a bare name of the program to no file
 	 * @throws IOException             if a path cannot be read
 	 */
 	Optional<Path> requireUnchangeable(List<ParentPolicy> readings) throws IOException
@@ -177,12 +178,11 @@ final class SourceCommandCheck
 		try
 		{
 			check.requireAbsoluteSearchPath();
+			if (readings.stream().noneMatch(ParentPolicy::sandboxed))
+				return Optional.empty();
+
 			// On Windows, the lookup adds the file extension that the login service would otherwise choose by its own rules
 			Path found = Path.of(Platform.current().findProgram(program, environment));
-			Optional<Path> file = Optional.of(found).filter(Path::isAbsolute);
-			if (readings.stream().noneMatch(ParentPolicy::sandboxed))
-				return file;
-
 			if (bareName)
 			{
 				check.requireTrustedBareName(program);
@@ -196,7 +196,7 @@ final class SourceCommandCheck
 				requireTrustedProgram(word, check);
 			requireUnchangeableNamedFiles(check);
 			requireUnchangeableArguments(check);
-			return file;
+			return Optional.of(found).filter(Path::isAbsolute);
 		}
 		catch (PolicyRefusal e)
 		{
@@ -301,9 +301,10 @@ final class SourceCommandCheck
 	}
 
 	/**
-	 * Checks a program or script file that the command runs: one that it names itself, or one that the code of a shell
-	 * runs. A word that holds an expansion, a path in the home folder of a user whom the word names, and a path that
-	 * only a shell reads as absolute pass unchecked.
+	 * Checks a program or script file that the command runs under a session with a sandbox: one that it names itself, or
+	 * one that the code of a shell runs. A word that holds an expansion, such as {@code $PWD/print-key} or
+	 * {@code ~+/print-key}, is refused: CAT cannot tell which file it names. A path that only a shell reads as absolute
+	 * passes unchecked.
 	 *
 	 * @param word  the word that names the program or script file, which is no relative path
 	 * @param check the check of the command
@@ -315,8 +316,11 @@ final class SourceCommandCheck
 		throws IOException, PolicyRefusal
 	{
 		String text = word.text();
-		// A shell knows what an expansion leads to only when it runs
-		if (word.expands() || text.isBlank())
+		// A shell reads every ~ prefix but ~/ as a folder that only it knows, such as ~+ for the current one
+		boolean namesUnknownFolder = word.startsWithTilde() && !text.startsWith("~/");
+		if (word.expands() || namesUnknownFolder)
+			throw refusal("names a program or script through an expansion");
+		if (text.isBlank())
 			return;
 		if (word.startsWithTilde() || isAbsolute(text))
 		{
