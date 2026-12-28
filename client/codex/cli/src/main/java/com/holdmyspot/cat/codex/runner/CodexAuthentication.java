@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.codex.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.that;
 
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
@@ -17,7 +18,10 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -176,6 +180,27 @@ public final class CodexAuthentication
 	}
 
 	/**
+	 * A command of the source's configuration that the login service runs.
+	 *
+	 * @param setting the setting that holds the command, such as {@code model_providers.gateway.auth}
+	 * @param command the command
+	 */
+	private record SourceCommand(String setting, CodexLoginPlan.Command command)
+	{
+		/**
+		 * Creates a command.
+		 *
+		 * @param setting the setting that holds the command, such as {@code model_providers.gateway.auth}
+		 * @param command the command
+		 */
+		private SourceCommand
+		{
+			assert that(setting, "setting").isNotBlank().elseThrow();
+			assert that(command, "command").isNotNull().elseThrow();
+		}
+	}
+
+	/**
 	 * The login that a harness home of the caller's choice holds, which the session's Codex reads itself.
 	 */
 	private record HarnessHome() implements Route
@@ -196,6 +221,11 @@ public final class CodexAuthentication
 	private final Optional<String> openaiBaseUrl;
 	private final String forcedLoginMethod;
 	private final Route route;
+	/**
+	 * The command of the source's configuration that the login service runs for the session's token, or {@code null} if
+	 * it runs none.
+	 */
+	private final SourceCommand sourceCommand;
 	private final List<String> settingNames;
 	private final List<String> loginParts;
 	private final List<Path> secretFiles;
@@ -219,6 +249,7 @@ public final class CodexAuthentication
 	 * @param openaiBaseUrl     the source's {@code openai_base_url}, or empty
 	 * @param forcedLoginMethod the source's {@code forced_login_method}, or empty text
 	 * @param route             how the session receives its login
+	 * @param sourceCommand     the command that the login service runs for the session's token, or {@code null}
 	 * @param settingNames      the names of the source's settings that chose the login, in order
 	 * @param loginParts        the evidence's names of the logins that the runner or the service reads
 	 * @param secretFiles       the source files that hold a secret
@@ -229,7 +260,7 @@ public final class CodexAuthentication
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexAuthentication(SourceHome source, Path folder, Path configuration, String providerId,
 		ObjectNode provider, boolean openaiLogin, Optional<String> openaiBaseUrl, String forcedLoginMethod,
-		Route route, List<String> settingNames, List<String> loginParts,
+		Route route, SourceCommand sourceCommand, List<String> settingNames, List<String> loginParts,
 		List<Path> secretFiles, List<Path> sourceFiles, List<Path> sourceHomeFiles, String webSearch)
 	{
 		this.source = source;
@@ -241,6 +272,7 @@ public final class CodexAuthentication
 		this.openaiBaseUrl = openaiBaseUrl;
 		this.forcedLoginMethod = forcedLoginMethod;
 		this.route = route;
+		this.sourceCommand = sourceCommand;
 		this.settingNames = settingNames;
 		this.loginParts = loginParts;
 		this.secretFiles = secretFiles;
@@ -375,7 +407,7 @@ public final class CodexAuthentication
 		if (provider != null)
 			settingNames.add("model_providers." + providerId);
 		return new CodexAuthentication(source, folder, configuration, providerId, provider, openaiLogin,
-			openaiBaseUrl, values.path("forced_login_method").asString(""), route,
+			openaiBaseUrl, values.path("forced_login_method").asString(""), route, state.sourceCommand,
 			List.copyOf(settingNames), List.copyOf(state.loginParts), List.copyOf(state.secretFiles),
 			List.copyOf(sourceFiles), sourceHomeFiles, values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
@@ -415,7 +447,7 @@ public final class CodexAuthentication
 		}
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
 		return new CodexAuthentication(source, harnessHome, configuration, providerId, provider, false, openaiBaseUrl,
-			"", new HarnessHome(), List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(), List.of(),
+			"", new HarnessHome(), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(), List.of(),
 			values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
@@ -500,6 +532,10 @@ public final class CodexAuthentication
 		 * keyring.
 		 */
 		private Path keyringFile;
+		/**
+		 * The selected provider's token or {@code credential_export} command, or {@code null} if it has none.
+		 */
+		private SourceCommand sourceCommand;
 
 		/**
 		 * Creates a state.
@@ -545,19 +581,22 @@ public final class CodexAuthentication
 			Optional<CodexLoginPlan.Command> command = Optional.empty();
 			if (export.isObject())
 			{
-				command = Optional.of(command(export, settingPrefix + "gateway_oauth.credential_export",
-					export.path("refresh_interval_ms").asLong(gatewaySignIn.path("refresh_interval_ms").
-						asLong(DEFAULT_REFRESH_INTERVAL_MS))));
-				loginParts.add(settingPrefix + "gateway_oauth.credential_export");
+				String setting = settingPrefix + "gateway_oauth.credential_export";
+				command = Optional.of(command(export, setting, export.path("refresh_interval_ms").
+					asLong(gatewaySignIn.path("refresh_interval_ms").asLong(DEFAULT_REFRESH_INTERVAL_MS))));
+				sourceCommand = new SourceCommand(setting, command.get());
+				loginParts.add(setting);
 			}
 			else
 			{
 				JsonNode auth = provider.path("auth");
 				if (auth.isObject() && auth.path("command").isString())
 				{
-					command = Optional.of(command(auth, settingPrefix + "auth",
+					String setting = settingPrefix + "auth";
+					command = Optional.of(command(auth, setting,
 						auth.path("refresh_interval_ms").asLong(DEFAULT_REFRESH_INTERVAL_MS)));
-					loginParts.add(settingPrefix + "auth");
+					sourceCommand = new SourceCommand(setting, command.get());
+					loginParts.add(setting);
 				}
 			}
 			Optional<String> key = providerKey(provider);
@@ -1041,6 +1080,69 @@ public final class CodexAuthentication
 			case Served served -> openServed(served.plan(), environment, sessionProvider);
 			case HarnessHome _ -> CodexSessionLogin.ofHarnessHome(modelHosts(), evidence());
 		};
+	}
+
+	/**
+	 * Refuses a launch under a sandboxed requesting session when that session's commands may change which program the
+	 * source's token command runs, because the login service runs the command outside every sandbox. The command is the
+	 * selected provider's own {@code auth} command or its {@code gateway_oauth} provider's {@code credential_export}
+	 * command. The launch's {@code PATH} must name each folder by an absolute path, of which the sessions' commands can
+	 * write and replace none. The command must name its program by an absolute path, or by a name without a folder that
+	 * {@code PATH} leads to, so that they can neither change, replace nor create the program. A launch passes without a
+	 * check when no requesting session has a sandbox or the source runs no command. The command's arguments are not
+	 * checked.
+	 *
+	 * @param readings    what the commands of each session above the launched one may write
+	 * @param environment the runner's environment, whose {@code PATH} leads to a program that the command names without a
+	 *                    folder
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if {@code PATH} or the program fails a check; if the command names its program by a
+	 *                                 relative path, {@code ~/} included, because CAT runs it without a shell; or if the
+	 *                                 platform cannot name the program. The reason names the setting and its file.
+	 * @throws IOException             if a symbolic link in a path cannot be read
+	 */
+	void requireTrustedCommand(List<ParentPolicy> readings, Map<String, String> environment) throws IOException
+	{
+		requireThat(readings, "readings").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		if (sourceCommand == null || readings.stream().noneMatch(ParentPolicy::sandboxed))
+			return;
+
+		String program = sourceCommand.command().program();
+		String named = "the token command of " + sourceCommand.setting() + " in " + configuration;
+		Path path;
+		try
+		{
+			path = Path.of(program);
+		}
+		catch (InvalidPathException e)
+		{
+			throw new SessionRefusedException("CAT does not start the session: " + named + " runs a program that this " +
+				"platform cannot name: " + program + ". Correct the command in that file.", e);
+		}
+		Path fileName = path.getFileName();
+		boolean bareName = fileName != null && fileName.toString().equals(program);
+		if (!(path.isAbsolute() || bareName))
+		{
+			throw new SessionRefusedException("CAT does not start the session: " + named + " runs " + program +
+				", a path relative to the command's working folder, which CAT does not accept for a session that a " +
+				"sandboxed session requests. Name the program by its absolute path, then start the session again.");
+		}
+		// The refusal's first words name the setting and its file, so the check calls it "the command"
+		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(environment, readings, "the command");
+		try
+		{
+			check.requireTrustedSearchPath();
+			if (bareName)
+				check.requireTrustedBareName(program);
+			else
+				check.requireTrustedFile(path);
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new SessionRefusedException("CAT does not start the session, because of " + named + ", which CAT " +
+				"runs outside every sandbox: " + e.getMessage(), e);
+		}
 	}
 
 	/**

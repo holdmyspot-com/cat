@@ -178,7 +178,7 @@ public final class UnsandboxedCommandCheck
 		String named = "PATH names " + entry + " by a relative path";
 		if (entry.isEmpty())
 			named = "PATH holds an empty entry, which names the folder that the command runs in";
-		throw new PolicyRefusal("CAT cannot tell which files the commands of " + command + " name, because " + named,
+		throw new PolicyRefusal("CAT cannot tell which files " + command + " runs, because " + named,
 			"Remove from PATH each folder that it names by a relative path, or name it by its absolute path, then start " +
 			"a new session");
 	}
