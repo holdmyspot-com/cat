@@ -3,21 +3,33 @@ package com.holdmyspot.cat.codex.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.codex.optimizer.CodexSessions;
 import com.holdmyspot.cat.codex.runner.CodexAuthentication;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
 import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
+import com.holdmyspot.cat.codex.secrets.CodexSessionsSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
+import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -37,6 +49,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -44,17 +57,24 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.dataformat.toml.TomlMapper;
 
 /**
  * Starts Codex sessions in a harness home of the caller's choice through {@link CodexRunner#start}, with a stand-in for
  * the Codex app-server, and shows that the runner leaves the folder as it was: the login, the configuration, the key
  * file's name and a marker that the user keeps there, however the session ends. It also shows that the project that
  * such a launch prepares commits the workspace's files in its baseline commit, apart from those of a
- * stub directory, and which {@code codex} program a sandboxed session's launch starts.
+ * stub directory, which {@code codex} program a sandboxed session's launch starts, and what a session's
+ * configuration records about trust in the working directory that the stand-in receives, by whether the session that
+ * requests it has a sandbox.
  */
 public final class CodexHarnessHomeLaunchTest
 {
@@ -593,7 +613,7 @@ public final class CodexHarnessHomeLaunchTest
 				Files.createDirectories(launch.root.resolve("checked-codex")).resolve("codex"));
 			launch.sandboxed = true;
 
-			launch.serve(checked);
+			launch.serve(checked, true, List.of());
 
 			requireThat(Set.copyOf(Files.readAllLines(launch.programLog)), "startedPrograms").
 				isEqualTo(Set.of(checked.toString()));
@@ -652,6 +672,271 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that the configuration of a session that a sandboxed session requests marks as untrusted exactly the
+	 * working directory that the app-server receives, when the session starts and when it resumes over a configuration
+	 * that records that directory as trusted.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void marksUntrustedForSandboxedRequester() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+
+			Configurations configurations = startThenResume(launch);
+
+			String workingDirectory = configurations.workingDirectory();
+			requireOnlyProject(configurations.started(), workingDirectory, "untrusted", "startedProjects");
+			requireOnlyProject(configurations.resumed(), workingDirectory, "untrusted", "resumedProjects");
+		}
+	}
+
+	/**
+	 * Verifies that the configuration of a session that a session without a sandbox requests records no trust level at
+	 * its start, and keeps, when the session resumes, the trust that its home's configuration records for its working
+	 * directory.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void addsNoMarkForUnsandboxedRequester() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.unsandboxedInOwnHome = true;
+
+			Configurations configurations = startThenResume(launch);
+
+			requireThat(configurations.started().has("projects"), "startedHasProjects").isFalse();
+			requireOnlyProject(configurations.resumed(), configurations.workingDirectory(), "trusted",
+				"resumedProjects");
+		}
+	}
+
+	/**
+	 * Verifies that a session that a sandboxed session requests through {@link CodexRunnerCli#serve} marks its working
+	 * directory as untrusted when it starts and when a launch resumes it.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void marksUntrustedWhenServed() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Configurations configurations = serveThenResume(launch, List.of());
+
+			String workingDirectory = configurations.workingDirectory();
+			requireOnlyProject(configurations.started(), workingDirectory, "untrusted", "startedProjects");
+			requireOnlyProject(configurations.resumed(), workingDirectory, "untrusted", "resumedProjects");
+		}
+	}
+
+	/**
+	 * Verifies that a prompt optimizer's trial that a sandboxed session requests, launched with the options that the
+	 * optimizer gives a trial, marks its working directory as untrusted when it starts and when a launch resumes it.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the wait for the optimizer's launch is interrupted
+	 * @throws ExecutionException   if the optimizer's session cannot determine a result
+	 * @throws TimeoutException     if the optimizer's session does not finish
+	 */
+	@Test(timeOut = 60_000)
+	public void marksTrialUntrustedWhenServed()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (Launch launch = new Launch())
+		{
+			Configurations configurations = serveThenResume(launch, trialOptions(launch));
+
+			String workingDirectory = configurations.workingDirectory();
+			requireOnlyProject(configurations.started(), workingDirectory, "untrusted", "startedProjects");
+			requireOnlyProject(configurations.resumed(), workingDirectory, "untrusted", "resumedProjects");
+		}
+	}
+
+	/**
+	 * Returns the options that the prompt optimizer gives the runner that starts a trial, apart from the artifact, the
+	 * project, the results folder, the model and the effort, which {@link Launch#serve} names for the fixture.
+	 *
+	 * @param launch the fixture
+	 * @return the options
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the wait for the trial is interrupted
+	 * @throws ExecutionException   if the trial cannot determine a result
+	 * @throws TimeoutException     if the trial does not finish
+	 */
+	private static List<String> trialOptions(Launch launch)
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		Path trial = Files.createDirectory(launch.root.resolve("trial"));
+		Path source = Files.createDirectory(trial.resolve("source"));
+		Path artifact = Files.createDirectory(trial.resolve("artifact"));
+		RunnerSessions.Settings settings = new RunnerSessions.Settings(launch.jvm, artifact, trial.resolve("results"),
+			List::of, true, Map.of(), Files.createDirectory(trial.resolve("configuration")), HarnessCapacity.unlimited(),
+			Clock.systemUTC(), Yielding.fileReplacer());
+		List<List<String>> launches = new CopyOnWriteArrayList<>();
+		CodexSessions sessions = CodexSessionsSecrets.getCodexSessionsAccess().
+			newCodexSessions(settings, (options, input, output) ->
+		{
+			launches.add(options);
+			ScriptedHarness.serve(Path.of(ScriptedHarness.optionValue(options, "--results")), "codex",
+				List.of(Turn.replies("ok")), input, output);
+		});
+
+		SessionResult result = sessions.start(new SessionRequest(SessionRole.TRIAL, Part.DEVELOPMENT, source,
+			List.of("brief"), List.of(), Duration.ofSeconds(30), new TrialProfile("gpt-6-luna", "low"),
+			TestWorkspace.NONE, List.of())).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
+		requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
+
+		Set<String> namedByFixture = Set.of("--artifact", "--project", "--results", "--model", "--effort");
+		List<String> options = launches.getFirst();
+		List<String> kept = new ArrayList<>();
+		for (int index = 0; index < options.size(); ++index)
+		{
+			if (namedByFixture.contains(options.get(index)))
+				++index;
+			else
+				kept.add(options.get(index));
+		}
+		return kept;
+	}
+
+	/**
+	 * Starts a session in a Codex home of its own and, after its owner ends, resumes it over a configuration in that
+	 * home which records the session's working directory as trusted.
+	 *
+	 * @param launch the fixture, set to run the session in a Codex home of its own
+	 * @return the working directory and the configurations
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	private static Configurations startThenResume(Launch launch) throws IOException
+	{
+		launch.systemPath = "/usr/bin:/bin";
+		launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+		String codex = launch.fakeCodex(true);
+
+		Path sessionDirectory;
+		String workingDirectory;
+		JsonNode started;
+		try (LiveNestedSession session = launch.start(codex))
+		{
+			launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+			sessionDirectory = session.nestedSession().directory();
+			workingDirectory = launch.requestedDirectory("thread/start");
+			started = parsedConfiguration(sessionDirectory);
+		}
+		recordTrust(sessionDirectory, workingDirectory);
+		Launch.endOwner(sessionDirectory);
+		launch.resumedSession = THREAD;
+
+		try (LiveNestedSession _ = launch.start(codex))
+		{
+			requireThat(launch.requestedDirectory("thread/resume"), "resumedDirectory").isEqualTo(workingDirectory);
+			JsonNode resumed = parsedConfiguration(sessionDirectory);
+			// The file that the resume read lacks this key, so the resume wrote the configuration read here
+			requireThat(resumed.has("project_root_markers"), "resumeWroteConfiguration").isTrue();
+			return new Configurations(workingDirectory, started, resumed);
+		}
+	}
+
+	/**
+	 * Serves a session that a sandboxed session requests and whose requester goes away before completing it, then serves
+	 * a launch that resumes it, as a request server starts one, over a configuration in its home which records the
+	 * session's working directory as trusted. That launch names the session's slot and thread and a startup permit, and
+	 * none of the options that the session's start fixed.
+	 *
+	 * @param launch       the fixture
+	 * @param startOptions the options that the start adds, which the resume does not repeat
+	 * @return the working directory and the configurations
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	private static Configurations serveThenResume(Launch launch, List<String> startOptions) throws IOException
+	{
+		launch.sandboxed = true;
+		launch.systemPath = "/usr/bin:/bin";
+		String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+		Path codex = Path.of(launch.fakeCodex(true));
+		List<String> options = new ArrayList<>(List.of("--slot-id", slot));
+		options.addAll(startOptions);
+
+		// A session that its input completes has ended and cannot be resumed
+		try
+		{
+			launch.serve(codex, false, options);
+			throw new AssertionError("The input of the session ended without a complete message, and serving succeeded");
+		}
+		catch (IOException e)
+		{
+			requireThat(e.getMessage(), "message").isEqualTo("Bridge input ended without a complete message");
+		}
+		Path sessionDirectory = launch.results.resolve("codex").resolve(slot);
+		String workingDirectory = launch.requestedDirectory("thread/start");
+		JsonNode started = parsedConfiguration(sessionDirectory);
+		recordTrust(sessionDirectory, workingDirectory);
+		// The permit keeps the resume from treating the session whose runner ended as abandoned
+		JsonNode manifest = launch.jvm.json().readTree(Files.readString(
+			NestedSessionManager.manifestFile(sessionDirectory)));
+		String permit = launch.issuePermit(manifest);
+		Launch.endOwner(sessionDirectory);
+
+		launch.serve(codex, true, List.of("--slot-id", slot, "--resume-slot", THREAD,
+			RunnerArguments.STARTUP_PERMIT_OPTION, permit));
+		requireThat(launch.requestedDirectory("thread/resume"), "resumedDirectory").isEqualTo(workingDirectory);
+		JsonNode resumed = parsedConfiguration(sessionDirectory);
+		// The file that the resume read lacks this key, so the resume wrote the configuration read here
+		requireThat(resumed.has("project_root_markers"), "resumeWroteConfiguration").isTrue();
+		return new Configurations(workingDirectory, started, resumed);
+	}
+
+	/**
+	 * Replaces the configuration in the home of a session in a Codex home of its own with one that records nothing but
+	 * a project as trusted.
+	 *
+	 * @param sessionDirectory the nested session's directory
+	 * @param project          the project's directory
+	 * @throws IOException if the file cannot be written
+	 */
+	private static void recordTrust(Path sessionDirectory, String project) throws IOException
+	{
+		Files.writeString(configurationFile(sessionDirectory), """
+			[projects."%s"]
+			trust_level = "trusted"
+			""".formatted(project));
+	}
+
+	/**
+	 * Returns the parsed configuration file of the Codex of a session in a Codex home of its own.
+	 *
+	 * @param sessionDirectory the nested session's directory
+	 * @return the configuration
+	 * @throws IOException if the file cannot be read
+	 */
+	private static JsonNode parsedConfiguration(Path sessionDirectory) throws IOException
+	{
+		return TomlMapper.builder().build().readTree(Files.readString(configurationFile(sessionDirectory)));
+	}
+
+	/**
+	 * Requires that a configuration records a trust level for one project alone.
+	 *
+	 * @param configuration    the parsed configuration
+	 * @param workingDirectory the project's directory
+	 * @param trustLevel       the level that the configuration records for the project
+	 * @param name             the name of the projects table in a failure's message
+	 */
+	private static void requireOnlyProject(JsonNode configuration, String workingDirectory, String trustLevel,
+		String name)
+	{
+		JsonNode projects = configuration.path("projects");
+		requireThat(projects.propertyNames(), name).containsExactly(List.of(workingDirectory));
+		requireThat(projects.path(workingDirectory).path("trust_level").asString(), name + ".trust_level").
+			isEqualTo(trustLevel);
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
 	 * writes, and a marker for every directory and link.
 	 *
@@ -682,6 +967,17 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * What the start and the resume of one session gave the app-server and its Codex.
+	 *
+	 * @param workingDirectory the directory that the app-server received as the thread's {@code cwd}, the same at both
+	 * @param started          the configuration that the start wrote
+	 * @param resumed          the configuration that the resume wrote
+	 */
+	private record Configurations(String workingDirectory, JsonNode started, JsonNode resumed)
+	{
+	}
+
+	/**
 	 * A launch's fixture: the harness home, the project and results folders, and a runner that checks no artifact.
 	 */
 	private static final class Launch implements AutoCloseable
@@ -702,6 +998,11 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private final Path runLog;
 		/**
+		 * The file to which the stand-in for the app-server writes the request that starts or continues its thread,
+		 * replacing the request that an earlier run received.
+		 */
+		private final Path threadRequestLog;
+		/**
 		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
 		 */
 		private String stubDirectory;
@@ -718,6 +1019,11 @@ public final class CodexHarnessHomeLaunchTest
 		 * {@code true} to run the sandboxed sessions that start in the harness home instead.
 		 */
 		private boolean sandboxedInHarnessHome;
+		/**
+		 * {@code true} to run the sessions without a sandbox that start in a Codex home of their own instead of the
+		 * harness home.
+		 */
+		private boolean unsandboxedInOwnHome;
 		/**
 		 * What the commands of the sessions above the sessions that start may write.
 		 */
@@ -769,6 +1075,7 @@ public final class CodexHarnessHomeLaunchTest
 			results = root.resolve("results");
 			pathLog = root.resolve("search-path");
 			runLog = root.resolve("codex-runs");
+			threadRequestLog = root.resolve("thread-request");
 			programLog = root.resolve("codex-programs");
 			homeLog = root.resolve("codex-home");
 			arguments = root.resolve("codex-arguments");
@@ -784,7 +1091,8 @@ public final class CodexHarnessHomeLaunchTest
 		/**
 		 * Writes a stand-in for the {@code codex} program that records each of its runs, lists the feature that limits a
 		 * session's network, prints a version, and otherwise records its arguments and its Codex home, answers the
-		 * app-server handshake and writes a rollout there as Codex does, and runs until its input closes.
+		 * app-server handshake, keeping the request that starts or continues the thread, writes a rollout there as
+		 * Codex does, and runs until its input closes.
 		 *
 		 * @param answers {@code true} if the stand-in answers the handshake, {@code false} if it ends at once
 		 * @return the program's path
@@ -805,7 +1113,8 @@ public final class CodexHarnessHomeLaunchTest
 				script.append("read line\n").
 					append("echo '{\"id\":1,\"result\":{}}'\n").
 					append("read line\n").
-					append("read line\n").
+					append("read -r request\n").
+					append("printf '%s\\n' \"$request\" > '").append(threadRequestLog).append("'\n").
 					append("echo '{\"id\":2,\"result\":{\"thread\":{\"id\":\"").append(THREAD).append("\"}}}'\n").
 					append("mkdir -p \"$CODEX_HOME/sessions\"\n").
 					append("echo '{}' > \"$CODEX_HOME/sessions/rollout.jsonl\"\n").
@@ -861,10 +1170,14 @@ public final class CodexHarnessHomeLaunchTest
 			login = CodexAuthentication.ofHarnessHome(home).open(environment);
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), login.modelHosts(), false).
 				withParentWrites(parentWrites);
-			Path harnessHome = null;
+			boolean usesHarnessHome = sandboxedInHarnessHome;
 			if (!sandboxed)
+			{
 				bound = bound.unsandboxed();
-			if (!sandboxed || sandboxedInHarnessHome)
+				usesHarnessHome = !unsandboxedInOwnHome;
+			}
+			Path harnessHome = null;
+			if (usesHarnessHome)
 				harnessHome = home;
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
 				start(root.resolve("artifact"), project,
@@ -872,6 +1185,21 @@ public final class CodexHarnessHomeLaunchTest
 				List.of(), 0, false, 0, bound, _ ->
 				{
 				}, ExtraPermissions.NONE, resumedSession, login, false, harnessHome, stubDirectory);
+		}
+
+		/**
+		 * Returns the working directory that the stand-in for the app-server received in its last request to start or
+		 * continue a thread.
+		 *
+		 * @param method the method that the request must name
+		 * @return the request's {@code cwd}
+		 * @throws IOException if no stand-in received such a request
+		 */
+		String requestedDirectory(String method) throws IOException
+		{
+			JsonNode request = jvm.json().readTree(Files.readString(threadRequestLog));
+			requireThat(request.path("method").asString(), "method").isEqualTo(method);
+			return request.path("params").path("cwd").asString();
 		}
 
 		/**
@@ -976,19 +1304,30 @@ public final class CodexHarnessHomeLaunchTest
 		}
 
 		/**
-		 * Serves a launch through {@link CodexRunnerCli#serve} with input that completes the bridge without a turn, so that
-		 * its session starts and then ends. The launch passes a checked Codex program, as a request server does, and takes
-		 * its login from the Codex folder of the runner's home.
+		 * Serves a launch through {@link CodexRunnerCli#serve} with input that asks for no turn. The launch passes a
+		 * checked Codex program, as a request server does, and takes its login from the Codex folder of the runner's home.
+		 * It names the project, unless the options resume a session, whose start fixed the project.
 		 *
 		 * @param checkedProgram the Codex program that the launch passes
+		 * @param completes      {@code true} if the input holds a complete message, so that the session starts and then
+		 *                       ends, or {@code false} if the input ends without one, as when the requester goes away,
+		 *                       which fails the launch and leaves a session in a slot resumable
+		 * @param options        the options beyond the artifact, the project, the results folder, the model, the effort
+		 *                       and the bound
 		 * @throws IOException if a file cannot be written or the launch fails
 		 */
-		void serve(Path checkedProgram) throws IOException
+		void serve(Path checkedProgram, boolean completes, List<String> options) throws IOException
 		{
+			String records = "";
+			if (completes)
+				records = "{\"type\":\"complete\"}\n";
+
 			List<String> arguments = new ArrayList<>(List.of("serve", "--artifact", root.resolve("artifact").toString(),
-				"--project", project.toString(), "--results", results.toString(), "--model", "gpt-6-luna", "--effort",
-				"low"));
+				"--results", results.toString(), "--model", "gpt-6-luna", "--effort", "low"));
+			if (!options.contains("--resume-slot"))
+				arguments.addAll(List.of("--project", project.toString()));
 			arguments.addAll(boundOptions());
+			arguments.addAll(options);
 			Map<String, String> environment = environment();
 			CodexSourceHomes.apiKeyLogin(root.resolve("runner-home/.codex"));
 			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
@@ -997,9 +1336,9 @@ public final class CodexHarnessHomeLaunchTest
 			}, Clock.systemUTC());
 
 			CodexRunnerCli.serve(jvm, artifact -> artifact,
-				CheckedProgramFile.runnerArguments(arguments, root.resolve("checked-program-file"), checkedProgram).
-					toArray(String[]::new),
-				new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+				CheckedProgramFile.runnerArguments(arguments, Files.createTempDirectory(root, "checked-program-"),
+					checkedProgram).toArray(String[]::new),
+				new StringReader(records), new StringWriter(), new PrintWriter(Writer.nullWriter()),
 				environment, _ -> capacity);
 		}
 
