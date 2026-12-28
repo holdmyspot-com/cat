@@ -797,9 +797,9 @@ public final class RequestServer
 	 * <p>
 	 * Under a sandbox, the server does not start when {@link Host#git()} refuses the Git program that it would run. It
 	 * then starts no Git program, leaves the project's files as they are, and says why, naming the program. A server that
-	 * started runs {@link Host#git()} again for each launch and each worktree request: it refuses the request, saying
-	 * why, when the check refuses the program then, and otherwise starts the accepted program, or passes it to the
-	 * runner of the launch.
+	 * started runs {@link Host#git()} again for each launch, each worktree request and each hook comparison: it refuses
+	 * the request, saying why, when the check refuses the program then, and otherwise starts the accepted program, or
+	 * passes it to the runner of the launch or of the comparison.
 	 *
 	 * @param args   the program's arguments, of which it takes none
 	 * @param host   what the plugin that holds the server gives it
@@ -1065,7 +1065,9 @@ public final class RequestServer
 			RequestedRunner.Resolver runners = host.starter().apply(logins.runnerVariables());
 			ServerSite site = new ServerSite(requests, responses, slots, fileLocks, bound, session.askingThread(),
 				directory, new WorktreeService(new GitWorktreeRegistrar()), host.harness(), runners, cleanup,
-				comparison.map(service -> service.open(session, bound, runners)), host.sandboxStatus(), probes, host.git());
+				comparison.map(service -> withCheckedGit(service.open(session, bound, runners), bound, session.askingThread(),
+					host.git())),
+				host.sandboxStatus(), probes, host.git());
 			serve(session, site, host, errors);
 		}
 	}
@@ -1090,6 +1092,31 @@ public final class RequestServer
 			public List<ParentPolicy> readings() throws IOException
 			{
 				return bound.readings(Optional.empty());
+			}
+		};
+	}
+
+	/**
+	 * Has each hook comparison start the Git program that the check accepts when the comparison is requested.
+	 *
+	 * @param comparisons  performs the comparisons
+	 * @param bound        bounds each comparison by the session's policy
+	 * @param askingThread the thread of the session that asks, or empty if the session names none
+	 * @param git          checks the Git program that the comparison would run
+	 * @return a service that refuses a comparison, saying why, when the check refuses the program, and otherwise
+	 *   performs it with the accepted program
+	 */
+	private static SessionRequestBroker.HookComparisonService withCheckedGit(
+		SessionRequestBroker.HookComparisonService comparisons, ChildBound bound, Optional<String> askingThread,
+		RequestedRunner.ProgramCheck git)
+	{
+		return (request, probe, scratch) ->
+		{
+			AtomicReference<Path> checked = new AtomicReference<>();
+			bound.parentPolicy(askingThread, probe, readings -> git.requireTrusted(readings).ifPresent(checked::set));
+			try (Git.ProgramChoice _ = useGit(checked.get()))
+			{
+				return comparisons.compare(request, probe, scratch);
 			}
 		};
 	}

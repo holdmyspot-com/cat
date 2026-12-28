@@ -202,7 +202,8 @@ public final class CodexRunnerCli
 	}
 
 	/**
-	 * Performs a brokered native hook comparison without creating a Codex session.
+	 * Performs a brokered native hook comparison without creating a Codex session. It starts the Git program that the
+	 * broker passed with {@link Git#passProgramTo(Map)}, or the {@code git} that {@code PATH} names if it passed none.
 	 *
 	 * @param environment the broker's native process environment
 	 * @param waiting creates pauses for native process operations
@@ -210,11 +211,19 @@ public final class CodexRunnerCli
 	 * @param output receives the bounded comparison result
 	 * @param errors receives a refusal
 	 * @return the process status
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if the passed Git program is not an absolute path
 	 */
-	private static int compareHooks(Map<String, String> environment, Waiting waiting, InputStream input,
+	public static int compareHooks(Map<String, String> environment, Waiting waiting, InputStream input,
 		OutputStream output, PrintWriter errors)
 	{
-		try (MainHarnessRunnerScope scope = new MainHarnessRunnerScope(environment, waiting))
+		requireThat(environment, "environment").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
+		requireThat(input, "input").isNotNull();
+		requireThat(output, "output").isNotNull();
+		requireThat(errors, "errors").isNotNull();
+		try (Git.ProgramChoice _ = Git.usePassedProgram(environment);
+		     MainHarnessRunnerScope scope = new MainHarnessRunnerScope(environment, waiting))
 		{
 			JsonMapper json = scope.json();
 			HookComparisonLaunch launch = HookComparisonLaunch.read(json, input);

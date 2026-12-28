@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner.test;
 
 import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Pause;
@@ -3453,6 +3454,47 @@ public final class RequestServerTest
 				{
 					requireThat(responses.toList(), "responses").isEmpty();
 				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server runs a hook comparison with the Git program that its check of the session's policy
+	 * accepts for that comparison, and refuses a comparison, without running it, once the check refuses the Git program.
+	 *
+	 * @throws IOException if the fixture cannot be prepared or the response cannot be read
+	 * @throws InterruptedException if the server is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void comparesHooksWithCheckedGit() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			HookComparisonRequest request = new HookComparisonRequest(fixture.project.resolve("comparison"), List.of());
+			Files.createDirectories(request.production());
+			Files.createDirectories(request.trial());
+			Path checked = fixture.root.resolve("checked/git");
+			var untrusted = new AtomicBoolean();
+			fixture.gitCheck = _ ->
+			{
+				if (untrusted.get())
+					throw new PolicyRefusal("the Git program is writable", "Remove the grant");
+				return Optional.of(checked);
+			};
+			List<String> programs = Collections.synchronizedList(new ArrayList<>());
+			RequestServer.ComparisonHost comparison = (_, _, _) -> (_, _, _) ->
+			{
+				programs.add(Git.program());
+				return new HookComparisonResult(new HookReport(1, List.of()), List.of(), List.of());
+			};
+			try (Fixture.Running server = fixture.start(Optional.of(comparison)))
+			{
+				server.compare(request);
+				untrusted.set(true);
+				IOException refusal = expectThrows(IOException.class, () -> server.compare(request));
+
+				requireThat(refusal.getMessage(), "refusal").contains("the Git program is writable");
+				requireThat(programs, "programs").isEqualTo(List.of(checked.toString()));
 			}
 		}
 	}

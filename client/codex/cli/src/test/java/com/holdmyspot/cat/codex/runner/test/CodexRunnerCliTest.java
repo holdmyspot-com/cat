@@ -46,8 +46,11 @@ import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -481,6 +484,43 @@ public final class CodexRunnerCliTest
 			requireThat(program.get(), "program").isEqualTo(checked.toString());
 			requireThat(Git.program(), "afterLaunch").isEqualTo("git");
 		}
+	}
+
+	/**
+	 * Verifies that a hook comparison runner uses the Git program that the request server that started it passed, as
+	 * the server does under a sandbox with the file that it checked, not the {@code git} that {@code PATH} names, and
+	 * that the choice ends with the comparison.
+	 */
+	@Test
+	public void comparesHooksWithPassedGit()
+	{
+		Path checked = Path.of("/checked/git").toAbsolutePath();
+		Map<String, String> environment = new HashMap<>();
+		try (Git.ProgramChoice _ = Git.useProgram(checked))
+		{
+			Git.passProgramTo(environment);
+		}
+		AtomicReference<String> program = new AtomicReference<>();
+		// The runner reads the server's launch on the thread that performs the comparison. A launch without fields ends
+		// the comparison before it starts any program.
+		InputStream launch = new FilterInputStream(new ByteArrayInputStream("{}".getBytes(UTF_8)))
+		{
+			@Override
+			public int read(byte[] buffer, int offset, int length) throws IOException
+			{
+				program.set(Git.program());
+				return super.read(buffer, offset, length);
+			}
+		};
+		StringWriter errors = new StringWriter();
+
+		int status = CodexRunnerCli.compareHooks(environment, Yielding.waiting(), launch, new ByteArrayOutputStream(),
+			new PrintWriter(errors, true));
+
+		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+		requireThat(errors.toString(), "errors").contains("Invalid hook comparison launch");
+		requireThat(program.get(), "program").isEqualTo(checked.toString());
+		requireThat(Git.program(), "afterComparison").isEqualTo("git");
 	}
 
 	/**
