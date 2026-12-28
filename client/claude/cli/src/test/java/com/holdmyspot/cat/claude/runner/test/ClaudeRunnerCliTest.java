@@ -38,6 +38,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -150,26 +151,11 @@ public final class ClaudeRunnerCliTest
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-bound-")).toRealPath();
-			Path artifact = root.resolve("artifact");
-			Path received = root.resolve("received-arguments");
-			Path launcher = Files.writeString(Files.createDirectories(artifact.resolve("bin")).resolve("claude-runner"),
-				"#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + received + "'\n");
-			Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwxr-xr-x"));
-			Path requestedSession = Files.createDirectory(root.resolve("requested-session"));
 			Path writable = root.resolve("asking-session-project");
-			ChildPolicy asking = new ChildPolicy(List.of(writable), List.of(), List.of(), List.of(), Set.of(), false);
 
-			boolean ended;
-			try (Process runner = ClaudeRunnerCli.requestedStarter(jvm, artifact, Map.of(), null, () -> asking).
-				start("claude", List.of(), requestedSession))
-			{
-				ended = runner.waitFor(30, TimeUnit.SECONDS);
-				runner.destroyForcibly();
-			}
+			String[] arguments = requestedClaudeRunnerArguments(jvm, root, sandboxedPolicy(root), null);
 
-			requireThat(ended, "runnerEnded").isTrue();
-			String[] arguments = Files.readAllLines(received).toArray(String[]::new);
-			Path bound = requestedSession.resolve(PolicyBoundFile.FILE_NAME);
+			Path bound = root.resolve("requested-session").resolve(PolicyBoundFile.FILE_NAME);
 			requireThat(List.of(arguments), "arguments").contains(PolicyBoundFile.OPTION).contains(bound.toString());
 			String digest = RunnerInputFile.digest(arguments, PolicyBoundFile.OPTION).orElseThrow();
 			requireThat(PolicyBoundFile.read(jvm.json(), bound, digest).parentWrites(), "parentWrites").
@@ -811,6 +797,31 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
+	 * Verifies that the options of a runner whose starter states why CAT withheld its session's requests hold that
+	 * reason.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void keepsWithheldRequestsReason() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			String reason = "this nested session allows no further sessions: the codex program is writable";
+			List<String> arguments = WithheldRequestsReasonFile.runnerArguments(List.of("--artifact",
+				root.resolve("artifact").toString(), "--results", root.resolve("results").toString(), "--model", "sonnet",
+				"--effort", "low"), root.resolve("request"), reason);
+
+			HarnessRunnerOptions options = ClaudeRunnerCli.options(arguments.toArray(String[]::new),
+				HarnessTemporaryRoot.withoutSession("no session"));
+
+			requireThat(options.withheldRequestsReason(), "withheldRequestsReason").isEqualTo(reason);
+		}
+	}
+
+	/**
 	 * Verifies that a launch without {@code --policy-bound} is refused before it takes a capacity slot or creates a
 	 * nested session, since only a request server starts a session and it always bounds the session's policy.
 	 *
@@ -961,6 +972,8 @@ public final class ClaudeRunnerCliTest
 			{"checked-program", true},
 			{ExtraPermissions.FILE_NAME, false},
 			{ExtraPermissions.FILE_NAME, true},
+			{"withheld-requests-reason", false},
+			{"withheld-requests-reason", true},
 			{"answer-schema.json", false},
 			{"answer-schema.json", true}
 		};
@@ -1008,6 +1021,7 @@ public final class ClaudeRunnerCliTest
 			{PolicyBoundFile.OPTION},
 			{CheckedProgramFile.OPTION},
 			{ExtraPermissions.OPTION},
+			{WithheldRequestsReasonFile.OPTION},
 			{RunnerArguments.ANSWER_SCHEMA_OPTION}
 		};
 	}
@@ -2263,6 +2277,8 @@ public final class ClaudeRunnerCliTest
 			"--effort", "low");
 		List<String> arguments = new ArrayList<>(CheckedProgramFile.runnerArguments(PolicyBoundFile.boundArguments(
 			JsonMapper.builder().build(), launch, request, requesting), request, root.resolve("program")));
+		arguments = new ArrayList<>(WithheldRequestsReasonFile.runnerArguments(arguments, request,
+			"this nested session allows no further sessions: the codex program is writable"));
 		addRequestFile(arguments, ExtraPermissions.OPTION, request.resolve(ExtraPermissions.FILE_NAME), """
 			{"format_version": 1, "writes": [], "hosts": []}
 			""");
@@ -2270,6 +2286,124 @@ public final class ClaudeRunnerCliTest
 			{"type": "object"}
 			""");
 		return arguments.toArray(String[]::new);
+	}
+
+	/**
+	 * Verifies that the runner of a session that a sandboxed session requests receives the {@code codex} program that a
+	 * request server checked, with which it can start a {@code codex} session in turn.
+	 *
+	 * @throws IOException          if a fixture cannot be created or the runner cannot start
+	 * @throws InterruptedException if the wait for the runner is interrupted
+	 * @throws SkipException        if the platform is Windows
+	 */
+	@Test
+	public void passesCheckedProgramToRequestedRunner() throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The stand-in for claude-runner is a shell script");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "requested-program-")).toRealPath();
+			Path program = root.resolve("program");
+
+			String[] arguments = requestedClaudeRunnerArguments(jvm, root, sandboxedPolicy(root), program);
+
+			requireThat(CheckedProgramFile.read(arguments), "program").isEqualTo(Optional.of(program));
+		}
+	}
+
+	/**
+	 * Verifies that the starter of a sandboxed session that received no checked {@code codex} program refuses the Codex
+	 * session that it requests, before it looks for the Codex runner.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void refusesCodexWithoutCheckedProgram() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			ChildPolicy asking = sandboxedPolicy(root);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> ClaudeRunnerCli.requestedStarter(jvm, root.resolve("artifact"), Map.of(), null, () -> asking).
+					start("codex", List.of("serve"), root));
+
+			requireThat(refusal.getMessage(), "message").contains("Codex CAT plugin");
+		}
+	}
+
+	/**
+	 * Verifies that the starter of a session without a sandbox looks for the Codex runner of a requested Codex session
+	 * without a checked program, which a test cannot find.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void requestsCodexWithoutSandbox() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			ChildPolicy asking = sandboxedPolicy(root).unsandboxed();
+
+			IOException failure = expectThrows(IOException.class,
+				() -> ClaudeRunnerCli.requestedStarter(jvm, root.resolve("artifact"), Map.of(), null, () -> asking).
+					start("codex", List.of("serve"), root));
+
+			requireThat(failure instanceof SessionRefusedException, "refused").isFalse();
+		}
+	}
+
+	/**
+	 * Returns the policy of a sandboxed session that may write its project.
+	 *
+	 * @param root the test's directory, which holds the project
+	 * @return the policy
+	 */
+	private static ChildPolicy sandboxedPolicy(Path root)
+	{
+		return new ChildPolicy(List.of(root.resolve("asking-session-project")), List.of(), List.of(), List.of(), Set.of(),
+			false);
+	}
+
+	/**
+	 * Has a session request a Claude Code session, whose runner a shell script stands in for, and returns the options
+	 * that the script received.
+	 *
+	 * @param jvm            the test's process scope
+	 * @param root           the test's directory, which receives the script and the requested session's directory
+	 * @param asking         the requesting session's policy
+	 * @param checkedProgram the {@code codex} program that a request server checked, or {@code null} if none was
+	 *                       checked
+	 * @return the options
+	 * @throws IOException          if a fixture cannot be created or the runner cannot start
+	 * @throws InterruptedException if the wait for the runner is interrupted
+	 */
+	private static String[] requestedClaudeRunnerArguments(TestJvmScope jvm, Path root, ChildPolicy asking,
+		Path checkedProgram) throws IOException, InterruptedException
+	{
+		Path artifact = root.resolve("artifact");
+		Path received = root.resolve("received-arguments");
+		Path launcher = Files.writeString(Files.createDirectories(artifact.resolve("bin")).resolve("claude-runner"),
+			"#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + received + "'\n");
+		Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwxr-xr-x"));
+		Path requestedSession = Files.createDirectory(root.resolve("requested-session"));
+
+		boolean ended;
+		try (Process runner = ClaudeRunnerCli.requestedStarter(jvm, artifact, Map.of(), checkedProgram, () -> asking).
+			start("claude", List.of(), requestedSession))
+		{
+			ended = runner.waitFor(30, TimeUnit.SECONDS);
+			runner.destroyForcibly();
+		}
+
+		requireThat(ended, "runnerEnded").isTrue();
+		return Files.readAllLines(received).toArray(String[]::new);
 	}
 
 	/**

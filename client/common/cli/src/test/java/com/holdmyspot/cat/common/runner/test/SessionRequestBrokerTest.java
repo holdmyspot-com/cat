@@ -54,6 +54,7 @@ import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -442,6 +443,57 @@ public final class SessionRequestBrokerTest
 			});
 			requireThat(SessionRequestAccess.furtherRequestRefusal(fixture.requests), "refusal").
 				isEqualTo(Optional.of(SessionRequestAccess.NO_REQUESTS_REASON));
+		}
+	}
+
+	/**
+	 * Verifies that a nested session whose request server withheld the session requests that its caller allows gives the
+	 * server's reason in its limits, in its answer to a session request and in its answer to a worktree request.
+	 *
+	 * @throws IOException if fixture, broker or request I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void statesWithheldRequestsReason() throws IOException
+	{
+		// Requirement: R-I9, R-I11
+		try (Fixture fixture = new Fixture("--session-requests", "0"))
+		{
+			String reason = "this nested session allows no further sessions: the codex program is writable";
+			List<String> arguments = WithheldRequestsReasonFile.runnerArguments(List.of(),
+				fixture.root.resolve("runner-input"), reason);
+			HarnessRunnerOptions options = fixture.options.withWithheldRequestsReason(arguments.toArray(String[]::new));
+			Path campaign = Files.createDirectories(fixture.project.resolve(".cat/sessions/s1/optimizer/c1"));
+			AtomicInteger checks = new AtomicInteger();
+			StringWriter printed = new StringWriter();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager, options,
+				(_, _, _) ->
+				{
+					throw new AssertionError("A nested session that allows no request starts no session");
+				}))
+			{
+				broker.start(_ -> () ->
+				{
+				});
+				requireThat(SessionRequestAccess.furtherRequestRefusal(fixture.requests), "limitsRefusal").
+					isEqualTo(Optional.of(reason));
+
+				SessionRequestCli.execute(new String[]{"--harness", "claude", "--project", fixture.project.toString(),
+					"--prompt", fixture.project.resolve("prompt").toString(), "--model", "haiku", "--effort", "low"},
+					fixture.requests, Clock.systemUTC(), () ->
+				{
+					if (checks.incrementAndGet() > 1_000_000)
+						throw new IOException("The request was not answered");
+					broker.scan();
+					Thread.yield();
+				}, new PrintWriter(printed, true));
+
+				WorktreeRefusedException refusal = expectThrows(WorktreeRefusedException.class,
+					() -> fixture.worktreeClient(broker).add(fixture.project, campaign));
+				requireThat(refusal.getMessage(), "worktreeRefusal").contains(reason);
+			}
+			JsonNode response = fixture.json.readTree(Path.of(printed.toString().strip()).toFile());
+			requireThat(response.path("status").asString(), "responseStatus").isEqualTo("refused");
+			requireThat(response.path("reason").asString(), "responseReason").isEqualTo(reason);
 		}
 	}
 

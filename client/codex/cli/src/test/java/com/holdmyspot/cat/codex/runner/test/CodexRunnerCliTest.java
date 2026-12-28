@@ -44,6 +44,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -242,6 +243,31 @@ public final class CodexRunnerCliTest
 	}
 
 	/**
+	 * Verifies that the options of a runner whose starter states why CAT withheld its session's requests hold that
+	 * reason.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void keepsWithheldRequestsReason() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			String reason = "this nested session allows no further sessions: the codex program is writable";
+			List<String> arguments = WithheldRequestsReasonFile.runnerArguments(List.of("serve", "--artifact",
+				root.resolve("artifact").toString(), "--results", root.resolve("results").toString(), "--model", "gpt-6-luna",
+				"--effort", "low"), root.resolve("request"), reason);
+
+			HarnessRunnerOptions options = CodexRunnerCli.options(arguments.toArray(String[]::new),
+				HarnessTemporaryRoot.withoutSession("no session"));
+
+			requireThat(options.withheldRequestsReason(), "withheldRequestsReason").isEqualTo(reason);
+		}
+	}
+
+	/**
 	 * Returns bridge commands whose {@code --read-only-evidence} names no path.
 	 *
 	 * @return the bridge commands
@@ -311,9 +337,9 @@ public final class CodexRunnerCliTest
 				};
 				HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(),
 					root.resolve("locks"), 1, second, clock);
-				String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
-					root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--capacity-wait",
-					"5", "--model", "gpt-6-luna", "--effort", "low", "--policy-bound", policyBound(root).toString());
+				String[] args = withSandboxedBound(root, "serve", "--artifact", root.resolve("artifact").toString(),
+					"--project", root.resolve("project").toString(), "--results", root.resolve("results").toString(),
+					"--capacity-wait", "5", "--model", "gpt-6-luna", "--effort", "low");
 				try (HarnessCapacity.Permit _ = capacity.acquire())
 				{
 					CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
@@ -401,9 +427,9 @@ public final class CodexRunnerCliTest
 	 */
 	private static void startUntilCapacityIsRequested(TestJvmScope jvm, Path root) throws IOException
 	{
-		String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
+		String[] args = withSandboxedBound(root, "serve", "--artifact", root.resolve("artifact").toString(), "--project",
 			root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "gpt-6-luna",
-			"--effort", "low", "--policy-bound", policyBound(root).toString());
+			"--effort", "low");
 		try
 		{
 			CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
@@ -439,9 +465,9 @@ public final class CodexRunnerCliTest
 			{
 				Git.passProgramTo(environment);
 			}
-			String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
+			String[] args = withSandboxedBound(root, "serve", "--artifact", root.resolve("artifact").toString(), "--project",
 				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "gpt-6-luna",
-				"--effort", "low", "--policy-bound", policyBound(root).toString());
+				"--effort", "low");
 			AtomicReference<String> program = new AtomicReference<>();
 
 			expectThrows(IllegalStateException.class, () -> CodexRunnerCli.serve(jvm, args, new StringReader(""),
@@ -1173,10 +1199,11 @@ public final class CodexRunnerCliTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
 			ChildPolicy requesting = new ChildPolicy(List.of(root.toRealPath()), List.of(), List.of(), List.of(),
 				Set.of("api.openai.com"), false);
-			List<String> requested = PolicyBoundFile.boundArguments(JsonMapper.builder().build(), List.of("serve",
-				"--artifact", root.resolve("artifact").toString(), "--project", root.resolve("project").toString(),
-				"--results", root.resolve("results").toString(), "--model", "gpt-6-luna", "--effort", "low"),
-				root.resolve("request"), requesting);
+			List<String> requested = CheckedProgramFile.runnerArguments(PolicyBoundFile.boundArguments(
+				JsonMapper.builder().build(), List.of("serve", "--artifact", root.resolve("artifact").toString(),
+					"--project", root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model",
+					"gpt-6-luna", "--effort", "low"), root.resolve("request"), requesting), root.resolve("request"),
+				root.resolve("program"));
 			try
 			{
 				CodexRunnerCli.serve(jvm, requested.toArray(String[]::new), new StringReader(""),
@@ -1190,6 +1217,58 @@ public final class CodexRunnerCliTest
 			{
 				requireThat(e.getMessage(), "message").isEqualTo("Capacity requested");
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a runner whose bound marks the requesting session as sandboxed refuses to start {@code codex} when
+	 * its starter names no checked program.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void refusesSandboxedLaunchWithoutProgram() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
+				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "gpt-6-luna",
+				"--effort", "low", PolicyBoundFile.OPTION, policyBound(root).toString());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> serveUntilCapacity(jvm, root, args));
+
+			requireThat(refusal.getMessage(), "message").contains("PATH");
+			requireThat(Files.exists(root.resolve("results")), "resultsFolderExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a runner of a session whose parent has no sandbox starts when its starter names no checked
+	 * {@code codex} program.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void startsWithoutProgramWhenUnsandboxed() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
+			ChildPolicy unsandboxed = new ChildPolicy(List.of(root.toRealPath()), List.of(), List.of(), List.of(),
+				Set.of("api.openai.com"), false).unsandboxed();
+			List<String> requested = PolicyBoundFile.boundArguments(JsonMapper.builder().build(), List.of("serve",
+				"--artifact", root.resolve("artifact").toString(), "--project", root.resolve("project").toString(),
+				"--results", root.resolve("results").toString(), "--model", "gpt-6-luna", "--effort", "low"),
+				root.resolve("request"), unsandboxed);
+
+			IllegalStateException stopped = expectThrows(IllegalStateException.class,
+				() -> serveUntilCapacity(jvm, root, requested.toArray(String[]::new)));
+
+			requireThat(stopped.getMessage(), "message").isEqualTo("Capacity requested");
 		}
 	}
 
@@ -1210,6 +1289,8 @@ public final class CodexRunnerCliTest
 			{"checked-program", true},
 			{ExtraPermissions.FILE_NAME, false},
 			{ExtraPermissions.FILE_NAME, true},
+			{"withheld-requests-reason", false},
+			{"withheld-requests-reason", true},
 			{"answer-schema.json", false},
 			{"answer-schema.json", true}
 		};
@@ -1257,6 +1338,7 @@ public final class CodexRunnerCliTest
 			{PolicyBoundFile.OPTION},
 			{CheckedProgramFile.OPTION},
 			{ExtraPermissions.OPTION},
+			{WithheldRequestsReasonFile.OPTION},
 			{RunnerArguments.ANSWER_SCHEMA_OPTION}
 		};
 	}
@@ -1321,10 +1403,9 @@ public final class CodexRunnerCliTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-"));
 			Path extra = Files.writeString(root.resolve("extra.json"),
 				"{\"format_version\": 1, \"hosts\": [\"*.example\"]}");
-			String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
-				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model",
-				"gpt-6-luna", "--effort", "low", "--policy-bound", policyBound(root).toString(), "--extra-permissions",
-				extra.toString());
+			String[] args = withSandboxedBound(root, "serve", "--artifact", root.resolve("artifact").toString(),
+				"--project", root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model",
+				"gpt-6-luna", "--effort", "low", "--extra-permissions", extra.toString());
 
 			InvalidArgumentsException refusal = expectThrows(InvalidArgumentsException.class, () ->
 				CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
@@ -1704,6 +1785,24 @@ public final class CodexRunnerCliTest
 			}
 		}
 		return all.toArray(String[]::new);
+	}
+
+	/**
+	 * Returns a launch's arguments with the bound that {@link #policyBound(Path)} writes, which marks the requesting
+	 * session as sandboxed, the checked {@code codex} program that CAT's starter names beside such a bound, and the
+	 * digests of their files.
+	 *
+	 * @param root      the test's directory, which receives the files
+	 * @param arguments the launch's other arguments
+	 * @return the arguments
+	 * @throws IOException if a file cannot be written
+	 */
+	private static String[] withSandboxedBound(Path root, String... arguments) throws IOException
+	{
+		List<String> all = new ArrayList<>(List.of(arguments));
+		all.addAll(List.of(PolicyBoundFile.OPTION, policyBound(root).toString()));
+		return withDigests(CheckedProgramFile.runnerArguments(all, root.resolve("checked"), root.resolve("program")).
+			toArray(String[]::new));
 	}
 
 	/**
@@ -2454,7 +2553,9 @@ public final class CodexRunnerCliTest
 			root.resolve("results").toString(), "--model", "gpt-6-luna", "--effort", "low",
 			PolicyBoundFile.OPTION, bound.toString()));
 		args.addAll(options);
-		String[] launchArguments = withDigests(args.toArray(String[]::new));
+		// A test may launch more than once, and a second launch into one directory would fail on the first launch's file.
+		String[] launchArguments = withDigests(CheckedProgramFile.runnerArguments(args,
+			Files.createTempDirectory(root, "checked-"), root.resolve("program")).toArray(String[]::new));
 		PrintWriter writer = new PrintWriter(errors, true);
 		return HarnessRunnerOptions.refusingInvalidArguments(() -> CodexRunnerCli.launch(launchArguments,
 			environment, Yielding.waiting(), new StringReader(""), new ByteArrayOutputStream(), writer,
@@ -2482,6 +2583,8 @@ public final class CodexRunnerCliTest
 			"--effort", "low");
 		List<String> arguments = new ArrayList<>(CheckedProgramFile.runnerArguments(PolicyBoundFile.boundArguments(
 			JsonMapper.builder().build(), launch, request, requesting), request, root.resolve("program")));
+		arguments = new ArrayList<>(WithheldRequestsReasonFile.runnerArguments(arguments, request,
+			"this nested session allows no further sessions: the codex program is writable"));
 		addRequestFile(arguments, ExtraPermissions.OPTION, request.resolve(ExtraPermissions.FILE_NAME), """
 			{"format_version": 1, "writes": [], "hosts": []}
 			""");

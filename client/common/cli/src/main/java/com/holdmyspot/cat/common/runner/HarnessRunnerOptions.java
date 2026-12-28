@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.AccessDeniedException;
@@ -93,6 +94,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   folder that the project's Git ignore rules ignore. Without it, the copy keeps them, because a project's trial may
  *   need an ignored fixture. A project without a {@code .git} entry at its root has no ignore rules, so the copy keeps
  *   all of it.
+ * @param withheldRequestsReason why the session may request no session although its caller's
+ *   {@code --session-requests} allows some, which each refusal of a request states, as the request server that started
+ *   the session words it without a final period, or {@code null} if the server withheld no requests
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -101,7 +105,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
 	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
-	Path answerSchema, boolean skipGitignored)
+	Path answerSchema, boolean skipGitignored, String withheldRequestsReason)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -271,7 +275,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
 			input, conversation, policyBound, extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot,
 			pluginInputs, resultProjectLinks, authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema,
-			false);
+			false, null);
 	}
 
 	/**
@@ -371,6 +375,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			if (option.equals(CheckedProgramFile.OPTION))
 			{
 				// CheckedProgramFile.read reads it
+				index += 2;
+				continue;
+			}
+			if (option.equals(WithheldRequestsReasonFile.OPTION))
+			{
+				// withWithheldRequestsReason reads it
 				index += 2;
 				continue;
 			}
@@ -556,7 +566,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.extraPermissions,
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
-			options.stubDirectory, options.answerSchema, options.skipGitignored);
+			options.stubDirectory, options.answerSchema, options.skipGitignored, null);
 	}
 
 	/**
@@ -1413,15 +1423,18 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param answerSchema the file of the JSON schema that the session's harness holds each answer to, or {@code null}
 	 * @param skipGitignored whether the copy of the project leaves out the files and folders that the project's Git
 	 *   ignore rules ignore
+	 * @param withheldRequestsReason why the request server withheld the session requests that the session's caller
+	 *   allows, without a final period, or {@code null} if it withheld none
 	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
-	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId} and
-	 *   {@code resumeSlot} and {@code resultProjectLinks}
+	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId},
+	 *   {@code resumeSlot}, {@code resultProjectLinks} and {@code withheldRequestsReason}
 	 * @throws IllegalArgumentException if {@code model} or {@code effort} are blank, {@code resultsFolder} or an element
 	 *   of {@code deniedReads} or {@code readOnlyEvidence} is not absolute, {@code sessionRequests} or {@code
 	 *   requestDepth} is negative, {@code requestDepth} is positive while {@code sessionRequests} is zero, or {@code
 	 *   capacityWait} is not positive, {@code slotId} is not a slot ID, or {@code resumeSlot} is not a harness
-	 *   session identifier or is named without {@code slotId}
+	 *   session identifier or is named without {@code slotId}, or {@code withheldRequestsReason} is blank or
+	 *   {@code sessionRequests} is positive beside it
 	 */
 	public HarnessRunnerOptions
 	{
@@ -1473,6 +1486,11 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			if (slotId == null)
 				throw new IllegalArgumentException("resumeSlot requires slotId");
 		}
+		if (withheldRequestsReason != null)
+		{
+			requireThat(withheldRequestsReason, "withheldRequestsReason").isNotBlank();
+			requireThat(sessionRequests, "sessionRequests").isZero();
+		}
 	}
 
 	/**
@@ -1493,7 +1511,33 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
-			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored);
+			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored,
+			withheldRequestsReason);
+	}
+
+	/**
+	 * Returns these options with the reason for which the request server withheld the session's requests, which the
+	 * file that the launch names with {@value WithheldRequestsReasonFile#OPTION} states.
+	 *
+	 * @param args the runner's options
+	 * @return the options with that reason, or these options if {@code args} names no file
+	 * @throws NullPointerException      if {@code args} is null
+	 * @throws IllegalArgumentException  if the file states a reason and these options let the session request sessions
+	 * @throws InvalidArgumentsException if the file's option or its digest's option is duplicated or has no value
+	 * @throws SessionRefusedException   if the file that {@code args} names does not exist or does not have the digest
+	 *                                   that {@code args} gives for it, or {@code args} gives none
+	 * @throws IOException               if the file cannot be read
+	 */
+	public HarnessRunnerOptions withWithheldRequestsReason(String[] args) throws IOException
+	{
+		Optional<String> reason = WithheldRequestsReasonFile.read(args);
+		if (reason.isEmpty())
+			return this;
+		return new HarnessRunnerOptions(artifact, project, resultsFolder, model, effort, output, receipt,
+			sessionTranscripts, installCat, maximumConcurrency, deniedReads, readOnlyEvidence, workspace,
+			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
+			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
+			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored, reason.get());
 	}
 
 	/**

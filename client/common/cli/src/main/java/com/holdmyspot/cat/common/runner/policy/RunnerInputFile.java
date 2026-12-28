@@ -36,7 +36,8 @@ public final class RunnerInputFile
 	 * them.
 	 */
 	public static final List<String> DIGEST_OPTIONS = Stream.of(PolicyBoundFile.OPTION, CheckedProgramFile.OPTION,
-		ExtraPermissions.OPTION, RunnerArguments.ANSWER_SCHEMA_OPTION).map(RunnerInputFile::digestOption).toList();
+		ExtraPermissions.OPTION, RunnerArguments.ANSWER_SCHEMA_OPTION, WithheldRequestsReasonFile.OPTION).
+		map(RunnerInputFile::digestOption).toList();
 
 	/**
 	 * Prevents construction.

@@ -35,6 +35,7 @@ import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
@@ -1375,6 +1376,14 @@ public final class RequestServer
 		 * asks for the session deciding whether a sandbox confines the session that runs the server where the probe
 		 * counts. The runner that the prepared launch starts receives the Git program that the server's check of the
 		 * session's policy accepts.
+		 * <p>
+		 * A requested session of a harness other than Codex may request further sessions, including Codex ones, only if
+		 * the check of the Codex runner files and of the {@code codex} program accepts both under the session's policy.
+		 * Its runner then receives that program. Otherwise it is started without the permission to request sessions, and
+		 * its runner receives the reason, with which it refuses each request that the session makes.
+		 * A Codex session's server checks no Codex runner files of its own, as for a Codex session that it requests
+		 * directly. When no Codex installation is found, the requested session may request sessions and its runner
+		 * receives no {@code codex} program.
 		 *
 		 * @param request       the request
 		 * @param probe         the outcome of the asking command's sandbox probe, or empty if the site takes none
@@ -1409,11 +1418,10 @@ public final class RequestServer
 				options.addAll(List.of("--capacity-wait", String.valueOf(seconds))));
 			request.maximumConcurrency().ifPresent(maximum ->
 				options.addAll(List.of("--max-concurrency", String.valueOf(maximum))));
-			if (request.sessionRequests() > 0)
-				options.addAll(List.of("--session-requests", String.valueOf(request.sessionRequests())));
-			if (request.requestDepth() > 0)
-				options.addAll(List.of("--request-depth", String.valueOf(request.requestDepth())));
 			options.addAll(request.authentication().arguments());
+			boolean codexCheckNeeded = request.sessionRequests() > 0 &&
+				!request.harness().equals(Harness.CODEX.commandName());
+			AtomicReference<String> codexRefusal = new AtomicReference<>();
 			AtomicReference<Path> checkedProgram = new AtomicReference<>();
 			AtomicReference<Path> checkedGit = new AtomicReference<>();
 			ChildPolicy child = bound.bound(request.harness(), resultsFolder, request.deniedReads(),
@@ -1425,11 +1433,23 @@ public final class RequestServer
 						selected.requireTrusted(policies);
 					selected.programCheck().requireTrusted(policies).ifPresent(checkedProgram::set);
 					git.requireTrusted(policies).ifPresent(checkedGit::set);
+					if (codexCheckNeeded)
+						codexRequestsRefusal(policies, checkedProgram).ifPresent(codexRefusal::set);
 				});
+			String withheldReason = null;
+			if (codexRefusal.get() == null)
+			{
+				if (request.sessionRequests() > 0)
+					options.addAll(List.of("--session-requests", String.valueOf(request.sessionRequests())));
+				if (request.requestDepth() > 0)
+					options.addAll(List.of("--request-depth", String.valueOf(request.requestDepth())));
+			}
+			else
+				withheldReason = SessionRequestAccess.withheldRequestsReason(codexRefusal.get());
 			Path folder = Files.createTempDirectory(Files.createDirectories(resultsFolder), ".policy-bound-");
-			List<String> added = CheckedProgramFile.runnerArguments(
+			List<String> added = WithheldRequestsReasonFile.runnerArguments(CheckedProgramFile.runnerArguments(
 				PolicyBoundFile.boundArguments(JsonMapper.builder().build(), options, folder, child), folder,
-				checkedProgram.get());
+				checkedProgram.get()), folder, withheldReason);
 			return (base, directory) ->
 			{
 				List<String> arguments = new ArrayList<>(base);
@@ -1439,6 +1459,50 @@ public final class RequestServer
 					return selected.start().run(arguments, directory);
 				}
 			};
+		}
+
+		/**
+		 * Returns why a requested session of a harness other than Codex may request no session, since its requests may be
+		 * for Codex sessions, which its runner starts outside any sandbox. It may request sessions when the session's
+		 * policy has no sandbox, when no Codex installation is found, or when the check accepts the Codex runner files and
+		 * the {@code codex} program.
+		 *
+		 * @param policies the individual policies of the session that runs the server
+		 * @param program  receives the {@code codex} program that the check accepts, if it checks one
+		 * @return what the check found, without a final period, or empty if the requested session may request sessions
+		 */
+		private Optional<String> codexRequestsRefusal(List<ParentPolicy> policies, AtomicReference<Path> program)
+		{
+			if (policies.stream().noneMatch(ParentPolicy::sandboxed))
+				return Optional.empty();
+
+			String codexHarness = Harness.CODEX.commandName();
+			RequestedRunner.Selection codex;
+			try
+			{
+				codex = runners.select(codexHarness);
+			}
+			catch (IOException _)
+			{
+				// Nothing to check. The requested session's runner receives no program, without which it starts no Codex
+				// session under a sandbox.
+				return Optional.empty();
+			}
+			try
+			{
+				if (!ownerHarness.equals(codexHarness))
+					codex.requireTrusted(policies);
+				codex.programCheck().requireTrusted(policies).ifPresent(program::set);
+				return Optional.empty();
+			}
+			catch (PolicyRefusal e)
+			{
+				return Optional.of(e.reason() + ". " + e.fix());
+			}
+			catch (IOException e)
+			{
+				return Optional.of("CAT could not check them: " + e);
+			}
 		}
 
 		/**

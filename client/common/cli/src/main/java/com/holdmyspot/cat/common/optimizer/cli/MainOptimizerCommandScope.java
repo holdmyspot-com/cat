@@ -511,7 +511,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		if (!(launchRoute() instanceof LaunchRoute.Forward(Path requests)))
 			return Optional.empty();
 		Optional<String> refusal = SessionRequestAccess.furtherRequestRefusal(requests);
-		if (refusal.isEmpty() || refusal.get().equals(SessionRequestAccess.NO_REQUESTS_REASON))
+		if (refusal.isEmpty() || SessionRequestAccess.isNoRequestsReason(refusal.get()))
 			return Optional.empty();
 		Instant deadline = clock().instant().plus(RETAINED_TRIAL_PREFLIGHT_WAIT);
 		Pause pause = waiting().every(SessionRequestForwarder.RESPONSE_POLL);

@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
+import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -52,7 +53,9 @@ public final class RunnerInputFileTest
 				{PolicyBoundFile.FILE_NAME, (InputWrite) folder -> PolicyBoundFile.boundArguments(json, List.of(), folder,
 					new ChildPolicy(List.of(folder), List.of(), List.of(), List.of(), Set.of("model.example"), false))},
 				{"checked-program", (InputWrite) folder -> CheckedProgramFile.runnerArguments(List.of(), folder,
-					folder.resolve("program"))}
+					folder.resolve("program"))},
+				{"withheld-requests-reason", (InputWrite) folder -> WithheldRequestsReasonFile.runnerArguments(List.of(),
+					folder, "the reason")}
 			};
 	}
 

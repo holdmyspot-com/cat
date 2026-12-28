@@ -60,6 +60,7 @@ import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import com.holdmyspot.cat.common.test.RelativePathEntries;
 import java.io.ByteArrayOutputStream;
@@ -105,6 +106,7 @@ import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarConstants;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -864,6 +866,98 @@ public final class RequestServerTest
 		}
 	}
 
+
+	/**
+	 * Verifies that a session of the server's own harness that may request sessions receives the checked {@code codex}
+	 * program, with which it can start a {@code codex} session, when the parent's commands can write neither that
+	 * program nor the Codex runner.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void givesChildCheckedCodexProgram() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.installPeer();
+			Path program = fixture.installCodexProgram(fixture.root.resolve("tools"));
+
+			StartedRunner started = fixture.launch(fixture.manifest().put("session_requests", 3).put("request_depth", 2));
+
+			requireThat(option(started.arguments(), "--session-requests"), "sessionRequests").isEqualTo("3");
+			requireThat(option(started.arguments(), "--request-depth"), "requestDepth").isEqualTo("2");
+			requireThat(started.program(), "program").isEqualTo(Optional.of(program.toRealPath()));
+			requireThat(started.withheldReason(), "withheldReason").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * Returns where the {@code codex} program is, relative to the fixture's folder, and whether the parent's commands
+	 * can write the Codex runner's runtime, for each way in which they can change what a {@code codex} session runs.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider
+	public Object[][] codexThatParentCanWrite()
+	{
+		return new Object[][]{{"project/tools", false}, {"tools", true}};
+	}
+
+	/**
+	 * Verifies that a session of the server's own harness starts without the permission to request sessions when the
+	 * parent's commands can write the {@code codex} program or the Codex runner, and that its runner is told why.
+	 *
+	 * @param programFolder  the folder of the {@code codex} program, relative to the fixture's folder
+	 * @param writableRunner indicates whether the parent's commands can write the Codex runner's runtime
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000, dataProvider = "codexThatParentCanWrite")
+	public void withholdsSessionRequestsForWritableCodex(String programFolder, boolean writableRunner)
+		throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path runtime = fixture.installPeer();
+			fixture.installCodexProgram(fixture.root.resolve(programFolder));
+			if (writableRunner)
+				fixture.policy.allow(fixture.policy(List.of(fixture.project, runtime.resolve("bin"))));
+
+			StartedRunner started = fixture.launch(fixture.manifest().put("session_requests", 3).put("request_depth", 2));
+
+			requireThat(started.arguments(), "arguments").doesNotContain("--session-requests").
+				doesNotContain("--request-depth");
+			requireThat(started.program(), "program").isEqualTo(Optional.empty());
+			String reason = started.withheldReason().orElseThrow();
+			requireThat(reason, "reason").contains("CAT withheld the session requests").
+				contains("lets its commands write");
+			requireThat(SessionRequestAccess.isNoRequestsReason(reason), "isNoRequestsReason").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a session of the server's own harness keeps the permission to request sessions, without a
+	 * {@code codex} program, when the Codex CAT plugin is not installed, so that no {@code codex} session can be
+	 * checked.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void keepsSessionRequestsWithoutCodex() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.peerInstalled = false;
+
+			StartedRunner started = fixture.launch(fixture.manifest().put("session_requests", 3));
+
+			requireThat(option(started.arguments(), "--session-requests"), "sessionRequests").isEqualTo("3");
+			requireThat(started.program(), "program").isEqualTo(Optional.empty());
+			requireThat(started.withheldReason(), "withheldReason").isEqualTo(Optional.empty());
+		}
+	}
 
 	/**
 	 * Verifies that a request for a session of the server's own harness is refused, with no runner started, when the
@@ -1913,6 +2007,7 @@ public final class RequestServerTest
 	{
 		try (Fixture fixture = new Fixture())
 		{
+			fixture.installPeer();
 			AtomicReference<List<String>> started = new AtomicReference<>();
 			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
 			fixture.child = arguments ->
@@ -4037,6 +4132,19 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * What the server gave a runner that it started.
+	 *
+	 * @param arguments      the runner's options
+	 * @param program        the harness program that the server passed to the runner, which it read while the file that
+	 *                       names it existed, or empty if it passed none
+	 * @param withheldReason why the server withheld the session requests that the runner's session was granted, which it
+	 *                       read while the file that states it existed, or empty if the server stated no reason
+	 */
+	private record StartedRunner(List<String> arguments, Optional<Path> program, Optional<String> withheldReason)
+	{
+	}
+
+	/**
 	 * A session that runs a request server, with its project, transcript, plugin and harness process.
 	 */
 	private static final class Fixture implements AutoCloseable
@@ -4067,6 +4175,15 @@ public final class RequestServerTest
 		private Optional<String> askingThread = Optional.empty();
 		private Pause pause = Thread::yield;
 		private Optional<Path> peer = Optional.empty();
+		/**
+		 * Indicates whether the Codex CAT plugin is installed, so that its runner can be selected.
+		 */
+		private boolean peerInstalled = true;
+		/**
+		 * The check of the {@code codex} program that a selected Codex runner starts, or empty to use
+		 * {@link #programCheck}.
+		 */
+		private Optional<RequestedRunner.ProgramCheck> codexCheck = Optional.empty();
 		/**
 		 * The check of the harness program that each selected runner starts.
 		 */
@@ -4174,6 +4291,59 @@ public final class RequestServerTest
 			Files.createFile(artifact.resolve("bin/runner"));
 			peer = Optional.of(artifact);
 			return runtime;
+		}
+
+		/**
+		 * Puts a {@code codex} program in a folder, which is the search path of the check that a selected Codex runner's
+		 * program passes.
+		 *
+		 * @param folder the folder
+		 * @return the program
+		 * @throws IOException if the program cannot be created
+		 */
+		private Path installCodexProgram(Path folder) throws IOException
+		{
+			String name = "codex";
+			if (Platform.current().isWindows())
+				name += ".exe";
+			// A file that holds a null byte is a native program, which runs from no other file
+			Path program = Files.writeString(Files.createDirectories(folder).resolve(name), "native\0");
+			requireThat(program.toFile().setExecutable(true), "executable").isTrue();
+			codexCheck = Optional.of(RequestedRunner.ProgramCheck.onSearchPath("codex", Map.of("PATH",
+				folder.toString())));
+			return program;
+		}
+
+		/**
+		 * Has the server start one session, which completes, and ends the server's session.
+		 *
+		 * @param manifest the request's manifest
+		 * @return what the server gave the runner that it started
+		 * @throws IOException          if the request cannot be served
+		 * @throws InterruptedException if the test is interrupted
+		 */
+		private StartedRunner launch(ObjectNode manifest) throws IOException, InterruptedException
+		{
+			AtomicReference<StartedRunner> started = new AtomicReference<>();
+			AtomicReference<FakeHarnessCli> process = new AtomicReference<>();
+			child = arguments ->
+			{
+				String[] options = arguments.toArray(String[]::new);
+				started.set(new StartedRunner(List.copyOf(arguments), CheckedProgramFile.read(options),
+					WithheldRequestsReasonFile.read(options)));
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				process.set(new FakeHarnessCli(exitOnCompleteRecord(json, process)));
+				return process.get();
+			};
+			try (Running server = start())
+			{
+				JsonNode response = server.request(manifest);
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+				processes.end(harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+			return started.get();
 		}
 
 		/**
@@ -4317,13 +4487,19 @@ public final class RequestServerTest
 				{
 					runnerVariables.add(Map.copyOf(variables));
 					Path artifact = plugin;
-					if (harness.equals("codex") && peer.isPresent())
+					RequestedRunner.ProgramCheck check = programCheck;
+					if (harness.equals("codex"))
 					{
-						peerSelections.incrementAndGet();
-						artifact = peer.get();
+						if (!peerInstalled)
+							throw new IOException("The Codex CAT plugin is not installed");
+						check = codexCheck.orElse(programCheck);
+						if (peer.isPresent())
+						{
+							peerSelections.incrementAndGet();
+							artifact = peer.get();
+						}
 					}
-					return new RequestedRunner.Selection(artifact, artifact.resolve("bin/runner"), starter,
-						programCheck);
+					return new RequestedRunner.Selection(artifact, artifact.resolve("bin/runner"), starter, check);
 				}, processes, pause, platform, probe -> sandboxStatus.get().report(probe), gitCheck);
 		}
 

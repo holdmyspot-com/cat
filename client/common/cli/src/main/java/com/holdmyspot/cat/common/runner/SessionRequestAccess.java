@@ -36,7 +36,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * A session that may request no session gets the same access with none of these directories. A runner
  * launcher that its commands run then still hands its launch to the session's runner, instead of starting a harness
- * inside the session, and the runner refuses every such request with {@link #NO_REQUESTS_REASON}.
+ * inside the session, and the runner refuses every such request with {@link #NO_REQUESTS_REASON}. When the request
+ * server withheld requests that the session's caller allows, the runner refuses them with a <i>withheld requests
+ * reason</i> instead, which says that CAT withheld them and why.
  *
  * @param requests  the nested session's requests directory, where the {@code request-session} launcher writes each
  *                  request
@@ -84,14 +86,23 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	public static final String NO_REQUESTS_REASON = NO_FURTHER_SESSIONS + ". Its caller allows them " +
 		"with --session-requests <count>, and lets a requested session's commands start sessions too with " +
 		"--request-depth <levels>";
+	/**
+	 * The start of the reason with which a runner refuses each request of a session from which the request server
+	 * withheld the session requests that its caller allows. What the server's check found follows it.
+	 */
+	private static final String WITHHELD_REQUESTS = NO_FURTHER_SESSIONS + ": CAT withheld the session requests that " +
+		"its caller allows with --session-requests. A Codex session that this nested session requested would run " +
+		"programs outside its caller's sandbox, and the check of those programs for its caller failed: ";
 
 	/**
 	 * The file in a nested session's responses directory in which the runner states how many sessions the nested session
 	 * allows, how many it has accepted and how many levels below its requested sessions may request sessions in turn:
 	 * {@code {"format_version": 1, "requests_allowed": <n>, "requests_used": <n>, "depth_remaining": <n>,
-	 * "runner_version": "<build>"}}. The runner rewrites it whenever it accepts a request, so that a command can tell,
-	 * before it changes anything, whether the nested session allows any further session. It leaves out
-	 * {@code runner_version} when its artifact states no build.
+	 * "runner_version": "<build>", "withheld_requests_reason": "<reason>"}}. The runner rewrites it whenever it accepts
+	 * a request, so that a command can tell, before it changes anything, whether the nested session allows any further
+	 * session, and why not. It leaves out {@code runner_version} when its artifact states no build, and
+	 * {@code withheld_requests_reason} unless the request server withheld the session's requests, in which case the
+	 * value is the reason with which the runner refuses them.
 	 */
 	public static final String LIMITS_FILE = "limits.json";
 	/**
@@ -115,9 +126,16 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	 */
 	public static final String RUNNER_VERSION_FIELD = "runner_version";
 	/**
-	 * The most bytes of a {@link #LIMITS_FILE} that a reader reads.
+	 * The field of a {@link #LIMITS_FILE} in which the runner states why the request server withheld the session's
+	 * requests.
 	 */
-	private static final int MAXIMUM_LIMITS_BYTES = 4096;
+	static final String WITHHELD_REQUESTS_REASON_FIELD = "withheld_requests_reason";
+	/**
+	 * The most bytes of a {@link #LIMITS_FILE} that a reader reads. A withheld requests reason holds at most two paths,
+	 * each of at most 98,301 bytes of UTF-8, which JSON at most doubles by escaping a Windows path's separators, so a
+	 * larger file is not one that a runner wrote.
+	 */
+	private static final int MAXIMUM_LIMITS_BYTES = 524_288;
 
 	/**
 	 * Returns the reason with which a runner refuses each request after it accepted all that its options allow, which
@@ -133,12 +151,43 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	}
 
 	/**
+	 * Returns the reason with which a runner refuses each request of a session from which the request server withheld
+	 * the session requests that its caller allows, because the server did not accept what a Codex session requested by
+	 * that session would run outside the caller's sandbox.
+	 *
+	 * @param cause what the server's check found and, when the check states it, what the user does to fix it, without a
+	 *              final period
+	 * @return the reason, without a final period
+	 * @throws NullPointerException     if {@code cause} is null
+	 * @throws IllegalArgumentException if {@code cause} is blank
+	 */
+	static String withheldRequestsReason(String cause)
+	{
+		requireThat(cause, "cause").isNotBlank();
+		return WITHHELD_REQUESTS + cause;
+	}
+
+	/**
+	 * Indicates whether a runner's reason says that its nested session may request no session at all.
+	 *
+	 * @param reason the runner's reason
+	 * @return {@code true} if the reason is {@link #NO_REQUESTS_REASON} or a withheld requests reason
+	 * @throws NullPointerException if {@code reason} is null
+	 */
+	public static boolean isNoRequestsReason(String reason)
+	{
+		requireThat(reason, "reason").isNotNull();
+		return reason.equals(NO_REQUESTS_REASON) || reason.startsWith(WITHHELD_REQUESTS);
+	}
+
+	/**
 	 * Returns the message with which a CAT command that starts sessions refuses to start one inside a nested session
 	 * that allows no further session.
 	 *
 	 * @param command names the command, such as {@code "The prompt optimizer"}
-	 * @param reason  the reason of the nested session's runner, {@link #NO_REQUESTS_REASON} or {@link #limitReason(int)}
-	 * @return the message, which names the options of the nested session's caller that would allow the session
+	 * @param reason  the reason of the nested session's runner, {@link #NO_REQUESTS_REASON}, a withheld requests reason
+	 *                or {@link #limitReason(int)}
+	 * @return the message, which holds {@code reason}
 	 * @throws NullPointerException if {@code command} or {@code reason} are null
 	 */
 	public static String refusalMessage(String command, String reason)
@@ -192,7 +241,8 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	 * Indicates whether a runner refused a request because its nested session allows no further session.
 	 *
 	 * @param reason the runner's reason
-	 * @return {@code true} if the reason is {@link #NO_REQUESTS_REASON} or {@link #limitReason(int)}
+	 * @return {@code true} if {@link #isNoRequestsReason(String)} accepts the reason or it is
+	 *   {@link #limitReason(int)}
 	 * @throws NullPointerException if {@code reason} is null
 	 */
 	public static boolean isRequestLimit(String reason)
@@ -206,8 +256,9 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	 * session request, as its runner's {@link #LIMITS_FILE} states.
 	 *
 	 * @param requests the nested session's requests directory
-	 * @return {@link #NO_REQUESTS_REASON} if the nested session allows no session, {@link #limitReason(int)} if it has
-	 *   accepted all that it allows, or empty if it allows more or its runner has not stated its limits
+	 * @return if the nested session allows no session, the withheld requests reason that the runner states, or
+	 *   {@link #NO_REQUESTS_REASON} if it states none; {@link #limitReason(int)} if the nested session has accepted all
+	 *   that it allows; or empty if it allows more or its runner has not stated its limits
 	 * @throws NullPointerException if {@code requests} is null
 	 * @throws IOException          if the limits cannot be read or are malformed
 	 */
@@ -220,7 +271,7 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 		JsonNode limits = read.get();
 		int allowed = limits.path("requests_allowed").intValue();
 		if (allowed == 0)
-			return Optional.of(NO_REQUESTS_REASON);
+			return Optional.of(limits.path(WITHHELD_REQUESTS_REASON_FIELD).asString(NO_REQUESTS_REASON));
 		if (limits.path("requests_used").intValue() >= allowed)
 			return Optional.of(limitReason(allowed));
 		return Optional.empty();
@@ -250,8 +301,9 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 		{
 			throw new IOException("The nested session's session request limits are malformed: " + file, e);
 		}
+		JsonNode withheld = limits.path(WITHHELD_REQUESTS_REASON_FIELD);
 		if (limits.path("format_version").asInt(0) != 1 || !limits.path("requests_allowed").isInt() ||
-			!limits.path("requests_used").isInt())
+			!limits.path("requests_used").isInt() || !(withheld.isMissingNode() || withheld.isString()))
 			throw new IOException("The nested session's session request limits are malformed: " + file);
 		return Optional.of(limits);
 	}

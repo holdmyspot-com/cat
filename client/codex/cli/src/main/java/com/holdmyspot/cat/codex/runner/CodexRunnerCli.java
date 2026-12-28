@@ -638,7 +638,9 @@ public final class CodexRunnerCli
 	 *                                 {@code --policy-bound}; if the launch chose its source home itself and its
 	 *                                 requesting session's sandbox denies reading a source file, as
 	 *                                 {@link CodexAuthentication#requireReadable}
-	 *                                 decides; or if the session's sandbox would not confine it as its policy requires
+	 *                                 decides; if the bound sandboxes the session and the launch names no {@code codex}
+	 *                                 program that a request server checked; or if the session's sandbox would not
+	 *                                 confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
@@ -705,7 +707,7 @@ public final class CodexRunnerCli
 			// A request server names the codex program that it checked. A later search of PATH can find another one, such
 			// as a program that the requesting session's commands created after the check.
 			Path checkedProgram = CheckedProgramFile.read(args).orElse(null);
-			String codex = Objects.toString(checkedProgram, "codex");
+			String codex = codexProgram(bound, checkedProgram);
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())
@@ -865,6 +867,28 @@ public final class CodexRunnerCli
 	}
 
 	/**
+	 * Returns the {@code codex} program that the runner starts. Under a sandbox it is only the one that a request server
+	 * checked: a search of {@code PATH} could find a program that the requesting session's commands wrote.
+	 *
+	 * @param bound          the policy that bounds the session
+	 * @param checkedProgram the program that a request server checked, or {@code null} if the launch names none
+	 * @return the checked program, or the name {@code codex}, which the runner finds on {@code PATH}, when none was
+	 *         checked and the session has no sandbox
+	 * @throws SessionRefusedException if the bound sandboxes the session and {@code checkedProgram} is {@code null}
+	 */
+	private static String codexProgram(ChildPolicy bound, Path checkedProgram) throws SessionRefusedException
+	{
+		if (checkedProgram == null && bound.sandboxed())
+		{
+			throw new SessionRefusedException("CAT starts this session under a sandbox only with a codex program that a " +
+				"request server checked, and this launch names none, so CAT does not search PATH and does not start the " +
+				"session. Install the Codex CAT plugin if it is missing, then start a new session and request this one " +
+				"from it");
+		}
+		return Objects.toString(checkedProgram, "codex");
+	}
+
+	/**
 	 * Parses the options of a bridge command, other than the Codex-only {@code --tool-output-token-limit}. A command
 	 * that selects a CAT agent definition with {@code --agent} runs under the model and effort that the definition
 	 * names.
@@ -879,7 +903,8 @@ public final class CodexRunnerCli
 	 *                                  {@code --agent} together with {@code --model} or {@code --effort}, or if it
 	 *                                  names neither {@code --agent} nor both {@code --model} and {@code --effort}
 	 * @throws IOException              if the selected agent definition is absent or does not name both a model and
-	 *                                  an effort
+	 *                                  an effort, or the file of the reason for withheld session requests that the
+	 *                                  command names cannot be read or does not hold what CAT wrote
 	 */
 	public static HarnessRunnerOptions options(String[] args, HarnessTemporaryRoot temporaryRoot)
 		throws IOException
@@ -888,9 +913,12 @@ public final class CodexRunnerCli
 		requireThat(temporaryRoot, "temporaryRoot").isNotNull();
 		String[] runnerArgs = withAgentProfile(withoutOptions(args, Set.of("--agent", TOOL_OUTPUT_TOKEN_LIMIT)),
 			agentName(args));
+		HarnessRunnerOptions options;
 		if (runnerArgs.length > 0 && runnerArgs[0].equals("serve"))
-			return HarnessRunnerOptions.parseServe(runnerArgs, "codex", temporaryRoot);
-		return HarnessRunnerOptions.parse(runnerArgs, "codex", temporaryRoot);
+			options = HarnessRunnerOptions.parseServe(runnerArgs, "codex", temporaryRoot);
+		else
+			options = HarnessRunnerOptions.parse(runnerArgs, "codex", temporaryRoot);
+		return options.withWithheldRequestsReason(args);
 	}
 
 	/**

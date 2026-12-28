@@ -565,8 +565,9 @@ public final class ClaudeRunnerCli
 			List<Path> readOnlyEvidence = readOnlyEvidence(args);
 			String instructionFilesMode = instructionFilesMode(args);
 			Optional<ClaudeSessionRole> role = sessionRole(args);
-			// A Codex session's runner passes on the codex program that a request server checked, which the runners of the
-			// sessions that this session requests start instead of searching PATH
+			// A Codex session's runner, or a request server that lets this session request sessions, passes on the codex
+			// program that a request server checked, which the runners of the sessions that this session requests start
+			// instead of searching PATH
 			Path checkedProgram = CheckedProgramFile.read(args).orElse(null);
 			ChildPolicy bound = policyBound(scope.json(), options, args);
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
@@ -678,6 +679,10 @@ public final class ClaudeRunnerCli
 	 * When that policy sandboxes the requesting session, the bound that the runner receives also records what the
 	 * requesting session's commands may write, so that the requested session's launch trusts no program that they could
 	 * have replaced.
+	 * <p>
+	 * Under a sandbox, the starter starts a Codex session only when a request server checked the {@code codex} program.
+	 * A request server checks the Codex runner files along with that program, so without it the starter runs none of
+	 * them.
 	 *
 	 * @param scope          the borrowed process scope
 	 * @param artifact       this plugin's folder
@@ -686,7 +691,8 @@ public final class ClaudeRunnerCli
 	 * @param checkedProgram the {@code codex} program that a request server checked, which the runner starts, or
 	 *                       {@code null} if none was checked
 	 * @param policy         supplies the requesting session's policy, each time the session requests a nested session
-	 * @return the starter
+	 * @return the starter, which throws {@link SessionRefusedException} for a Codex session that a sandboxed session
+	 *         requests while {@code checkedProgram} is {@code null}
 	 * @throws NullPointerException if {@code scope}, {@code artifact}, {@code environment} or {@code policy} are
 	 *                              null
 	 */
@@ -697,9 +703,21 @@ public final class ClaudeRunnerCli
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(policy, "policy").isNotNull();
-		return (harness, arguments, directory) -> requestedRunner(scope, artifact, harness, environment).
-			start(CheckedProgramFile.runnerArguments(PolicyBoundFile.requestedArguments(scope.json(), arguments,
-				directory, policy.get()), directory, checkedProgram), directory, MARKERS.without(environment));
+		return (harness, arguments, directory) ->
+		{
+			ChildPolicy requester = policy.get();
+			boolean uncheckedCodex = harness.equals(CODEX_ID) && checkedProgram == null;
+			if (uncheckedCodex && requester != null && requester.sandboxed())
+			{
+				throw new SessionRefusedException("CAT starts a Codex session that a sandboxed session requests only with " +
+					"a codex program that a request server checked, and this session has none. A request server checks codex " +
+					"when it starts a session that may request sessions while the Codex CAT plugin is installed. Install " +
+					"that plugin if it is missing, then start a new session and request this one from it");
+			}
+			return requestedRunner(scope, artifact, harness, environment).start(CheckedProgramFile.runnerArguments(
+				PolicyBoundFile.requestedArguments(scope.json(), arguments, directory, requester), directory,
+				checkedProgram), directory, MARKERS.without(environment));
+		};
 	}
 
 	/**
@@ -768,7 +786,8 @@ public final class ClaudeRunnerCli
 	 *                                  names {@code --agent} together with {@code --model} or {@code --effort}, or if
 	 *                                  it names neither {@code --agent} nor both {@code --model} and {@code --effort}
 	 * @throws IOException              if the selected agent definition is absent or does not name both a model and
-	 *                                  an effort
+	 *                                  an effort, or the file of the reason for withheld session requests that the
+	 *                                  command names cannot be read or does not hold what CAT wrote
 	 */
 	public static HarnessRunnerOptions options(String[] args, HarnessTemporaryRoot temporaryRoot)
 		throws IOException
@@ -789,7 +808,7 @@ public final class ClaudeRunnerCli
 				runnerArgs = HarnessRunnerOptions.withAgentProfile(runnerArgs, agent.model(), agent.effort());
 			}
 		}
-		return HarnessRunnerOptions.parse(runnerArgs, "claude", temporaryRoot);
+		return HarnessRunnerOptions.parse(runnerArgs, "claude", temporaryRoot).withWithheldRequestsReason(args);
 	}
 
 	/**

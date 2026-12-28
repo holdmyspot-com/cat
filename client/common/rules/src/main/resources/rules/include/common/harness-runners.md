@@ -22,8 +22,9 @@
 - Let a session send each turn of a new session after it reads the reply to the previous one, interrupt a turn, and end
 	the new session, through any of these launchers.
 - Give a new session only the capabilities its task names, such as a plugin under test, a CAT installation, extra writes
-	and hosts, transcript retention, and the sessions it may start, and report each refused launch, including one on
-	native Windows, with its reason instead of changing sandbox settings or starting the session another way.
+	and hosts, transcript retention, and the sessions it may start. Report each refused launch, including one on native
+	Windows, with its reason, and each withheld permission to start sessions with the reason that CAT states, instead of
+	changing sandbox settings or starting the session another way.
 - Let the new session commit, branch, and merge in its copied project, within its writable workspace, under the user's
 	resolved Git identity when both identity fields exist, or the documented fixture identity when either is missing.
 
@@ -109,9 +110,10 @@ session may request. Before your first one, read
 `limits.json` in the `responses` folder beside the folder that `CAT_SESSION_REQUESTS` names. Its `requests_allowed`
 field gives how many sessions this nested session may request, `requests_used` how many its runner has accepted, and
 `depth_remaining` how many levels below the sessions that you request may request sessions in turn. When
-`requests_used` has reached `requests_allowed`, which is `0` when this nested session's caller allows none, its runner
-refuses every further request that does not resume a session: do not make one, and report that this nested session may
-request no further session.
+`requests_used` has reached `requests_allowed`, which is `0` when this nested session's caller allows none or CAT
+withheld the requests that its caller allows, its runner refuses every further request that does not resume a session:
+do not make one, and report that this nested session may request no further session. When `limits.json` has a
+`withheld_requests_reason` field, CAT withheld the requests: include that field's text in your report.
 
 The parent runner chooses the results folder, the artifact, the limits and the credential that each session uses, so
 pass a runner launcher only these options, which do not include `--agent`, `--home` or `--harness-home`:
@@ -257,6 +259,18 @@ writes. The runner does not tell the session how: it learns how from this rule o
 sessions, one level less deep. Without `--session-requests`, the session may start none. The receipt lists each
 requested session and its response path.
 
+A session that may request sessions can request a Codex session, which starts outside this session's sandbox. When this
+session runs in a sandbox and the Codex CAT plugin is installed, the request server therefore starts a Claude Code
+session without the permission to request any session, of either harness, in each of these cases:
+
+- this session's sandbox may let its commands change the `codex` program or, when this session is a Claude Code session,
+  the Codex CAT plugin or its Java runtime;
+- no folder that `PATH` names by an absolute path holds `codex`.
+
+The new session's `limits.json` and each request that its runner refuses state why. When the new session reports that
+it may request no session although you passed `--session-requests`, tell the user the reason that it reports, or these
+two cases when it reports none, and do not change sandbox settings yourself.
+
 Outside a nested session, the launcher asks this session's request server, `${CAT_PLUGIN_ROOT}/bin/request-server`, to
 start the session outside this session's sandbox, inside its harness's own sandbox, and waits until it ends. On Windows
 the request server is `${CAT_PLUGIN_ROOT}\bin\request-server.cmd`. Before your first launch, start the request server
@@ -271,9 +285,9 @@ reply, even when you started it, although you stop your other background command
 
 Never pass `--policy-bound`, `--child-needs`,
 `--continue-after-failed-turn`, `--slot-id`, `--resume-slot`, `--inherited-deny-read`, `--inherited-source-home`,
-`--startup-permit`, `--checked-program-file`, `--policy-bound-sha256`, `--checked-program-file-sha256`,
-`--extra-permissions-sha256` or `--answer-schema-sha256`: only CAT itself passes them, and the launcher refuses them.
-The launcher
+`--startup-permit`, `--checked-program-file`, `--withheld-requests-reason-file`, `--policy-bound-sha256`,
+`--checked-program-file-sha256`, `--withheld-requests-reason-file-sha256`, `--extra-permissions-sha256` or
+`--answer-schema-sha256`: only CAT itself passes them, and the launcher refuses them. The launcher
 exits with `0` when the session completed, `75` when no capacity was free, `2` when CAT refused to start the session,
 and `1` otherwise, and prints the reason for any status other than `0`. When the reason says that no request server
 serves this session, start it as above and launch again. When it says that the request server ended while this request

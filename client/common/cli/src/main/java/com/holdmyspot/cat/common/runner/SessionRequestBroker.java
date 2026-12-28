@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -61,8 +62,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * Validates session requests, snapshots their inputs before starting children, and publishes retained evidence.
  * A nested session whose options allow no session request gets each request refused with
- * {@link SessionRequestAccess#NO_REQUESTS_REASON}, and one that has accepted all that its options allow gets each
- * further request refused with {@link SessionRequestAccess#limitReason(int)}. A nested session counts the requests that
+ * {@link SessionRequestAccess#NO_REQUESTS_REASON}, or with the reason that its options state for having withheld the
+ * requests, and one that has accepted all that its options allow gets each further request refused with
+ * {@link SessionRequestAccess#limitReason(int)}. A nested session counts the requests that
  * it accepted over its whole life, across every runner that resumed it. A request that resumes a session that the
  * nested session requested continues that session: it is not a new request, so the nested session's limits neither
  * refuse nor count it.
@@ -3336,10 +3338,22 @@ public final class SessionRequestBroker implements Closeable
 		public Optional<String> refusal(int accepted)
 		{
 			if (options.sessionRequests() == 0)
-				return Optional.of(SessionRequestAccess.NO_REQUESTS_REASON);
+				return Optional.of(noRequestsReason());
 			if (accepted >= options.sessionRequests())
 				return Optional.of(SessionRequestAccess.limitReason(options.sessionRequests()));
 			return Optional.empty();
+		}
+
+		/**
+		 * Returns why the nested session may request no session.
+		 *
+		 * @return the reason for which the request server withheld the requests, or
+		 *         {@link SessionRequestAccess#NO_REQUESTS_REASON} if it withheld none
+		 */
+		private String noRequestsReason()
+		{
+			return Objects.requireNonNullElse(options.withheldRequestsReason(),
+				SessionRequestAccess.NO_REQUESTS_REASON);
 		}
 
 		/**
@@ -3358,8 +3372,9 @@ public final class SessionRequestBroker implements Closeable
 		/**
 		 * Records in the nested session's manifest how many requests the nested session has accepted, then atomically
 		 * states, in the nested session's {@link SessionRequestAccess#LIMITS_FILE}, how many sessions the nested session
-		 * allows, how many it has accepted, how many levels below its requested sessions may request sessions in turn
-		 * and the build of the runner's artifact, when the artifact states one.
+		 * allows, how many it has accepted, how many levels below its requested sessions may request sessions in turn,
+		 * the build of the runner's artifact, when the artifact states one, and why the request server withheld the
+		 * requests, when it did.
 		 *
 		 * @param json     writes the file
 		 * @param accepted how many requests the nested session has accepted
@@ -3372,6 +3387,11 @@ public final class SessionRequestBroker implements Closeable
 			ObjectNode limits = json.createObjectNode().put("format_version", 1).
 				put("requests_allowed", options.sessionRequests()).put("requests_used", accepted).
 				put("depth_remaining", options.requestDepth());
+			if (options.withheldRequestsReason() != null)
+			{
+				limits.put(SessionRequestAccess.WITHHELD_REQUESTS_REASON_FIELD,
+					options.withheldRequestsReason());
+			}
 			// The runner validated its artifact against its own build, so the artifact's version is the runner's
 			Path version = options.artifact().resolve(PluginDirectory.VERSION);
 			if (Files.isRegularFile(version))
@@ -3469,7 +3489,7 @@ public final class SessionRequestBroker implements Closeable
 		public WorktreeResponse worktree(WorktreeRequest request)
 		{
 			if (options.sessionRequests() == 0)
-				return WorktreeResponse.refused(SessionRequestAccess.NO_REQUESTS_REASON);
+				return WorktreeResponse.refused(noRequestsReason());
 			Path project = nestedSession.directory().resolve("project");
 			List<Path> campaigns = new ArrayList<>();
 			Path sessions = project.resolve(SessionDirectory.ROOT);
