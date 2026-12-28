@@ -11276,6 +11276,16 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   by `ClaudeRunner` and by the Claude peer that a Codex optimizer starts.
 - **Ruling (user, 2026-12-27):** the check that refuses a program the parent's commands can change applies to the
   programs of every harness, `claude` included.
+- **Also open (security review, 2026-12-27; read from code, no test has reproduced them):**
+	10. Critical. A request's `home` is not checked against what the parent may write, so a parent can name a folder of
+	    its own whose `settings.json` helper or `config.toml` token command then runs outside every sandbox, and whose
+	    `config.toml` can send variables of the runner's environment to a host of the parent's choice. The default home's
+	    login files are not checked either.
+	11. Critical. `IgnoredProjectFiles` runs `git ls-files` in the project unpacked from a request, whose `.git/config`
+	    can name a `core.fsmonitor` command; the same applies to any Git command CAT runs outside a sandbox on files a
+	    session can write.
+	12. High, conditional. The login service's socket folder may be writable by the top-level parent, which could then
+	    take the service key; `open` accepts any command plan from a holder of the key.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
 	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`; `NestedSessionLaunch`,
 	`SessionRequestBroker`, `RequestedRunner`, `RunnerInputFile` and the slot and response folders.
