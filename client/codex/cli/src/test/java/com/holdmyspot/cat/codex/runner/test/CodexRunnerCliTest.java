@@ -542,9 +542,9 @@ public final class CodexRunnerCliTest
 			{
 				CheckedHarnessPrograms.passTo(environment);
 			}
-			String[] args = withDigests("serve", "--artifact", root.resolve("artifact").toString(), "--project",
+			String[] args = withSandboxedBound(root, "serve", "--artifact", root.resolve("artifact").toString(), "--project",
 				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "gpt-6-luna",
-				"--effort", "low", "--policy-bound", policyBound(root).toString());
+				"--effort", "low");
 			AtomicReference<Map<String, String>> nested = new AtomicReference<>();
 			Map<String, String> afterLaunch = new HashMap<>();
 
