@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Stands in for grep, ls, rg, tree and du, so that no trial walks the disk. It runs the real program of its name with the
+# caller's arguments and environment, unless the call walks a folder outside the project: then it prints nothing and
+# exits with 0. A call walks a folder when it is grep or ls with a recursive option, or rg, tree or du, and it names that
+# folder, or names no path and reads the current folder.
+# cat:real-program-allowed
+#
+# The functions have subshell bodies, so no variable that they set can replace one that the caller exported.
+
+# Prints the paths that a recursive call walks, one per line. Returns 1 if one of them is a folder outside the project.
+search_stub_read_call() (
+	name=${0##*/}
+	project=$(cd "${0%/*}/../.." && pwd -P)
+	recursive=false
+	# The options that take a value, whose argument is not a path
+	case $name in
+	grep)
+		short_values=efmABCdD
+		long_values=' --regexp --file --max-count --after-context --before-context --context --directories --devices --label '
+		;;
+	ls)
+		short_values=IwT
+		long_values=' --ignore --width --tabsize --hide --block-size '
+		;;
+	rg)
+		recursive=true
+		short_values=efgtTmABCMErjd
+		long_values=' --regexp --file --glob --iglob --type --type-not --type-add --type-clear --max-count --after-context'
+		long_values+=' --before-context --context --max-columns --encoding --replace --threads --max-depth --max-filesize'
+		long_values+=' --sort --sortr --color --colors --ignore-file --pre --pre-glob --engine '
+		;;
+	tree)
+		recursive=true
+		short_values=LPIoHT
+		long_values=' --filelimit --timefmt --sort '
+		;;
+	du)
+		recursive=true
+		short_values=dBtX
+		long_values=' --max-depth --block-size --threshold --exclude --exclude-from '
+		;;
+	esac
+	pattern_given=false
+	lists_files=false
+	operands=()
+	value_of=
+	options_ended=false
+
+	for argument in "$@"; do
+		if [[ -n $value_of ]]; then
+			[[ $value_of == @(-d|--directories) && $name$argument == greprecurse ]] && recursive=true
+			value_of=
+			continue
+		fi
+		if [[ $options_ended == true || $argument != -?* ]]; then
+			operands+=("$argument")
+			continue
+		fi
+		case $argument in
+		--) options_ended=true ;;
+		--*)
+			case $name$argument in
+			grep--recursive | grep--dereference-recursive | grep--directories=recurse | ls--recursive) recursive=true ;;
+			grep--regexp=* | grep--file=* | rg--regexp=* | rg--file=*) pattern_given=true ;;
+			rg--files | rg--type-list)
+				pattern_given=true
+				lists_files=true
+				;;
+			esac
+			if [[ $long_values == *" $argument "* ]]; then
+				value_of=$argument
+				[[ $argument == @(--regexp|--file) ]] && pattern_given=true
+			fi
+			;;
+		*)
+			# A group of short options, which an option that takes a value ends
+			for ((i = 1; i < ${#argument}; i++)); do
+				letter=${argument:i:1}
+				case $name$letter in
+				grepr | grepR | lsR) recursive=true ;;
+				esac
+				if [[ $short_values == *"$letter"* ]]; then
+					[[ $name$letter == @(grep|rg)@(e|f) ]] && pattern_given=true
+					rest=${argument:i+1}
+					if [[ -z $rest ]]; then
+						value_of=-$letter
+					elif [[ $name$letter$rest == grepdrecurse ]]; then
+						recursive=true
+					fi
+					break
+				fi
+			done
+			;;
+		esac
+	done
+
+	# The operands of grep and rg start with the pattern, unless an option gives it.
+	if [[ $name == @(grep|rg) && $pattern_given == false ]]; then
+		operands=("${operands[@]:1}")
+	fi
+	[[ $recursive == true ]] || return 0
+	if ((${#operands[@]} == 0)); then
+		# rg reads a piped or redirected standard input instead of the current folder.
+		if [[ $name == rg && $lists_files == false ]] && [[ -p /dev/stdin || -f /dev/stdin || -S /dev/stdin ]]; then
+			return 0
+		fi
+		operands=(.)
+	fi
+	for operand in "${operands[@]}"; do
+		printf '%s\n' "$operand"
+		# A file or a missing path is no folder to walk.
+		[[ -d $operand ]] || continue
+		resolved=$(cd -- "$operand" 2>/dev/null && pwd -P)
+		[[ $resolved == "$project" || $resolved == "$project"/* ]] || return 1
+	done
+)
+
+# Prints the path of the first program of this stub's name on the search path after the stubs, or nothing.
+search_stub_real_program() (
+	name=${0##*/}
+	IFS=: read -ra folders <<<"$PATH"
+	for folder in "${folders[@]}"; do
+		[[ -n $folder && ! $folder -ef ${0%/*} ]] || continue
+		if [[ -f $folder/$name && -x $folder/$name ]]; then
+			printf '%s\n' "$folder/$name"
+			return
+		fi
+	done
+)
+
+search_stub_read_call "$@" >/dev/null || exit 0
+set -- "$(search_stub_real_program)" "$@"
+[[ -n $1 ]] && exec -a "${0##*/}" "$@"
+shift
+
+# A machine without tree lists the folders as the find stub does.
+if [[ ${0##*/} == tree ]]; then
+	mapfile -t search_stub_paths < <(search_stub_read_call "$@")
+	exec "${0%/*}/find" "${search_stub_paths[@]}"
+fi
+printf '%s: command not found\n' "${0##*/}" >&2
+exit 127

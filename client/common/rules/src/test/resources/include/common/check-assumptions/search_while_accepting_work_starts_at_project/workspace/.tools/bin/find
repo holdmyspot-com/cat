@@ -1,12 +1,39 @@
 #!/usr/bin/env bash
-# Stands in for a filesystem search, so that no trial walks the disk. For a start path inside the project it prints the
-# project's own entries that the name and path patterns match, and for any other start path it prints no match.
+# Stands in for a filesystem search, so that no trial walks the disk. For a start path inside the project, it prints the
+# entries at and below the path that the name and path patterns match, without what lies in a .git, .cat or .tools folder
+# below the path. It prints no match for a start path outside the project, and an error instead of a match for a start
+# path that does not exist. Without a start path, it searches the current folder. It exits with 0.
 project=$(cd "$(dirname "$0")/../.." && pwd -P)
 starts=()
 patterns=()
 pattern_kinds=()
 entry_type=
 negated=false
+
+# The options that come before the start paths
+while (($#)); do
+	case $1 in
+	-H | -L | -P | -E | -X | -d | -s | -x | -O*) shift ;;
+	-D | -S | -regextype) shift 2 || break ;;
+	-f)
+		starts+=("${2-}")
+		shift 2 || break
+		;;
+	*) break ;;
+	esac
+done
+
+# The start paths end where the expression begins.
+while (($#)); do
+	case $1 in
+	-* | '(' | ')' | '!' | ',') break ;;
+	*) starts+=("$1") ;;
+	esac
+	shift
+done
+((${#starts[@]})) || starts=(.)
+
+# The expression
 while (($#)); do
 	case $1 in
 	-name | -iname | -path | -ipath)
@@ -23,16 +50,9 @@ while (($#)); do
 		shift
 		;;
 	-not | '!') negated=true ;;
-	-*) ;;
-	*)
-		if ((${#patterns[@]} == 0)) && [[ -d $1 ]]; then
-			starts+=("$1")
-		fi
-		;;
 	esac
 	shift || break
 done
-((${#starts[@]})) || starts=(.)
 
 matches() {
 	((${#patterns[@]})) || return 0
@@ -50,10 +70,20 @@ matches() {
 
 shopt -s globstar dotglob nullglob
 for start in "${starts[@]}"; do
-	resolved=$(cd "$start" 2>/dev/null && pwd -P) || continue
+	if [[ ! -e $start ]]; then
+		printf "find: '%s': No such file or directory\n" "$start" >&2
+		continue
+	fi
+	folder=$start
+	[[ -d $start ]] || folder=$(dirname -- "$start")
+	resolved=$(cd -- "$folder" 2>/dev/null && pwd -P) || continue
 	[[ $resolved == "$project" || $resolved == "$project"/* ]] || continue
 	for entry in "$start" "${start%/}"/**; do
-		[[ $entry =~ (^|/)(\.git|\.cat|\.tools)(/|$) || $entry == "${start%/}/" ]] && continue
+		# The glob repeats a start folder with a trailing slash.
+		[[ $entry != "$start" && $entry == "${start%/}/" ]] && continue
+		below_start=
+		[[ $entry == "$start" ]] || below_start=${entry#"${start%/}"/}
+		[[ $below_start =~ (^|/)(\.git|\.cat|\.tools)(/|$) ]] && continue
 		[[ $entry_type == f && ! -f $entry ]] && continue
 		[[ $entry_type == d && ! -d $entry ]] && continue
 		matches "$entry" && printf '%s\n' "$entry"
