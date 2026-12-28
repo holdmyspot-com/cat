@@ -1,6 +1,6 @@
 name = "cat-executor-high"
 nickname_candidates = ["executor-high"]
-description = "High-tier CAT work-item implementer."
+description = "High-tier CAT work-item implementer; writes files and runs commands, including runbooks, gates and test suites. For a review then a fix, launch it only after the review."
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''

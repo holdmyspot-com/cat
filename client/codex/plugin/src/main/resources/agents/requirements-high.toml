@@ -1,6 +1,6 @@
 name = "cat-requirements-high"
 nickname_candidates = ["requirements-high"]
-description = "High-tier CAT Requirements reviewer."
+description = "High-tier CAT Requirements reviewer, read-only: checks a plan or change against the request, design or plan it implements. For a review then a fix, launch it first, then executor-*."
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''

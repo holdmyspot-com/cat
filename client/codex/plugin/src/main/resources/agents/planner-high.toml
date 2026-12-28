@@ -1,6 +1,6 @@
 name = "cat-planner-high"
 nickname_candidates = ["planner-high"]
-description = "High-tier CAT design and plan drafter."
+description = "High-tier CAT design and plan drafter, read-only: drafts decisions, requirements, work items, gates and rulings."
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''

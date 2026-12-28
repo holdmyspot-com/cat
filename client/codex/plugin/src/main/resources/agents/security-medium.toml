@@ -1,6 +1,6 @@
 name = "cat-security-medium"
 nickname_candidates = ["security-medium"]
-description = "Medium-tier CAT Security reviewer."
+description = "Medium-tier CAT Security reviewer, read-only. For a review then a fix, launch it first, then executor-*."
 model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 developer_instructions = '''

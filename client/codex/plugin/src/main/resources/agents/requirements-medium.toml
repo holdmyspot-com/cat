@@ -1,6 +1,6 @@
 name = "cat-requirements-medium"
 nickname_candidates = ["requirements-medium"]
-description = "Medium-tier CAT Requirements reviewer."
+description = "Medium-tier CAT Requirements reviewer, read-only: checks a plan or change against the request, design or plan it implements. For a review then a fix, launch it first, then executor-*."
 model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 developer_instructions = '''

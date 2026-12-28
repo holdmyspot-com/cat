@@ -1,6 +1,6 @@
 name = "cat-planner-medium"
 nickname_candidates = ["planner-medium"]
-description = "Medium-tier CAT design and plan drafter."
+description = "Medium-tier CAT design and plan drafter, read-only: drafts decisions, requirements, work items, gates and rulings."
 model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 developer_instructions = '''

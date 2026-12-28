@@ -45,13 +45,13 @@ public final class AgentDescriptionsTest
 	 */
 	private static final List<String> ROLE_FAMILIES = List.of("assertion-linter", "trial-failure-classifier");
 	/**
-	 * What a Claude reviewer's description says about a job that reviews and then fixes, so that a parent that picks an
-	 * agent from the agent list launches the reviewer before the executor.
+	 * What a reviewer's description says about a job that reviews and then fixes, so that a parent that picks an agent
+	 * from the agent list launches the reviewer before the executor.
 	 */
 	private static final String REVIEWS_FIRST = " For a review then a fix, launch it first, then executor-*.";
 	/**
-	 * What a Claude executor agent's description adds, so that a parent that picks an agent from the agent list knows
-	 * that it is the agent that writes and runs, and that it comes after the review in a job that reviews and then fixes.
+	 * What an executor agent's description adds, so that a parent that picks an agent from the agent list knows that it
+	 * is the agent that writes and runs, and that it comes after the review in a job that reviews and then fixes.
 	 */
 	private static final String WRITES_AND_RUNS = "; writes files and runs commands, including runbooks, gates and " +
 		"test suites. For a review then a fix, launch it only after the review.";
@@ -60,8 +60,8 @@ public final class AgentDescriptionsTest
 	 */
 	private static final String DELEGATION_RULES = "rules/include/common/delegation/";
 	/**
-	 * The Claude agent families that review as a stakeholder. Their tiers share one rule, so that a parent that picks a
-	 * reviewer from the agent list reads the questions that choose its tier before it launches one.
+	 * The agent families that review as a stakeholder. In Claude Code their tiers share one rule, so that a parent that
+	 * picks a reviewer from the agent list reads the questions that choose its tier before it launches one.
 	 */
 	private static final List<String> REVIEWER_FAMILIES = List.of("requirements", "architecture", "business",
 		"deployment", "design", "legal", "performance", "security", "testing", "ux");
@@ -111,12 +111,13 @@ public final class AgentDescriptionsTest
 				String definition = agents.get(name);
 				requireThat(definition, harness + "-" + name).isNotNull();
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
-				String expected = capitalized + "-tier CAT researcher of the web or a local codebase.";
+				String expected = capitalized + "-tier CAT researcher of the web or a local codebase, read-only. Send it " +
+					"all such research, including fact checks.";
+				String tierSentence = "";
 				if (harness.equals("claude"))
-					expected = capitalized + "-tier CAT researcher of the web or a local codebase, read-only. Send it all " +
-						"such research, including fact checks." + chooseTier("research");
+					tierSentence = chooseTier("research");
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
-					isEqualTo(expected);
+					isEqualTo(expected + tierSentence);
 			}
 		}
 	}
@@ -140,12 +141,13 @@ public final class AgentDescriptionsTest
 				String definition = agents.get(name);
 				requireThat(definition, harness + "-" + name).isNotNull();
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
-				String expected = capitalized + "-tier CAT design and plan drafter.";
+				String expected = capitalized + "-tier CAT design and plan drafter, read-only: drafts decisions, " +
+					"requirements, work items, gates and rulings.";
+				String tierSentence = "";
 				if (harness.equals("claude"))
-					expected = capitalized + "-tier CAT design and plan drafter, read-only: drafts decisions, requirements, " +
-						"work items, gates and rulings." + chooseTier("planner");
+					tierSentence = chooseTier("planner");
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
-					isEqualTo(expected);
+					isEqualTo(expected + tierSentence);
 				requireThat(definition, harness + "-" + name).contains("Drafter tier: " + tier + ".").
 					doesNotContain("Reviewer tier");
 			}
@@ -348,31 +350,42 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
-	 * Verifies that each tier of the Claude executor agents and of the Claude reviewer agents says when to launch it:
-	 * an executor for the writing and running, after the review of a job that fixes what it reviews, and a reviewer
-	 * first, read-only, for the review. Each also names the rule whose questions choose its tier, which a parent must
-	 * read before it launches one.
+	 * Verifies that, in both harnesses, each tier of the executor agents and of the reviewer agents says when to launch
+	 * it: an executor for the writing and running, after the review of a job that fixes what it reviews, and a reviewer
+	 * first, read-only, for the review. A Claude agent's description also names the rule whose questions choose its
+	 * tier, which a parent must read before it launches one.
 	 *
 	 * @throws IOException        if an agent definition cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void claudeAgentsSayWhenToLaunch() throws IOException, URISyntaxException
+	public void agentsSayWhenToLaunch() throws IOException, URISyntaxException
 	{
-		Map<String, String> agents = agents("claude");
-		for (String tier : List.of("low", "medium", "high", "xhigh"))
+		for (String harness : List.of("claude", "codex"))
 		{
-			String name = "executor-" + tier;
-			requireThat(description(agents.get(name), name), name + ".description").
-				endsWith(WRITES_AND_RUNS + chooseTier("executor"));
-		}
-		for (String family : REVIEWER_FAMILIES)
-		{
-			for (String tier : List.of("low", "medium", "high"))
+			Map<String, String> agents = agents(harness);
+			for (String tier : List.of("low", "medium", "high", "xhigh"))
 			{
-				String name = family + "-" + tier;
-				requireThat(description(agents.get(name), name), name + ".description").
-					contains("read-only").endsWith(REVIEWS_FIRST + chooseTier(family));
+				String name = "executor-" + tier;
+				String context = harness + "-" + name;
+				String tierSentence = "";
+				if (harness.equals("claude"))
+					tierSentence = chooseTier("executor");
+				requireThat(description(agents.get(name), context), context + ".description").
+					endsWith(WRITES_AND_RUNS + tierSentence);
+			}
+			for (String family : REVIEWER_FAMILIES)
+			{
+				for (String tier : List.of("low", "medium", "high"))
+				{
+					String name = family + "-" + tier;
+					String context = harness + "-" + name;
+					String tierSentence = "";
+					if (harness.equals("claude"))
+						tierSentence = chooseTier(family);
+					requireThat(description(agents.get(name), context), context + ".description").contains("read-only").
+						endsWith(REVIEWS_FIRST + tierSentence);
+				}
 			}
 		}
 	}

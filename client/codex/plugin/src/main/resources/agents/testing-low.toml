@@ -1,6 +1,6 @@
 name = "cat-testing-low"
 nickname_candidates = ["testing-low"]
-description = "Low-tier CAT Testing reviewer."
+description = "Low-tier CAT Testing reviewer, read-only. For a review then a fix, launch it first, then executor-*."
 model = "gpt-6-luna"
 model_reasoning_effort = "low"
 developer_instructions = '''

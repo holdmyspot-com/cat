@@ -1,6 +1,6 @@
 name = "cat-ux-high"
 nickname_candidates = ["ux-high"]
-description = "High-tier CAT User Experience reviewer."
+description = "High-tier CAT User Experience reviewer, read-only. For a review then a fix, launch it first, then executor-*."
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''

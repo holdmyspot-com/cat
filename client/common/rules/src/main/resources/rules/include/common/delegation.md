@@ -201,6 +201,13 @@ then runs at a different cost than the one its name states. When a task needs an
 agent whose definition sets it. This governs CAT's agents only; the harness's catch-all agent and any other agent are
 launched under the rules that normally govern them.
 
+A job that both reviews and fixes is not a task that no CAT agent can do, and the harness's catch-all agent, such as
+`general-purpose`, is never the answer to it: its write access reaches the review, and an instruction does not make an
+agent that can write read-only. Run the review first and have the reviewer return each fix as exact replacement text
+with its file and location, or as the source of a script. Then save and run it yourself, or give the accepted findings
+to an `executor-*` agent to write and test the script on a copy. The reviewer's reasoning stays with the fix, and the
+executor agent's write access never reaches the review.
+
 When a rate limit stops the model of a tier, launch the next lower tier of the same agent family, such as
 `requirements-medium` in place of `requirements-high`, and not an agent of another family or the catch-all agent.
 

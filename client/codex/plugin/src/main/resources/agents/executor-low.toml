@@ -1,6 +1,6 @@
 name = "cat-executor-low"
 nickname_candidates = ["executor-low"]
-description = "Low-tier CAT work-item implementer."
+description = "Low-tier CAT work-item implementer; writes files and runs commands, including runbooks, gates and test suites. For a review then a fix, launch it only after the review."
 model = "gpt-6-luna"
 model_reasoning_effort = "low"
 developer_instructions = '''

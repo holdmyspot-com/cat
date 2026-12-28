@@ -1,6 +1,6 @@
 name = "cat-research-medium"
 nickname_candidates = ["research-medium"]
-description = "Medium-tier CAT researcher of the web or a local codebase."
+description = "Medium-tier CAT researcher of the web or a local codebase, read-only. Send it all such research, including fact checks."
 model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 developer_instructions = '''
