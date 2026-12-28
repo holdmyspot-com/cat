@@ -11245,22 +11245,14 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	3. The callers that decided trust from a resolved target alone now check the links on the way (`2ac366f900`,
 		requirements review approved), and every place where CAT runs `bwrap` outside the child's sandbox checks it
 		(`579be5385f`, requirements review approved). Left open, read from code and not tested:
-		- A relative `PATH` entry can give a relative program path, checked against one working folder and run from
-			another.
 		- Unconfirmed: a link inside a folder that the parent may not read might not resolve as expected.
 	4. No test shows that a runner starts the checked `codex` file, or hands it on to a nested runner.
 	5. The macOS Keychain read, the optimizer's later Git starts and hook revalidation now use a checked program
 		(`579be5385f`). Left open, read from code and not tested:
 		- Windows junctions are not recognized as links.
 		- `CodexLoginService` starts a source home's token command, from its `config.toml`, with no trust check.
-		- A runner given the name `codex` instead of a checked path still starts a native app-server by name, which
-			searches `PATH` again.
-		- The harness-info, tier-mapping release and harness-trial paths check neither `codex` nor Git, and the request
-			server's own Git starts are unchecked.
 		- Claude Code reads `bwrap` itself after CAT's check, and `socat` has the same kind of gap.
 		- Unconfirmed: the `bwrap` in the stub program folder on a child session's `PATH`.
-		- `CodexRunner.commandOutput` names its output file after all the command's arguments, so long folder paths can
-			make the name too long for the file system (seen only with a test's temporary paths).
 	6. A resumed runner takes its options from the slot's `launch.json` with no digest and no option filter, so a parent
 		that can write it can name a harness home of its own, whose helper command or hook then runs outside the sandbox,
 		or give the digest of a checked program of its own.
@@ -11275,10 +11267,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	9. Unconfirmed: the request's project, evidence and plugin inputs are checked once and reopened later.
 - **Ruling (user, 2026-12-27):** when the parent is sandboxed and the request server's Git fails the trust check, the
   server refuses to start; it does not serve without Git.
-- **Also open (builder's report, 2026-12-27):** runners still start Git by name outside the parent's sandbox
-  (`NestedSessionManager` through `IgnoredProjectFiles.list`, and the nested session's worktree service in
-  `SessionRequestBroker`); runners were not audited further. Unconfirmed: `ClaudeRunner` finds `claude` by name, and
-  whether a Codex optimizer under a sandboxed parent reaches it outside the sandbox was not traced.
+- **Done (`accf54e252` to `c31264e4c1`, requirements review approved, clean verify and gate 1 Bats passed):** a
+  sandboxed parent's request server refuses to start on an unchecked Git and passes the checked file to each runner;
+  harness-info, tier-release and harness-trial check `codex` and Git; a `codex` given by name is resolved once; a
+  relative `PATH` entry is refused in the startup-hook comparison; command output file names are bounded.
+- **Also open (builder's report, 2026-12-27):** the hook comparison runner (`serve --compare-hooks`) neither receives
+  nor chooses the checked Git, and `CodexHookInspection.ownerCopy` there starts Git by name. `claude` is found by name,
+  by `ClaudeRunner` and by the Claude peer that a Codex optimizer starts.
 - **Ruling (user, 2026-12-27):** the check that refuses a program the parent's commands can change applies to the
   programs of every harness, `claude` included.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
