@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner.launcher;
 
+import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.MissingPermissionsException;
@@ -342,8 +343,8 @@ public final class ChildBound
 		}
 		try
 		{
-			ChildPolicy child = ChildPolicy.intersect(policy, needs.needs(harness, resultsFolder, deniedReads, policy).
-				with(extra));
+			ChildNeeds childNeeds = needs.needs(harness, resultsFolder, deniedReads, policy, policies);
+			ChildPolicy child = ChildPolicy.intersect(policy, childNeeds.with(extra));
 			// The child gets the same type of sandbox as its parent
 			if (!policy.sandboxed())
 				return child.unsandboxed();

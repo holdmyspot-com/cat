@@ -1285,7 +1285,7 @@ public final class ClaudeRunner
 		requireThat(authentication, "authentication").isNotNull();
 		HarnessDependencyCaches caches = HarnessDependencyCache.verify(environment);
 		return new ChildNeedsReport(caches.directories(), Set.of(authentication.modelHost()),
-			authentication.sourceFiles());
+			authentication.sourceFiles(), authentication.sourceHomeFiles());
 	}
 
 	/**

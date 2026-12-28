@@ -145,6 +145,10 @@ public final class ClaudeAuthentication
 	private final List<Path> secretFiles;
 	private final List<Path> sourceFiles;
 	/**
+	 * The files that the runner reads from a home that the launch names, whether or not they exist.
+	 */
+	private final List<Path> sourceHomeFiles;
+	/**
 	 * The source files that the session and every session that it requests must not read.
 	 */
 	private final List<Path> deniedFiles;
@@ -152,22 +156,23 @@ public final class ClaudeAuthentication
 	/**
 	 * Creates authentication.
 	 *
-	 * @param source         the source home
-	 * @param settings       the settings file of the source home's Claude folder
-	 * @param baseUrl        the source's {@code ANTHROPIC_BASE_URL}, or {@code null} if it sets none
-	 * @param selected       the name of the part that Claude Code's order selects
-	 * @param token          the selected token, or {@code null} if the source's helper is selected
-	 * @param helper         the source's {@code apiKeyHelper} when it is selected, or {@code null}
-	 * @param helperLifetime the source's {@code CLAUDE_CODE_API_KEY_HELPER_TTL_MS} when the helper is selected, or
-	 *                       {@code null}
-	 * @param modelHost      the host of the session's model provider
-	 * @param secretFiles    the source files that hold a secret
-	 * @param sourceFiles    the source files that the runner reads
-	 * @param deniedFiles    the source files that the session and every session that it requests must not read
+	 * @param source          the source home
+	 * @param settings        the settings file of the source home's Claude folder
+	 * @param baseUrl         the source's {@code ANTHROPIC_BASE_URL}, or {@code null} if it sets none
+	 * @param selected        the name of the part that Claude Code's order selects
+	 * @param token           the selected token, or {@code null} if the source's helper is selected
+	 * @param helper          the source's {@code apiKeyHelper} when it is selected, or {@code null}
+	 * @param helperLifetime  the source's {@code CLAUDE_CODE_API_KEY_HELPER_TTL_MS} when the helper is selected, or
+	 *                        {@code null}
+	 * @param modelHost       the host of the session's model provider
+	 * @param secretFiles     the source files that hold a secret
+	 * @param sourceFiles     the source files that the runner reads
+	 * @param sourceHomeFiles the files that the runner reads from a home that the launch names
+	 * @param deniedFiles     the source files that the session and every session that it requests must not read
 	 */
 	private ClaudeAuthentication(SourceHome source, Path settings, String baseUrl, String selected, String token,
 		String helper, String helperLifetime, String modelHost, List<Path> secretFiles,
-		List<Path> sourceFiles, List<Path> deniedFiles)
+		List<Path> sourceFiles, List<Path> sourceHomeFiles, List<Path> deniedFiles)
 	{
 		this.source = source;
 		this.settings = settings;
@@ -179,6 +184,7 @@ public final class ClaudeAuthentication
 		this.modelHost = modelHost;
 		this.secretFiles = secretFiles;
 		this.sourceFiles = sourceFiles;
+		this.sourceHomeFiles = sourceHomeFiles;
 		this.deniedFiles = deniedFiles;
 	}
 
@@ -277,6 +283,14 @@ public final class ClaudeAuthentication
 		if (Files.exists(settings))
 			sourceFiles.add(settings);
 		sourceFiles.addAll(secretFiles);
+		List<Path> sourceHomeFiles = List.of();
+		if (source.named())
+		{
+			// The settings and the credential file are listed even when absent: creating one chooses the credential
+			Set<Path> named = new LinkedHashSet<>(List.of(settings, ClaudeCredentialFile.path(source.directory())));
+			named.addAll(secretFiles);
+			sourceHomeFiles = List.copyOf(named);
+		}
 		List<Path> deniedFiles = new ArrayList<>(secretFiles);
 		Path login = folder.resolve(STORED_LOGIN);
 		if (Files.exists(login, NOFOLLOW_LINKS))
@@ -293,7 +307,7 @@ public final class ClaudeAuthentication
 			selectedLifetime = helperLifetime;
 		}
 		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedHelper, selectedLifetime,
-			modelHost, secretFiles, List.copyOf(sourceFiles), List.copyOf(deniedFiles));
+			modelHost, secretFiles, List.copyOf(sourceFiles), sourceHomeFiles, List.copyOf(deniedFiles));
 	}
 
 	/**
@@ -364,7 +378,7 @@ public final class ClaudeAuthentication
 				denied.add(file);
 		}
 		return new ClaudeAuthentication(new SourceHome(harnessHome, true), settings, baseUrl, HARNESS_HOME_PART, null,
-			null, null, modelHost(settings, baseUrl), List.of(), List.of(), List.copyOf(denied));
+			null, null, modelHost(settings, baseUrl), List.of(), List.of(), List.of(), List.copyOf(denied));
 	}
 
 	/**
@@ -574,6 +588,18 @@ public final class ClaudeAuthentication
 	public List<Path> sourceFiles()
 	{
 		return sourceFiles;
+	}
+
+	/**
+	 * Returns the files that the runner reads from a home that the launch names, whether or not they exist: the home's
+	 * settings file, CAT's credential file in the home and each file that holds a secret, such as a file that the
+	 * {@code apiKeyHelper} command names. A session that requests this one must not be able to change them.
+	 *
+	 * @return the files, or an empty list when the launch names no home, or a harness home
+	 */
+	public List<Path> sourceHomeFiles()
+	{
+		return sourceHomeFiles;
 	}
 
 	/**

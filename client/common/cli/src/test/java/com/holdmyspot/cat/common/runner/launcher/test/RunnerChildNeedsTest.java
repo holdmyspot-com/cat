@@ -61,13 +61,13 @@ public final class RunnerChildNeedsTest
 			RequestedSessionStarter starter = (harness, arguments, directory) ->
 			{
 				started.add(List.of(harness, directory.toString(), String.join(" ", arguments)));
-				new ChildNeedsReport(List.of(cache), Set.of("model.example"), List.of()).write(json,
+				new ChildNeedsReport(List.of(cache), Set.of("model.example"), List.of(), List.of()).write(json,
 					Path.of(arguments.get(1)));
 				return new ExitedProcess(0);
 			};
 
 			ChildNeeds needs = new RunnerChildNeeds(starter).needs("codex", sessionFolder, List.of(denied),
-				ParentPolicy.UNSANDBOXED);
+				ParentPolicy.UNSANDBOXED, List.of(ParentPolicy.UNSANDBOXED));
 
 			requireThat(needs, "needs").isEqualTo(new ChildNeeds(sessionFolder, List.of(cache), List.of(denied),
 				Set.of("model.example")));
@@ -99,14 +99,48 @@ public final class RunnerChildNeedsTest
 				HostAccess.listed(Set.of("model.example")), false, List.of());
 
 			PolicyRefusal refusal = expectThrows(PolicyRefusal.class, () -> RunnerChildNeeds.needs("harness-a",
-				new ChildNeedsReport(List.of(), Set.of("model.example"), List.of(readable, denied)),
-				request.resolve("session"), List.of(), bound));
+				new ChildNeedsReport(List.of(), Set.of("model.example"), List.of(readable, denied), List.of()),
+				request.resolve("session"), List.of(), bound, List.of(bound)));
 			requireThat(refusal.reason(), "reason").contains(denied.toString());
 			// The denied folder's path begins the file's, so the denial is named only if it remains without the file's
 			requireThat(refusal.reason().replace(denied.toString(), ""), "denial").contains(secrets.toString());
 
 			RunnerChildNeeds.needs("harness-a", new ChildNeedsReport(List.of(), Set.of("model.example"),
-				List.of(readable)), request.resolve("session"), List.of(), bound);
+				List.of(readable), List.of()), request.resolve("session"), List.of(), bound, List.of(bound));
+		}
+	}
+
+	/**
+	 * Verifies that a child whose runner reads a file of a named source home, which the requesting session's commands
+	 * may change, is refused with the file's name, although the file does not exist: the commands may write the home at
+	 * one reading of the policy, and not at the reading that bounds the child. A reading that lets the commands write
+	 * no part of the home accepts the child.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the child of the unwritable home is refused
+	 */
+	@Test
+	public void refusesHomeFileThatRequesterMayChange() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I14
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-request-")).toRealPath();
+			Path home = Files.createDirectory(root.resolve("home"));
+			Path settings = home.resolve("settings.json");
+			ChildNeedsReport report = new ChildNeedsReport(List.of(), Set.of("model.example"), List.of(),
+				List.of(settings));
+			Path sessionFolder = root.resolve("request/session");
+			ParentPolicy bound = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(),
+				HostAccess.listed(Set.of("model.example")), false, List.of());
+			ParentPolicy earlier = new ParentPolicy(true, List.of(home), List.of(), List.of(), List.of(),
+				HostAccess.listed(Set.of("model.example")), false, List.of());
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class, () -> RunnerChildNeeds.needs("harness-a",
+				report, sessionFolder, List.of(), bound, List.of(earlier, bound)));
+			requireThat(refusal.reason(), "reason").contains(settings.toString());
+
+			RunnerChildNeeds.needs("harness-a", report, sessionFolder, List.of(), bound, List.of(bound));
 		}
 	}
 
@@ -128,7 +162,7 @@ public final class RunnerChildNeedsTest
 			Path login = Files.writeString(home.resolve("auth.json"), "{}");
 			RequestedSessionStarter starter = (_, arguments, _) ->
 			{
-				new ChildNeedsReport(List.of(), Set.of("model.example"), List.of(login)).write(json,
+				new ChildNeedsReport(List.of(), Set.of("model.example"), List.of(login), List.of()).write(json,
 					Path.of(arguments.get(1)));
 				return new ExitedProcess(0);
 			};
@@ -137,7 +171,7 @@ public final class RunnerChildNeedsTest
 			try
 			{
 				new RunnerChildNeeds(starter).needs("codex",
-					request.resolve("session"), List.of(), bound);
+					request.resolve("session"), List.of(), bound, List.of(bound));
 				throw new AssertionError("The child was not refused");
 			}
 			catch (PolicyRefusal e)
@@ -168,7 +202,7 @@ public final class RunnerChildNeedsTest
 			try
 			{
 				new RunnerChildNeeds(starter).needs("codex", request.resolve("session"),
-					List.of(), ParentPolicy.UNSANDBOXED);
+					List.of(), ParentPolicy.UNSANDBOXED, List.of(ParentPolicy.UNSANDBOXED));
 				throw new AssertionError("The needs were read");
 			}
 			catch (IOException e)

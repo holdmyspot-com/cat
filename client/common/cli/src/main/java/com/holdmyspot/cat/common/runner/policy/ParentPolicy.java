@@ -695,6 +695,48 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	}
 
 	/**
+	 * Checks that the parent's commands cannot change or replace a file that another process reads outside the parent's
+	 * sandbox: as {@link #requireTrusted(Path, String)} does and, when the policy says that the commands may write more
+	 * than its write roots and write denials, refusing a file that is not protected as
+	 * {@link #requireTrustedDespiteUnreadWrites(Path)} does. It also refuses a file when the commands may write a folder
+	 * above the file, above what its path reaches or above a symbolic link on the way to it: they could move that
+	 * folder's entry away and put another file in the file's place, even where a write denial covers the file itself. The
+	 * file need not exist.
+	 *
+	 * @param file the absolute path of the file
+	 * @param fix  what the user does to fix the refusal, as one or more sentences without the last one's final period
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code file} is not absolute or {@code fix} is blank
+	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40
+	 *                                  links
+	 * @throws PolicyRefusal            if the parent's commands may change or replace the file
+	 */
+	public void requireTrustedWithParents(Path file, String fix) throws IOException, PolicyRefusal
+	{
+		requireThat(fix, "fix").isNotBlank();
+		requireTrusted(file, fix);
+		if (!sandboxed)
+			return;
+		if (writeUncertainties.contains(WriteUncertainty.MAY_WRITE_MORE))
+			requireProtected(file);
+
+		ResolvedWrites writes = resolveWrites();
+		Set<Path> reached = new LinkedHashSet<>(List.of(file, RealPaths.resolve(file)));
+		reached.addAll(RealPaths.findLinkFolders(file));
+		for (Path path : reached)
+		{
+			for (Path folder = path.getParent(); folder != null; folder = folder.getParent())
+			{
+				if (writes.mayChange(folder))
+				{
+					throw new PolicyRefusal("the session's sandbox lets its commands write " + folder + ", so they could " +
+						"move " + file + " or a folder that holds it, and put another file in its place", fix, folder);
+				}
+			}
+		}
+	}
+
+	/**
 	 * Checks that the parent's commands cannot change what a path leads to: neither the file that it reaches nor, by
 	 * writing the folder that holds it, a symbolic link on the way to that file.
 	 *

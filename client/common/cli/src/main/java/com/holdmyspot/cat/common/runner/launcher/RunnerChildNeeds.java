@@ -55,19 +55,22 @@ public final class RunnerChildNeeds implements ChildNeedsSource
 	 * {@inheritDoc}
 	 * <p>
 	 * The child needs its session folder, the request's denied reads, and the writes and hosts that its harness's runner
-	 * reports. A child whose credential is in a file that {@code bound} denies reading is refused.
+	 * reports. A child is refused when its credential is in a file that {@code bound} denies reading, or when, under any
+	 * of {@code readings}, the parent's commands may change a file that its runner reads from a home that the launch
+	 * names.
 	 *
 	 * @throws IOException if the runner cannot start, does not report within 60 seconds, fails, or writes an invalid
 	 *                     report
 	 */
 	@Override
-	public ChildNeeds needs(String harness, Path sessionFolder, List<Path> deniedReads, ParentPolicy bound)
-		throws IOException, PolicyRefusal
+	public ChildNeeds needs(String harness, Path sessionFolder, List<Path> deniedReads, ParentPolicy bound,
+		List<ParentPolicy> readings) throws IOException, PolicyRefusal
 	{
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(sessionFolder, "sessionFolder").isNotNull();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		requireThat(bound, "bound").isNotNull();
+		requireThat(readings, "readings").isNotNull();
 		Path directory = sessionFolder.toAbsolutePath().getParent();
 		Path file = directory.resolve(ChildNeedsReport.FILE_NAME);
 		try (Process process = starter.start(harness, List.of(ChildNeedsReport.OPTION, file.toString()), directory))
@@ -76,34 +79,41 @@ public final class RunnerChildNeeds implements ChildNeedsSource
 		}
 		ChildNeedsReport report = ChildNeedsReport.read(json, file);
 		Files.deleteIfExists(file);
-		return needs(harness, report, sessionFolder, deniedReads, bound);
+		return needs(harness, report, sessionFolder, deniedReads, bound, readings);
 	}
 
 	/**
 	 * Returns what a child needs, as its harness's runner reports it, once the parent's policy lets the parent's
 	 * commands read every file that holds the child's credential: a session may use only a credential that it may read,
-	 * and a launch never extends its requester's reach.
+	 * and a launch never extends its requester's reach. Each reading of the parent's policy must also keep the parent's
+	 * commands from changing or replacing every file that the child's runner reads from a home that the launch names,
+	 * because the runner, outside every sandbox, takes from those files the credential that it uses and the programs
+	 * that it runs.
 	 *
 	 * @param harness       the child's harness identifier
 	 * @param report        what the child's harness's runner reports
 	 * @param sessionFolder the child's session folder
 	 * @param deniedReads   the absolute paths that the launch denies the child
 	 * @param bound         the parent's policy
+	 * @param readings      each reading of the parent's policy that {@code bound} intersects
 	 * @return the child's needs
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code harness} is blank
 	 * @throws IOException              if a symbolic link in a file's path cannot be read
-	 * @throws PolicyRefusal            if the parent's policy denies reading a file that holds the child's credential;
-	 *                                  the reason names the file and the read denial that holds it
+	 * @throws PolicyRefusal            if the parent's policy denies reading a file that holds the child's credential,
+	 *                                  and the reason names the file and the read denial that holds it; or if a reading
+	 *                                  lets the parent's commands change or replace a file that the runner reads from a
+	 *                                  named home, and the reason names the file
 	 */
 	public static ChildNeeds needs(String harness, ChildNeedsReport report, Path sessionFolder, List<Path> deniedReads,
-		ParentPolicy bound) throws IOException, PolicyRefusal
+		ParentPolicy bound, List<ParentPolicy> readings) throws IOException, PolicyRefusal
 	{
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(report, "report").isNotNull();
 		requireThat(sessionFolder, "sessionFolder").isNotNull();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		requireThat(bound, "bound").isNotNull();
+		requireThat(readings, "readings").isNotNull();
 		for (Path login : report.logins())
 		{
 			Optional<Path> denial = bound.readDenial(login);
@@ -114,6 +124,13 @@ public final class RunnerChildNeeds implements ChildNeedsSource
 					"never uses a credential that its requester may not read", "Let the session's sandbox read " + login +
 					", or name another source home with --home, then start a new session");
 			}
+		}
+		String homeFix = "Name another source home with --home, outside every folder that the session's commands may write";
+		// Each reading is checked, because commands may have changed a file while an earlier reading let them
+		for (ParentPolicy reading : readings)
+		{
+			for (Path file : report.sourceHomeFiles())
+				reading.requireTrustedWithParents(file, homeFix);
 		}
 		return new ChildNeeds(sessionFolder, report.writes(), deniedReads, report.hosts());
 	}

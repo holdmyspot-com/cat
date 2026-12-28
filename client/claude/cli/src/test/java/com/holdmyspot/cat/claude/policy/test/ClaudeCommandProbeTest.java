@@ -30,7 +30,7 @@ import org.testng.annotations.Test;
 public final class ClaudeCommandProbeTest
 {
 	private static final String SESSION_ID = "3f2a9c1e-7b4d-4e8a-a6c5-2d1e0f9b8a7c";
-	private static final ChildNeedsSource NEEDS = (_, folder, deniedReads, _) -> new ChildNeeds(folder, List.of(),
+	private static final ChildNeedsSource NEEDS = (_, folder, deniedReads, _, _) -> new ChildNeeds(folder, List.of(),
 		deniedReads, Set.of());
 
 	/**

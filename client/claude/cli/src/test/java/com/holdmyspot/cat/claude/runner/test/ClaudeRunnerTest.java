@@ -1971,6 +1971,53 @@ public final class ClaudeRunnerTest
 	}
 
 	/**
+	 * Verifies that a Claude child of a launch that names a source home needs the home's settings file and CAT's
+	 * credential file of that home, whether or not they exist, and the key file that its helper names, so that the
+	 * request server refuses a requester that may change them; and that a child of the runner's own home, or of a
+	 * harness home, names none.
+	 *
+	 * @throws IOException if the fixture or the report cannot be built
+	 */
+	@Test
+	public void childNeedsSourceHomeFiles() throws IOException
+	{
+		// Requirement: R-I14
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-source-home-files-")).toRealPath();
+			Path runnerHome = SourceHomes.create(root, "runner");
+			SourceHomes.catCredential(runnerHome, SourceHomes.SETUP_TOKEN);
+			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
+				runnerHome.toString());
+
+			Path helper = SourceHomes.create(root, "helper");
+			Path settings = SourceHomes.settings(helper, """
+				{"apiKeyHelper": "cat ~/key"}
+				""");
+			Path key = SourceHomes.secret(helper.resolve("key"));
+			ChildNeedsReport helperNeeds = ClaudeRunner.childNeeds(scope, environment, ClaudeAuthentication.read(JSON,
+				named(helper), environment, Platform.current(), SourceHomes.PLUGIN));
+			requireThat(helperNeeds.sourceHomeFiles(), "helperFiles").
+				contains(settings).contains(helper.resolve(".cat/claude/.credentials.json")).contains(key);
+
+			Path stored = SourceHomes.create(root, "stored");
+			SourceHomes.catCredential(stored, SourceHomes.SETUP_TOKEN);
+			ChildNeedsReport storedNeeds = ClaudeRunner.childNeeds(scope, environment, ClaudeAuthentication.read(JSON,
+				named(stored), environment, Platform.current(), SourceHomes.PLUGIN));
+			requireThat(storedNeeds.sourceHomeFiles(), "storedFiles").
+				contains(stored.resolve(".claude/settings.json"));
+
+			ChildNeedsReport ownNeeds = ClaudeRunner.childNeeds(scope, environment, ClaudeAuthentication.read(JSON,
+				new AuthenticationOptions(Optional.empty(), false), environment, Platform.current(), SourceHomes.PLUGIN));
+			requireThat(ownNeeds.sourceHomeFiles(), "ownFiles").isEmpty();
+			ChildNeedsReport harnessNeeds = ClaudeRunner.childNeeds(scope, environment,
+				ClaudeAuthentication.ofHarnessHome(JSON, stored.resolve(".claude"), Platform.current()));
+			requireThat(harnessNeeds.sourceHomeFiles(), "harnessFiles").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that the session's settings hold the source's {@code apiKeyHelper}, wrapped so that it runs with the
 	 * source home as its home folder, and its helper lifetime, but none of the source's hooks, permissions, plugins or
 	 * MCP servers; and that no element of the session's command holds the key.

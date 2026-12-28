@@ -88,7 +88,8 @@ public final class ChildBoundTest
 	 */
 	private static ChildNeedsSource needing(List<Path> writes)
 	{
-		return (_, sessionFolder, deniedReads, _) -> new ChildNeeds(sessionFolder, writes, deniedReads, Set.of(MODEL_HOST));
+		return (_, sessionFolder, deniedReads, _, _) -> new ChildNeeds(sessionFolder, writes, deniedReads,
+			Set.of(MODEL_HOST));
 	}
 
 	/**
@@ -143,7 +144,7 @@ public final class ChildBoundTest
 			ChildBound bound = new ChildBound(failing(failure));
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> bound.bound("codex", sessionFolder, List.of(), ExtraPermissions.NONE, Optional.empty(), (_, _, _, _) ->
+				() -> bound.bound("codex", sessionFolder, List.of(), ExtraPermissions.NONE, Optional.empty(), (_, _, _, _, _) ->
 			{
 				throw new AssertionError("The child's needs were asked for");
 			}));
@@ -170,7 +171,7 @@ public final class ChildBoundTest
 			ChildBound bound = new ChildBound(parent(ParentPolicy.UNSANDBOXED));
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> bound.bound("codex", sessionFolder, List.of(), ExtraPermissions.NONE, Optional.empty(), (_, _, _, _) ->
+				() -> bound.bound("codex", sessionFolder, List.of(), ExtraPermissions.NONE, Optional.empty(), (_, _, _, _, _) ->
 			{
 				throw login;
 			}));
@@ -195,7 +196,7 @@ public final class ChildBoundTest
 			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();
 			Path sessionFolder = Files.createDirectory(root.resolve("session"));
 			Path cache = root.resolve("cache");
-			ChildNeedsSource needs = (_, folder, deniedReads, _) -> new ChildNeeds(folder, List.of(cache),
+			ChildNeedsSource needs = (_, folder, deniedReads, _, _) -> new ChildNeeds(folder, List.of(cache),
 				deniedReads, Set.of(MODEL_HOST, "zeta.example", "other.example"));
 			ChildBound bound = new ChildBound(parent(sandboxed(List.of(sessionFolder), List.of(), Set.of())));
 

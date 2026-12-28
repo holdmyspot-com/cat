@@ -23,12 +23,13 @@ public interface ChildNeedsSource
 	 * @param sessionFolder the folder that holds the child's nested session
 	 * @param deniedReads   the absolute paths that the request denies the child
 	 * @param bound         the requesting session's policy, which bounds the child
+	 * @param readings      each reading of the requesting session's policy that {@code bound} intersects
 	 * @return the child's needs
 	 * @throws IOException   if the needs cannot be determined
 	 * @throws PolicyRefusal if the child cannot run safely within {@code bound}, such as when {@code bound} keeps the
 	 *                       parent from reading a login file that the child's isolated home would copy, so that the
 	 *                       copy would give the parent what its policy denies it
 	 */
-	ChildNeeds needs(String harness, Path sessionFolder, List<Path> deniedReads, ParentPolicy bound)
-		throws IOException, PolicyRefusal;
+	ChildNeeds needs(String harness, Path sessionFolder, List<Path> deniedReads, ParentPolicy bound,
+		List<ParentPolicy> readings) throws IOException, PolicyRefusal;
 }

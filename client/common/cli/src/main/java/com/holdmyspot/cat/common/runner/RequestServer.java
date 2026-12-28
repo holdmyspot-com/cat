@@ -387,11 +387,11 @@ public final class RequestServer
 				home.toString())));
 			return starter.run(withAuthentication, directory);
 		});
-		return (harness, sessionFolder, deniedReads, bound) ->
+		return (harness, sessionFolder, deniedReads, bound, readings) ->
 		{
 			Path directory = cleanup.add(Files.createTempDirectory(Files.createDirectories(sessionFolder),
 				".child-needs-"));
-			ChildNeeds reported = runner.needs(harness, directory.resolve("session"), deniedReads, bound);
+			ChildNeeds reported = runner.needs(harness, directory.resolve("session"), deniedReads, bound, readings);
 			return new ChildNeeds(sessionFolder, reported.extraWrites(), reported.readDenials(), reported.hosts());
 		};
 	}

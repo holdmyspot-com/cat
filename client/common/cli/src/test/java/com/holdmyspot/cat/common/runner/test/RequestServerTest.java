@@ -2112,6 +2112,40 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server refuses a launch whose runner reads a file of the source home that the request names,
+	 * which the requesting session's commands may create, before it starts the session, naming the file: the runner
+	 * reads it outside every sandbox.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesHomeFileThatRequesterMayChange() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			// Requirement: R-I14
+			Path source = Files.createDirectories(fixture.root.resolve("source-home"));
+			Path login = source.resolve("login.json");
+			fixture.needsSourceHomeFiles = List.of(login);
+			fixture.policy = new FakeParentPolicySource("Claude Code",
+				fixture.policy(List.of(fixture.project, source)));
+			fixture.child = _ ->
+			{
+				throw new AssertionError("The server started a session for a refused request");
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest().put("home", source.toString()));
+
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains(login.toString());
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server passes the harness home of a launch's request to the runner that it asks for the child's
 	 * needs and to the runner that starts the session, as the launch's own choice, when the requesting session's
 	 * sandbox cannot write the folder, and that the folder is as it was afterwards.
@@ -4264,6 +4298,11 @@ public final class RequestServerTest
 		 * The files that the runner reports reading for the child's credential.
 		 */
 		private List<Path> needsLogins = List.of();
+		/**
+		 * The files of a named source home that the runner reports reading, which the requesting session's commands must
+		 * not be able to change.
+		 */
+		private List<Path> needsSourceHomeFiles = List.of();
 		private final AtomicInteger peerSelections = new AtomicInteger();
 		/**
 		 * The login services that the server started.
@@ -4510,7 +4549,9 @@ public final class RequestServerTest
 				{
 					needsCalls.incrementAndGet();
 					needsArguments.add(List.copyOf(arguments));
-					new ChildNeedsReport(List.of(), Set.of(MODEL_HOST), needsLogins).write(json, Path.of(arguments.get(1)));
+					new ChildNeedsReport(List.of(), Set.of(MODEL_HOST), needsLogins, needsSourceHomeFiles).
+						write(json,
+						Path.of(arguments.get(1)));
 					return new ExitedProcess(new ProcessBuilder(), 0, "", "");
 				}
 				return child.start(arguments);

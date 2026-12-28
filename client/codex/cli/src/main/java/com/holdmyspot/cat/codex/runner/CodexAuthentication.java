@@ -200,6 +200,10 @@ public final class CodexAuthentication
 	private final List<String> loginParts;
 	private final List<Path> secretFiles;
 	private final List<Path> sourceFiles;
+	/**
+	 * The files that the runner or the login service reads from a home that the launch names, whether or not they exist.
+	 */
+	private final List<Path> sourceHomeFiles;
 	private final String webSearch;
 
 	/**
@@ -219,13 +223,14 @@ public final class CodexAuthentication
 	 * @param loginParts        the evidence's names of the logins that the runner or the service reads
 	 * @param secretFiles       the source files that hold a secret
 	 * @param sourceFiles       the source files that the runner or the service reads for the session's credential
+	 * @param sourceHomeFiles   the files that the runner or the service reads from a home that the launch names
 	 * @param webSearch         the source's {@code web_search} value
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexAuthentication(SourceHome source, Path folder, Path configuration, String providerId,
 		ObjectNode provider, boolean openaiLogin, Optional<String> openaiBaseUrl, String forcedLoginMethod,
 		Route route, List<String> settingNames, List<String> loginParts,
-		List<Path> secretFiles, List<Path> sourceFiles, String webSearch)
+		List<Path> secretFiles, List<Path> sourceFiles, List<Path> sourceHomeFiles, String webSearch)
 	{
 		this.source = source;
 		this.folder = folder;
@@ -240,6 +245,7 @@ public final class CodexAuthentication
 		this.loginParts = loginParts;
 		this.secretFiles = secretFiles;
 		this.sourceFiles = sourceFiles;
+		this.sourceHomeFiles = sourceHomeFiles;
 		this.webSearch = webSearch;
 	}
 
@@ -350,6 +356,16 @@ public final class CodexAuthentication
 		if (Files.exists(configuration))
 			sourceFiles.add(configuration);
 		sourceFiles.addAll(state.secretFiles);
+		List<Path> sourceHomeFiles = List.of();
+		if (source.named())
+		{
+			// The configuration and the login files are listed even when absent: creating one chooses the credential
+			Set<Path> named = new LinkedHashSet<>(List.of(configuration, folder.resolve(LOGIN)));
+			if (state.keyringFile != null)
+				named.add(state.keyringFile);
+			named.addAll(state.secretFiles);
+			sourceHomeFiles = List.copyOf(named);
+		}
 		List<String> settingNames = new ArrayList<>();
 		for (String name : LOGIN_SETTINGS)
 		{
@@ -361,7 +377,7 @@ public final class CodexAuthentication
 		return new CodexAuthentication(source, folder, configuration, providerId, provider, openaiLogin,
 			openaiBaseUrl, values.path("forced_login_method").asString(""), route,
 			List.copyOf(settingNames), List.copyOf(state.loginParts), List.copyOf(state.secretFiles),
-			List.copyOf(sourceFiles), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
+			List.copyOf(sourceFiles), sourceHomeFiles, values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
 	/**
@@ -399,7 +415,7 @@ public final class CodexAuthentication
 		}
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
 		return new CodexAuthentication(source, harnessHome, configuration, providerId, provider, false, openaiBaseUrl,
-			"", new HarnessHome(), List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
+			"", new HarnessHome(), List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(), List.of(),
 			values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
@@ -479,6 +495,11 @@ public final class CodexAuthentication
 		private final Map<String, String> environment;
 		private final Set<Path> secretFiles = new LinkedHashSet<>();
 		private final List<String> loginParts = new ArrayList<>();
+		/**
+		 * The age-encrypted file that the keyring's login is read from, or {@code null} if the login is not in the
+		 * keyring.
+		 */
+		private Path keyringFile;
 
 		/**
 		 * Creates a state.
@@ -744,9 +765,9 @@ public final class CodexAuthentication
 			{
 				CodexLoginPlan.Store store = CodexLoginPlan.Store.of(storeSetting);
 				loginParts.add(KEYRING_PART);
-				Path ageFile = folder.resolve("secrets").resolve("codex_auth.age");
-				if (Files.isRegularFile(ageFile))
-					secretFiles.add(ageFile);
+				keyringFile = folder.resolve("secrets").resolve("codex_auth.age");
+				if (Files.isRegularFile(keyringFile))
+					secretFiles.add(keyringFile);
 				if (store == CodexLoginPlan.Store.AUTO && Files.exists(loginFile))
 				{
 					secretFiles.add(loginFile);
@@ -918,6 +939,19 @@ public final class CodexAuthentication
 	public List<Path> sourceFiles()
 	{
 		return sourceFiles;
+	}
+
+	/**
+	 * Returns the files that the runner or the login service reads from a home that the launch names, whether or not they
+	 * exist: the home's {@code config.toml} and {@code auth.json}, the keyring's age-encrypted file when
+	 * {@code cli_auth_credentials_store} selects the keyring, and each file that holds a secret. A session that requests
+	 * this one must not be able to change them.
+	 *
+	 * @return the files, or an empty list when the launch names no home, or a harness home
+	 */
+	public List<Path> sourceHomeFiles()
+	{
+		return sourceHomeFiles;
 	}
 
 	/**

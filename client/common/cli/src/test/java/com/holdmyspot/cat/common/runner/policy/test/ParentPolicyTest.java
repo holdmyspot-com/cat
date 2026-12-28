@@ -810,6 +810,75 @@ public final class ParentPolicyTest
 	}
 
 	/**
+	 * Verifies that a file that another process reads is refused when the parent's commands may write a folder above
+	 * it, although they may not write the folder that holds it: they could move that folder and put another in its
+	 * place. The file is refused also through a symbolic link to its folder, before it exists.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesFileUnderWritableFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path writable = Files.createDirectory(root.resolve("writable"));
+			Path home = Files.createDirectory(writable.resolve("home"));
+			Path link = Files.createSymbolicLink(root.resolve("link"), home);
+			ParentPolicy parent = new ParentPolicy(true, List.of(writable), List.of(home), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			for (Path file : List.of(home.resolve("settings.json"), link.resolve("settings.json")))
+			{
+				PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+					() -> parent.requireTrustedWithParents(file, "Move it"));
+				requireThat(refusal.reason(), "reason").contains("write " + writable + ",").contains(file.toString());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a file that another process reads is refused when the policy says that the parent's commands may
+	 * write more than CAT can read, and the harness does not protect the file.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesFileOfUnreadWrites() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			ParentPolicy parent = policy(List.of()).
+				withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> parent.requireTrustedWithParents(root.resolve("home/settings.json"), "Move it"));
+			requireThat(refusal.reason(), "reason").contains("cannot read all of what");
+		}
+	}
+
+	/**
+	 * Verifies that a file that another process reads is accepted when the parent's commands may write neither it nor
+	 * a folder above it, and that every file is accepted from a parent that is not sandboxed.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if a file is refused
+	 */
+	@Test
+	public void acceptsFileThatCommandsCannotReplace() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path writable = Files.createDirectory(root.resolve("writable"));
+
+			policy(List.of(writable)).requireTrustedWithParents(root.resolve("home/settings.json"), "Move it");
+			ParentPolicy.UNSANDBOXED.requireTrustedWithParents(writable.resolve("home/settings.json"), "Move it");
+		}
+	}
+
+	/**
 	 * Moves a folder into another one and leaves a symbolic link to it at its old path.
 	 *
 	 * @param folder the folder to move

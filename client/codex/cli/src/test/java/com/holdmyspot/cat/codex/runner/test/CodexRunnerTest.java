@@ -571,6 +571,47 @@ public final class CodexRunnerTest
 	}
 
 	/**
+	 * Verifies that a Codex child of a launch that names a source home needs that home's {@code config.toml} and
+	 * {@code auth.json}, whether or not they exist, and its keyring file when the keyring keeps the login, so that the
+	 * request server refuses a requester that may change them; and that a child of the runner's own home, or of a
+	 * harness home, names none.
+	 *
+	 * @throws IOException if the fixture or the report cannot be built
+	 */
+	@Test
+	public void childNeedsSourceHomeFiles() throws IOException
+	{
+		// Requirement: R-I15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-source-files-")).toRealPath();
+			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
+			environment.put("OPENAI_API_KEY", CodexSourceHomes.SECRET);
+
+			Path empty = CodexSourceHomes.create(root, "empty");
+			ChildNeedsReport keyNeeds = CodexRunner.childNeeds(environment, CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(empty), false), environment, Platform.current()));
+			requireThat(keyNeeds.sourceHomeFiles(), "keyFiles").
+				isEqualTo(List.of(empty.resolve(".codex/config.toml"), empty.resolve(".codex/auth.json")));
+
+			Path keyring = CodexSourceHomes.create(root, "keyring");
+			CodexSourceHomes.configuration(keyring.resolve(".codex"), "cli_auth_credentials_store = \"keyring\"\n");
+			ChildNeedsReport keyringNeeds = CodexRunner.childNeeds(environment, CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(keyring), false), environment, Platform.current()));
+			requireThat(keyringNeeds.sourceHomeFiles(), "keyringFiles").
+				contains(keyring.resolve(".codex/config.toml")).contains(keyring.resolve(".codex/auth.json")).
+				contains(keyring.resolve(".codex/secrets/codex_auth.age"));
+
+			ChildNeedsReport ownNeeds = CodexRunner.childNeeds(environment, CodexAuthentication.read(
+				new AuthenticationOptions(Optional.empty(), false), environment, Platform.current()));
+			requireThat(ownNeeds.sourceHomeFiles(), "ownFiles").isEmpty();
+			ChildNeedsReport harnessNeeds = CodexRunner.childNeeds(environment,
+				CodexAuthentication.ofHarnessHome(keyring.resolve(".codex")));
+			requireThat(harnessNeeds.sourceHomeFiles(), "harnessFiles").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that the app-server's environment marks the session as a nested session, so that the session's commands
 	 * send their sessions to the nested session's runner.
 	 *

@@ -1160,7 +1160,8 @@ public final class CodexRunner
 		requireThat(environment, "environment").isNotNull();
 		requireThat(authentication, "authentication").isNotNull();
 		HarnessDependencyCaches caches = HarnessDependencyCache.verify(environment);
-		return new ChildNeedsReport(caches.directories(), authentication.modelHosts(), authentication.sourceFiles());
+		return new ChildNeedsReport(caches.directories(), authentication.modelHosts(), authentication.sourceFiles(),
+			authentication.sourceHomeFiles());
 	}
 
 	/**
