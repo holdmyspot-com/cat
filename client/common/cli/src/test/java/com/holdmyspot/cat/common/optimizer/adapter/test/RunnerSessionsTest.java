@@ -2459,6 +2459,11 @@ public final class RunnerSessionsTest
 				SessionHandle handle = startPollingOften(sessions, request(SessionRole.EVALUATOR, SESSION_PROFILE, source,
 					List.of(), "one"));
 				requireThat(entered.await(60, TimeUnit.SECONDS), "entered").isTrue();
+				// The turn travels with the launch, so the harness can enter it before the session has computed the time
+				// limit, and a limit computed from the advanced clock would never pass. The session computes the limit
+				// before it reports its ID.
+				Optional<String> sessionId = handle.sessionId().toCompletableFuture().get(60, TimeUnit.SECONDS);
+				requireThat(sessionId.isPresent(), "sessionIdReported").isTrue();
 
 				clock.advance(LIMIT.plusSeconds(1));
 
