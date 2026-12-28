@@ -11302,8 +11302,9 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   12, and the `harness_home` check reads each policy reading alone, includes every folder above the home and runs on a
   resume. A sandboxed parent was never able to read the key from the login service's folder: the risk was a replaced
   socket. One added test passed before its change.
-- **Also open (login folder review; read from code, not tested):** `claude-runner` does not deny its session the login
-  service's folder. The guidance in `harness-runners.md` does not say how to recover when a launch is refused the login
+- **Done (c5a8047e0a, requirements review approved, clean verify and gate 1 Bats passed on Linux):** `claude-runner`
+  denies its session the login service's folder. No real Claude Code sandbox has enforced the written settings.
+- **Also open (login folder review; read from code, not tested):** The guidance in `harness-runners.md` does not say how to recover when a launch is refused the login
   service; that text change needs a live prompt test.
 - **Also open (from those fixes and their reviews; read from code, not tested):**
 	- A sandboxed session's background process can add a filter to a submodule's configuration, move `core.worktree` or
