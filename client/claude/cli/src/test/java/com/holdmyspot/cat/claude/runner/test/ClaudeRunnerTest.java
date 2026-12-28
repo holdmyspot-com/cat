@@ -38,10 +38,14 @@ import com.holdmyspot.cat.common.runner.SessionSlots;
 import com.holdmyspot.cat.common.runner.SetupCommands;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
+import com.holdmyspot.cat.common.runner.launcher.RunnerChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
 import java.io.File;
@@ -2014,6 +2018,47 @@ public final class ClaudeRunnerTest
 			ChildNeedsReport harnessNeeds = ClaudeRunner.childNeeds(scope, environment,
 				ClaudeAuthentication.ofHarnessHome(JSON, stored.resolve(".claude"), Platform.current()));
 			requireThat(harnessNeeds.sourceHomeFiles(), "harnessFiles").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a requesting session whose commands may write another folder of a named source home gets a Claude
+	 * child of that home, because each file that the child's runner reads from the home is checked, not the home as a
+	 * whole; and that a session whose commands may write the home's {@code .claude} folder is refused with the settings
+	 * file's name.
+	 *
+	 * @throws IOException   if the fixture or the report cannot be built
+	 * @throws PolicyRefusal if the first session is refused, which fails the test
+	 */
+	@Test
+	public void acceptsRequesterWritingBesideHomeFiles() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I14
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-source-home-sibling-")).toRealPath();
+			Path runnerHome = SourceHomes.create(root, "runner");
+			SourceHomes.catCredential(runnerHome, SourceHomes.SETUP_TOKEN);
+			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
+				runnerHome.toString());
+			Path source = SourceHomes.create(root, "source");
+			SourceHomes.catCredential(source, SourceHomes.SETUP_TOKEN);
+			Path settings = SourceHomes.settings(source, "{}");
+			Path project = Files.createDirectory(source.resolve("project"));
+			ChildNeedsReport report = ClaudeRunner.childNeeds(scope, environment, ClaudeAuthentication.read(JSON,
+				named(source), environment, Platform.current(), SourceHomes.PLUGIN));
+			Path sessionFolder = root.resolve("request/session");
+			ParentPolicy projectWriter = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+				HostAccess.ALL, false, List.of());
+			ParentPolicy settingsWriter = new ParentPolicy(true, List.of(source.resolve(".claude")), List.of(), List.of(),
+				List.of(), HostAccess.ALL, false, List.of());
+
+			RunnerChildNeeds.needs("claude", report, sessionFolder, List.of(), projectWriter, List.of(projectWriter));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class, () -> RunnerChildNeeds.needs("claude", report,
+				sessionFolder, List.of(), settingsWriter, List.of(settingsWriter)));
+			requireThat(refusal.reason(), "reason").contains(settings.toString());
 		}
 	}
 

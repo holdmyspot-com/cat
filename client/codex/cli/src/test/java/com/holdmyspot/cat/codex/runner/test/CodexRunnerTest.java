@@ -44,6 +44,7 @@ import com.holdmyspot.cat.common.runner.SessionRequestBroker;
 import com.holdmyspot.cat.common.runner.SetupCommands;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
+import com.holdmyspot.cat.common.runner.launcher.RunnerChildNeeds;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
@@ -52,6 +53,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -608,6 +610,43 @@ public final class CodexRunnerTest
 			ChildNeedsReport harnessNeeds = CodexRunner.childNeeds(environment,
 				CodexAuthentication.ofHarnessHome(keyring.resolve(".codex")));
 			requireThat(harnessNeeds.sourceHomeFiles(), "harnessFiles").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a requesting session whose commands may write another folder of a named source home gets a Codex
+	 * child of that home, because each file that the child's runner reads from the home is checked, not the home as a
+	 * whole; and that a session whose commands may write the home's {@code .codex} folder is refused with the
+	 * {@code config.toml} file's name.
+	 *
+	 * @throws IOException   if the fixture or the report cannot be built
+	 * @throws PolicyRefusal if the first session is refused, which fails the test
+	 */
+	@Test
+	public void acceptsRequesterWritingBesideHomeFiles() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-source-sibling-")).toRealPath();
+			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
+			environment.put("OPENAI_API_KEY", CodexSourceHomes.SECRET);
+			Path source = CodexSourceHomes.create(root, "source");
+			Path configuration = CodexSourceHomes.configuration(source.resolve(".codex"), "");
+			Path project = Files.createDirectory(source.resolve("project"));
+			ChildNeedsReport report = CodexRunner.childNeeds(environment, CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), environment, Platform.current()));
+			Path sessionFolder = root.resolve("request/session");
+			ParentPolicy projectWriter = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+				HostAccess.ALL, false, List.of());
+			ParentPolicy configurationWriter = new ParentPolicy(true, List.of(source.resolve(".codex")), List.of(),
+				List.of(), List.of(), HostAccess.ALL, false, List.of());
+
+			RunnerChildNeeds.needs("codex", report, sessionFolder, List.of(), projectWriter, List.of(projectWriter));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class, () -> RunnerChildNeeds.needs("codex", report,
+				sessionFolder, List.of(), configurationWriter, List.of(configurationWriter)));
+			requireThat(refusal.reason(), "reason").contains(configuration.toString());
 		}
 	}
 

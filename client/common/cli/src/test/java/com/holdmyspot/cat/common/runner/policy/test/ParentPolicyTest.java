@@ -838,6 +838,36 @@ public final class ParentPolicyTest
 	}
 
 	/**
+	 * Verifies that a file read through a link is refused when a folder above the link's own folder is writable,
+	 * although the sandbox denies its commands writing the link's folder: the commands can move that folder away and put
+	 * another link in its place. The file's real path, which no writable folder holds, is accepted.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the file's real path is refused, which fails the test
+	 */
+	@Test
+	public void refusesLinkBelowWritableFolder() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path writable = Files.createDirectory(root.resolve("writable"));
+			Path linkFolder = Files.createDirectory(writable.resolve("dir"));
+			Path home = Files.createDirectory(root.resolve("home"));
+			Path link = Files.createSymbolicLink(linkFolder.resolve("link"), home);
+			ParentPolicy parent = new ParentPolicy(true, List.of(writable), List.of(linkFolder), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			parent.requireTrustedWithParents(home.resolve("settings.json"), "Move it");
+
+			Path file = link.resolve("settings.json");
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> parent.requireTrustedWithParents(file, "Move it"));
+			requireThat(refusal.reason(), "reason").contains("write " + writable + ",").contains(file.toString());
+		}
+	}
+
+	/**
 	 * Verifies that a file that another process reads is refused when the policy says that the parent's commands may
 	 * write more than CAT can read, and the harness does not protect the file.
 	 *

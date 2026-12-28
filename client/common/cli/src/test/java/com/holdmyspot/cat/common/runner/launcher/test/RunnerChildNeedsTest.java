@@ -145,6 +145,39 @@ public final class RunnerChildNeedsTest
 	}
 
 	/**
+	 * Verifies that a named source home is checked file by file, not as a whole folder: a requesting session whose
+	 * commands may write another folder of the home, but neither a file that the child's runner reads nor a folder
+	 * above it, gets its child. The same session is refused a file in the folder that its commands may write.
+	 *
+	 * @throws IOException   if the fixture cannot be written
+	 * @throws PolicyRefusal if the child is refused, which fails the test
+	 */
+	@Test
+	public void acceptsRequesterWritingElsewhereInHome() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I14
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-request-")).toRealPath();
+			Path home = Files.createDirectory(root.resolve("home"));
+			Path project = Files.createDirectory(home.resolve("project"));
+			Path settings = home.resolve("harness-settings/settings.json");
+			Path inProject = project.resolve("settings.json");
+			Path sessionFolder = root.resolve("request/session");
+			ParentPolicy parent = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+				HostAccess.ALL, false, List.of());
+
+			RunnerChildNeeds.needs("harness-a", new ChildNeedsReport(List.of(), Set.of(), List.of(), List.of(settings)),
+				sessionFolder, List.of(), parent, List.of(parent));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class, () -> RunnerChildNeeds.needs("harness-a",
+				new ChildNeedsReport(List.of(), Set.of(), List.of(), List.of(inProject)), sessionFolder, List.of(),
+				parent, List.of(parent)));
+			requireThat(refusal.reason(), "reason").contains(inProject.toString());
+		}
+	}
+
+	/**
 	 * Verifies that a child whose isolated home would copy a login file that the requesting session's sandbox denies
 	 * it reading is refused with the file's name, since the session could read the copy in the child's session folder.
 	 *
