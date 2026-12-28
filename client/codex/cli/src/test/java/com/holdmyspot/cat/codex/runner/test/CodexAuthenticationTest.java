@@ -15,18 +15,29 @@ import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.login.CodexLoginClient;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -396,6 +407,147 @@ public final class CodexAuthenticationTest
 					doesNotContain(COMMAND_TOKEN);
 				requireThat(printedToken(CodexAuthentication.keyFile(codexFolder)), "token").isEqualTo(COMMAND_TOKEN);
 			}
+		}
+	}
+
+	/**
+	 * Creates a source home whose provider names its token command by the bare name {@code print-key}, and the folder
+	 * that holds that program, which only the runner's {@code PATH} names.
+	 *
+	 * @param root     the test's directory
+	 * @param service  the login service
+	 * @param baseUrl  the provider's base URL
+	 * @param settings further lines of the provider's table
+	 * @return the launch
+	 * @throws IOException if the fixture cannot be written
+	 */
+	private static Launch bareCommandLaunch(Path root, CodexLoginService service, String baseUrl, String settings)
+		throws IOException
+	{
+		// The stand-in is a shell under another name, which runs the script that its arguments hold
+		Path programs = Files.createDirectory(root.resolve("programs"));
+		String arguments = "[\"-c\", \"cat key\"]";
+		if (Platform.current().isWindows())
+		{
+			Files.copy(Path.of("C:/Windows/System32/cmd.exe"), programs.resolve("print-key.exe"));
+			arguments = "[\"/d\", \"/c\", \"type\", \"key\"]";
+		}
+		else
+			Files.createSymbolicLink(programs.resolve("print-key"), Path.of("/bin/sh"));
+
+		Path source = CodexSourceHomes.create(root, "source");
+		CodexSourceHomes.ownerOnly(Files.writeString(source.resolve("key"), COMMAND_TOKEN));
+		CodexSourceHomes.ownerOnly(CodexSourceHomes.configuration(source.resolve(".codex"), """
+			model_provider = "gateway"
+			[model_providers.gateway]
+			base_url = "%s"
+			%s
+			[model_providers.gateway.auth]
+			command = "print-key"
+			args = %s
+			refresh_interval_ms = 0
+			""".formatted(baseUrl, settings, arguments)));
+
+		Map<String, String> environment = new HashMap<>(CodexLoginServices.runnerEnvironment(service, Map.of()));
+		environment.put("PATH", programs.toString());
+		return new Launch(source, environment);
+	}
+
+	/**
+	 * Reads and opens a source home's login as a launch does for a sandboxed requesting session, whose commands may
+	 * write one folder of the test's directory.
+	 *
+	 * @param root   the test's directory
+	 * @param launch the launch
+	 * @return the session's login
+	 * @throws IOException if the login is refused
+	 */
+	private static CodexSessionLogin openForSandboxedRequester(Path root, Launch launch) throws IOException
+	{
+		ParentPolicy requester = new ParentPolicy(true, List.of(root.resolve("written")), List.of(), List.of(),
+			List.of(), HostAccess.NONE, false, List.of());
+		return CodexAuthentication.read(new AuthenticationOptions(Optional.of(launch.home()), false),
+			launch.environment(), Platform.current()).
+			withTrustedCommand(List.of(requester), launch.environment()).
+			open(launch.environment());
+	}
+
+	/**
+	 * Verifies that, for a sandboxed requesting session, the login service starts the file that was checked: the one
+	 * that the runner's {@code PATH} leads the command's bare program name to.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(timeOut = 60_000)
+	public void serviceStartsCheckedProgram() throws IOException
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-checked-")).toRealPath();
+			Launch launch = bareCommandLaunch(root, service, "https://gateway.example/v1", "");
+
+			try (CodexSessionLogin login = openForSandboxedRequester(root, launch))
+			{
+				Path codexFolder = Files.createDirectories(root.resolve("served/.codex"));
+				login.writeKeyFile(codexFolder);
+				requireThat(printedToken(CodexAuthentication.keyFile(codexFolder)), "token").isEqualTo(COMMAND_TOKEN);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that, for a sandboxed requesting session, the login service's forwarder, which runs the token command
+	 * of a provider with header secrets for each request it passes on, starts the file that was checked.
+	 *
+	 * @throws IOException          if the fixture cannot be written
+	 * @throws InterruptedException if the request is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void forwarderStartsCheckedProgram() throws IOException, InterruptedException
+	{
+		// Requirement: R-I19
+		AtomicReference<String> authorization = new AtomicReference<>();
+		HttpServer provider = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+		provider.createContext("/", exchange ->
+		{
+			try (exchange)
+			{
+				authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+				exchange.sendResponseHeaders(200, -1);
+			}
+		});
+		provider.start();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null));
+			HttpClient client = HttpClient.newHttpClient())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-checked-")).toRealPath();
+			String baseUrl = "http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":" +
+				provider.getAddress().getPort() + "/v1";
+			Launch launch = bareCommandLaunch(root, service, baseUrl,
+				"http_headers = {\"X-Secret\" = \"" + HEADER_SECRET + "\"}");
+
+			try (CodexSessionLogin login = openForSandboxedRequester(root, launch))
+			{
+				String settings = requireSessionHoldsNoLogin(root, login, launch.environment());
+				Path codexFolder = Files.createDirectories(root.resolve("served/.codex"));
+				login.writeKeyFile(codexFolder);
+				HttpRequest request = HttpRequest.newBuilder(URI.create(provider(settings).path("base_url").asString() +
+					"/responses")).
+					header("Authorization", "Bearer " + printedToken(CodexAuthentication.keyFile(codexFolder))).
+					POST(HttpRequest.BodyPublishers.ofString("{}")).
+					build();
+				HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+				requireThat(response.statusCode(), "status").withContext(response.body(), "body").isEqualTo(200);
+				requireThat(authorization.get(), "authorization").isEqualTo("Bearer " + COMMAND_TOKEN);
+			}
+		}
+		finally
+		{
+			provider.stop(0);
 		}
 	}
 

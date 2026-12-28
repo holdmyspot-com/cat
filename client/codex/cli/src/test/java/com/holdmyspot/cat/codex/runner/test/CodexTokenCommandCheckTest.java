@@ -291,6 +291,43 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
+	 * Returns the ways in which {@code PATH} can lead a bare program name to no file.
+	 *
+	 * @return whether {@code PATH} is unset rather than naming folders that do not hold the program
+	 */
+	@DataProvider
+	public static Object[][] pathsWithoutProgram()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when {@code PATH} leads the command's bare
+	 * program name to no file, so that CAT cannot check what the login service would run.
+	 *
+	 * @param unset whether {@code PATH} is unset
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "pathsWithoutProgram")
+	public void refusesCommandThatPathDoesNotFind(boolean unset) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useCommand(folders.home(), "print-key");
+			Map<String, String> environment = folders.environment();
+			if (unset)
+				environment.remove("PATH");
+
+			SessionRefusedException refusal = refusal(jvm, folders, environment, List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains("CAT cannot tell which file print-key names").
+				contains(command(AUTH, folders.home()));
+		}
+	}
+
+	/**
 	 * Returns how a command can name a program that the requesting session's commands may not change.
 	 *
 	 * @return whether the command names the program by its path rather than by a name on {@code PATH}

@@ -8,6 +8,8 @@ module com.holdmyspot.cat.codex.cli.test
 	requires com.holdmyspot.cat.common.cli.test;
 	requires com.holdmyspot.cat.common.installer;
 	requires io.github.cowwoc.requirements13.java;
+	requires java.net.http;
+	requires jdk.httpserver;
 	requires tools.jackson.databind;
 	requires tools.jackson.dataformat.toml;
 	requires org.testng;

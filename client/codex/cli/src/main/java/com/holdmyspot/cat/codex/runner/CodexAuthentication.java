@@ -1083,30 +1083,35 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * Refuses a launch under a sandboxed requesting session when that session's commands may change which program the
-	 * source's token command runs, because the login service runs the command outside every sandbox. The command is the
-	 * selected provider's own {@code auth} command or its {@code gateway_oauth} provider's {@code credential_export}
-	 * command. The launch's {@code PATH} must name each folder by an absolute path, of which the sessions' commands can
-	 * write and replace none. The command must name its program by an absolute path, or by a name without a folder that
-	 * {@code PATH} leads to, so that they can neither change, replace nor create the program. A launch passes without a
-	 * check when no requesting session has a sandbox or the source runs no command. The command's arguments are not
-	 * checked.
+	 * Returns the authentication whose login a launch opens, after it checks the program of the source's token command
+	 * for a sandboxed requesting session. The login service runs that command outside every sandbox, so CAT refuses the
+	 * launch when the session's commands may change which program it runs. The command is the selected provider's own
+	 * {@code auth} command or its {@code gateway_oauth} provider's {@code credential_export} command. The launch's
+	 * {@code PATH} must name each folder by an absolute path, of which the sessions' commands can write and replace none.
+	 * The command must name its program by an absolute path, or by a name without a folder that {@code PATH} leads to a
+	 * file, and the sessions' commands must be unable to change, replace or create that file. The login service then
+	 * starts the checked file by its absolute path. A launch passes without a check when no requesting session has a
+	 * sandbox or the source runs no command; the login service then starts the program as the command names it. The
+	 * command's arguments are not checked.
 	 *
 	 * @param readings    what the commands of each session above the launched one may write
 	 * @param environment the runner's environment, whose {@code PATH} leads to a program that the command names without a
 	 *                    folder
+	 * @return this authentication when no check applies, or else one whose login service starts the checked file
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if {@code PATH} or the program fails a check; if the command names its program by a
-	 *                                 relative path, {@code ~/} included, because CAT runs it without a shell; or if the
+	 *                                 relative path, {@code ~/} included, because CAT runs it without a shell; if
+	 *                                 {@code PATH} is unset or leads the program's bare name to no file; or if the
 	 *                                 platform cannot name the program. The reason names the setting and its file.
 	 * @throws IOException             if a symbolic link in a path cannot be read
 	 */
-	void requireTrustedCommand(List<ParentPolicy> readings, Map<String, String> environment) throws IOException
+	public CodexAuthentication withTrustedCommand(List<ParentPolicy> readings, Map<String, String> environment)
+		throws IOException
 	{
 		requireThat(readings, "readings").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		if (sourceCommand == null || readings.stream().noneMatch(ParentPolicy::sandboxed))
-			return;
+			return this;
 
 		String program = sourceCommand.command().program();
 		String named = "the token command of " + sourceCommand.setting() + " in " + configuration;
@@ -1130,19 +1135,52 @@ public final class CodexAuthentication
 		}
 		// The refusal's first words name the setting and its file, so the check calls it "the command"
 		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(environment, readings, "the command");
+		Path file;
 		try
 		{
 			check.requireTrustedSearchPath();
 			if (bareName)
+			{
 				check.requireTrustedBareName(program);
-			else
-				check.requireTrustedFile(path);
+				// Refuses a name that PATH leads to no file, which the check above passes
+				check.requireTrustedProgramOnPath(program);
+			}
+			// On Windows, the lookup adds the file extension that the login service would otherwise choose by its own rules
+			file = Path.of(Platform.current().findProgram(program, environment));
+			if (!bareName)
+				check.requireTrustedFile(file);
 		}
 		catch (PolicyRefusal e)
 		{
 			throw new SessionRefusedException("CAT does not start the session, because of " + named + ", which CAT " +
 				"runs outside every sandbox: " + e.getMessage(), e);
 		}
+		return withCommandProgram(file);
+	}
+
+	/**
+	 * Returns this authentication with another file as the program of the source's token command, which the login
+	 * service must run.
+	 *
+	 * @param file the file that the login service starts
+	 * @return the authentication
+	 */
+	private CodexAuthentication withCommandProgram(Path file)
+	{
+		CodexLoginPlan.Command original = sourceCommand.command();
+		CodexLoginPlan.Command command = new CodexLoginPlan.Command(file.toString(), original.arguments(),
+			original.directory(), original.timeoutMillis(), original.refreshInterval(), original.home());
+		// A source that runs a token command is served, directly or through CAT's forwarder
+		CodexLoginPlan plan = switch (((Served) route).plan())
+		{
+			case CodexLoginPlan.Command _ -> command;
+			case CodexLoginPlan.Forward forward -> new CodexLoginPlan.Forward(forward.baseUrl(), forward.headers(),
+				forward.bearer(), Optional.of(command));
+			case CodexLoginPlan.Stored _ -> throw new AssertionError("A stored login runs no token command");
+		};
+		return new CodexAuthentication(source, folder, configuration, providerId, provider, openaiLogin, openaiBaseUrl,
+			forcedLoginMethod, new Served(plan), new SourceCommand(sourceCommand.setting(), command), settingNames,
+			loginParts, secretFiles, sourceFiles, sourceHomeFiles, webSearch);
 	}
 
 	/**
