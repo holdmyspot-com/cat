@@ -90,6 +90,48 @@ public final class HookCheckTest
 	}
 
 	/**
+	 * Verifies that a hook that exited without reading its event is compared by what it printed, although closing its
+	 * process finds the event still unsent.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	public void comparesHookThatLeftItsEventUnread() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli session = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli trial = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			session.leaveInputUnsent();
+			session.exit();
+			trial.leaveInputUnsent();
+			trial.exit();
+			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
+				Duration.ofSeconds(5));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
+
+			HookCheck.Result result = HookCheck.comparePrepared(inspection,
+				(_, _, trialHome) ->
+				{
+					if (trialHome.isPresent())
+						return trial;
+					return session;
+				}, project, project, directory.resolve("home"), directory, System::nanoTime,
+				HookCheck.OutputSource.PROCESS_STREAMS);
+
+			requireThat(result.failures(), "failures").isEmpty();
+			requireThat(result.unfinished(), "unfinished").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that a process that left a timed-out hook's process tree, and holds the hook's output open, does not
 	 * keep the comparison waiting, that the hook then fails as one whose output is unfinished, and that the comparison
 	 * closes the pipe once its read of the pipe returns, which it does when that process writes.

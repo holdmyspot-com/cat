@@ -336,6 +336,7 @@ public final class HookCheck
 		AtomicReference<IOException> failure = new AtomicReference<>();
 		Thread closing = Thread.startVirtualThread(() ->
 		{
+			closeInput(process);
 			try
 			{
 				process.close();
@@ -356,6 +357,25 @@ public final class HookCheck
 		IOException thrown = failure.get();
 		if (thrown != null)
 			throw thrown;
+	}
+
+	/**
+	 * Closes a hook's standard input before {@link Process#close()} does. A hook may exit without reading its event
+	 * while {@link #sendInput(Process, String)} has not yet sent it, and closing the pipe then fails. A later close of
+	 * the pipe does nothing, so {@code Process.close()} reports only what else fails.
+	 *
+	 * @param process the hook's process
+	 */
+	private static void closeInput(Process process)
+	{
+		try
+		{
+			process.getOutputStream().close();
+		}
+		catch (IOException _)
+		{
+			// A process that reads no input still has a valid exit status and output.
+		}
 	}
 
 	/**

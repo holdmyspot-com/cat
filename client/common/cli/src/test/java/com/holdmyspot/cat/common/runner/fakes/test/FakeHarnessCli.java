@@ -87,6 +87,11 @@ public final class FakeHarnessCli extends Process
 	private volatile boolean ignoresNormalStops;
 	private volatile boolean stallsInput;
 	private volatile boolean breaksInput;
+	private volatile boolean leavesInputUnsent;
+	/**
+	 * Released when the first close of a standard input that holds unsent bytes fails.
+	 */
+	private final CountDownLatch inputCloseFailed = new CountDownLatch(1);
 	/**
 	 * Released when a flush of the child's standard input first waits for the child.
 	 */
@@ -593,6 +598,18 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Makes the standard input of a child that exited without reading it hold unsent bytes: the first close of it fails,
+	 * as the close that flushes those bytes does, and later closes do nothing. The JDK replaces the pipe of an exited
+	 * child with a stream whose writes fail with {@code Stream closed}, and {@code FilterOutputStream} flushes only on
+	 * its first close. A write to the input waits for that first close, so that the thread that writes cannot close the
+	 * stream before the code under test does.
+	 */
+	public void leaveInputUnsent()
+	{
+		leavesInputUnsent = true;
+	}
+
+	/**
 	 * Waits until a flush of the child's standard input waits for the child.
 	 *
 	 * @param limit how long to wait
@@ -791,8 +808,13 @@ public final class FakeHarnessCli extends Process
 		private final ByteArrayOutputStream pending = new ByteArrayOutputStream();
 
 		@Override
-		public void close()
+		public void close() throws IOException
 		{
+			if (leavesInputUnsent && inputCloseFailed.getCount() > 0)
+			{
+				inputCloseFailed.countDown();
+				throw new IOException("Stream closed");
+			}
 			if (!keepsRunningWhenInputCloses && !breaksInput && isAlive())
 				exit();
 		}
@@ -812,6 +834,11 @@ public final class FakeHarnessCli extends Process
 		@Override
 		public void write(int value)
 		{
+			if (leavesInputUnsent)
+			{
+				awaitUninterruptibly(inputCloseFailed);
+				return;
+			}
 			if (value != '\n')
 			{
 				pending.write(value);
