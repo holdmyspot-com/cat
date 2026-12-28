@@ -92,6 +92,9 @@ public final class PluginAccess
 	{
 		try
 		{
+			// The refusal names the path that is checked. When the given path holds a symbolic link, what the commands can
+			// write is the folder that the path reaches, so that folder is checked first
+			policy.requireTrusted(RealPaths.resolve(plugin));
 			policy.requireTrustedTree(plugin);
 		}
 		catch (PolicyRefusal e)

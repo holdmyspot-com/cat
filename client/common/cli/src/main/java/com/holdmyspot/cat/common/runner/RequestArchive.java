@@ -146,12 +146,18 @@ public final class RequestArchive
 	 * a sandboxed requester.
 	 */
 	static final String PLUGIN_ORIGINALS = "plugin_originals";
+	/**
+	 * The manifest field that names the plugin of each of {@code plugins} that is a copy which CAT built for the trials
+	 * of a plugin that the requester's project builds. The request server refuses such a request of a sandboxed
+	 * requester.
+	 */
+	static final String PROJECT_BUILT_PLUGINS = "project_built_plugins";
 	private static final Set<String> LAUNCH_FIELDS = Set.of("format_version", "harness", "project", "prompts",
 		"plugins", "model", "effort", "session_transcripts", "install_cat", EXTRA_PERMISSIONS,
 		StreamedRequest.INPUT_FIELD, "workspace", "read_only_evidence", "deny_read", "instruction_files",
 		"session_role", "tool_output_token_limit", "turn_copy", "held_out", RESUME, RETAINED_TRIAL_CLAIM,
 		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, OPTIMIZER_SESSION, STUB_DIRECTORY,
-		ANSWER_SCHEMA, SKIP_GITIGNORED, PLUGIN_ORIGINALS);
+		ANSWER_SCHEMA, SKIP_GITIGNORED, PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS);
 	/**
 	 * The manifest fields that a nested session fixed at its start, which a request that resumes the nested session's
 	 * harness session may not name.
@@ -159,7 +165,7 @@ public final class RequestArchive
 	private static final Set<String> FIXED_FIELDS = Set.of("project", "plugins", "install_cat", "workspace",
 		"read_only_evidence", "deny_read", "instruction_files", "session_role", "tool_output_token_limit", "agent",
 		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, HARNESS_HOME, STUB_DIRECTORY, SKIP_GITIGNORED,
-		PLUGIN_ORIGINALS);
+		PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS);
 	/**
 	 * The manifest field that names the source home whose harness folders hold the requested session's credential.
 	 */
@@ -181,7 +187,8 @@ public final class RequestArchive
 	 * the request's prompt files. The request's {@code workspace} and {@code read_only_evidence}, when it names them,
 	 * travel inside the archive too; the workspace's symbolic links whose targets stay inside the workspace travel as
 	 * links with the same targets, even if a target is missing, as a draft's link to a file that the project supplies.
-	 * The manifest also names the directory of each plugin's original files (see {@link PluginOriginals}).
+	 * The manifest also names the directory of each plugin's original files, and each plugin that CAT built for the
+	 * trials of a plugin that the project builds (see {@link PluginCopyRecords}).
 	 *
 	 * @param json        the manifest mapper
 	 * @param destination the final request file
@@ -193,8 +200,8 @@ public final class RequestArchive
 	 * @throws IOException if an input path passes through a symbolic link, a plugin or evidence input contains one, the
 	 *                     workspace contains one that is absolute or leads outside it, a link
 	 *                     in the project leads to a target that is missing, that the sandbox does not let the session
-	 *                     read or that holds the project, an input is special, oversized, or cannot be packed, or the
-	 *                     record of a plugin's original files cannot be read
+	 *                     read or that holds the project, an input is special, oversized, or cannot be packed, or a
+	 *                     record of a plugin cannot be read
 	 */
 	static void pack(JsonMapper json, Path destination, ObjectNode request, List<String> prompts, Path nullDevice,
 		RequestLimits limits) throws IOException
@@ -216,7 +223,7 @@ public final class RequestArchive
 				if (paths.size() > MAXIMUM_LAUNCH_INPUTS)
 					throw new IOException("Request accepts at most " + MAXIMUM_LAUNCH_INPUTS + " inputs: " + field);
 				if (field.equals("plugins") && !paths.isEmpty())
-					putPluginOriginals(request, paths);
+					putPluginRecords(request, paths);
 				for (int index = 0; index < paths.size(); ++index)
 				{
 					Path source = Path.of(paths.get(index).asString());
@@ -268,20 +275,28 @@ public final class RequestArchive
 
 	/**
 	 * Names in a launch manifest the directory of the original files of each plugin that the request carries: the
-	 * directory that a plugin was copied from, or the plugin's own directory if it is not a recorded copy.
+	 * directory that a plugin was copied from, or the plugin's own directory if it is not a recorded copy. Also names
+	 * the plugin of each of them that CAT built for the trials of a plugin that the project builds.
 	 *
-	 * @param request the manifest, which receives the directories
+	 * @param request the manifest, which receives the directories and names
 	 * @param plugins the plugins' directories on this machine, in the manifest's order
-	 * @throws IOException if the record of a plugin's original files cannot be read
+	 * @throws IOException if a record of a plugin cannot be read
 	 */
-	private static void putPluginOriginals(ObjectNode request, ArrayNode plugins) throws IOException
+	private static void putPluginRecords(ObjectNode request, ArrayNode plugins) throws IOException
 	{
 		ArrayNode originals = request.putArray(PLUGIN_ORIGINALS);
+		List<String> projectBuilt = new ArrayList<>();
 		for (int index = 0; index < plugins.size(); ++index)
 		{
 			Path plugin = Path.of(plugins.get(index).asString()).toAbsolutePath().normalize();
-			originals.add(PluginOriginals.find(plugin).orElse(plugin).toString());
+			originals.add(PluginCopyRecords.findOriginal(plugin).orElse(plugin).toString());
+			PluginCopyRecords.findProjectBuilt(plugin).ifPresent(projectBuilt::add);
 		}
+		if (projectBuilt.isEmpty())
+			return;
+		ArrayNode names = request.putArray(PROJECT_BUILT_PLUGINS);
+		for (String name : projectBuilt)
+			names.add(name);
 	}
 
 	/**
@@ -1286,7 +1301,8 @@ public final class RequestArchive
 			nonNegative(value, "session_requests").orElse(0), nonNegative(value, "request_depth").orElse(0),
 			nonNegative(value, "capacity_wait"), positive(value, "max_concurrency"), flag(value, "held_out"), resume,
 			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
-			stubDirectory, answerSchema, flag(value, SKIP_GITIGNORED), absolutePaths(value, PLUGIN_ORIGINALS));
+			stubDirectory, answerSchema, flag(value, SKIP_GITIGNORED), absolutePaths(value, PLUGIN_ORIGINALS),
+			pluginNames(value, PROJECT_BUILT_PLUGINS));
 	}
 
 	/**
@@ -1355,6 +1371,32 @@ public final class RequestArchive
 			paths.add(path);
 		}
 		return paths;
+	}
+
+	/**
+	 * Reads an optional field that lists the names of plugins.
+	 *
+	 * @param value the manifest
+	 * @param field the field
+	 * @return the names, or an empty list when the field is absent
+	 * @throws IOException if the field is present but not an array of names that are not blank
+	 */
+	private static List<String> pluginNames(JsonNode value, String field) throws IOException
+	{
+		if (!value.has(field))
+			return List.of();
+		JsonNode array = value.path(field);
+		if (!array.isArray() || array.size() > MAXIMUM_LAUNCH_INPUTS)
+			throw new IOException(field + " must be an array of at most " + MAXIMUM_LAUNCH_INPUTS + " plugin names");
+		List<String> names = new ArrayList<>();
+		for (JsonNode element : array)
+		{
+			String name = element.stringValue("");
+			if (name.isBlank())
+				throw new IOException(field + " must be an array of plugin names: " + element);
+			names.add(name);
+		}
+		return names;
 	}
 
 	/**
@@ -1593,58 +1635,60 @@ public final class RequestArchive
 	/**
 	 * An extracted request made inside a nested session.
 	 *
-	 * @param harness            the selected harness
-	 * @param project            the extracted project, or {@code null} for a request that resumes a session
-	 * @param plugins            the extracted plugins
-	 * @param prompts            the prompts' text in turn order
-	 * @param model              the selected model
-	 * @param effort             the selected effort
-	 * @param sessionTranscripts indicates whether native transcripts are requested
-	 * @param installCat         indicates whether CAT is installed in the requested session's home
-	 * @param extraPermissions   the writes and hosts that the requested session needs beyond its harness's
-	 * @param streamed           indicates whether the request's records follow it, as {@link StreamedRequest}
-	 *                           publishes them, instead of its prompts
-	 * @param conversation       indicates whether the streamed records are a conversation's, whose session stays open
-	 *                           after a turn fails
-	 * @param workspace          the extracted workspace files, or empty if the request names none
-	 * @param readOnlyEvidence   the extracted evidence files and directories that the session may read but not change
-	 * @param deniedReads        the further paths that the session may not read
-	 * @param instructionFiles   the instruction files that the session loads, or empty for its harness's default
-	 * @param sessionRole        the role of the session, which its harness maps to its launch settings, or empty for
-	 *                           the harness's defaults
+	 * @param harness              the selected harness
+	 * @param project              the extracted project, or {@code null} for a request that resumes a session
+	 * @param plugins              the extracted plugins
+	 * @param prompts              the prompts' text in turn order
+	 * @param model                the selected model
+	 * @param effort               the selected effort
+	 * @param sessionTranscripts   indicates whether native transcripts are requested
+	 * @param installCat           indicates whether CAT is installed in the requested session's home
+	 * @param extraPermissions     the writes and hosts that the requested session needs beyond its harness's
+	 * @param streamed             indicates whether the request's records follow it, as {@link StreamedRequest}
+	 *                             publishes them, instead of its prompts
+	 * @param conversation         indicates whether the streamed records are a conversation's, whose session stays open
+	 *                             after a turn fails
+	 * @param workspace            the extracted workspace files, or empty if the request names none
+	 * @param readOnlyEvidence     the extracted evidence files and directories that the session may read but not change
+	 * @param deniedReads          the further paths that the session may not read
+	 * @param instructionFiles     the instruction files that the session loads, or empty for its harness's default
+	 * @param sessionRole          the role of the session, which its harness maps to its launch settings, or empty for
+	 *                             the harness's defaults
 	 * @param toolOutputTokenLimit the most tokens of one tool's output, or empty for its harness's default
-	 * @param turnCopy           indicates whether the requester reads a copy of the session's project and initial
-	 *                           project at the end of each turn that completes
-	 * @param agent              the agent whose definition gives the session's model and effort, or empty if the
-	 *                           request names them; only a request to a session's request server names one
-	 * @param sessionRequests    how many sessions the requested session may request in turn; only a request to a
-	 *                           session's request server names a number other than {@code 0}
-	 * @param requestDepth       how many levels below the requested session's requests may request sessions in turn
-	 * @param capacityWait       the most seconds that the requested session waits for capacity, or empty for the
-	 *                           requester's choice
-	 * @param maximumConcurrency the most sessions that run at once, or empty for the requester's choice
-	 * @param heldOut            indicates whether the session belongs to the held-out part, which runs in slots of
-	 *                           its own; a request that does not say so is not held out
-	 * @param resume             the harness session that the request resumes in a retained nested session, or empty for a
-	 *                           request that starts a session; a request that resumes one has no {@code project}
-	 * @param retainedTrialClaim the required checkpoint of a guarded trial resume, or empty for another launch
-	 * @param resultProjectLinks the name of a project directory whose link declarations are needed in the result
-	 * @param authentication     the requester's choice of the source home; only a request to a
-	 *                           session's request server makes one, and a request that makes none chooses the
-	 *                           runner's own home folder
-	 * @param optimizerSession   indicates whether a prompt optimizer requests the session, which requires the
-	 *                           requester to have a sandbox
-	 * @param harnessHome        the absolute harness home that the session uses as its configuration folder, or empty
-	 *                           for an isolated one; only a request to a session's request server names one
-	 * @param stubDirectory      the directory of the workspace, relative to its root and written with {@code /}, whose
-	 *                           programs the session puts first on its agent's command search path, or empty to keep
-	 *                           the agent's command search path
-	 * @param answerSchema       the JSON schema that the session's harness holds each final answer to, as JSON text, or
-	 *                           empty if the answers follow no schema
-	 * @param skipGitignored     indicates whether the session's copy of the project leaves out the files and folders
-	 *                           that the project's Git ignore rules ignore; a request that does not say so keeps them
-	 * @param pluginOriginals    the directory of each plugin's original files, in the order of {@code plugins}, or an
-	 *                           empty list when the request names none
+	 * @param turnCopy             indicates whether the requester reads a copy of the session's project and initial
+	 *                             project at the end of each turn that completes
+	 * @param agent                the agent whose definition gives the session's model and effort, or empty if the
+	 *                             request names them; only a request to a session's request server names one
+	 * @param sessionRequests      how many sessions the requested session may request in turn; only a request to a
+	 *                             session's request server names a number other than {@code 0}
+	 * @param requestDepth         how many levels below the requested session's requests may request sessions in turn
+	 * @param capacityWait         the most seconds that the requested session waits for capacity, or empty for the
+	 *                             requester's choice
+	 * @param maximumConcurrency   the most sessions that run at once, or empty for the requester's choice
+	 * @param heldOut              indicates whether the session belongs to the held-out part, which runs in slots of
+	 *                             its own; a request that does not say so is not held out
+	 * @param resume               the harness session that the request resumes in a retained nested session, or empty for
+	 *                             a request that starts a session; a request that resumes one has no {@code project}
+	 * @param retainedTrialClaim   the required checkpoint of a guarded trial resume, or empty for another launch
+	 * @param resultProjectLinks   the name of a project directory whose link declarations are needed in the result
+	 * @param authentication       the requester's choice of the source home; only a request to a
+	 *                             session's request server makes one, and a request that makes none chooses the
+	 *                             runner's own home folder
+	 * @param optimizerSession     indicates whether a prompt optimizer requests the session, which requires the
+	 *                             requester to have a sandbox
+	 * @param harnessHome          the absolute harness home that the session uses as its configuration folder, or empty
+	 *                             for an isolated one; only a request to a session's request server names one
+	 * @param stubDirectory        the directory of the workspace, relative to its root and written with {@code /}, whose
+	 *                             programs the session puts first on its agent's command search path, or empty to keep
+	 *                             the agent's command search path
+	 * @param answerSchema         the JSON schema that the session's harness holds each final answer to, as JSON text, or
+	 *                             empty if the answers follow no schema
+	 * @param skipGitignored       indicates whether the session's copy of the project leaves out the files and folders
+	 *                             that the project's Git ignore rules ignore; a request that does not say so keeps them
+	 * @param pluginOriginals      the directory of each plugin's original files, in the order of {@code plugins}, or an
+	 *                             empty list when the request names none
+	 * @param projectBuiltPlugins  the names of the plugins whose copies in {@code plugins} CAT built for the trials of a
+	 *                             plugin that the requester's project builds
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1656,7 +1700,7 @@ public final class RequestArchive
 		Optional<RetainedTrialClaim> retainedTrialClaim, Optional<Path> resultProjectLinks,
 		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
 		Optional<String> stubDirectory, Optional<String> answerSchema, boolean skipGitignored,
-		List<Path> pluginOriginals)
+		List<Path> pluginOriginals, List<String> projectBuiltPlugins)
 	{
 	}
 

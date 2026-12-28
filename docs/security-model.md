@@ -628,12 +628,15 @@ The request server treats every request as the session's and checks it before it
 	folder that it copied. CAT checks that folder by the same rule as a harness home, and also refuses one that holds
 	anything that the session may not read. The new session loads the plugin from those original files, so CAT also
 	refuses the launch when they differ from the copy that the request carries: copy the plugin again, such as by running
-	`start` again for an optimizer run, then launch again. A plugin that your project builds is usually in a folder that
-	the session may write, so a sandboxed session cannot launch it. Launch the installed plugin instead, or deny the
-	session's commands writes to the path that the refusal names, then check the plugin for changes, start a new session
-	and launch again. A resumed session keeps the plugins that it started with, and its runner checks their folders again
-	before it starts the harness. The request server and the runner that serves a session that it started apply these
-	rules alike. A session without a sandbox has no such check.
+	`start` again for an optimizer run, then launch again. A sandboxed session cannot run a prompt optimizer's trials of
+	a plugin that your project builds. Those trials load a copy that CAT builds from the plugin and the candidate being
+	tried, in the optimizer run's storage, which the session's commands write. CAT refuses that launch and names the
+	plugin: run the optimization from a session without a sandbox. A launch that names the folder where your project
+	builds a plugin is also refused when the session may write that folder, which is usual for a build folder: launch the
+	installed plugin instead, or deny the session's commands writes to the path that the refusal names, then check the
+	plugin for changes, start a new session and launch again. A resumed session keeps the plugins that it started with,
+	and its runner checks their folders again before it starts the harness. The request server and the runner that serves
+	a session that it started apply these rules alike. A session without a sandbox has no such check.
 	The check covers the folders of the original files only. The new session runs the plugin from a copy that CAT installs
 	from them in the new session's home folder, which CAT keeps where the asking session's commands may be able to write,
 	such as under the project's `.cat/sessions` folder, and CAT does not check that copy. A session that can write it can

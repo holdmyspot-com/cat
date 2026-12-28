@@ -17,11 +17,18 @@ import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
+import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
+import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
+import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport.HookDifference;
+import com.holdmyspot.cat.common.optimizer.workspace.ForkTree;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
+import com.holdmyspot.cat.common.optimizer.workspace.Workspace;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
+import com.holdmyspot.cat.common.optimizer.workspace.test.PlainWorktreeLinks;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
 import com.holdmyspot.cat.common.runner.ArchiveLinkTarget;
 import com.holdmyspot.cat.common.runner.CopyProgress;
@@ -2464,11 +2471,16 @@ public final class RequestServerTest
 				}
 				Path folder = createPlugin(target.resolve("linked-plugin"));
 				Path original = Files.createSymbolicLink(holder.resolve("plugin-link"), folder);
+				// The path that the session can write: the folder that holds the link, or the folder that it leads to
+				Path writablePath = folder.toRealPath();
+				if (writable.equals("link"))
+					writablePath = holder.toRealPath();
 
 				String reason = refusedPluginReason(fixture, original);
 
 				requireThat(reason, "reason").withContext(writable, "writable").
-					contains("CAT does not run the plugin " + original).contains("keep them from changing");
+					contains("CAT does not run the plugin " + original).
+					contains("keep them from changing " + writablePath + ", then");
 			}
 		}
 	}
@@ -2600,6 +2612,85 @@ public final class RequestServerTest
 			requireThat(reason, "reason").contains("CAT does not run the plugin " + original).
 				contains("may not read").contains("Request a plugin that the session may read");
 		}
+	}
+
+	/**
+	 * Verifies that the server refuses a sandboxed session's request for the copy that the trials of a plugin that the
+	 * project builds load, which CAT builds where the session's commands can write it, naming the plugin and saying to
+	 * run the optimization from a session without a sandbox.
+	 *
+	 * @throws IOException          if the fixture cannot be created or the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesTrialCopyOfBuiltPlugin() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path campaign = Files.createDirectories(fixture.root.resolve("campaign"));
+			Path copy = builtTrialCopy(fixture, campaign);
+			fixture.policy = new FakeParentPolicySource("Claude Code",
+				fixture.policy(List.of(fixture.project, campaign)));
+			fixture.child = _ ->
+			{
+				throw new AssertionError("The server started a session for a refused request");
+			};
+
+			try (Fixture.Running server = fixture.start())
+			{
+				requireThat(launch(fixture, server, "--plugin", copy.toString()), "status").isNotEqualTo(0);
+			}
+
+			requireThat(fixture.launchErrors.toString(), "errors").
+				contains("cannot run trials of a plugin that its project builds: cat.").
+				contains("Run the optimization from a session without a sandbox");
+			requireThat(fixture.needsArguments, "needsArguments").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the server starts a session without a sandbox's request for the copy that the trials of a plugin that
+	 * the project builds load.
+	 *
+	 * @throws IOException          if the fixture cannot be created or the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void runsTrialCopyWithoutSandbox() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path copy = builtTrialCopy(fixture, Files.createDirectories(fixture.root.resolve("campaign")));
+			fixture.policy = new FakeParentPolicySource("Claude Code", ParentPolicy.UNSANDBOXED);
+			fixture.completeSessions();
+
+			try (Fixture.Running server = fixture.start())
+			{
+				requireThat(launch(fixture, server, "--plugin", copy.toString()), "status").
+					withContext(fixture.launchErrors, "errors").isEqualTo(0);
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Builds, with the workspace of a campaign, the copy that the trials of the plugin {@code cat}, which the session's
+	 * project builds, load.
+	 *
+	 * @param fixture  the session whose project builds the plugin
+	 * @param campaign the folder of the campaign's storage
+	 * @return the copy
+	 * @throws IOException if the plugin cannot be copied
+	 */
+	private static Path builtTrialCopy(Fixture fixture, Path campaign) throws IOException
+	{
+		Path build = createPlugin(fixture.root.resolve("plugin-build"));
+		ForkTree tree = ForkTree.record(fixture.project, campaign, Set.of(Path.of("README.md")));
+		WorkspacePort port = new Workspace(tree, campaign, campaign.resolve("worktree"), PlainWorktreeLinks.INSTANCE);
+		TrialPlugin plugin = new TrialPlugin("cat", port.copyPluginBase(build),
+			new TrialPlugin.Build(List.of("build"), Path.of("out")), List.of(), null);
+		return port.pluginCopy(plugin, port.stage(Overlay.of(tree.inventory()), Set.of()), PluginRemovals.NONE);
 	}
 
 	/**

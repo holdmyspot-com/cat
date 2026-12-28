@@ -11,7 +11,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
-import com.holdmyspot.cat.common.runner.PluginOriginals;
+import com.holdmyspot.cat.common.runner.PluginCopyRecords;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -62,10 +62,11 @@ final class PluginCopies
 	 * @param source the staged source, whose directory name identifies its candidate
 	 * @param removals the dependents that the copy of a project-built plugin leaves out
 	 * @return the copy of a project-built plugin's base with each file of {@code source} that a mapping covers written
-	 *   over its mapped path, without the dependents; the base copy of any other plugin
+	 *   over its mapped path, without the dependents; the base copy of any other plugin. A sandboxed session's request
+	 *   for a session with the copy of a project-built plugin is refused
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException if the copy cannot be built, if the plugin's base has no copy, or if the copy does not hold a
-	 *   dependent
+	 * @throws IOException if the copy cannot be built, if the plugin's base has no copy, if the copy does not hold a
+	 *   dependent, or if the record that the copy holds a project-built plugin cannot be read or written
 	 */
 	Path copy(TrialPlugin plugin, Path source, PluginRemovals removals) throws IOException
 	{
@@ -88,6 +89,8 @@ final class PluginCopies
 		if (!plugin.isProjectBuilt())
 			return base;
 		Path directory = storage.resolve(source.getFileName() + COPY_SEPARATOR + identity(plugin, removals).hex());
+		// Recorded before the copy is looked for or built, so that no copy that a request names lacks its record
+		PluginCopyRecords.recordProjectBuilt(directory, plugin.name());
 		if (Files.isDirectory(directory))
 			return directory;
 		FileTree.build(directory, copy ->
@@ -164,7 +167,7 @@ final class PluginCopies
 				}
 			});
 		}
-		PluginOriginals.record(base, PluginOriginals.find(directory).orElse(directory));
+		PluginCopyRecords.recordOriginal(base, PluginCopyRecords.findOriginal(directory).orElse(directory));
 		return digest;
 	}
 

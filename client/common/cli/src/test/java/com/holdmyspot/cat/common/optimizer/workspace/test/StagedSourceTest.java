@@ -36,7 +36,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.StagedSources;
 import com.holdmyspot.cat.common.optimizer.workspace.Workspace;
 import com.holdmyspot.cat.common.optimizer.workspace.WorkspaceException;
 import com.holdmyspot.cat.common.optimizer.workspace.test.ProjectFixtures.LinkedProject;
-import com.holdmyspot.cat.common.runner.PluginOriginals;
+import com.holdmyspot.cat.common.runner.PluginCopyRecords;
 import com.holdmyspot.cat.common.secrets.ForkTreeSecrets;
 import com.holdmyspot.cat.common.test.ProgramFixture;
 
@@ -747,9 +747,9 @@ public final class StagedSourceTest
 			Path base = first.pluginBase(first.copyPluginBase(installed));
 			Path baseOfBase = second.pluginBase(second.copyPluginBase(base));
 
-			requireThat(PluginOriginals.find(base), "original").isEqualTo(Optional.of(installed));
-			requireThat(PluginOriginals.find(baseOfBase), "originalOfBaseOfBase").isEqualTo(Optional.of(installed));
-			requireThat(PluginOriginals.find(installed), "installedOriginal").isEqualTo(Optional.empty());
+			requireThat(PluginCopyRecords.findOriginal(base), "original").isEqualTo(Optional.of(installed));
+			requireThat(PluginCopyRecords.findOriginal(baseOfBase), "originalOfBaseOfBase").isEqualTo(Optional.of(installed));
+			requireThat(PluginCopyRecords.findOriginal(installed), "installedOriginal").isEqualTo(Optional.empty());
 		}
 	}
 

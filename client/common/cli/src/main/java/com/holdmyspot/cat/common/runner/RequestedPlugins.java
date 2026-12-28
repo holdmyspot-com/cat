@@ -23,7 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Chooses the plugin directories that a requested session loads. The requested session runs a plugin's hooks outside
  * the sandbox of the session that asks, and the copy of a plugin that a request carries is extracted into a directory
  * that the asking session's commands may write. So when the asking session is sandboxed, the requested session loads
- * each plugin's original files instead, which {@link PluginAccess} must accept.
+ * each plugin's original files instead, which {@link PluginAccess} must accept. A copy that CAT builds for the trials
+ * of a plugin that the project builds has no original files, so a sandboxed session's request for one is refused.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -44,7 +45,8 @@ final class RequestedPlugins
 	 * @param readings the readings of the policy of the asking session
 	 * @return the plugins in the request's order
 	 * @throws NullPointerException    if any of the arguments are null
-	 * @throws SessionRefusedException if the asking session is sandboxed, and the request does not name the original
+	 * @throws SessionRefusedException if the asking session is sandboxed, and the request carries a plugin that CAT built
+	 *                                 for the trials of a plugin that the project builds, does not name the original
 	 *                                 files of each plugin, {@link PluginAccess#requireTrusted} refuses a directory of
 	 *                                 original files, or a directory does not hold the same files as the request's copy
 	 * @throws IOException             if a plugin's files or a path's links cannot be read
@@ -56,6 +58,14 @@ final class RequestedPlugins
 
 		if (readings.stream().noneMatch(ParentPolicy::sandboxed))
 			return request.plugins();
+		List<String> projectBuilt = request.projectBuiltPlugins();
+		if (!projectBuilt.isEmpty())
+		{
+			throw new SessionRefusedException("A sandboxed session cannot run trials of a plugin that its project builds: " +
+				String.join(", ", projectBuilt) + ". The session's commands can write the copy that CAT builds of such a " +
+				"plugin for its trials, and so could choose what the plugin's hooks run outside the sandbox. Run the " +
+				"optimization from a session without a sandbox.");
+		}
 		List<Path> originals = request.pluginOriginals();
 		if (originals.size() != request.plugins().size())
 		{

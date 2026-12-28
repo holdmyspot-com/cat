@@ -10,7 +10,7 @@ import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
-import com.holdmyspot.cat.common.runner.PluginOriginals;
+import com.holdmyspot.cat.common.runner.PluginCopyRecords;
 import com.holdmyspot.cat.common.runner.RequestArchive;
 import com.holdmyspot.cat.common.runner.RequestLimits;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
@@ -164,7 +164,7 @@ public final class SessionRequestCliTest
 			Path own = Files.createDirectory(root.resolve("own-plugin"));
 			Path installed = Files.createDirectory(root.resolve("installed-plugin"));
 			Path copy = Files.createDirectory(root.resolve("copied-plugin"));
-			PluginOriginals.record(copy, installed);
+			PluginCopyRecords.recordOriginal(copy, installed);
 			ManualClock time = new ManualClock(Instant.EPOCH);
 
 			SessionRequestCli.execute(new String[]{"--harness", "harness-a", "--project", project.toString(),
