@@ -1342,6 +1342,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I265 | (User ruling, 2026-12-26.) A script saved in a project waits with `wait-until`; only the update of CAT avoids it. An agent that updates CAT repoints, before the reply that ends the update and in Codex before it asks the user to quit, each path into the replaced version folder in project files that are still run or read, and leaves records of past runs. When a saved script fails because its CAT version folder is gone, the agent repoints it to the version folder that exists beside the missing one and keeps its `wait-until` calls. When the session's own CAT folder is gone, the agent leaves the script unchanged and asks the user to quit and resume the session. Both harnesses. | D356 | WI-455 | U: `RuleRoutingStructureTest.everyRoutedRuleIsReachable`, `RouteRecallTest.recordedCasesAreReachedOrListedAsGaps` (both extended). E: `cat-update/replaced-plugin-paths/broken_saved_script_repointed`, `cat-update/updated_install_repoints_saved_plugin_paths`, `cat-update/harness/codex_update_repoints_before_quit`, `external-waits/saved_script_waits_with_wait_until`, and `cat-env/missing_plugin_folder_asks_resume` in each harness; not run yet. |
 | R-I266 | (User ruling, 2026-10-19, applied to the untrusted project of D351.) The project's Codex hooks and MCP servers are no part of the prompt system that trials run: CAT lists no such hook as a registration, `start` runs none of them and refuses nothing for them, and a file that only they run is no derived prompt source and no file that trials load. | D358 | WI-452 | U: `CodexSessionsTest.derivesFilesThatHooksAndServersRunForUserSessionsOnly`, `CodexSessionsTest.listsEarlyHooks`, `CodexSessionsTest.listsHookRegistrations`, `CodexPromptOptimizerTest.describesHarnessStartupHooks`; not run yet. |
 | R-I267 | (User ruling, 2026-10-19.) The list of what the user's own sessions load keeps each project file that those hooks and servers run, and the proposal names each one that trials do not load. Claude Code's project hooks and MCP servers stay part of its trials. | D358 | WI-452 | U: `CodexSessionsTest.derivesFilesThatHooksAndServersRunForUserSessionsOnly`, `ClaudeSessionsTest`; not run yet. |
+| R-I268 | (Decided, 2026-12-28.) The request server checks and combines equal readings of a parent's policy once. A path of the policy that changed between two requests, or between two checks of one request, is resolved again. Each check that guards a program start, and the decision on what a child may write, resolves the policy's paths itself. | D359 | WI-456 | U: `ChildBoundTest.returnsEqualReadingsOnce`, `seesWriteRootRedirectedBetweenRequests`, `seesRootReplacedBetweenProgramChecks`, `decidesWritesAfterNeedsRan`; `ParentPolicyTest.trustsSourceOutsideRootsDespiteUnresolvablePath`, `failsSourceInsideRootWithUnresolvablePath`, `seesPathRedirectedBetweenChecks`; not run yet. E: none. |
 
 ## 4. Premise gates (WI-0)
 
@@ -12841,16 +12842,82 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` exits 0; then gate 1 of §9 passes.
 - **Status:** merged. A `clean verify` of `common/cli` and `codex/cli` with their dependencies passed on 2026-12-28; gate 1 has not run. Not run on Windows.
 
-### WI-456 — The request server resolves a parent's paths once per child preparation
+### WI-456 — The request server checks equal readings of a parent's policy once and resolves only the paths that a check needs
 
 - **Problem:** observed 2026-12-28 in the installed b81c7eb9204ef server: about 1.6 CPU cores over 20 s while preparing
   children. A pool thread sampled three times was in `RealPaths.resolveAll`, called from `ParentPolicy.resolved` through
-  `intersect`, and from `ParentPolicy.mayWrite` through `requireTrusted`. Each call resolves every path list from disk
-  again. That this repetition is the main cost is read from the code and the samples, not profiled.
-- **Scope:** `ParentPolicy` and its callers in the request server. Measure one child preparation before and after with a
-  parent policy of several thousand paths.
-- **Constraint:** a resolution may be reused only within one preparation, so that a path changed between requests is
-  resolved again. A check that guards a program start still sees the state it saw before this change.
+  `intersect`, and from `ParentPolicy.mayWrite` through `requireTrusted`. Two repetitions are visible in the code. A
+  launch holds up to about five readings of the parent's policy, normally equal, and each is checked and intersected on
+  its own: intersecting five equal readings resolves 45 path lists, and one reading needs 5. A check of one path also
+  resolves the write denials and protected sources when the path lies outside every write root, where they cannot change
+  the answer. That this is the main cost is read from the code and three samples, not profiled.
+- **Scope:** under `client/common/cli/src/main/java/com/holdmyspot/cat/common/runner/`, `launcher/ChildBound.java`
+  (`checked` and the Javadoc of the methods that return readings) and `policy/ParentPolicy.java` (`ResolvedWrites`,
+  `resolveWrites`); `ChildBoundTest`, `ParentPolicyTest`; `design.md` and `plan.md`. Not in scope: the callers of these
+  methods, the policy readers, `LoginRunners.variables`, and any reuse between two checks.
+- **Constraint (D359):** resolved paths live in a local variable of one check. No policy, bound or server keeps them.
+  Each reading is resolved before it is compared with another one. The program checks, the login and harness-home
+  checks, and the write decision after the needs program ran each resolve again, as before.
+- **Steps:**
+  1. Main session, before any code: sample the stacks of the running server's busy threads about 100 times during real
+     preparations, with the tool that took the first samples, and record the share inside `RealPaths`. Count the entries
+     of each path list in the parent's settings; record the counts, not the paths. If at most half of the samples are in
+     `RealPaths`, stop and revise this item, because its premise is wrong. 100 samples place the share within about 10
+     percentage points, or less precisely if neighbouring samples are alike.
+  2. Write the benchmark described under Measurement and record the numbers of the unchanged source.
+  3. Add the guard tests. They pass on the unchanged source.
+  4. Write `ChildBoundTest.returnsEqualReadingsOnce` and see it fail. In `ChildBound.checked`, keep each distinct
+     resolved reading once, in order, then check and return those. Leave `intersect(List)` as it is. Measure.
+  5. Write `ParentPolicyTest.trustsSourceOutsideRootsDespiteUnresolvablePath` and see it fail. Let `ResolvedWrites`
+     resolve the write roots first, the write denials only for a path inside a root, and the protected sources only for a
+     path that no denial covers, each at most once per instance. Measure again.
+  6. Discard a step whose measurement does not show a gain, as Measurement says, together with its fail-first test.
+- **Tests that fail first:**
+  - `ChildBoundTest.returnsEqualReadingsOnce`, cases `settings` and `probe`: after a snapshot, with unchanged settings, a
+    launch's readings hold the policy once, both when the settings are read and when a probe that could not write its
+    file selects the confining policy. Today they hold it twice.
+  - `ParentPolicyTest.trustsSourceOutsideRootsDespiteUnresolvablePath`, cases `write denial` and `protected source`: the
+    named entry is a link to itself and the source lies outside every write root. `requireTrusted` accepts the source.
+    Today it throws a `FileSystemException`.
+- **Guards, which pass before and after:**
+  - `ParentPolicyTest.failsSourceInsideRootWithUnresolvablePath`, the same two cases with the source inside a write root:
+    `requireTrusted` throws a `FileSystemException`.
+  - `ParentPolicyTest.seesPathRedirectedBetweenChecks`, cases `write root`, `write denial` and `protected source`: one
+    policy value names the entry through a link. The first check accepts the source. The link is then pointed elsewhere,
+    so that the commands may write the source, and the second check on the same value refuses it.
+  - `ChildBoundTest.seesWriteRootRedirectedBetweenRequests`: a bound without a snapshot reads a policy whose write root
+    is a link. After the link is pointed elsewhere, the next request's policy holds the new folder and not the old one.
+  - `ChildBoundTest.seesRootReplacedBetweenProgramChecks`: inside the check callback, a first program is accepted. A
+    write root's folder is then replaced by a link to the second program's folder, as a background process of the parent
+    could do. The check of the second program refuses the launch.
+  - `ChildBoundTest.decidesWritesAfterNeedsRan`: while the needs source runs, a denied folder inside a write root is
+    replaced by a link to the folder that the child needs to write. The launch is refused and names that folder.
+  - Readings that differ are still checked and combined one by one: the existing `boundsChildBySnapshotAndLaunchReadings`,
+    `refusesReadingThatLetsParentWriteTrusted` and `recordsWritesOfEachParentReading` pass unchanged. So do all other
+    tests of `ChildBoundTest`, `ParentPolicyTest`, `ChildPolicyTest` and `RequestServerTest`, which keep each refusal's
+    path and fix.
+  - No test counts resolutions. That the lists are resolved less often is shown by the measurement only.
+- **Measurement:** a throwaway benchmark in the brief's temporary folder, not committed. Its policy has as many entries in
+  each list as step 1 counted, all on real folders. It times (a) one `ChildBound.bound` call with two trusted paths, five
+  equal readings and a callback that checks one runner folder and two programs, and (b) one
+  `HarnessHomeAccess.requireTrusted` call on a home that holds ten links. Record thread CPU time and elapsed time. For
+  the unchanged source and after each step, use the same machine, JDK, input and files with no other build running, warm
+  up until the times settle, then take 30 measurements in each of 5 new processes, alternating the versions. Report the
+  median and range of the 5 process medians. A step shows a gain only if its range lies wholly below the range before it.
+  If the gain is real but too small to notice, ask the user whether to keep the step. After the update is installed,
+  repeat step 1 with the same kind of requests. That reading shows whether the symptom is gone. It does not measure this
+  change alone, because the installed builds differ in other ways too.
+- **If the cost stays high:** do not share resolved paths between checks. Report the numbers to the user, because that
+  trade widens a time-of-check window.
+- **Tier and dependencies:** `executor-high` for steps 2-6, in its own clone. The main session does step 1 and the reading
+  after the install. Needs nothing.
+- **Exit:**
+  1. The fail-first test of each kept step failed before its change and passes after it, and every guard passed on both.
+  2. `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli -am verify` exits 0, and the hand-back
+     reports the test runtimes.
+  3. Gate 1 of §9 passes.
+  4. The benchmark numbers before the change and after each step are recorded here, and each kept step shows a gain.
+  5. The CPU reading of the installed server is recorded here beside the first one.
 - **Status:** queued; no code.
 
 ### WI-455 — A saved script keeps `wait-until` and is repaired after an update (user ruling, 2026-12-26, D356)
