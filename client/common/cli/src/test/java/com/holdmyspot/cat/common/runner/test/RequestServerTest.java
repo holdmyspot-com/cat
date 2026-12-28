@@ -768,6 +768,37 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that when the policy of the thread that asks for a launch lets its commands write the folder that holds
+	 * the login service's folder, and the policy of the session's main thread does not, the server gives the launch's
+	 * runner no address or key but the reason, which names that folder.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesLaunchWhenThreadMayWriteParent() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path configuration = fixture.shortFolder();
+			fixture.configuration = configuration;
+			fixture.askingThread = Optional.of("thread-1");
+			fixture.policy.allowThread("thread-1", fixture.policy(List.of(fixture.project, configuration)));
+
+			fixture.launch(fixture.manifest());
+
+			requireThat(fixture.runnerVariables, "runnerVariables").isNotEmpty();
+			for (Map<String, String> variables : fixture.runnerVariables)
+			{
+				requireThat(variables.get(CodexLoginService.SOCKET_VARIABLE), "socket").isEmpty();
+				requireThat(variables.get(CodexLoginService.KEY_VARIABLE), "key").isEmpty();
+				requireThat(variables.get(CodexLoginService.UNAVAILABLE_VARIABLE), "reason").
+					contains(configuration.toString()).contains("the session's sandbox lets its commands write");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server passes the program that its check found to the runner that it starts, which then starts
 	 * that file.
 	 *
