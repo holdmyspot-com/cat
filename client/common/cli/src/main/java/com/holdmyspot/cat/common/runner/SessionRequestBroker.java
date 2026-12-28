@@ -702,6 +702,8 @@ public final class SessionRequestBroker implements Closeable
 			Optional<CommandProbe> probe = site.probe(id, probeValue(inputs));
 			requireReadable(targets, probe);
 			LaunchRequest request = site.read(json, inputs);
+			// Checked before the request is counted, so that a refused one uses no launch
+			List<TrialPluginInput> plugins = selectPlugins(request, probe);
 			// A guarded resume has its own envelope, separate from the original launch's admission fence.
 			if (request.retainedTrialClaim().isPresent() && !StreamedRequest.senderRuns(site.requests(), id))
 			{
@@ -731,7 +733,7 @@ public final class SessionRequestBroker implements Closeable
 				site.accepted(json, accepted);
 			}
 			harnesses.put(id, request.harness());
-			List<String> arguments = arguments(request, directory);
+			List<String> arguments = arguments(request, plugins, directory);
 			if (request.streamed())
 				streams.put(id, new Streamed(directory));
 			else if (Files.isRegularFile(site.requests().resolve(StreamedRequest.lockFileName(id)),
@@ -1502,6 +1504,32 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
+	 * Returns the plugins that the requested session loads (see {@link RequestedPlugins}).
+	 *
+	 * @param request the request
+	 * @param probe   the outcome of the sandbox probe that the requesting command ran, or empty if the site takes none
+	 * @return the plugins in the request's order
+	 * @throws SessionRefusedException if the request names a plugin that the requesting session can change or may not
+	 *                                 read, or that cannot be checked, or the site states no policy for that session
+	 * @throws IOException             if the policy or a plugin's files cannot be read
+	 */
+	private List<TrialPluginInput> selectPlugins(LaunchRequest request, Optional<CommandProbe> probe) throws IOException
+	{
+		if (request.plugins().isEmpty())
+			return List.of();
+		List<ParentPolicy> policies;
+		try
+		{
+			policies = site.ownerPolicies(probe);
+		}
+		catch (SessionRefusedException e)
+		{
+			throw new SessionRefusedException("The request names a plugin, which cannot be checked: " + e.getMessage(), e);
+		}
+		return RequestedPlugins.select(request, policies);
+	}
+
+	/**
 	 * Copies a request's archive into its response directory and extracts it there.
 	 *
 	 * @param file      the request archive
@@ -1537,11 +1565,13 @@ public final class SessionRequestBroker implements Closeable
 	 * inputs. The child's results folder and the site's own options are added when the child starts.
 	 *
 	 * @param request   the validated request
+	 * @param plugins   the plugins that the requested session loads
 	 * @param directory the response directory
 	 * @return the runner options
 	 * @throws IOException if the request's extra permissions or answer schema cannot be written for the runner
 	 */
-	private List<String> arguments(LaunchRequest request, Path directory) throws IOException
+	private List<String> arguments(LaunchRequest request, List<TrialPluginInput> plugins, Path directory)
+		throws IOException
 	{
 		List<String> arguments = new ArrayList<>();
 		if (request.resume().isPresent())
@@ -1575,7 +1605,7 @@ public final class SessionRequestBroker implements Closeable
 		request.sessionRole().ifPresent(role -> arguments.addAll(List.of("--session-role", role)));
 		request.toolOutputTokenLimit().ifPresent(limit ->
 			arguments.addAll(List.of("--tool-output-token-limit", String.valueOf(limit))));
-		for (TrialPluginInput plugin : request.plugins())
+		for (TrialPluginInput plugin : plugins)
 			plugin.appendArguments(arguments);
 		request.agent().ifPresent(agent -> arguments.addAll(List.of("--agent", agent)));
 		request.harnessHome().ifPresent(home -> arguments.addAll(List.of(RunnerArguments.HARNESS_HOME_OPTION,

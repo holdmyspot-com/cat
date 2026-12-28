@@ -621,6 +621,24 @@ The request server treats every request as the session's and checks it before it
 	started with, and its runner checks that folder by the same rule before it starts the harness. A session without a
 	sandbox has no such check. A runner that starts a session in a harness home refuses a folder whose own configuration
 	widens the session past the runner's policy, and never writes into the folder.
+- It refuses, with status 2, a launch with a plugin, such as a prompt optimizer's trial, when the session's sandbox lets
+	its commands change the plugin's original files. The new session runs the plugin's hooks outside the sandbox of the
+	session that asks, so a session that could change them would choose what runs there. A plugin's original files are in
+	the folder that the launch names, or, when that folder is a copy that the prompt optimizer made of a plugin, in the
+	folder that it copied. CAT checks that folder by the same rule as a harness home, and also refuses one that holds
+	anything that the session may not read. The new session loads the plugin from those original files, so CAT also
+	refuses the launch when they differ from the copy that the request carries: copy the plugin again, such as by running
+	`start` again for an optimizer run, then launch again. A plugin that your project builds is usually in a folder that
+	the session may write, so a sandboxed session cannot launch it. Launch the installed plugin instead, or deny the
+	session's commands writes to the path that the refusal names, then check the plugin for changes, start a new session
+	and launch again. A resumed session keeps the plugins that it started with, and its runner checks their folders again
+	before it starts the harness. The request server and the runner that serves a session that it started apply these
+	rules alike. A session without a sandbox has no such check.
+	The check covers the folders of the original files only. The new session runs the plugin from a copy that CAT installs
+	from them in the new session's home folder, which CAT keeps where the asking session's commands may be able to write,
+	such as under the project's `.cat/sessions` folder, and CAT does not check that copy. A session that can write it can
+	change it while the new session runs or before that session is resumed, and so still choose what the hooks run. CAT
+	infers this from where it installs the copy; it has not been tried.
 - When CAT cannot read a session's sandbox policy safely, such as a settings file that cannot be parsed, a settings
 	file that the session's sandbox lets its commands write, or a harness option that CAT does not know, it starts
 	nothing and says what failed and how to fix it. Fix it, then start a new session.

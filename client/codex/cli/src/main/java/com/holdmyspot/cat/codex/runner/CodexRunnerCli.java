@@ -59,6 +59,7 @@ import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HarnessHomeAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
+import com.holdmyspot.cat.common.runner.policy.PluginAccess;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
@@ -654,8 +655,9 @@ public final class CodexRunnerCli
 	 *                                 {@link CodexAuthentication#requireReadable}
 	 *                                 decides; if the bound sandboxes the session and the launch names no {@code codex}
 	 *                                 program that a request server checked; if the launch resumes a session whose
-	 *                                 harness home {@link HarnessHomeAccess#requireTrusted} refuses; or if the session's
-	 *                                 sandbox would not confine it as its policy requires
+	 *                                 harness home {@link HarnessHomeAccess#requireTrusted} refuses, or one of whose
+	 *                                 plugins {@link PluginAccess#requireTrusted} refuses; or if the session's sandbox
+	 *                                 would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git program or a passed harness program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
@@ -758,6 +760,16 @@ public final class CodexRunnerCli
 			{
 				HarnessHomeAccess.requireTrusted(options.harnessHome(),
 					bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList());
+			}
+			// A resumed session loads the plugins that its start chose, which a sandboxed requester may be able to change
+			// since then, and their hooks run outside its sandbox
+			if (options.resumeSlot() != null)
+			{
+				for (Path resumedPlugin : options.plugins())
+				{
+					PluginAccess.requireTrusted(resumedPlugin.toAbsolutePath(),
+						bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList());
+				}
 			}
 			// A request server names the codex program that it checked. A later search of PATH can find another one, such
 			// as a program that the requesting session's commands created after the check.

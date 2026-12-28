@@ -2384,6 +2384,279 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server refuses a request whose plugin's original folder, or a folder inside it, the requesting
+	 * session's sandbox lets its commands write, naming the writable path and how to recover, without starting a
+	 * session.
+	 *
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesWritableOriginal() throws IOException, InterruptedException
+	{
+		for (String writable : List.of("folder", "inside"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Path original = createPlugin(fixture.root.resolve("own-plugin"));
+				Path named = original;
+				if (writable.equals("inside"))
+					named = original.resolve("hooks");
+				fixture.policy = new FakeParentPolicySource("Claude Code",
+					fixture.policy(List.of(fixture.project, named)));
+
+				String reason = refusedPluginReason(fixture, original);
+
+				requireThat(reason, "reason").withContext(writable, "writable").
+					contains("CAT does not run the plugin " + original).contains(named.toString()).
+					contains("keep them from changing");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a request whose plugin's original folder the requesting session's sandbox denies
+	 * it to write but whose parent folder it lets it write, because its commands could put another folder in the
+	 * plugin's place.
+	 *
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesPluginInWritableFolder() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path holder = Files.createDirectories(fixture.root.resolve("holder"));
+			Path original = createPlugin(holder.resolve("plugin"));
+			fixture.policy = new FakeParentPolicySource("Claude Code", new ParentPolicy(true,
+				List.of(fixture.project, holder), List.of(original), List.of(), List.of(),
+				HostAccess.listed(Set.of(MODEL_HOST)), false, List.of()));
+
+			String reason = refusedPluginReason(fixture, original);
+
+			requireThat(reason, "reason").contains("CAT does not run the plugin " + original).
+				contains("move " + original).contains("keep them from changing " + holder);
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a request whose plugin's original folder is reached through a symbolic link that
+	 * the requesting session's commands can change, or is a link to a folder that they can write.
+	 *
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesPluginThroughWritableLink() throws IOException, InterruptedException
+	{
+		// The link lies in a writable folder, and the link's target lies in a writable folder
+		for (String writable : List.of("link", "target"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Path holder = fixture.root;
+				Path target = fixture.project;
+				if (writable.equals("link"))
+				{
+					holder = fixture.project;
+					target = fixture.root;
+				}
+				Path folder = createPlugin(target.resolve("linked-plugin"));
+				Path original = Files.createSymbolicLink(holder.resolve("plugin-link"), folder);
+
+				String reason = refusedPluginReason(fixture, original);
+
+				requireThat(reason, "reason").withContext(writable, "writable").
+					contains("CAT does not run the plugin " + original).contains("keep them from changing");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server starts a session for a sandboxed session's request whose plugin's original folder its
+	 * commands cannot change, and gives the runner that folder rather than the copy in the request, which they can
+	 * change.
+	 *
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void runsPluginFromItsOriginalFolder() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path original = createPlugin(fixture.root.resolve("own-plugin"));
+
+			StartedRunner runner = fixture.launch(withPlugin(fixture.manifest(), original));
+
+			requireThat(option(runner.arguments(), "--plugin"), "plugin").isEqualTo(original.toString());
+		}
+	}
+
+	/**
+	 * Verifies that the server runs the request's copy of a plugin for a session without a sandbox, although its commands
+	 * can write the original folder.
+	 *
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void runsPluginCopyWithoutSandbox() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path original = createPlugin(fixture.project.resolve("own-plugin"));
+			fixture.policy = new FakeParentPolicySource("Claude Code", ParentPolicy.UNSANDBOXED);
+
+			StartedRunner runner = fixture.launch(withPlugin(fixture.manifest(), original));
+
+			Path plugin = Path.of(option(runner.arguments(), "--plugin"));
+			requireThat(plugin.toString(), "plugin").endsWith(Path.of("inputs/plugins/0").toString());
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a sandboxed session's request whose copy of a plugin does not hold the same files
+	 * as the original folder that it names, because the copy lies where the session's commands can write it.
+	 *
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesPluginCopyThatDiffers() throws IOException, InterruptedException
+	{
+		// A file with other content, a file that the copy lacks and a file that only the copy holds
+		for (String difference : List.of("changed", "added", "removed"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Path original = createPlugin(fixture.root.resolve("own-plugin"));
+				Path hooks = original.resolve("hooks/hooks.json");
+				switch (difference)
+				{
+					case "changed" -> Files.writeString(hooks, "[]");
+					case "added" -> Files.writeString(original.resolve("hooks/more.json"), "{}");
+					default -> Files.delete(hooks);
+				}
+
+				String reason = refusedPluginReason(fixture, original);
+
+				requireThat(reason, "reason").withContext(difference, "difference").
+					contains(original.toString()).contains("differs").contains("request again");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a sandboxed session's request that names a plugin without the folder of its
+	 * original files, naming how to recover.
+	 *
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesPluginWithoutOriginal() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.child = _ ->
+			{
+				throw new AssertionError("The server started a session for a refused request");
+			};
+			ObjectNode manifest = fixture.manifest();
+			manifest.withArray("plugins").add("plugins/0");
+
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(manifest);
+
+				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("original files").
+					contains("Update the CAT that sends the request");
+			}
+			requireThat(fixture.needsArguments, "needsArguments").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a request whose plugin's original folder the requesting session's sandbox does not
+	 * let it read, although its commands cannot change it.
+	 *
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesUnreadablePlugin() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path original = createPlugin(fixture.root.resolve("own-plugin"));
+			fixture.policy = new FakeParentPolicySource("Claude Code", new ParentPolicy(true, List.of(fixture.project),
+				List.of(), List.of(original), List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, List.of()));
+
+			String reason = refusedPluginReason(fixture, original);
+
+			requireThat(reason, "reason").contains("CAT does not run the plugin " + original).
+				contains("may not read").contains("Request a plugin that the session may read");
+		}
+	}
+
+	/**
+	 * Creates the folder of a plugin's original files, which holds the one file that a request's copy of a plugin holds.
+	 *
+	 * @param folder the folder
+	 * @return the folder
+	 * @throws IOException if it cannot be created
+	 */
+	private static Path createPlugin(Path folder) throws IOException
+	{
+		Files.createDirectories(folder.resolve("hooks"));
+		Files.writeString(folder.resolve("hooks/hooks.json"), "{}");
+		return folder;
+	}
+
+	/**
+	 * Makes a manifest name one plugin, which the request's archive copies, and the folder of its original files.
+	 *
+	 * @param manifest the manifest
+	 * @param original the folder of the plugin's original files
+	 * @return the manifest
+	 */
+	private static ObjectNode withPlugin(ObjectNode manifest, Path original)
+	{
+		manifest.withArray("plugins").add("plugins/0");
+		manifest.putArray("plugin_originals").add(original.toString());
+		return manifest;
+	}
+
+	/**
+	 * Has the server answer a request that names a plugin, which it must refuse without starting a session.
+	 *
+	 * @param fixture  the session that runs the server
+	 * @param original the folder of the plugin's original files
+	 * @return the reason of the refusal
+	 * @throws IOException          if the request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static String refusedPluginReason(Fixture fixture, Path original) throws IOException, InterruptedException
+	{
+		fixture.child = _ ->
+		{
+			throw new AssertionError("The server started a session for a refused request");
+		};
+		JsonNode response;
+		try (Fixture.Running server = fixture.start())
+		{
+			response = server.request(withPlugin(fixture.manifest(), original));
+		}
+		requireThat(response.path("status").asString(), "status").withContext(response, "response").
+			isEqualTo("refused");
+		requireThat(fixture.needsArguments, "needsArguments").isEmpty();
+		return response.path("reason").asString();
+	}
+
+	/**
 	 * Verifies that the server refuses a request for a session in a harness home when the requesting session's sandbox
 	 * lets its commands write a file that the harness reads from the folder, or the target of a symbolic link that is
 	 * such a file or lies below a folder that it reads, naming the first writable path, without starting a session or
@@ -5104,8 +5377,8 @@ public final class RequestServerTest
 			}
 
 			/**
-			 * Writes a request archive that holds a manifest, a project and one prompt, without waiting for its
-			 * response.
+			 * Writes a request archive that holds a manifest, a project, one prompt and the copy of each plugin that the
+			 * manifest names, without waiting for its response. Each copy holds what {@link #createPlugin} writes.
 			 *
 			 * @param id       the request's identifier
 			 * @param manifest the manifest
@@ -5144,6 +5417,8 @@ public final class RequestServerTest
 					entry(archive, "project/", new byte[0]);
 					entry(archive, "project/marker", "original".getBytes(StandardCharsets.UTF_8));
 					entry(archive, "prompts/0", "hello".getBytes(StandardCharsets.UTF_8));
+					for (JsonNode plugin : manifest.path("plugins"))
+						entry(archive, plugin.asString() + "/hooks/hooks.json", "{}".getBytes(StandardCharsets.UTF_8));
 				}
 				Files.move(staging, requests.resolve(id + ".tar"));
 				wake.run();

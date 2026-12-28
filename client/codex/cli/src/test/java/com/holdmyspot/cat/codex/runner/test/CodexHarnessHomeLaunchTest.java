@@ -284,6 +284,61 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a launch that continues a nested session is refused, with a {@link SessionRefusedException} that
+	 * names the recorded trial plugin, before the runner runs Codex, when the commands of a sandboxed session above it
+	 * may write that plugin's folder in one reading of their policy, and that the nested session continues when they
+	 * may write it in no reading.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesResumeWithWritablePlugin() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			// A harness home takes no plugin
+			launch.unsandboxedInOwnHome = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			String codex = launch.fakeCodex(true);
+			Path plugin = launch.root.resolve("own-plugin");
+			Files.writeString(Files.createDirectories(plugin.resolve(".codex-plugin")).resolve("plugin.json"), """
+				{"name": "own"}
+				""");
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(codex))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Files.writeString(sessionDirectory.resolve("launch.json"), """
+				{"schema_version": 1, "arguments": ["--project", "%s", "--plugin", "%s"]}
+				""".formatted(launch.project, plugin));
+			ParentWrites elsewhere = new ParentWrites(List.of(launch.project), List.of(), List.of(), Set.of());
+			ParentWrites overPlugin = new ParentWrites(List.of(plugin), List.of(), List.of(), Set.of());
+			JsonNode manifest = launch.jvm.json().readTree(Files.readString(
+				NestedSessionManager.manifestFile(sessionDirectory)));
+			Launch.endOwner(sessionDirectory);
+			Files.delete(launch.runLog);
+			// The login that the continued session takes, since it has no harness home
+			CodexSourceHomes.apiKeyLogin(launch.root.resolve("runner-home/.codex"));
+
+			try
+			{
+				launch.resume("writable", Path.of(codex), List.of(elsewhere, overPlugin), launch.issuePermit(manifest));
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains("CAT does not run the plugin " + plugin);
+			}
+			requireThat(Files.exists(launch.runLog), "codexRanForWritablePlugin").isFalse();
+
+			launch.resume("unwritable", Path.of(codex), List.of(elsewhere), launch.issuePermit(manifest));
+			requireThat(Files.exists(launch.runLog), "codexRanForUnwritablePlugin").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that a session started with a workspace holds the workspace's files in its project's baseline commit,
 	 * because the runner copies them before it commits, so that a worktree added from that commit, as a child agent's
 	 * is, holds them too. A workspace file that the workspace's {@code .gitignore} ignores reaches the project but

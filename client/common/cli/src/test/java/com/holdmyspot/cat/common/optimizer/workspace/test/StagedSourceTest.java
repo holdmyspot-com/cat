@@ -36,6 +36,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.StagedSources;
 import com.holdmyspot.cat.common.optimizer.workspace.Workspace;
 import com.holdmyspot.cat.common.optimizer.workspace.WorkspaceException;
 import com.holdmyspot.cat.common.optimizer.workspace.test.ProjectFixtures.LinkedProject;
+import com.holdmyspot.cat.common.runner.PluginOriginals;
 import com.holdmyspot.cat.common.secrets.ForkTreeSecrets;
 import com.holdmyspot.cat.common.test.ProgramFixture;
 
@@ -47,6 +48,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -719,6 +721,35 @@ public final class StagedSourceTest
 			port.deleteStaged(candidate.identity());
 			requireThat(Files.exists(candidateCopy), "deletedCopyExists").isFalse();
 			requireThat(controlCopy, "controlCopy").isDirectory();
+		}
+	}
+
+	/**
+	 * Verifies that CAT records the folder of the original files of a trial plugin's base, also for a base that it copies
+	 * from another campaign's base, so that a request for a session that loads the base can name that folder.
+	 *
+	 * @throws IOException if the fixture cannot be created or copied
+	 */
+	@Test
+	public void baseCopyNamesItsOriginalFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-staged-"));
+			LinkedProject project = ProjectFixtures.linkedProject(root);
+			Path installed = pluginBase(root.resolve("installed"));
+			WorkspacePort first = new Workspace(project.tree(), project.campaign(), project.campaign().resolve("worktree"),
+				PlainWorktreeLinks.INSTANCE);
+			Path other = Files.createDirectory(project.campaign().resolveSibling("other"));
+			WorkspacePort second = new Workspace(project.tree(), other, other.resolve("worktree"),
+				PlainWorktreeLinks.INSTANCE);
+
+			Path base = first.pluginBase(first.copyPluginBase(installed));
+			Path baseOfBase = second.pluginBase(second.copyPluginBase(base));
+
+			requireThat(PluginOriginals.find(base), "original").isEqualTo(Optional.of(installed));
+			requireThat(PluginOriginals.find(baseOfBase), "originalOfBaseOfBase").isEqualTo(Optional.of(installed));
+			requireThat(PluginOriginals.find(installed), "installedOriginal").isEqualTo(Optional.empty());
 		}
 	}
 

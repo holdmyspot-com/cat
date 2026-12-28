@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
+import com.holdmyspot.cat.common.runner.PluginOriginals;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -135,30 +136,35 @@ final class PluginCopies
 
 	/**
 	 * Copies a plugin directory as a trial plugin's base, unless storage holds a base with the same files already.
+	 * Records beside the base which directory holds its original files: the one that {@code directory} was copied from,
+	 * or {@code directory} itself if it is not a recorded copy. A later call for the same files replaces the record.
 	 *
 	 * @param directory the plugin directory
 	 * @return the digest of the base's files
 	 * @throws NullPointerException if {@code directory} is null
-	 * @throws IOException if the directory cannot be read or copied, or if its files change during the copy
+	 * @throws IOException          if the directory cannot be read or copied, if its files change during the copy, or if
+	 *                              the record of the original files cannot be read or written
 	 */
 	String copyBase(Path directory) throws IOException
 	{
 		requireThat(directory, "directory").isNotNull();
 		String digest = InventoryScanner.scan(directory, Set.of()).identity().hex();
 		Path base = base(digest);
-		if (Files.isDirectory(base))
-			return digest;
-		FileTree.build(base, copy ->
+		if (!Files.isDirectory(base))
 		{
-			FileTree.copy(directory, copy, _ -> false);
-			// Compare the copy, not the directory, so that a change during the copy is caught too
-			String copied = InventoryScanner.scan(copy, Set.of()).identity().hex();
-			if (!copied.equals(digest))
+			FileTree.build(base, copy ->
 			{
-				throw new WorkspaceException("The files of the plugin directory " + directory + " changed while CAT " +
-					"copied them. Run start again once nothing writes to the directory.");
-			}
-		});
+				FileTree.copy(directory, copy, _ -> false);
+				// Compare the copy, not the directory, so that a change during the copy is caught too
+				String copied = InventoryScanner.scan(copy, Set.of()).identity().hex();
+				if (!copied.equals(digest))
+				{
+					throw new WorkspaceException("The files of the plugin directory " + directory + " changed while CAT " +
+						"copied them. Run start again once nothing writes to the directory.");
+				}
+			});
+		}
+		PluginOriginals.record(base, PluginOriginals.find(directory).orElse(directory));
 		return digest;
 	}
 

@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
@@ -35,6 +36,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -294,6 +296,60 @@ public final class ClaudeHarnessHomeLaunchTest
 
 			launch.resume("unwritable", List.of(elsewhere), launch.issuePermit(manifest));
 			requireThat(Files.exists(launch.configurationLog), "claudeStartedForUnwritableHome").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a launch that continues a nested session is refused, with a {@link SessionRefusedException} that
+	 * names the recorded trial plugin, before Claude Code starts, when the commands of a sandboxed session above it may
+	 * write that plugin's folder in one reading of their policy, and that the nested session continues when they may
+	 * write it in no reading.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesResumeWithWritablePlugin() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			// A harness home takes no plugin
+			launch.isolatedHome = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.programs = Files.createDirectories(launch.root.resolve("programs"));
+			Files.createSymbolicLink(launch.programs.resolve("claude"), Path.of(launch.fakeClaude()));
+			Path plugin = launch.root.resolve("own-plugin");
+			Files.writeString(Files.createDirectories(plugin.resolve(".claude-plugin")).resolve("plugin.json"), """
+				{"name": "own"}
+				""");
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Files.writeString(sessionDirectory.resolve("launch.json"), """
+				{"schema_version": 1, "arguments": ["--project", "%s", "--plugin", "%s"]}
+				""".formatted(launch.project, plugin));
+			ParentWrites elsewhere = new ParentWrites(List.of(launch.project), List.of(), List.of(), Set.of());
+			ParentWrites overPlugin = new ParentWrites(List.of(plugin), List.of(), List.of(), Set.of());
+			JsonNode manifest = launch.jvm.json().readTree(Files.readString(
+				NestedSessionManager.manifestFile(sessionDirectory)));
+			Launch.endOwner(sessionDirectory);
+			Files.delete(launch.configurationLog);
+
+			try
+			{
+				launch.resume("writable", List.of(elsewhere, overPlugin), launch.issuePermit(manifest));
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains("CAT does not run the plugin " + plugin);
+			}
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForWritablePlugin").isFalse();
+
+			launch.resume("unwritable", List.of(elsewhere), launch.issuePermit(manifest));
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForUnwritablePlugin").isTrue();
 		}
 	}
 
@@ -974,10 +1030,16 @@ public final class ClaudeHarnessHomeLaunchTest
 			{
 				throw new AssertionError("The only session waits for no capacity");
 			}, Clock.systemUTC());
-			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), List.of("--artifact",
-				root.resolve("artifact").toString(), "--results", results.toString(), "--model", "sonnet", "--effort",
-				"low", "--slot-id", slot, "--resume-slot", HARNESS_SESSION, "--startup-permit", permit),
-				root.resolve(boundFolder), bound);
+			List<String> options = new ArrayList<>(List.of("--artifact", root.resolve("artifact").toString(), "--results",
+				results.toString(), "--model", "sonnet", "--effort", "low", "--slot-id", slot, "--resume-slot",
+				HARNESS_SESSION, "--startup-permit", permit));
+			// The folder of SourceHomes.keyHelper, whose login the session started with
+			if (isolatedHome)
+			{
+				options.addAll(List.of(AuthenticationOptions.HOME_OPTION,
+					SourceHomes.create(root, "key-helper-source").toString()));
+			}
+			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve(boundFolder), bound);
 
 			ClaudeRunnerCli.serve(jvm, arguments.toArray(String[]::new), new StringReader("{\"type\":\"complete\"}\n"),
 				new StringWriter(), environment(), _ -> capacity, new ClaudeRunner(Yielding.waiting(), artifact -> artifact));

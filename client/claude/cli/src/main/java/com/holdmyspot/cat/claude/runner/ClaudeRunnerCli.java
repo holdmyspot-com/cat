@@ -50,6 +50,7 @@ import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HarnessHomeAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
+import com.holdmyspot.cat.common.runner.policy.PluginAccess;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
@@ -513,8 +514,9 @@ public final class ClaudeRunnerCli
 	 *                                 {@link ClaudeAuthentication#requireReadable}
 	 *                                 decides; if a sandboxed session above this one may change the {@code claude}
 	 *                                 program, or CAT cannot tell which file {@code PATH} names; if the launch resumes
-	 *                                 a session whose harness home {@link HarnessHomeAccess#requireTrusted} refuses; or
-	 *                                 if the session's sandbox would not confine it as its policy requires
+	 *                                 a session whose harness home {@link HarnessHomeAccess#requireTrusted} refuses, or
+	 *                                 one of whose plugins {@link PluginAccess#requireTrusted} refuses; or if the
+	 *                                 session's sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git or {@code claude} program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
@@ -623,6 +625,16 @@ public final class ClaudeRunnerCli
 			{
 				HarnessHomeAccess.requireTrusted(options.harnessHome(),
 					bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList());
+			}
+			// A resumed session loads the plugins that its start chose, which a sandboxed requester may be able to change
+			// since then, and their hooks run outside its sandbox
+			if (options.resumeSlot() != null)
+			{
+				for (Path resumedPlugin : options.plugins())
+				{
+					PluginAccess.requireTrusted(resumedPlugin.toAbsolutePath(),
+						bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList());
+				}
 			}
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design

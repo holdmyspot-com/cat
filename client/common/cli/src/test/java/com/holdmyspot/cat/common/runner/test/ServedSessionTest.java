@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.runner.LaunchRefusedException;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -62,7 +63,9 @@ public final class ServedSessionTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "served-")).toRealPath();
 			Inputs inputs = new Inputs(root);
 			Path denied = root.resolve("held-out");
-			try (RequestingNestedSession parent = new RequestingNestedSession(root.resolve("parent"), jvm.fileLocks(), 1))
+			// The candidate is a plugin, which only a runner that states its commands' policy lets a session load
+			try (RequestingNestedSession parent = new RequestingNestedSession(root.resolve("parent"), jvm.fileLocks(), 1,
+				ParentPolicy.UNSANDBOXED))
 			{
 				List<String> arguments = new ArrayList<>(inputs.arguments());
 				arguments.addAll(List.of("--workspace", inputs.workspace.toString(), "--read-only-evidence",

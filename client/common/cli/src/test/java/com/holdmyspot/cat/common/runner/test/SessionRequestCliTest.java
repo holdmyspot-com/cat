@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.PluginOriginals;
 import com.holdmyspot.cat.common.runner.RequestArchive;
 import com.holdmyspot.cat.common.runner.RequestLimits;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
@@ -140,6 +141,47 @@ public final class SessionRequestCliTest
 						}, new PrintWriter(new StringWriter())),
 						"failed").isEqualTo(1);
 				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a request names, for each plugin, the folder of its original files: the folder that the command
+	 * names, or the folder that CAT recorded when it copied the named folder.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void namesOriginalFolderOfEachPlugin() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+		     TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "originals-")).toRealPath();
+			Path requests = Files.createDirectory(root.resolve("requests"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path prompt = Files.writeString(root.resolve("prompt"), "prompt bytes");
+			Path own = Files.createDirectory(root.resolve("own-plugin"));
+			Path installed = Files.createDirectory(root.resolve("installed-plugin"));
+			Path copy = Files.createDirectory(root.resolve("copied-plugin"));
+			PluginOriginals.record(copy, installed);
+			ManualClock time = new ManualClock(Instant.EPOCH);
+
+			SessionRequestCli.execute(new String[]{"--harness", "harness-a", "--project", project.toString(),
+				"--prompt", prompt.toString(), "--plugin", own.toString(), "--plugin", copy.toString(), "--model", "model-a",
+				"--effort", "effort-a"}, requests, time, () -> time.advance(Duration.ofSeconds(300)),
+				new PrintWriter(new StringWriter()));
+
+			try (Stream<Path> files = Files.list(requests);
+			     InputStream bytes = Files.newInputStream(files.findFirst().orElseThrow());
+			     TarArchiveInputStream archive = new TarArchiveInputStream(bytes))
+			{
+				TarArchiveEntry entry = archive.getNextEntry();
+				while (entry != null && !entry.getName().equals("request.json"))
+					entry = archive.getNextEntry();
+				JsonNode request = JsonMapper.builder().build().readTree(archive.readNBytes(65_536));
+				requireThat(request.path("plugin_originals").get(0).asString(), "own").isEqualTo(own.toString());
+				requireThat(request.path("plugin_originals").get(1).asString(), "copied").isEqualTo(installed.toString());
 			}
 		}
 	}

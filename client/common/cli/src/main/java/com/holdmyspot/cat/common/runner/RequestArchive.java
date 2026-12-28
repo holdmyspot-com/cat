@@ -140,19 +140,26 @@ public final class RequestArchive
 	 * The manifest field that holds the JSON schema that the requested session's harness holds each final answer to.
 	 */
 	static final String ANSWER_SCHEMA = "answer_schema";
+	/**
+	 * The manifest field that names, for each of {@code plugins} in the same order, the absolute directory of the
+	 * plugin's original files, which the request server checks before it runs the plugin's hooks outside the sandbox of
+	 * a sandboxed requester.
+	 */
+	static final String PLUGIN_ORIGINALS = "plugin_originals";
 	private static final Set<String> LAUNCH_FIELDS = Set.of("format_version", "harness", "project", "prompts",
 		"plugins", "model", "effort", "session_transcripts", "install_cat", EXTRA_PERMISSIONS,
 		StreamedRequest.INPUT_FIELD, "workspace", "read_only_evidence", "deny_read", "instruction_files",
 		"session_role", "tool_output_token_limit", "turn_copy", "held_out", RESUME, RETAINED_TRIAL_CLAIM,
 		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, OPTIMIZER_SESSION, STUB_DIRECTORY,
-		ANSWER_SCHEMA, SKIP_GITIGNORED);
+		ANSWER_SCHEMA, SKIP_GITIGNORED, PLUGIN_ORIGINALS);
 	/**
 	 * The manifest fields that a nested session fixed at its start, which a request that resumes the nested session's
 	 * harness session may not name.
 	 */
 	private static final Set<String> FIXED_FIELDS = Set.of("project", "plugins", "install_cat", "workspace",
 		"read_only_evidence", "deny_read", "instruction_files", "session_role", "tool_output_token_limit", "agent",
-		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, HARNESS_HOME, STUB_DIRECTORY, SKIP_GITIGNORED);
+		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, HARNESS_HOME, STUB_DIRECTORY, SKIP_GITIGNORED,
+		PLUGIN_ORIGINALS);
 	/**
 	 * The manifest field that names the source home whose harness folders hold the requested session's credential.
 	 */
@@ -174,6 +181,7 @@ public final class RequestArchive
 	 * the request's prompt files. The request's {@code workspace} and {@code read_only_evidence}, when it names them,
 	 * travel inside the archive too; the workspace's symbolic links whose targets stay inside the workspace travel as
 	 * links with the same targets, even if a target is missing, as a draft's link to a file that the project supplies.
+	 * The manifest also names the directory of each plugin's original files (see {@link PluginOriginals}).
 	 *
 	 * @param json        the manifest mapper
 	 * @param destination the final request file
@@ -185,7 +193,8 @@ public final class RequestArchive
 	 * @throws IOException if an input path passes through a symbolic link, a plugin or evidence input contains one, the
 	 *                     workspace contains one that is absolute or leads outside it, a link
 	 *                     in the project leads to a target that is missing, that the sandbox does not let the session
-	 *                     read or that holds the project, or an input is special, oversized, or cannot be packed
+	 *                     read or that holds the project, an input is special, oversized, or cannot be packed, or the
+	 *                     record of a plugin's original files cannot be read
 	 */
 	static void pack(JsonMapper json, Path destination, ObjectNode request, List<String> prompts, Path nullDevice,
 		RequestLimits limits) throws IOException
@@ -206,6 +215,8 @@ public final class RequestArchive
 				ArrayNode paths = request.withArray(field);
 				if (paths.size() > MAXIMUM_LAUNCH_INPUTS)
 					throw new IOException("Request accepts at most " + MAXIMUM_LAUNCH_INPUTS + " inputs: " + field);
+				if (field.equals("plugins") && !paths.isEmpty())
+					putPluginOriginals(request, paths);
 				for (int index = 0; index < paths.size(); ++index)
 				{
 					Path source = Path.of(paths.get(index).asString());
@@ -253,6 +264,24 @@ public final class RequestArchive
 			}
 			return request;
 		});
+	}
+
+	/**
+	 * Names in a launch manifest the directory of the original files of each plugin that the request carries: the
+	 * directory that a plugin was copied from, or the plugin's own directory if it is not a recorded copy.
+	 *
+	 * @param request the manifest, which receives the directories
+	 * @param plugins the plugins' directories on this machine, in the manifest's order
+	 * @throws IOException if the record of a plugin's original files cannot be read
+	 */
+	private static void putPluginOriginals(ObjectNode request, ArrayNode plugins) throws IOException
+	{
+		ArrayNode originals = request.putArray(PLUGIN_ORIGINALS);
+		for (int index = 0; index < plugins.size(); ++index)
+		{
+			Path plugin = Path.of(plugins.get(index).asString()).toAbsolutePath().normalize();
+			originals.add(PluginOriginals.find(plugin).orElse(plugin).toString());
+		}
 	}
 
 	/**
@@ -1257,7 +1286,7 @@ public final class RequestArchive
 			nonNegative(value, "session_requests").orElse(0), nonNegative(value, "request_depth").orElse(0),
 			nonNegative(value, "capacity_wait"), positive(value, "max_concurrency"), flag(value, "held_out"), resume,
 			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
-			stubDirectory, answerSchema, flag(value, SKIP_GITIGNORED));
+			stubDirectory, answerSchema, flag(value, SKIP_GITIGNORED), absolutePaths(value, PLUGIN_ORIGINALS));
 	}
 
 	/**
@@ -1614,6 +1643,8 @@ public final class RequestArchive
 	 *                           empty if the answers follow no schema
 	 * @param skipGitignored     indicates whether the session's copy of the project leaves out the files and folders
 	 *                           that the project's Git ignore rules ignore; a request that does not say so keeps them
+	 * @param pluginOriginals    the directory of each plugin's original files, in the order of {@code plugins}, or an
+	 *                           empty list when the request names none
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1624,7 +1655,8 @@ public final class RequestArchive
 		Optional<Integer> capacityWait, Optional<Integer> maximumConcurrency, boolean heldOut, Optional<String> resume,
 		Optional<RetainedTrialClaim> retainedTrialClaim, Optional<Path> resultProjectLinks,
 		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
-		Optional<String> stubDirectory, Optional<String> answerSchema, boolean skipGitignored)
+		Optional<String> stubDirectory, Optional<String> answerSchema, boolean skipGitignored,
+		List<Path> pluginOriginals)
 	{
 	}
 

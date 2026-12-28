@@ -186,8 +186,9 @@ public final class SessionRequestBrokerTest
 		{
 			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
 			AtomicReference<List<String>> arguments = new AtomicReference<>();
+			// Without a sandbox, the requested session loads the request's own copy of the plugin
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
-				fixture.options, (harness, options, directory) ->
+				fixture.options, null, ParentPolicy.UNSANDBOXED, (harness, options, directory) ->
 				{
 					arguments.set(options);
 					requireThat(harness, "harness").isEqualTo("claude");
@@ -220,7 +221,9 @@ public final class SessionRequestBrokerTest
 					return process;
 				}))
 			{
-				fixture.request("first");
+				ObjectNode request = fixture.document();
+				request.putArray("plugins").add("plugins/0");
+				fixture.writeRequest("first", request);
 				broker.scan();
 				JsonNode response = fixture.await("first");
 				requireThat(response.path("status").asString(), "status").isEqualTo(expected);
@@ -1066,6 +1069,57 @@ public final class SessionRequestBrokerTest
 					default -> requireThat(reason, "reason").startsWith(prefix + target + ", which cannot be " +
 						"checked: ").contains("states no policy");
 				}
+			}
+		}
+	}
+
+	/**
+	 * Supplies whether the runner that serves a nested session's requests states the policy of its commands.
+	 *
+	 * @return whether the policy is stated
+	 */
+	@DataProvider
+	public Object[][] statedPolicyChoices()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that the broker refuses, and starts no session for, a nested session's request that names a trial plugin
+	 * whose original files the requesting session's sandbox lets its commands write, and one that a runner with no
+	 * stated policy serves, because nothing shows that the session's commands cannot change the plugin's hooks.
+	 *
+	 * @param statesPolicy {@code true} if the runner states the policy of its commands
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(dataProvider = "statedPolicyChoices", timeOut = 30_000)
+	public void refusesPluginOfNestedSession(boolean statesPolicy) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path plugin = Files.createDirectories(fixture.root.resolve("own-plugin")).toRealPath();
+			Files.writeString(plugin.resolve("plugin.txt"), "plugin bytes");
+			ParentPolicy owner = null;
+			if (statesPolicy)
+				owner = new ChildPolicy(List.of(plugin), List.of(), List.of(), List.of(), Set.of(), false).asParentPolicy();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, null, owner, (_, _, _) ->
+				{
+					throw new AssertionError("A plugin that the session may change cannot start a session");
+				}))
+			{
+				ObjectNode request = fixture.document();
+				request.putArray("plugins").add("plugins/0");
+				request.putArray("plugin_originals").add(plugin.toString());
+				fixture.writeRequest("own", request);
+				broker.scan();
+				JsonNode response = fixture.await("own");
+				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
+				String reason = response.path("reason").asString();
+				if (statesPolicy)
+					requireThat(reason, "reason").contains("CAT does not run the plugin " + plugin);
+				else
+					requireThat(reason, "reason").contains("cannot be checked").contains("states no policy");
 			}
 		}
 	}
@@ -5817,7 +5871,7 @@ public final class SessionRequestBrokerTest
 			ObjectNode request = json.createObjectNode().put("format_version", 3).put("harness", "claude").
 				put("project", "project").put("model", "haiku").put("effort", "low").put("session_transcripts", true);
 			request.putArray("prompts").add("prompts/0").add("prompts/1");
-			request.putArray("plugins").add("plugins/0");
+			request.putArray("plugins");
 			return request;
 		}
 
