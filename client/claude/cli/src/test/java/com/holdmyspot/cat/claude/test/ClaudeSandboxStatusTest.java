@@ -71,6 +71,10 @@ public final class ClaudeSandboxStatusTest
 				"," + json(tools + File.separator + "b*") + "]}}}");
 			fixture.arguments = List.of("--add-dir", added.toString());
 			fixture.answer = Result.Created.INSTANCE;
+			// The test runs the program only where CAT can read the policy that says who may write it
+			fixture.installClaude();
+			fixture.start = Optional.of("start");
+			fixture.written = false;
 
 			String report = fixture.report(Platform.MACOS_ARM64, certainBin, toolsBin, plain);
 
@@ -83,6 +87,35 @@ public final class ClaudeSandboxStatusTest
 				contains("the write test created a file there").
 				contains("- " + plain + ": not writable: no sandbox setting").
 				contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
+	 * The request server runs the write test's {@code claude} outside the session's sandbox, so it does not start a
+	 * program that the session's commands may write: no test runs, and the report names the program and says why.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void runsNoTestWithWritableClaude() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path toolsBin = Files.createDirectories(fixture.root.resolve("tools").resolve("bin"));
+			fixture.settings("{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				json(fixture.claude.toString()) + "," + json(fixture.root.resolve("tools") + File.separator + "b*") + "]}}}");
+			fixture.installClaude();
+			fixture.start = Optional.of("start");
+			fixture.written = false;
+			fixture.answer = Result.Created.INSTANCE;
+
+			// The pattern leaves the folder uncertain on macOS, so only a write test can settle it
+			String report = fixture.report(Platform.MACOS_ARM64, toolsBin);
+
+			requireThat(fixture.claudes, "claudes").isEqualTo(List.of());
+			requireThat(report, "report").
+				contains("CAT does not run claude with the program " + fixture.claude + ", because ");
 		}
 	}
 
@@ -478,6 +511,18 @@ public final class ClaudeSandboxStatusTest
 			this.configuration = Files.createDirectories(home.resolve(".claude"));
 			this.project = Files.createDirectories(root.resolve("project"));
 			this.claude = root.resolve("claude");
+		}
+
+		/**
+		 * Writes a stand-in for the program of the session's Claude Code process. No test runs it.
+		 *
+		 * @throws IOException if the file cannot be written
+		 */
+		private void installClaude() throws IOException
+		{
+			// The zero byte makes the file read as a native program rather than a script that starts another one
+			Files.writeString(claude, "native\0");
+			requireThat(claude.toFile().setExecutable(true), "executable").isTrue();
 		}
 
 		/**

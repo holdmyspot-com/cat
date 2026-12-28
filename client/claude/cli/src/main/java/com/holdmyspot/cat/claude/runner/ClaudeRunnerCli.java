@@ -46,7 +46,10 @@ import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
@@ -486,6 +489,10 @@ public final class ClaudeRunnerCli
 	 * <p>
 	 * The runner starts the Git program that the process that started it passed with
 	 * {@link Git#passProgramTo(Map)}, or the {@code git} that {@code PATH} names if it passed none.
+	 * <p>
+	 * The runner runs outside the sandbox of every session above the one that it starts. When such a sandbox exists, it
+	 * starts the real file that the {@code claude} on {@code PATH} leads to, and refuses the launch, before it takes a
+	 * capacity slot, if that session's commands may change the file or a symbolic link on the way to it.
 	 *
 	 * @param process            the process scope, whose lock coordinator and waiting the bridge uses
 	 * @param args               bridge options
@@ -500,7 +507,9 @@ public final class ClaudeRunnerCli
 	 *                                 {@code --policy-bound}; if the launch chose its source home itself and its
 	 *                                 requesting session's sandbox denies reading a source file, as
 	 *                                 {@link ClaudeAuthentication#requireReadable}
-	 *                                 decides; or if the session's sandbox would not confine it as its policy requires
+	 *                                 decides; if a sandboxed session above this one may change the {@code claude}
+	 *                                 program, or CAT cannot tell which file {@code PATH} names; or if the session's
+	 *                                 sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git program is not an absolute path
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
@@ -575,6 +584,7 @@ public final class ClaudeRunnerCli
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())
 				authentication.requireReadable(bound);
+			String claude = resolveClaude(bound, environment);
 			ExtraPermissions extraPermissions = HarnessRunnerOptions.readExtraPermissions(scope.json(),
 				options.extraPermissions(), RunnerInputFile.digest(args, ExtraPermissions.OPTION).orElse(null));
 			String answerSchema = HarnessRunnerOptions.readAnswerSchema(scope.json(), options.answerSchema(),
@@ -589,12 +599,40 @@ public final class ClaudeRunnerCli
 			{
 				HarnessCapacity capacity = capacityForMaximum.apply(options.maximumConcurrency());
 				serve(scope, options, agent, readOnlyEvidence, instructionFilesMode, role, bound, extraPermissions,
-					answerSchema, manager, input, output, environment, replacer, capacity, authentication, checkedProgram);
+					answerSchema, manager, input, output, claude, environment, replacer, capacity, authentication,
+					checkedProgram);
 			}
 			finally
 			{
 				manager.closeStartupLease();
 			}
+		}
+	}
+
+	/**
+	 * Returns the {@code claude} program that a runner starts, which runs outside the sandbox of every session above the
+	 * one that the runner starts. Without such a sandbox, that is the name {@code claude}, which the system finds on
+	 * {@code PATH}. With one, it is the real file that the first {@code claude} on {@code PATH} leads to.
+	 *
+	 * @param bound       the policy that bounds the session, which records what the commands of the sandboxed sessions
+	 *                    above it may write
+	 * @param environment the host environment
+	 * @return the program's name or the absolute path of its file
+	 * @throws SessionRefusedException if such a session's commands may change the file or a symbolic link on the way to
+	 *                                 it, or CAT cannot tell which file {@code PATH} names
+	 * @throws IOException             if the program cannot be resolved
+	 */
+	private static String resolveClaude(ChildPolicy bound, Map<String, String> environment) throws IOException
+	{
+		List<ParentPolicy> readings = bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
+		try
+		{
+			return RequestedRunner.ProgramCheck.onSearchPath("claude", environment).requireTrusted(readings).
+				map(Path::toString).orElse("claude");
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new SessionRefusedException(e.getMessage(), e);
 		}
 	}
 
@@ -633,6 +671,7 @@ public final class ClaudeRunnerCli
 	 * @param manager nested-session lifecycle manager
 	 * @param input bridge input
 	 * @param output bridge output when no durable destination was requested
+	 * @param claude the {@code claude} program that the session runs
 	 * @param environment host environment
 	 * @param replacer replaces the receipt
 	 * @param capacity the shared harness capacity
@@ -646,7 +685,7 @@ public final class ClaudeRunnerCli
 		String instructionFilesMode, Optional<ClaudeSessionRole> role, ChildPolicy bound,
 		ExtraPermissions extraPermissions, String answerSchema, NestedSessionManager manager,
 		Reader input, Writer output,
-		Map<String, String> environment, FileReplacer replacer,
+		String claude, Map<String, String> environment, FileReplacer replacer,
 		HarnessCapacity capacity, ClaudeAuthentication authentication, Path checkedProgram) throws IOException
 	{
 		assert options != null;
@@ -663,7 +702,7 @@ public final class ClaudeRunnerCli
 			Path cat = options.catArtifact(ClaudeRunner.MANIFEST);
 			List<Path> trialPlugins = options.trialPlugins(ClaudeRunner.MANIFEST);
 			NestedSessionStarter starter = () -> new ClaudeRunner(scope.waiting()).start(cat, options.project(),
-				options.workspace(), trialPlugins, manager, "claude", environment, options.model(), options.effort(),
+				options.workspace(), trialPlugins, manager, claude, environment, options.model(), options.effort(),
 				agent, options.installCat(), readOnlyEvidence, options.deniedReads(), instructionFilesMode,
 				options.sessionTranscripts(), options.sessionRequests(), bound, policy::set,
 				extraPermissions, role.orElse(null), options.resumeSlot(), authentication,

@@ -292,6 +292,55 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
+	 * Verifies that a runner under a sandbox refuses a {@code claude} on {@code PATH} that the parent's commands may
+	 * write, naming the file, before it takes a capacity slot.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesClaudeThatParentMayWrite() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-")).toRealPath();
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			Path claude = installClaude(programs);
+			Map<String, String> environment = new HashMap<>(sourceHome(root));
+			environment.put("PATH", programs.toString());
+			String[] args = withDigests("--artifact", root.resolve("artifact").toString(), "--project",
+				root.resolve("project").toString(), "--results", root.resolve("results").toString(), "--model", "sonnet",
+				"--effort", "low", "--policy-bound", policyBound(root, List.of(programs)).toString());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), environment, _ ->
+				{
+					throw new IllegalStateException("Capacity requested");
+				}));
+
+			requireThat(refusal.getMessage(), "message").contains(claude.toString());
+		}
+	}
+
+	/**
+	 * Writes a stand-in for the {@code claude} program into a folder. No test runs it.
+	 *
+	 * @param folder the folder
+	 * @return the program's path
+	 * @throws IOException if the program cannot be written
+	 */
+	private static Path installClaude(Path folder) throws IOException
+	{
+		String name = "claude";
+		if (Platform.current().isWindows())
+			name += ".exe";
+		// The zero byte makes the file read as a native program rather than a script that starts another one
+		Path claude = Files.writeString(folder.resolve(name), "native\0");
+		requireThat(claude.toFile().setExecutable(true), "executable").isTrue();
+		return claude;
+	}
+
+	/**
 	 * Returns launches that lack a model, an effort or both, each with the options that the refusal must name.
 	 *
 	 * @return the profile options of each launch and the refusal's expected start
@@ -949,11 +998,37 @@ public final class ClaudeRunnerCliTest
 	 */
 	private static Path policyBound(Path root) throws IOException
 	{
+		return policyBound(root, List.of());
+	}
+
+	/**
+	 * Writes a policy bound that lets a session's commands write the test's directory and reach Anthropic's API, and
+	 * that records what the commands of a sandboxed parent may write.
+	 *
+	 * @param root             the test's directory
+	 * @param parentWriteRoots the folders that the parent's commands may write, or an empty list if no sandboxed parent
+	 *                         bounds the session
+	 * @return the bound's file
+	 * @throws IOException if the file cannot be written
+	 */
+	private static Path policyBound(Path root, List<Path> parentWriteRoots) throws IOException
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		List<String> roots = new ArrayList<>();
+		for (Path writeRoot : parentWriteRoots)
+			roots.add(json.writeValueAsString(writeRoot.toString()));
+		String parentWrites = "";
+		if (!roots.isEmpty())
+		{
+			parentWrites = """
+				{"write_roots": [%s], "write_denials": [], "protected_sources": [], "write_uncertainties": []}
+				""".formatted(String.join(", ", roots));
+		}
 		return Files.writeString(root.resolve("policy-bound.json"), """
 			{"format_version": 4, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [],
 			 "parent_read_denials": [], "read_reallowances": [], "parent_read_reallowances": [],
-			 "hosts": ["api.anthropic.com"], "allow_local_binding": false, "sandbox_selection": {}, "parent_writes": []}
-			""".formatted(JsonMapper.builder().build().writeValueAsString(root.toAbsolutePath().toString())));
+			 "hosts": ["api.anthropic.com"], "allow_local_binding": false, "sandbox_selection": {}, "parent_writes": [%s]}
+			""".formatted(json.writeValueAsString(root.toAbsolutePath().toString()), parentWrites));
 	}
 
 	/**

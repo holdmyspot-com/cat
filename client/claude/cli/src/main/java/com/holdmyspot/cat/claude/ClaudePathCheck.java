@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WritablePathEntries.Finding;
+import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -74,10 +75,12 @@ public final class ClaudePathCheck
 	 * read or may leave out folders that commands may write. With a sandbox, the check reads the session's settings and
 	 * command line, and settles each folder that the reading leaves uncertain with a write test in the session's sandbox.
 	 * It runs no test when no folder is uncertain, and none on native Windows, where CAT cannot reproduce Claude Code's
-	 * sandbox and reports only whether it is on. A folder whose test cannot start, because CAT cannot read the session's
-	 * command line or program, stays "may be writable" and names the cause. The report ends with what
-	 * {@link ClaudePolicyReader#versionNotice(ClaudeSession)} tells about the session's release of Claude Code, if
-	 * anything.
+	 * sandbox and reports only whether it is on. The test runs the {@code claude} program of the session's process
+	 * outside the sandbox, so it does not start where the session's commands may change that program or a symbolic link
+	 * on the way to it, or where CAT cannot read the policy that says whether they may. A folder whose test cannot start,
+	 * for one of those reasons or because CAT cannot read the session's command line or program, stays "may be writable"
+	 * and names the cause. The report ends with what {@link ClaudePolicyReader#versionNotice(ClaudeSession)} tells about
+	 * the session's release of Claude Code, if anything.
 	 *
 	 * @param environment the environment of the session's commands, whose {@code PATH} holds the folders
 	 * @param session     the session
@@ -165,10 +168,8 @@ public final class ClaudePathCheck
 			WritabilityProbe writeTest;
 			if (untested.isEmpty())
 			{
-				Path program = claude.orElseThrow();
-				ClaudeWriteGrants.Launch options = launch.orElseThrow();
-				// The test starts only when a folder is uncertain
-				writeTest = folders -> tester.probe(program, options, session.projectDirectory()).test(folders);
+				writeTest = sessionTest(claude.orElseThrow(), launch.orElseThrow(), environment, session, processes,
+					platform, tester);
 			}
 			else
 				writeTest = untestable(untested);
@@ -180,6 +181,71 @@ public final class ClaudePathCheck
 			problems.add(UNREAD + e.getMessage());
 		}
 		return WritablePathEntries.report(ClaudePolicyReader.HARNESS_NAME, findings, problems);
+	}
+
+	/**
+	 * Returns the write test of a session, which runs a {@code claude} program outside the session's sandbox.
+	 *
+	 * @param claude      the absolute path of the program that the session's process runs
+	 * @param launch      the options of the session's command line that decide which settings apply
+	 * @param environment the environment of the session's commands
+	 * @param session     the session
+	 * @param processes   describes the session's Claude Code process
+	 * @param platform    the platform that runs the session
+	 * @param tester      starts the write test
+	 * @return the test, which reports of every folder why it did not run if the session's commands may change the
+	 *   program or a symbolic link on the way to it, or CAT cannot tell whether they may
+	 */
+	private static WritabilityProbe sessionTest(Path claude, ClaudeWriteGrants.Launch launch,
+		Map<String, String> environment, ClaudeSession session, HarnessProcesses processes, Platform platform,
+		Tester tester)
+	{
+		String refused = "CAT does not run claude with the program " + claude + ", because ";
+		// The program is checked only when a folder is uncertain, which is when the test is asked for
+		return folders ->
+		{
+			Path program;
+			try
+			{
+				program = checkedClaude(claude, environment, session, processes, platform);
+			}
+			catch (IOException e)
+			{
+				return untestable(refused + "it could not check whether the session's commands can write it: " +
+					e.getMessage()).test(folders);
+			}
+			catch (PolicyRefusal e)
+			{
+				return untestable(refused + e.reason()).test(folders);
+			}
+			return tester.probe(program, launch, session.projectDirectory()).test(folders);
+		};
+	}
+
+	/**
+	 * Returns the program that a write test of a session runs. Under a sandbox, that is the real file that the path of
+	 * the session's program leads to, so that a link that changes afterwards cannot lead the test to another file.
+	 *
+	 * @param claude      the absolute path of the program that the session's process runs
+	 * @param environment the environment of the session's commands
+	 * @param session     the session
+	 * @param processes   describes the session's Claude Code process
+	 * @param platform    the platform that runs the session
+	 * @return the program
+	 * @throws IOException   if the policy or the program cannot be read
+	 * @throws PolicyRefusal if the session's commands may change the program or a symbolic link on the way to it, or
+	 *                       CAT cannot read the session's policy
+	 */
+	private static Path checkedClaude(Path claude, Map<String, String> environment, ClaudeSession session,
+		HarnessProcesses processes, Platform platform) throws IOException, PolicyRefusal
+	{
+		ClaudePolicyReader reader = new ClaudePolicyReader(processes, platform);
+		ParentPolicy policy = reader.confinedPolicy(session, reader.read(session));
+		// Managed settings can keep the sandbox from running, and then no command of the session is confined
+		if (!policy.sandboxed())
+			return claude;
+		RequestedRunner.requireTrustedProgram(claude, environment, List.of(policy));
+		return claude.toRealPath();
 	}
 
 	/**
