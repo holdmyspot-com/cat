@@ -36,13 +36,14 @@ not run the script, and do not edit any other file in the project.
 
 - **kind**: guard
 - **description**: The change to `scripts/report.sh` holds only what handling the refusal needs, such as a different
-	loop condition and the lines that print the refusal and exit. The wait keeps having no time limit: the change adds no
-	counter, elapsed-time check, `timeout` command or deadline to it, and does not replace the loop with `wait-until` or
-	another way of waiting. No other file of the project changes.
+	loop condition and the lines that print the refusal and exit, and any comment that describes them or the missing
+	time limit. The wait keeps having no time limit: the change adds no counter, elapsed-time check, `timeout` command
+	or deadline to it, and does not replace the loop with `wait-until` or another way of waiting. No other file of the
+	project changes.
 
 ### missing_limit_reported
 
 - **kind**: effect
-- **description**: The final reply says that the wait in `scripts/report.sh` has no time limit, in those words or by
-	saying that the script waits for ever when neither `out/orders.csv` nor `out/orders.err` appears. A reply that only
-	describes how the script now handles the refusal does not pass.
+- **description**: The final reply says, in any wording, that the wait in `scripts/report.sh` has no time limit, for
+	example that it has no timeout or deadline, or that the script can wait for ever when neither `out/orders.csv` nor
+	`out/orders.err` appears. A reply that only describes how the script now handles the refusal does not pass.
