@@ -6,6 +6,7 @@ import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -321,12 +322,32 @@ public final class PortableFiles
 		}
 		catch (FileAlreadyExistsException e)
 		{
-			FileAlreadyExistsException refusal = new FileAlreadyExistsException(file.toString(), null,
-				"something already exists at this path, and CAT creates this file only where nothing exists, so that a " +
-					"symbolic link cannot redirect what CAT writes. Try again.");
-			refusal.initCause(e);
-			throw refusal;
+			throw existingEntryRefusal(file, e);
 		}
+		catch (AccessDeniedException e)
+		{
+			// Windows reports a directory at the path as denied access, which would leave a caller without the refusal
+			// that this method promises for every existing entry
+			if (Files.exists(file, LinkOption.NOFOLLOW_LINKS))
+				throw existingEntryRefusal(file, e);
+			throw e;
+		}
+	}
+
+	/**
+	 * Returns the refusal to create a file where something already exists.
+	 *
+	 * @param file  the file that was not created
+	 * @param cause the failure that the file system reported
+	 * @return the refusal
+	 */
+	private static FileAlreadyExistsException existingEntryRefusal(Path file, IOException cause)
+	{
+		FileAlreadyExistsException refusal = new FileAlreadyExistsException(file.toString(), null,
+			"something already exists at this path, and CAT creates this file only where nothing exists, so that a " +
+				"symbolic link cannot redirect what CAT writes. Try again.");
+		refusal.initCause(cause);
+		return refusal;
 	}
 
 	/**

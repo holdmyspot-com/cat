@@ -3,10 +3,17 @@ package com.holdmyspot.cat.common.test;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import org.testng.annotations.Test;
@@ -14,8 +21,8 @@ import org.testng.annotations.Test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * Verifies that {@link PortableFiles} reads and sets file modes and forces directories, on file systems with and
- * without POSIX permissions.
+ * Verifies that {@link PortableFiles} creates new files, reads and sets file modes and forces directories, on file
+ * systems with and without POSIX permissions.
  */
 public final class PortableFilesTest
 {
@@ -107,5 +114,48 @@ public final class PortableFilesTest
 
 			PortableFiles.forceDirectory(directory);
 		}
+	}
+
+	/**
+	 * Verifies that creating a file in a directory that denies the current user new files reports the denied access, not
+	 * an existing entry, when nothing exists at the file's path.
+	 *
+	 * @throws IOException if the file cannot be created, as expected
+	 */
+	@Test(expectedExceptions = AccessDeniedException.class)
+	public void createNewReportsDeniedAccess() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("portable-files-"));
+			denyNewFiles(directory);
+
+			PortableFiles.createNew(directory.resolve("file.txt")).close();
+		}
+	}
+
+	/**
+	 * Takes away the permission to create files in a directory. A file system without POSIX permissions gets an
+	 * access-control entry that denies the current user that permission instead.
+	 *
+	 * @param directory a directory that the current user created
+	 * @throws IOException if the directory's permissions cannot be changed
+	 */
+	private static void denyNewFiles(Path directory) throws IOException
+	{
+		if (PortableFiles.hasModes(directory))
+		{
+			Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("r-xr-xr-x"));
+			return;
+		}
+		AclFileAttributeView view = Files.getFileAttributeView(directory, AclFileAttributeView.class);
+		List<AclEntry> entries = new ArrayList<>(view.getAcl());
+		// The current user created the directory, so its owner is that user or a group of that user
+		entries.addFirst(AclEntry.newBuilder().
+			setType(AclEntryType.DENY).
+			setPrincipal(Files.getOwner(directory)).
+			setPermissions(AclEntryPermission.ADD_FILE).
+			build());
+		view.setAcl(entries);
 	}
 }
