@@ -12794,7 +12794,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `RequestedPlugins`, `PluginAccess`, `PluginCopyRecords`, the plugin fields of `RequestArchive`, the request server's plugin selection, the resume check of `ClaudeRunnerCli` and `CodexRunnerCli`, their tests, `docs/security-model.md`, `design.md` and `plan.md`. Not the copy that CAT installs into the new session's home folder (WI-446 item 8).
 - **Tests:** the tests of R-I263.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli -am verify` exits 0; then gate 1 of §9 passes.
-- **Status:** merged. No result of the Maven exit or gate 1 is recorded here. Not run on Windows.
+- **Status:** merged. Maven verify passed and gate 1 passed 94 of 94 tests. Not run on Windows.
 
 ### WI-454 — On Windows, CAT refuses a batch-file token command that `cmd.exe` would reinterpret (user ruling, 2026-12-28, D355)
 
