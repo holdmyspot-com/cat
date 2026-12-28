@@ -812,7 +812,9 @@ public final class ClaudeAuthentication
 	 * the script file that {@code sh}, {@code bash}, {@code dash}, {@code zsh}, {@code python}, {@code python3},
 	 * {@code node}, {@code perl} or {@code ruby} runs; and what the {@code -c} code of one of those shells runs. A
 	 * program is a name that the {@code PATH} is searched for, an absolute path, or a path under {@code ~/}, which names
-	 * the source home. A script file is an absolute path or a path under {@code ~/}. The helper of the result then runs
+	 * the source home. A script file is an absolute path or a path under {@code ~/}. The patterns of a {@code case}
+	 * command name no program, and neither do the lines of a here-document, unless one of those shells reads its script
+	 * from its input: then every here-document of the helper is checked as commands. The helper of the result then runs
 	 * with the runner's {@code PATH}, without its entries that name no folder and without the folders that a launch adds.
 	 * <p>
 	 * The check reads the text of the helper's command only. It checks no program or script file that an expansion, such

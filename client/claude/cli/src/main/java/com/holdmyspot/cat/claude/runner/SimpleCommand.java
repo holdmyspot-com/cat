@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * Finds in the words of one simple command of a POSIX shell the words that name the programs and script files that it
  * runs: the command's program; the program that {@code exec}, {@code command}, {@code time} or {@code env} runs; the
  * file that {@code .} or {@code source} reads; the script file that a shell, Python, Node.js, Perl or Ruby runs; and
- * what the inline code of a shell runs.
+ * what the inline code of a shell runs. It also finds whether a shell reads its script from its input.
  */
 final class SimpleCommand
 {
@@ -29,6 +29,11 @@ final class SimpleCommand
 	 * The shells whose inline code is read for the programs that it runs.
 	 */
 	private static final Set<String> SHELLS = Set.of("sh", "bash", "dash", "zsh");
+	/**
+	 * The names under which a program opens its own standard input, matched against a command's words as they are
+	 * written. They name no file that a command can change.
+	 */
+	private static final Set<String> STANDARD_INPUT_FILES = Set.of("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0");
 	/**
 	 * How Python reads its options.
 	 */
@@ -54,6 +59,14 @@ final class SimpleCommand
 	 */
 	private final List<ShellCommand.ProgramWord> programs = new ArrayList<>();
 	/**
+	 * The lines of each here-document of the inline code of a shell.
+	 */
+	private final List<String> documents = new ArrayList<>();
+	/**
+	 * Indicates whether a shell reads its script from its input.
+	 */
+	private boolean readsScriptFromInput;
+	/**
 	 * The index of the next word to read.
 	 */
 	private int position;
@@ -69,17 +82,17 @@ final class SimpleCommand
 	}
 
 	/**
-	 * Returns the words of one simple command that name a program or a script file.
+	 * Reads what one simple command runs.
 	 *
 	 * @param words the command's words, without the targets of its redirections
-	 * @return the words, in the order of the command; a word that is empty once its quotes are removed is left out
+	 * @return what the command runs; a word that is empty once its quotes are removed is left out
 	 */
-	static List<ShellCommand.ProgramWord> programWords(List<ShellCommand.Word> words)
+	static ShellCommand.Programs read(List<ShellCommand.Word> words)
 	{
 		SimpleCommand reader = new SimpleCommand(words);
 		reader.skipWordsBeforeProgram();
 		reader.readProgram();
-		return List.copyOf(reader.programs);
+		return new ShellCommand.Programs(reader.programs, reader.readsScriptFromInput, reader.documents);
 	}
 
 	/**
@@ -252,7 +265,11 @@ final class SimpleCommand
 	{
 		// Reads "--" ahead of the file
 		nextOption();
-		if (hasNext())
+		if (!hasNext())
+			return;
+		if (STANDARD_INPUT_FILES.contains(peek().text()))
+			readsScriptFromInput = true;
+		else
 			add(next(), false);
 	}
 
@@ -408,12 +425,30 @@ final class SimpleCommand
 			// Each o or O of a cluster takes a word of its own
 			position += (int) option.chars().filter(letter -> letter == 'o' || letter == 'O').count();
 		}
-		if (!hasNext())
-			return;
 		if (isInline)
-			programs.addAll(ShellCommand.programWords(next().text()));
-		else if (!readsInput)
+		{
+			if (hasNext())
+				readInlineCode(next().text());
+			return;
+		}
+		boolean runsItsInput = readsInput || !hasNext() || STANDARD_INPUT_FILES.contains(peek().text());
+		if (runsItsInput)
+			readsScriptFromInput = true;
+		else
 			add(next(), true);
+	}
+
+	/**
+	 * Reads what the inline code of a shell runs.
+	 *
+	 * @param code the code
+	 */
+	private void readInlineCode(String code)
+	{
+		ShellCommand.Programs inline = ShellCommand.read(code);
+		programs.addAll(inline.words());
+		documents.addAll(inline.documents());
+		readsScriptFromInput |= inline.readsScriptFromInput();
 	}
 
 	/**
@@ -443,8 +478,11 @@ final class SimpleCommand
 			if (options.takesNextWord(option))
 				skipWord();
 		}
-		// "-" has the interpreter read its script from its input
-		if (hasNext() && !peek().text().equals("-"))
+		if (!hasNext())
+			return;
+		// "-" and the names of standard input have the interpreter read its script from its input
+		String script = peek().text();
+		if (!script.equals("-") && !STANDARD_INPUT_FILES.contains(script))
 			add(next(), true);
 	}
 

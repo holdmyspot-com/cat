@@ -338,12 +338,23 @@ public final class ClaudeKeyHelperCheckTest
 	{
 		return new Object[][]{{"true|%s"}, {"true | %s"}, {"true || %s"}, {"true&%s"}, {"true && %s"}, {"true;%s"},
 			{"true\n%s"}, {"KEY=1 OTHER='a b' %s"}, {"true && KEY=1 %s"}, {"(%s)"}, {"2>/dev/null %s"},
-			{"if %s; then true; fi"}, {"if true; then %s; fi"}, {"for i in 1; do %s; done"}, {"! %s"}, {"{ %s; }"}};
+			{"if %s; then true; fi"}, {"if true; then %s; fi"}, {"for i in 1; do %s; done"}, {"! %s"}, {"{ %s; }"},
+			// After a here-document, and on the line that starts one
+			{"cat <<EOF\nbody\nEOF\n%s"}, {"cat <<EOF && %s\nbody\nEOF"},
+			// A here-document that no line ends is read as commands
+			{"cat <<EOF\n%s"},
+			// A here-document that a shell reads as its script holds commands
+			{"sh <<EOF\n%s\nEOF"}, {"env sh <<EOF\n%s\nEOF"}, {"bash -s arg <<EOF\n%s\nEOF"}, {"cat <<EOF | sh\n%s\nEOF"},
+			{"sh -c sh <<EOF\n%s\nEOF"}, {". /dev/stdin <<EOF\n%s\nEOF"}, {"sh /dev/stdin <<EOF\n%s\nEOF"},
+			// The commands of a case command, and what follows it
+			{"case x in a) %s ;; esac"}, {"case x in a) true;; (b) %s;; esac"}, {"case x in a) true\n;;\nesac\n%s"},
+			{"case x in a) true;; esac; %s"}, {"case x in a) case y in b) true;; esac;; c) %s;; esac"}};
 	}
 
 	/**
 	 * Verifies that each program of a helper's command is checked: one after an operator that joins commands, after a
-	 * variable assignment, in a subshell, after a redirection or after a word of a compound command.
+	 * variable assignment, in a subshell, after a redirection, after a word of a compound command, in or after a
+	 * {@code case} command, after a here-document, and in a here-document that a shell reads as its script.
 	 *
 	 * @param command the command, with {@code %s} in place of the program
 	 * @throws IOException if the fixture cannot be written
@@ -605,7 +616,14 @@ public final class ClaudeKeyHelperCheckTest
 			{"python3 -m keyring get service name"}, {"python3 - a ./b"}, {"sh -c true ./name"}, {"bash -s ./arg"},
 			// Options that take a word, and options or assignments after which nothing runs
 			{"sh -o errexit -c true"}, {"bash -o pipefail -c true"}, {"env"}, {"env KEY=./x"}, {"python3 -V"},
-			{"command -v ./x"}};
+			{"command -v ./x"},
+			// The lines of a here-document that no shell reads as its script are data
+			{"cat <<EOF\n./x\nEOF\ntrue"}, {"cat <<-'END'\n\t./x\n\tEND\ntrue"}, {"cat <<A <<B\n./x\nA\n./y\nB\ntrue"},
+			{"cat <<\\EOF >/dev/null\n./x\nEOF"}, {"cat <<EOF\na \\\n./x\nEOF"}, {"python3 - <<EOF\n./x\nEOF"},
+			{"python3 /dev/stdin <<EOF\n./x\nEOF"},
+			// The patterns of a case command are no commands
+			{"case $X in\n a) true ;;\n ./x|y) true ;;\nesac"}, {"case a in (b/c) true;; esac"},
+			{"case a in b/c) true\n;;\nd/e) true;& f/g) true;;& h/i) true; esac"}};
 	}
 
 	/**
