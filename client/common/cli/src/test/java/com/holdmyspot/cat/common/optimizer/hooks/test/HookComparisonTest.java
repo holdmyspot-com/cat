@@ -33,10 +33,20 @@ public final class HookComparisonTest
 	 */
 	private static final HookRead SLOW = closedAt(Duration.ofSeconds(2));
 	/**
-	 * A read that ended right after the hook did, without its reader, while the reader was held up in a call on the
-	 * pipe.
+	 * A read that CAT ended at what the pipe held, while the pipe was still open.
 	 */
-	private static final HookRead CUT_OFF = abandonedAt(Duration.ofMillis(20));
+	private static final HookRead DRAINED_OPEN = endedOpen(HookRead.EndedBy.DRAINED, Optional.empty());
+	/**
+	 * A read that CAT gave up on while its reader was held up in a call on the pipe.
+	 */
+	private static final HookRead CUT_OFF = endedOpen(HookRead.EndedBy.ABANDONED,
+		Optional.of(HookRead.WaitingFor.CALL));
+	/**
+	 * A read that CAT gave up on while its reader was waiting for output, as a silent process that holds the pipe open
+	 * leaves it.
+	 */
+	private static final HookRead WAITING = endedOpen(HookRead.EndedBy.ABANDONED,
+		Optional.of(HookRead.WaitingFor.OUTPUT));
 
 	/**
 	 * Creates a test instance.
@@ -147,19 +157,46 @@ public final class HookComparisonTest
 	}
 
 	/**
-	 * Verifies that a hook whose output was not read whole, in either place, is listed as not compared, and is listed
-	 * neither as different nor left out as equal, whether the parts that were read differ or match.
+	 * Verifies that a hook with a read that did not reach the end of its stream fails the check, named with each such
+	 * stream and place, and that its output is not compared. A read that was given up while it waited for output does
+	 * not reach the end either.
 	 */
 	@Test
-	public void unreadOutputIsNotCompared()
+	public void unfinishedOutputFailsCheck()
 	{
-		Run trialUnread = new Run("first", ended(0, "same\n", ""), partlyRead("other\n"));
-		Run sessionUnread = new Run("second", partlyRead("same\n"), ended(0, "same\n", ""));
+		// Requirement: R-I254
+		Run drained = new Run("first", ended(0, "same\n", ""),
+			readAs(ended(0, "other\n", ""), DRAINED_OPEN, QUICK));
+		Run silent = new Run("second", readAs(ended(0, "same\n", ""), QUICK, WAITING), ended(0, "same\n", ""));
+		Run everyWay = new Run("third", readAs(ended(0, "session\n", ""), CUT_OFF, CUT_OFF),
+			readAs(ended(0, "trial\n", ""), DRAINED_OPEN, QUICK));
 
-		Verdict result = HookComparison.compare(List.of(trialUnread, sessionUnread));
+		Verdict result = HookComparison.compare(List.of(drained, silent, everyWay));
 
+		requireThat(result.unfinished(), "unfinished").isEqualTo(List.of(
+			"first did not finish its standard output in a trial's workspace",
+			"second did not finish its standard error in your sessions",
+			"third did not finish its standard output and standard error in your sessions, and its standard output " +
+				"in a trial's workspace"));
 		requireThat(result.failures(), "failures").isEmpty();
-		requireThat(result.report(), "report").isEqualTo(new HookReport(2, List.of(), List.of("first", "second")));
+		requireThat(result.report().differences(), "differences").isEmpty();
+	}
+
+	/**
+	 * Verifies that a hook that fails only in trials and whose output is unfinished is reported for both, so that its
+	 * author learns of both at once.
+	 */
+	@Test
+	public void failingHookWithUnfinishedOutputIsBoth()
+	{
+		Run run = new Run(HOOK, ended(0, "", ""), readAs(ended(1, "", "missing\n"), QUICK, DRAINED_OPEN));
+
+		Verdict result = HookComparison.compare(List.of(run));
+
+		requireThat(result.failures(), "failures").isEqualTo(List.of(HOOK + " exits with status 1 in a trial's " +
+			"workspace, and its error output ends with: missing"));
+		requireThat(result.unfinished(), "unfinished").isEqualTo(List.of(
+			HOOK + " did not finish its standard error in a trial's workspace"));
 	}
 
 	/**
@@ -190,23 +227,23 @@ public final class HookComparisonTest
 	}
 
 	/**
-	 * Verifies that a slow read of a hook whose outputs could not be compared, or that fails the check, is recorded as
-	 * not compared, and that the hook stays listed as before.
+	 * Verifies that a slow read of a hook that fails the check, because its output is unfinished or because it fails in
+	 * trials, is recorded as not compared.
 	 */
 	@Test
 	public void uncomparedSlowReadIsRecordedAsUncompared()
 	{
 		// Requirement: R-I254
-		HookRead slowCutOff = abandonedAt(Duration.ofSeconds(2));
-		Run unread = new Run("unread", ended(0, "same\n", ""), readAs(partlyRead("other\n"), slowCutOff, QUICK));
+		Run unread = new Run("unread", ended(0, "same\n", ""),
+			readAs(ended(0, "other\n", ""), DRAINED_OPEN, QUICK));
 		Run failing = new Run("failing", ended(0, "", ""), readAs(ended(1, "", ""), QUICK, SLOW));
 
 		Verdict result = HookComparison.compare(List.of(unread, failing));
 
-		requireThat(result.report().uncompared(), "uncompared").isEqualTo(List.of("unread"));
+		requireThat(result.unfinished().size(), "unfinished.size()").isEqualTo(1);
 		requireThat(result.failures().size(), "failures.size()").isEqualTo(1);
 		requireThat(result.report().slowReads(), "slowReads").isEqualTo(List.of(
-			new HookReport.SlowRead("unread", false, RunKind.TRIAL, StreamKind.OUTPUT, TIMEOUT, slowCutOff),
+			new HookReport.SlowRead("unread", false, RunKind.TRIAL, StreamKind.OUTPUT, TIMEOUT, DRAINED_OPEN),
 			new HookReport.SlowRead("failing", false, RunKind.TRIAL, StreamKind.ERROR, TIMEOUT, SLOW)));
 	}
 
@@ -223,16 +260,17 @@ public final class HookComparisonTest
 	}
 
 	/**
-	 * Returns a read that ended without its reader while the reader was held up in a call on the pipe, of a hook that
-	 * ended 10 ms after it started.
+	 * Returns a read that did not reach the end of its stream: CAT asked for its end 1 second after the hook started and
+	 * ended it 30 seconds later, long after the hook ended.
 	 *
-	 * @param end when the read ended
+	 * @param endedBy    how the read ended
+	 * @param waitingFor what the reader was waiting for, only for a read that was given up
 	 * @return the read
 	 */
-	private static HookRead abandonedAt(Duration end)
+	private static HookRead endedOpen(HookRead.EndedBy endedBy, Optional<HookRead.WaitingFor> waitingFor)
 	{
-		return new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(), Optional.of(end), end,
-			HookRead.EndedBy.ABANDONED, Optional.of(HookRead.WaitingFor.CALL), Optional.empty());
+		return new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(10), Optional.empty(),
+			Optional.of(Duration.ofSeconds(1)), Duration.ofSeconds(31), endedBy, waitingFor, Optional.empty());
 	}
 
 	/**
@@ -246,17 +284,6 @@ public final class HookComparisonTest
 	private static Outcome readAs(Outcome outcome, HookRead output, HookRead error)
 	{
 		return new Outcome(outcome.exitStatus(), outcome.output(), outcome.error(), outcome.timeout(), output, error);
-	}
-
-	/**
-	 * Returns how a hook ended when it succeeded and part of its output was not read.
-	 *
-	 * @param output the part that was read
-	 * @return the outcome
-	 */
-	private static Outcome partlyRead(String output)
-	{
-		return new Outcome(Optional.of(0), output, "", TIMEOUT, CUT_OFF, QUICK);
 	}
 
 	/**

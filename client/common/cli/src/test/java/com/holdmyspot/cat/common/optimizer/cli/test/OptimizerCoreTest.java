@@ -8804,14 +8804,19 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that a hook whose output could not be read is listed in the stored proposal as not compared. Reading
-	 * gives up on each of the four streams only after about half a second, so the test takes more than one second.
+	 * Verifies that {@code start} refuses, before the contract author starts, a hook that succeeds in both places but
+	 * leaves a process that still holds its output open when CAT stops waiting, and names the file that holds the times
+	 * of the reads. Reading gives up on the held stream only after about half a second.
 	 *
-	 * @throws Exception if a project fixture or command fails
+	 * @throws CommandRefusedException if the command is refused before it reads the hooks
+	 * @throws IOException             if a project fixture cannot be written
+	 * @throws InterruptedException    if the command is interrupted
 	 */
 	@Test(timeOut = 30_000)
-	public void proposalListsHookThatCouldNotBeCompared() throws Exception
+	public void startRefusesHookWithUnfinishedOutput()
+		throws CommandRefusedException, IOException, InterruptedException
 	{
+		// Requirement: R-I254
 		try (TemporaryDirectories scope = new TemporaryDirectories();
 			FakeHarnessCli session = new FakeHarnessCli(_ ->
 			{
@@ -8823,9 +8828,9 @@ public final class OptimizerCoreTest
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			// The comparison takes in output until the hook's time limit
 			repository.sessions().earlyHooks(List.of("serve"), repository.root(), Duration.ofMillis(20));
-			session.drainForeverAfterExit();
 			session.exit();
-			trial.drainForeverAfterExit();
+			trial.holdPipesAfterExit();
+			trial.closeError();
 			trial.exit();
 			repository.scope().hookClock = Optional.of(new FakeNanoTime(Duration.ofMinutes(1)));
 			repository.scope().hookLauncher = Optional.of((_, _, trialHome) ->
@@ -8838,15 +8843,16 @@ public final class OptimizerCoreTest
 			{
 				CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
-				requireThat(proposalText(result), "proposal").isNotNull().contains("""
-					These hooks could not be compared, because part of their output was not read:
-
-					- The SessionStart hook `serve` of `.claude/settings.json`
-					""");
+				requireThat(result.proposalFile(), "proposalFile").isNull();
+				requireThat(result.message(), "message").isNotNull().
+					contains("the SessionStart hook `serve` of `.claude/settings.json` did not finish its standard " +
+						"output in a trial's workspace").
+					contains("hooks.json").
+					doesNotContain("fail in a trial's workspace");
+				requireThat(repository.sessions().roles(), "roles").isEmpty();
 			}
 			finally
 			{
-				session.releasePipes();
 				trial.releasePipes();
 			}
 		}

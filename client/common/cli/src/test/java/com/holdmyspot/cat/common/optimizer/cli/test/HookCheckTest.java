@@ -35,7 +35,7 @@ import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
- * Tests how {@link HookCheck} stops a hook that does not end in time.
+ * Tests how {@link HookCheck} stops a hook that does not end in time, and reads what hooks print.
  */
 public final class HookCheckTest
 {
@@ -109,7 +109,8 @@ public final class HookCheckTest
 
 	/**
 	 * Verifies that the comparison ends although the JDK's drain of an exited hook's output, which does not end while a
-	 * process outside the process tree keeps writing, started before the comparison read that output.
+	 * process outside the process tree keeps writing, started before the comparison read that output, and that the hook
+	 * then fails as one whose output is unfinished.
 	 *
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the wait for the comparison is interrupted
@@ -147,7 +148,8 @@ public final class HookCheckTest
 			{
 				Thread.ofVirtual().start(comparison);
 
-				requireThat(comparison.get(8, TimeUnit.SECONDS).failures(), "failures").isEmpty();
+				requireThat(comparison.get(8, TimeUnit.SECONDS).unfinished(), "unfinished").isEqualTo(List.of(
+					"The hook did not finish its standard output in your sessions"));
 			}
 			finally
 			{
@@ -157,8 +159,8 @@ public final class HookCheckTest
 	}
 
 	/**
-	 * Verifies that a hook whose output could not be read in one of the two runs is listed as not compared, not as
-	 * printing no output there.
+	 * Verifies that a hook whose output could not be read in one of the two runs fails as one whose output is
+	 * unfinished, and is not compared as printing no output there.
 	 *
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the wait for the comparison is interrupted
@@ -166,15 +168,15 @@ public final class HookCheckTest
 	 * @throws TimeoutException     if the comparison does not end
 	 */
 	@Test(timeOut = 10_000)
-	public void doesNotCompareOutputUnreadInOneRun()
+	public void failsHookUnfinishedInOneRun()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
-		requireUncompared(false, true);
+		requireUnfinished(false, true, "The hook did not finish its standard output in a trial's workspace");
 	}
 
 	/**
-	 * Verifies that a hook whose different outputs could be read in neither run is listed as not compared, not left out
-	 * as printing the same output.
+	 * Verifies that a hook whose different outputs could be read in neither run fails as one whose output is
+	 * unfinished, and does not pass as printing the same output.
 	 *
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the wait for the comparison is interrupted
@@ -182,24 +184,26 @@ public final class HookCheckTest
 	 * @throws TimeoutException     if the comparison does not end
 	 */
 	@Test(timeOut = 10_000)
-	public void doesNotCompareOutputUnreadInBothRuns()
+	public void failsHookUnfinishedInBothRuns()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
-		requireUncompared(true, true);
+		requireUnfinished(true, true, "The hook did not finish its standard output in your sessions, and its " +
+			"standard output in a trial's workspace");
 	}
 
 	/**
-	 * Compares a hook that prints {@code A} in the user's sessions and {@code B} in the trial, and requires it to be
-	 * listed as not compared.
+	 * Compares a hook that prints {@code A} in the user's sessions and {@code B} in the trial, and requires it to fail
+	 * as one whose output is unfinished without being compared.
 	 *
 	 * @param sessionUnread whether the output of the run in the user's sessions cannot be read
 	 * @param trialUnread   whether the output of the trial run cannot be read
+	 * @param unfinished    the expected description of the unfinished output
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the wait for the comparison is interrupted
 	 * @throws ExecutionException   if the comparison fails
 	 * @throws TimeoutException     if the comparison does not end
 	 */
-	private static void requireUncompared(boolean sessionUnread, boolean trialUnread)
+	private static void requireUnfinished(boolean sessionUnread, boolean trialUnread, String unfinished)
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
@@ -235,7 +239,7 @@ public final class HookCheckTest
 				Thread.ofVirtual().start(comparison);
 
 				HookCheck.Result result = comparison.get(8, TimeUnit.SECONDS);
-				requireThat(result.report().uncompared(), "uncompared").isEqualTo(List.of("The hook"));
+				requireThat(result.unfinished(), "unfinished").isEqualTo(List.of(unfinished));
 				requireThat(result.report().differences(), "differences").isEmpty();
 			}
 			finally
@@ -482,7 +486,7 @@ public final class HookCheckTest
 				requireThat(slowReads.stream().map(HookReport.SlowRead::read).toList(), "reads").isEqualTo(List.of(
 					new HookRead(Optional.of(Duration.ZERO), Duration.ofMillis(100),
 						Optional.of(Duration.ofMillis(2_100)), Optional.of(Duration.ofMillis(40)),
-						Duration.ofMillis(2_100), HookRead.EndedBy.DRAINED, Optional.empty(), Optional.empty())));
+						Duration.ofMillis(2_100), HookRead.EndedBy.CLOSED, Optional.empty(), Optional.empty())));
 			}
 			finally
 			{
@@ -622,15 +626,15 @@ public final class HookCheckTest
 
 	/**
 	 * Verifies that a process that left the process tree of a hook that exited, and holds the hook's output open, keeps
-	 * the comparison waiting no longer than the hook's time limit, and that the hook's output counts as read. The hook is
-	 * a fake child that exits only once its output is being waited for, so that a stalled reading thread cannot change
-	 * the result.
+	 * the comparison waiting no longer than the time limits, and that the hook fails as one whose output is unfinished.
+	 * The hook is a fake child that exits only once its output is being waited for, so that a stalled reading thread
+	 * cannot change the result.
 	 *
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the comparison is interrupted
 	 */
 	@Test(timeOut = 8_000)
-	public void endsAtLimitDespiteEscapedHolder() throws IOException, InterruptedException
+	public void failsHookWhoseOutputStaysOpen() throws IOException, InterruptedException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			FakeHarnessCli quickChild = new FakeHarnessCli(_ ->
@@ -665,7 +669,8 @@ public final class HookCheckTest
 
 				requireThat(result.failures(), "failures").isEmpty();
 				requireThat(result.report().differences(), "differences").isEmpty();
-				requireThat(result.report().uncompared(), "uncompared").isEmpty();
+				requireThat(result.unfinished(), "unfinished").isEqualTo(List.of(
+					"The hook did not finish its standard output and standard error in a trial's workspace"));
 			}
 			finally
 			{
