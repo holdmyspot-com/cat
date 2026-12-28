@@ -103,16 +103,19 @@ final class ShellCommand
 	 */
 	static List<ProgramWord> programWords(String command)
 	{
-		Programs found = read(command);
+		Programs found = read(command, false);
 		if (!found.readsScriptFromInput())
 			return found.words();
 
 		// The shell that reads its script from its input may run the lines of any here-document
 		List<ProgramWord> programs = new ArrayList<>(found.words());
 		Deque<String> remaining = new ArrayDeque<>(found.documents());
+		// When zsh is among the shells that read their input, any here-document may be the one that zsh reads
+		boolean mayBeZsh = found.zshReadsScriptFromInput();
 		while (!remaining.isEmpty())
 		{
-			Programs document = read(remaining.remove());
+			Programs document = read(remaining.remove(), mayBeZsh);
+			mayBeZsh |= document.zshReadsScriptFromInput();
 			programs.addAll(document.words());
 			remaining.addAll(document.documents());
 		}
@@ -123,10 +126,11 @@ final class ShellCommand
 	 * Reads what a command runs, apart from the lines of its here-documents.
 	 *
 	 * @param command the command
+	 * @param isZsh   indicates whether zsh runs the command
 	 * @return what the command runs
 	 * @throws NullPointerException if {@code command} is null
 	 */
-	static Programs read(String command)
+	static Programs read(String command, boolean isZsh)
 	{
 		requireThat(command, "command").isNotNull();
 		ShellCommand reader = new ShellCommand(command);
@@ -135,14 +139,16 @@ final class ShellCommand
 		List<ProgramWord> programs = new ArrayList<>();
 		List<String> documents = new ArrayList<>(reader.documents);
 		boolean readsScriptFromInput = false;
+		boolean zshReadsScriptFromInput = false;
 		for (List<Word> simpleCommand : reader.commands)
 		{
-			Programs found = SimpleCommand.read(simpleCommand);
+			Programs found = SimpleCommand.read(simpleCommand, isZsh);
 			programs.addAll(found.words());
 			documents.addAll(found.documents());
 			readsScriptFromInput |= found.readsScriptFromInput();
+			zshReadsScriptFromInput |= found.zshReadsScriptFromInput();
 		}
-		return new Programs(programs, readsScriptFromInput, documents);
+		return new Programs(programs, readsScriptFromInput, zshReadsScriptFromInput, documents);
 	}
 
 	/**
@@ -756,18 +762,22 @@ final class ShellCommand
 	/**
 	 * What a command runs.
 	 *
-	 * @param words                the words that name programs and script files, apart from those of here-documents
-	 * @param readsScriptFromInput indicates whether a shell of the command reads its script from its input
-	 * @param documents            the lines of each here-document of the command, without the line that ends it
+	 * @param words                   the words that name programs and script files, apart from those of here-documents
+	 * @param readsScriptFromInput    indicates whether a shell of the command reads its script from its input
+	 * @param zshReadsScriptFromInput indicates whether zsh is such a shell
+	 * @param documents               the lines of each here-document of the command, without the line that ends it
 	 */
-	record Programs(List<ProgramWord> words, boolean readsScriptFromInput, List<String> documents)
+	record Programs(List<ProgramWord> words, boolean readsScriptFromInput, boolean zshReadsScriptFromInput,
+		List<String> documents)
 	{
 		/**
 		 * Creates what a command runs.
 		 *
-		 * @param words                the words that name programs and script files, apart from those of here-documents
-		 * @param readsScriptFromInput indicates whether a shell of the command reads its script from its input
-		 * @param documents            the lines of each here-document of the command, without the line that ends it
+		 * @param words                   the words that name programs and script files, apart from those of
+		 *                                here-documents
+		 * @param readsScriptFromInput    indicates whether a shell of the command reads its script from its input
+		 * @param zshReadsScriptFromInput indicates whether zsh is such a shell
+		 * @param documents               the lines of each here-document of the command, without the line that ends it
 		 * @throws NullPointerException if {@code words} or {@code documents} are null
 		 */
 		Programs
@@ -824,11 +834,9 @@ final class ShellCommand
 	 * @param startsWithTilde indicates whether the shell reads a {@code ~} at the word's start as a home folder
 	 * @param expands         indicates whether the word holds an expansion, whose text is known only when the command
 	 *                        runs
-	 * @param isScript        indicates whether the word names the script file of an interpreter, which the interpreter
-	 *                        reads from the current folder when it is a bare name, rather than a name that the
-	 *                        {@code PATH} is searched for
+	 * @param lookup          where the file is found when the word is a bare name
 	 */
-	record ProgramWord(String text, boolean startsWithTilde, boolean expands, boolean isScript)
+	record ProgramWord(String text, boolean startsWithTilde, boolean expands, Lookup lookup)
 	{
 		/**
 		 * Creates a word.
@@ -837,15 +845,35 @@ final class ShellCommand
 		 * @param startsWithTilde indicates whether the shell reads a {@code ~} at the word's start as a home folder
 		 * @param expands         indicates whether the word holds an expansion, whose text is known only when the command
 		 *                        runs
-		 * @param isScript        indicates whether the word names the script file of an interpreter, which the interpreter
-		 *                        reads from the current folder when it is a bare name, rather than a name that the
-		 *                        {@code PATH} is searched for
-		 * @throws NullPointerException     if {@code text} is null
+		 * @param lookup          where the file is found when the word is a bare name
+		 * @throws NullPointerException     if {@code text} or {@code lookup} are null
 		 * @throws IllegalArgumentException if {@code text} is empty
 		 */
 		ProgramWord
 		{
 			requireThat(text, "text").isNotEmpty();
+			requireThat(lookup, "lookup").isNotNull();
 		}
+	}
+
+	/**
+	 * Where a shell or an interpreter finds the file that a bare name stands for.
+	 */
+	enum Lookup
+	{
+		/**
+		 * A program, which the {@code PATH} is searched for.
+		 */
+		PROGRAM,
+		/**
+		 * A file that {@code .} or {@code source} reads, which the {@code PATH} is searched for. When no folder holds it,
+		 * a shell such as bash reads the file of the name in the current folder.
+		 */
+		SOURCED_FILE,
+		/**
+		 * A file that is read from the current folder: the script file of an interpreter, and the file that
+		 * {@code source} reads in zsh, which searches the current folder before the {@code PATH}.
+		 */
+		CURRENT_FOLDER
 	}
 }

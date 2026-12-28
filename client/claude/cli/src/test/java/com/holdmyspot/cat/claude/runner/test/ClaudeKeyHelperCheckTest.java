@@ -487,6 +487,132 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
+	 * Returns helper commands that have a shell read the commands of {@code env.sh} with {@code .} or {@code source}.
+	 *
+	 * @return the commands
+	 */
+	@DataProvider
+	public static Object[][] unheldSourcedNames()
+	{
+		return new Object[][]{{". env.sh"}, {"source env.sh"}, {"bash -c '. env.sh'"}, {"bash -c 'source env.sh'"},
+			{"zsh -c '. env.sh'"}, {"command . env.sh"}, {"bash <<EOF\nsource env.sh\nEOF"}};
+	}
+
+	/**
+	 * Verifies that {@code .} and {@code source} of a bare name that no folder of {@code PATH} holds are refused, because
+	 * a shell such as bash then reads the file of that name in the session's project.
+	 *
+	 * @param command the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "unheldSourcedNames")
+	public void refusesSourcedNameThatNoFolderHolds(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useHelper(folders.home(), command);
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains("cannot tell which file env.sh names");
+		}
+	}
+
+	/**
+	 * Returns helper commands that have a shell read the commands of a file that {@code PATH} holds: with {@code .} in
+	 * any shell, or with {@code source} in a shell other than zsh.
+	 *
+	 * @return the commands, which all name {@code env.sh}
+	 */
+	@DataProvider
+	public static Object[][] heldSourcedNames()
+	{
+		return new Object[][]{{". env.sh"}, {"source env.sh"}, {"bash -c 'source env.sh'"}, {"zsh -c '. env.sh'"},
+			{"zsh <<EOF\n. env.sh\nEOF"}, {"zsh -c \"bash -c 'source env.sh'\""}, {"zsh -c true; source env.sh"}};
+	}
+
+	/**
+	 * Verifies that a launch goes on with a helper that reads, by a bare name, a file that an unchangeable folder of
+	 * {@code PATH} holds, whether or not the file is executable.
+	 *
+	 * @param command the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "heldSourcedNames")
+	public void startsKeyHelperThatSourcesHeldName(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useHelper(folders.home(), command);
+			Files.writeString(folders.programs().resolve("env.sh"), "true\n");
+
+			requireReachesCapacity(jvm, folders, folders.environment(), List.of(folders.written()));
+		}
+	}
+
+	/**
+	 * Verifies that a file that {@code .} reads by a bare name is refused when the requesting session's commands may
+	 * change it, although it is not executable.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesChangeableSourcedName() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useHelper(folders.home(), ". env.sh");
+			Path file = Files.writeString(folders.programs().resolve("env.sh"), "true\n");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(file));
+
+			requireThat(refusal.getMessage(), "message").contains(file.toString());
+		}
+	}
+
+	/**
+	 * Returns helper commands in which zsh reads the commands of {@code env.sh} with {@code source}.
+	 *
+	 * @return the commands
+	 */
+	@DataProvider
+	public static Object[][] zshSourcedNames()
+	{
+		return new Object[][]{{"zsh -c 'source env.sh'"}, {"env zsh -c 'true && source env.sh'"},
+			{"zsh <<EOF\nsource env.sh\nEOF"}, {"bash -c zsh <<EOF\nsource env.sh\nEOF"},
+			{"bash <<A\nzsh <<B\nsource env.sh\nB\nA"}};
+	}
+
+	/**
+	 * Verifies that {@code source} of a bare name in zsh code is refused even when a folder of {@code PATH} holds the
+	 * name, because zsh reads the file of that name in the session's project first.
+	 *
+	 * @param command the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "zshSourcedNames")
+	public void refusesNameThatZshSources(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			useHelper(folders.home(), command);
+			Files.writeString(folders.programs().resolve("env.sh"), "true\n");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(" runs env.sh, a path relative to");
+		}
+	}
+
+	/**
 	 * Returns helper commands that have an interpreter run a script that the requesting session's commands may change.
 	 *
 	 * @return each command, with {@code %1$s} in place of the script and {@code %2$s} in place of the path of

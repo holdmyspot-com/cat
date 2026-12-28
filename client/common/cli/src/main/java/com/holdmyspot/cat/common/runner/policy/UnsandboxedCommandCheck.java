@@ -120,12 +120,48 @@ public final class UnsandboxedCommandCheck
 			if (candidate.toString().equals(found))
 				break;
 			// A file that the commands may create here would run in place of the one that a later folder holds
-			requireInPlace(candidate, "Keep the session's sandbox from letting its commands write " + candidate +
-				", or remove its folder from PATH, then start a new session");
+			requireInPlace(candidate, folderFix(candidate));
 		}
 		// A search that finds nothing returns the name itself
 		if (!found.equals(name))
 			requireTrustedProgramOnPath(name);
+	}
+
+	/**
+	 * Checks a bare name of a file whose commands a shell reads, as {@code . name} does. The shell reads the first
+	 * readable file of the name that a folder of the command's {@code PATH} holds, whether or not the file is
+	 * executable. A name that no folder holds is refused, because a shell such as bash then reads the file of the name
+	 * in the folder that the command runs in.
+	 *
+	 * @param name the file's name, without a folder
+	 * @throws NullPointerException     if {@code name} is null
+	 * @throws IllegalArgumentException if {@code name} is blank
+	 * @throws PolicyRefusal            if no folder that {@code PATH} names holds a readable file of the name; if a
+	 *                                  requesting session's commands may change or replace that file, or create a file
+	 *                                  of the name in a folder that {@code PATH} names before that file's folder; or if
+	 *                                  {@code PATH} names such a folder by a relative path
+	 * @throws IOException              if the file cannot be resolved
+	 */
+	public void requireTrustedSourcedName(String name) throws IOException, PolicyRefusal
+	{
+		requireThat(name, "name").isNotBlank();
+		if (policies.isEmpty())
+			return;
+
+		for (String entry : searchPath())
+		{
+			Path candidate = folder(entry).resolve(name);
+			if (Files.isRegularFile(candidate) && Files.isReadable(candidate))
+			{
+				requireTrustedFile(candidate);
+				return;
+			}
+			// A file that the commands may create here would be read in place of the one that a later folder holds
+			requireInPlace(candidate, folderFix(candidate));
+		}
+		throw new PolicyRefusal("CAT cannot tell which file " + name + " names, because no folder that PATH names by " +
+			"an absolute path holds it", "Name the file by its absolute path, or put the folder that holds it on PATH " +
+			"by its absolute path, then start a new session");
 	}
 
 	/**
@@ -195,6 +231,18 @@ public final class UnsandboxedCommandCheck
 	{
 		for (ParentPolicy policy : policies)
 			policy.requireTrustedWithParents(path, fix);
+	}
+
+	/**
+	 * Returns what the user does when the commands may create a file that would be found in a folder of {@code PATH}.
+	 *
+	 * @param candidate the path at which the commands may create the file
+	 * @return the fix, without the final period
+	 */
+	private static String folderFix(Path candidate)
+	{
+		return "Keep the session's sandbox from letting its commands write " + candidate + ", or remove its folder from " +
+			"PATH, then start a new session";
 	}
 
 	/**

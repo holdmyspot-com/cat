@@ -55,6 +55,10 @@ final class SimpleCommand
 	 */
 	private final List<ShellCommand.Word> words;
 	/**
+	 * Indicates whether zsh runs the command.
+	 */
+	private final boolean isZsh;
+	/**
 	 * The words that name programs and script files, as they have been found.
 	 */
 	private final List<ShellCommand.ProgramWord> programs = new ArrayList<>();
@@ -67,6 +71,10 @@ final class SimpleCommand
 	 */
 	private boolean readsScriptFromInput;
 	/**
+	 * Indicates whether zsh reads its script from its input.
+	 */
+	private boolean zshReadsScriptFromInput;
+	/**
 	 * The index of the next word to read.
 	 */
 	private int position;
@@ -75,24 +83,28 @@ final class SimpleCommand
 	 * Creates a reader of a command's words.
 	 *
 	 * @param words the words
+	 * @param isZsh indicates whether zsh runs the command
 	 */
-	private SimpleCommand(List<ShellCommand.Word> words)
+	private SimpleCommand(List<ShellCommand.Word> words, boolean isZsh)
 	{
 		this.words = new ArrayList<>(words);
+		this.isZsh = isZsh;
 	}
 
 	/**
 	 * Reads what one simple command runs.
 	 *
 	 * @param words the command's words, without the targets of its redirections
+	 * @param isZsh indicates whether zsh runs the command
 	 * @return what the command runs; a word that is empty once its quotes are removed is left out
 	 */
-	static ShellCommand.Programs read(List<ShellCommand.Word> words)
+	static ShellCommand.Programs read(List<ShellCommand.Word> words, boolean isZsh)
 	{
-		SimpleCommand reader = new SimpleCommand(words);
+		SimpleCommand reader = new SimpleCommand(words, isZsh);
 		reader.skipWordsBeforeProgram();
 		reader.readProgram();
-		return new ShellCommand.Programs(reader.programs, reader.readsScriptFromInput, reader.documents);
+		return new ShellCommand.Programs(reader.programs, reader.readsScriptFromInput, reader.zshReadsScriptFromInput,
+			reader.documents);
 	}
 
 	/**
@@ -166,12 +178,20 @@ final class SimpleCommand
 		if (!hasNext())
 			return;
 		ShellCommand.Word program = next();
-		add(program, false);
+		add(program, ShellCommand.Lookup.PROGRAM);
 		switch (program.text())
 		{
 			case "exec" -> readExec();
 			case "command" -> readCommand();
-			case ".", "source" -> readSourcedFile();
+			case "." -> readSourcedFile(ShellCommand.Lookup.SOURCED_FILE);
+			case "source" ->
+			{
+				// zsh searches the current folder first for "source", and only the PATH for "."
+				if (isZsh)
+					readSourcedFile(ShellCommand.Lookup.CURRENT_FOLDER);
+				else
+					readSourcedFile(ShellCommand.Lookup.SOURCED_FILE);
+			}
 			default -> readStartedProgram(programName(program.text()));
 		}
 	}
@@ -179,15 +199,15 @@ final class SimpleCommand
 	/**
 	 * Adds a word that names a program or a script file, unless it is empty.
 	 *
-	 * @param word     the word
-	 * @param isScript indicates whether the word names the script file of an interpreter
+	 * @param word   the word
+	 * @param lookup where the file is found when the word is a bare name
 	 */
-	private void add(ShellCommand.Word word, boolean isScript)
+	private void add(ShellCommand.Word word, ShellCommand.Lookup lookup)
 	{
 		if (!word.text().isEmpty())
 		{
 			programs.add(new ShellCommand.ProgramWord(word.text(), word.startsWithHomeTilde(), word.expands(),
-				isScript));
+				lookup));
 		}
 	}
 
@@ -258,10 +278,11 @@ final class SimpleCommand
 	}
 
 	/**
-	 * Reads what follows {@code .} or {@code source}: the file whose commands the shell runs. The shell searches the
-	 * {@code PATH} for a bare name, as it does for a program.
+	 * Reads what follows {@code .} or {@code source}: the file whose commands the shell runs.
+	 *
+	 * @param lookup where the shell finds the file when its word is a bare name
 	 */
-	private void readSourcedFile()
+	private void readSourcedFile(ShellCommand.Lookup lookup)
 	{
 		// Reads "--" ahead of the file
 		nextOption();
@@ -270,7 +291,7 @@ final class SimpleCommand
 		if (STANDARD_INPUT_FILES.contains(peek().text()))
 			readsScriptFromInput = true;
 		else
-			add(next(), false);
+			add(next(), lookup);
 	}
 
 	/**
@@ -300,7 +321,7 @@ final class SimpleCommand
 		{
 			case "time" -> readTime();
 			case "env" -> readEnv();
-			case String shell when SHELLS.contains(shell) -> readShell();
+			case String shell when SHELLS.contains(shell) -> readShell(shell.equals("zsh"));
 			case String interpreter when INTERPRETERS.containsKey(interpreter) ->
 				readScript(INTERPRETERS.get(interpreter));
 			default ->
@@ -402,8 +423,10 @@ final class SimpleCommand
 	/**
 	 * Reads what follows a shell: its options, and then its inline code or its script file, unless it reads its script
 	 * from its input.
+	 *
+	 * @param startsZsh indicates whether the shell is zsh
 	 */
-	private void readShell()
+	private void readShell(boolean startsZsh)
 	{
 		boolean isInline = false;
 		boolean readsInput = false;
@@ -428,27 +451,32 @@ final class SimpleCommand
 		if (isInline)
 		{
 			if (hasNext())
-				readInlineCode(next().text());
+				readInlineCode(next().text(), startsZsh);
 			return;
 		}
 		boolean runsItsInput = readsInput || !hasNext() || STANDARD_INPUT_FILES.contains(peek().text());
 		if (runsItsInput)
+		{
 			readsScriptFromInput = true;
+			zshReadsScriptFromInput |= startsZsh;
+		}
 		else
-			add(next(), true);
+			add(next(), ShellCommand.Lookup.CURRENT_FOLDER);
 	}
 
 	/**
 	 * Reads what the inline code of a shell runs.
 	 *
-	 * @param code the code
+	 * @param code  the code
+	 * @param byZsh indicates whether zsh runs the code
 	 */
-	private void readInlineCode(String code)
+	private void readInlineCode(String code, boolean byZsh)
 	{
-		ShellCommand.Programs inline = ShellCommand.read(code);
+		ShellCommand.Programs inline = ShellCommand.read(code, byZsh);
 		programs.addAll(inline.words());
 		documents.addAll(inline.documents());
 		readsScriptFromInput |= inline.readsScriptFromInput();
+		zshReadsScriptFromInput |= inline.zshReadsScriptFromInput();
 	}
 
 	/**
@@ -483,7 +511,7 @@ final class SimpleCommand
 		// "-" and the names of standard input have the interpreter read its script from its input
 		String script = peek().text();
 		if (!script.equals("-") && !STANDARD_INPUT_FILES.contains(script))
-			add(next(), true);
+			add(next(), ShellCommand.Lookup.CURRENT_FOLDER);
 	}
 
 	/**

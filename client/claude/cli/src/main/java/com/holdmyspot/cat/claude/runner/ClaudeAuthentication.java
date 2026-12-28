@@ -812,7 +812,10 @@ public final class ClaudeAuthentication
 	 * the script file that {@code sh}, {@code bash}, {@code dash}, {@code zsh}, {@code python}, {@code python3},
 	 * {@code node}, {@code perl} or {@code ruby} runs; and what the {@code -c} code of one of those shells runs. A
 	 * program is a name that the {@code PATH} is searched for, an absolute path, or a path under {@code ~/}, which names
-	 * the source home. A script file is an absolute path or a path under {@code ~/}. The patterns of a {@code case}
+	 * the source home. A script file is an absolute path or a path under {@code ~/}. The file that {@code .} or
+	 * {@code source} reads is one of those paths, or a bare name of which a folder of the {@code PATH} holds a readable
+	 * file; a bare name that {@code source} reads in zsh code is refused, because zsh reads the file of that name in the
+	 * session's project first. The patterns of a {@code case}
 	 * command name no program, and neither do the lines of a here-document, unless one of those shells reads its script
 	 * from its input: then every here-document of the helper is checked as commands. The helper of the result then runs
 	 * with the runner's {@code PATH}, without its entries that name no folder and without the folders that a launch adds.
@@ -829,8 +832,9 @@ public final class ClaudeAuthentication
 	 * @throws SessionRefusedException if a requesting session's commands may change a program or folder that the helper
 	 *                                 uses; if the {@code PATH} names a folder by a relative path; if it leads to no file
 	 *                                 of {@code env}, {@code sh} or {@code cat} by an absolute path; or if the source's
-	 *                                 helper names a program by a path relative to the session's project, or a script
-	 *                                 file by a relative path
+	 *                                 helper names a program by a path relative to the session's project, a script file
+	 *                                 by a relative path, or a file that {@code .} or {@code source} reads by a bare name
+	 *                                 that no folder of the {@code PATH} holds or that zsh reads with {@code source}
 	 * @throws IOException             if a path cannot be read
 	 */
 	public ClaudeAuthentication withTrustedHelper(List<ParentPolicy> readings) throws IOException
@@ -868,9 +872,11 @@ public final class ClaudeAuthentication
 	 *
 	 * @param word  the word that names the program or script file
 	 * @param check the check of the helper
-	 * @throws SessionRefusedException if the word is a path relative to the session's project, which a bare name of a
-	 *                                 script file is too
-	 * @throws PolicyRefusal           if a requesting session's commands may change the file that the word names
+	 * @throws SessionRefusedException if the word is a path relative to the session's project, which is also what a bare
+	 *                                 name is when the file is read from the current folder
+	 * @throws PolicyRefusal           if a requesting session's commands may change the file that the word names, or
+	 *                                 if no folder of the {@code PATH} holds a bare name that {@code .} or
+	 *                                 {@code source} reads
 	 * @throws IOException             if the file cannot be resolved
 	 */
 	private void requireTrustedProgram(ShellCommand.ProgramWord word, UnsandboxedCommandCheck check)
@@ -889,12 +895,15 @@ public final class ClaudeAuthentication
 		boolean isWindows = programs.platform().isWindows();
 		if (text.startsWith("/") || (isWindows && isDriveAbsolute(text)))
 			check.requireTrustedFile(programPath(text));
-		else if (word.isScript() || text.contains("/") || (isWindows && text.contains("\\")))
+		else if (word.lookup() == ShellCommand.Lookup.CURRENT_FOLDER || text.contains("/") ||
+			(isWindows && text.contains("\\")))
 		{
 			throw new SessionRefusedException("CAT does not start the session: the " + HELPER + " of " + settings +
 				" runs " + text + ", a path relative to the session's project, which the requesting session's commands " +
 				"may change. Name the program by its absolute path or a path under ~/, then start the session again.");
 		}
+		else if (word.lookup() == ShellCommand.Lookup.SOURCED_FILE)
+			check.requireTrustedSourcedName(text);
 		else
 			check.requireTrustedBareName(text);
 	}
