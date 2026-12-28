@@ -11298,11 +11298,17 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Done (f91c054aba to 184796b545, security and requirements review findings fixed, clean verify and gate 1 Bats passed
   on Linux):** item 11, and item 10 for a home that the request names. The default home is not covered. The two tests
   that the requirements review asked for were not seen to fail. The `git init` hook run is unverified (needs Git 2.46).
+- **Done (90abd2686b to 1c9b497531, requirements review approved, clean verify and gate 1 Bats passed on Linux):** item
+  12, and the `harness_home` check reads each policy reading alone, includes every folder above the home and runs on a
+  resume. A sandboxed parent was never able to read the key from the login service's folder: the risk was a replaced
+  socket. One added test passed before its change.
+- **Also open (login folder review; read from code, not tested):** `claude-runner` does not deny its session the login
+  service's folder. The guidance in `harness-runners.md` does not say how to recover when a launch is refused the login
+  service; that text change needs a live prompt test.
 - **Also open (from those fixes and their reviews; read from code, not tested):**
 	- A sandboxed session's background process can add a filter to a submodule's configuration, move `core.worktree` or
 		swap a submodule folder for a link after CAT inspects and before Git runs. The user was asked how to close it.
 	- A credential helper program named by `~/` or a relative `PATH` entry is not checked.
-	- The `harness_home` check in `HarnessHomeAccess` uses only the intersected policy and no parent folders.
 	- Windows, macOS and a live sandboxed session are unverified.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
 	and Codex request server and runner classes; `ParentPolicy` and `RealPaths`; `NestedSessionLaunch`,
