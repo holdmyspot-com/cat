@@ -1553,9 +1553,9 @@ public final class NestedSessionManager
 	 *
 	 * @param source the directory that holds the workspace files at their paths relative to the project root
 	 * @param nestedSession the owned nested session
-	 * @throws IOException if the source is not a real directory, contains a symbolic-link directory, contains a link
-	 *   whose target is absolute or lies outside the project, a workspace file's path exists in the project already, or
-	 *   copying fails
+	 * @throws IOException if the source is not a real directory, holds an entry named {@code .git} at its top level in
+	 *   any letter case, contains a symbolic-link directory, contains a link whose target is absolute or lies outside
+	 *   the project, a workspace file's path exists in the project already, or copying fails
 	 */
 	public void copyWorkspace(Path source, NestedSession nestedSession) throws IOException
 	{
@@ -1571,7 +1571,8 @@ public final class NestedSessionManager
 	 * @param nestedSession the owned nested session
 	 * @param caller        the caller's policy, or {@code null} if no policy authorizes outside writes
 	 * @param readOnlyLinks whether outside link targets are read-only for this launch
-	 * @throws IOException if the workspace cannot be copied
+	 * @throws IOException if the source holds an entry named {@code .git} at its top level in any letter case, or the
+	 *   workspace cannot be copied
 	 */
 	public void copyWorkspace(Path source, NestedSession nestedSession, ParentPolicy caller, boolean readOnlyLinks)
 		throws IOException
@@ -1589,9 +1590,10 @@ public final class NestedSessionManager
 	 *                      copy leaves out each workspace file that is that device. Where it does not exist, as on
 	 *                      Windows, the copy leaves out no file.
 	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if the source is not a real directory, contains a symbolic-link directory, contains
-	 *                              a link whose target is absolute or lies outside the project, a workspace file's path
-	 *                              exists in the project already, or copying fails
+	 * @throws IOException          if the source is not a real directory, holds an entry named {@code .git} at its top
+	 *                              level in any letter case, contains a symbolic-link directory, contains a link whose
+	 *                              target is absolute or lies outside the project, a workspace file's path exists in the
+	 *                              project already, or copying fails
 	 */
 	public void copyWorkspace(Path source, NestedSession nestedSession, Path nullDevice) throws IOException
 	{
@@ -1618,6 +1620,12 @@ public final class NestedSessionManager
 		Path normalized = source.toAbsolutePath().normalize();
 		if (Files.isSymbolicLink(normalized) || !Files.isDirectory(normalized, NOFOLLOW_LINKS))
 			throw new IOException("Workspace source is not a real directory");
+		Optional<Path> gitEntry = HarnessProjectRepository.findGitEntry(normalized);
+		if (gitEntry.isPresent())
+		{
+			throw new IOException("CAT creates the session project's Git repository itself, but the workspace holds " +
+				gitEntry.get() + ". Remove or rename that entry, then launch again.");
+		}
 		Path destination = nestedSession.directory().resolve("project").toAbsolutePath().normalize();
 		Path realDestination = destination.toRealPath();
 		List<WorkspaceMutation> mutations = new ArrayList<>();

@@ -300,6 +300,70 @@ public final class GitTest
 	}
 
 	/**
+	 * Verifies that adding and committing files runs no program that the repository's configuration names: not the
+	 * monitor, a filter or a hook.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void commitRunsNoConfiguredProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-marks-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Files.writeString(project.resolve("file.txt"), "content", UTF_8);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsMonitor(project);
+			programs.nameAsFilter(project, "local", "*.txt");
+			programs.installHook(project, "post-commit");
+			programs.installHook(project, "post-index-change");
+			programs.installHook(project, "prepare-commit-msg");
+			programs.installHook(project, "reference-transaction");
+			Git git = new Git(project);
+
+			git.run("add", "--all");
+			git.run("commit", "--quiet", "--no-verify", "--message", "files");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of("file.txt"));
+		}
+	}
+
+	/**
+	 * Verifies that adding and committing files runs no filter of a submodule that lies in the work tree to which
+	 * {@code core.worktree} points, which is not the folder that holds {@code .git}.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void commitRunsNoFilterInMovedWorkTree() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-moved-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Path submodule = GitWorkTrees.create(project.resolve("moved/submodule"));
+			Files.writeString(submodule.resolve("part.md"), "part", UTF_8);
+			GitWorkTrees.recordFiles(submodule);
+			String commit = new Git(submodule).lines("rev-parse", "HEAD").getFirst();
+			Git git = new Git(project);
+			// The index records the path in the work tree, which the configuration names relative to ".git"
+			git.run("update-index", "--add", "--cacheinfo", "160000," + commit + ",submodule");
+			git.run("config", "core.worktree", "../moved");
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsFilter(submodule, "nested", "*.md");
+			// Git reads a file through its clean filter when the file's time differs from the recorded one
+			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.fromMillis(0));
+
+			git.run("add", "--all");
+			git.run("commit", "--quiet", "--allow-empty", "--no-verify", "--message", "files");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that a command that reads file content runs with each filter program that the repository itself
 	 * configures replaced by the one that the user's or the system's configuration names, or by no program, so that the
 	 * user's own filters still run and the repository's do not.

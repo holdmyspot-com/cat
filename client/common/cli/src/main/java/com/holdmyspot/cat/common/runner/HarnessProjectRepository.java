@@ -18,7 +18,9 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.StringJoiner;
+import java.util.stream.Stream;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -71,6 +73,10 @@ public final class HarnessProjectRepository
 	 * The repository also ignores the CAT session directories through its own exclude file, so that CAT, when it opens a
 	 * session directory in the project, does not add them to the project's {@code .gitignore}: a change to that file in
 	 * the session is the agent's. The baseline still holds every fixture file below those directories.
+	 * <p>
+	 * A project that already holds an entry named {@code .git} at its top level, in any letter case and of any file
+	 * type, is refused before anything is written, because Git run on a supplied entry can write to another repository
+	 * or file.
 	 *
 	 * @param sourceProject     the source project whose Git identity is inherited
 	 * @param project           the copied project directory
@@ -81,8 +87,9 @@ public final class HarnessProjectRepository
 	 *                          written with {@code /} and valid as {@link StubDirectory#problem(String)} decides, or
 	 *                          {@code null} if the project has none
 	 * @throws NullPointerException if any of the arguments other than {@code stubDirectory} are null
-	 * @throws IOException         if Git cannot resolve the identity or create the independent baseline, or if {@code
-	 *                             stubDirectory} is not a directory of {@code project}
+	 * @throws IOException         if {@code project} already holds a {@code .git} entry, Git cannot resolve the identity
+	 *                             or create the independent baseline, or {@code stubDirectory} is not a directory of
+	 *                             {@code project}
 	 */
 	public static void initialize(Path sourceProject, Path project, Path sessionFolder,
 		Map<String, String> parentEnvironment, ExecutableFiles executables, String stubDirectory)
@@ -93,6 +100,14 @@ public final class HarnessProjectRepository
 		requireThat(sessionFolder, "sessionFolder").isNotNull();
 		requireThat(parentEnvironment, "parentEnvironment").isNotNull();
 		requireThat(executables, "executables").isNotNull();
+
+		Optional<Path> gitEntry = findGitEntry(project);
+		if (gitEntry.isPresent())
+		{
+			throw new IOException("CAT creates the session project's Git repository itself, but the project already holds " +
+				gitEntry.get() + ". Remove or rename that entry in the project or workspace that it was copied from, then " +
+				"launch again.");
+		}
 
 		String hostName = readIdentity(sourceProject, parentEnvironment, executables, "user.name");
 		String hostEmail = readIdentity(sourceProject, parentEnvironment, executables, "user.email");
@@ -115,6 +130,23 @@ public final class HarnessProjectRepository
 			git.run(arguments.toArray(String[]::new));
 		// After the baseline commit, so that it holds the fixture's own files below the CAT session directories
 		exclude(project, SessionIgnore.ENTRY + "\n");
+	}
+
+	/**
+	 * Finds a top-level entry of a directory named {@code .git} in any letter case, because a file system that ignores
+	 * case opens {@code .GIT} when Git asks for {@code .git}. No link is followed, so an entry of any file type
+	 * matches, a link that leads nowhere included.
+	 *
+	 * @param directory the directory to search
+	 * @return the entry's path, one of them if several match, or an empty {@code Optional} if none does
+	 * @throws IOException if the directory cannot be read
+	 */
+	static Optional<Path> findGitEntry(Path directory) throws IOException
+	{
+		try (Stream<Path> entries = Files.list(directory))
+		{
+			return entries.filter(entry -> entry.getFileName().toString().equalsIgnoreCase(".git")).findAny();
+		}
 	}
 
 	/**

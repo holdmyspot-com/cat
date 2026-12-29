@@ -1,14 +1,15 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
-import com.holdmyspot.cat.common.fakes.test.MarkerPrograms;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
@@ -28,12 +29,13 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -232,74 +234,169 @@ public final class HarnessProjectRepositoryTest
 	}
 
 	/**
-	 * Verifies that initialization, which CAT runs outside the sandbox, commits a copy whose workspace brought its own
-	 * Git metadata without running a program that the metadata's configuration names: not the monitor, a filter or a
-	 * hook.
+	 * Returns {@code .git} entries that a project can already hold: the entry's name and its file type.
 	 *
-	 * @throws IOException if the fixture cannot be created or initialization fails
+	 * @return the cases
 	 */
-	@Test
-	public void baselineRunsNoConfiguredProgram() throws IOException
+	@DataProvider
+	public Object[][] suppliedGitEntries()
+	{
+		return new Object[][]
+		{
+			{".git", EntryType.FOLDER},
+			{".git", EntryType.FILE},
+			{".git", EntryType.LINK},
+			// A file system that ignores letter case gives Git these as ".git"
+			{".GIT", EntryType.FOLDER},
+			{".Git", EntryType.FILE}
+		};
+	}
+
+	/**
+	 * Verifies that initialization refuses a project that already holds a {@code .git} entry, naming the entry, and
+	 * writes nothing.
+	 *
+	 * @param name the entry's name
+	 * @param type the entry's file type
+	 * @throws IOException if the fixture cannot be created or listed
+	 */
+	@Test(dataProvider = "suppliedGitEntries")
+	public void refusesSuppliedGitEntry(String name, EntryType type) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-marks-"));
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-supplied-"));
 			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
 			Path sessionFolder = root.resolve("session");
-			Path project = GitWorkTrees.create(sessionFolder.resolve("project"));
+			Path project = Files.createDirectories(sessionFolder.resolve("project"));
 			Files.writeString(project.resolve("file.txt"), "content", UTF_8);
-			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
-			programs.nameAsMonitor(project);
-			programs.nameAsFilter(project, "local", "*.txt");
-			programs.installHook(project, "post-commit");
-			programs.installHook(project, "post-index-change");
-			programs.installHook(project, "prepare-commit-msg");
-			programs.installHook(project, "reference-transaction");
+			Path entry = project.resolve(name);
+			switch (type)
+			{
+				case FOLDER -> Files.createDirectory(entry);
+				case FILE -> Files.writeString(entry, "gitdir: elsewhere\n", UTF_8);
+				// A link that leads nowhere exists only for a check that does not follow it
+				case LINK -> Files.createSymbolicLink(entry, Path.of("missing"));
+			}
 			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
 
-			HarnessProjectRepository.initialize(sourceProject, project, sessionFolder,
-				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
+			IOException refusal = expectThrows(IOException.class, () -> HarnessProjectRepository.initialize(sourceProject,
+				project, sessionFolder, parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null));
 
-			requireThat(programs.ran(), "ran").isEmpty();
-			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of("file.txt"));
+			requireThat(refusal.getMessage(), "message").contains(entry.toString());
+			requireThat(names(sessionFolder), "sessionFolder").isEqualTo(List.of("project"));
+			requireThat(names(project), "project").isEqualTo(List.of(name, "file.txt"));
+			if (type == EntryType.FOLDER)
+				requireThat(names(entry), "entry").isEmpty();
 		}
 	}
 
 	/**
-	 * Verifies that initialization runs no filter of a submodule that lies in the work tree to which the copy's
-	 * {@code core.worktree} points, which is not the folder that holds {@code .git}.
+	 * Returns the {@code .git} entries through which a workspace would have Git reach outside the session's project.
 	 *
-	 * @throws IOException if the fixture cannot be created or initialization fails
+	 * @return the cases
 	 */
-	@Test
-	public void baselineRunsNoFilterInMovedWorkTree() throws IOException
+	@DataProvider
+	public Object[][] workspaceGitEntries()
+	{
+		return new Object[][]
+		{
+			{EntryType.FOLDER},
+			{EntryType.FILE},
+			{EntryType.LINK}
+		};
+	}
+
+	/**
+	 * Verifies that a workspace that brings a {@code .git} entry is refused, so that Git, which CAT runs outside the
+	 * sandbox, changes nothing that the entry leads to: neither a file that the entry's exclude file links to, nor
+	 * another repository that a {@code .git} file or link names.
+	 *
+	 * @param type the file type of the workspace's {@code .git} entry
+	 * @throws IOException if the fixture cannot be created or read
+	 */
+	@Test(dataProvider = "workspaceGitEntries")
+	public void workspaceGitEntryChangesNoOtherFile(EntryType type) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-moved-"));
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-reach-"));
+			Path other = GitWorkTrees.create(root.resolve("other"));
+			Files.writeString(other.resolve("kept.txt"), "kept", UTF_8);
+			GitWorkTrees.recordFiles(other);
+			Path notes = Files.writeString(root.resolve("notes.txt"), "notes\n", UTF_8);
+			// A workspace's relative link can lead outside through a link of the project that does
 			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
-			Path sessionFolder = root.resolve("session");
-			Path project = GitWorkTrees.create(sessionFolder.resolve("project"));
-			Path submodule = GitWorkTrees.create(project.resolve("moved/submodule"));
-			Files.writeString(submodule.resolve("part.md"), "part", UTF_8);
-			GitWorkTrees.recordFiles(submodule);
-			String commit = new Git(submodule).lines("rev-parse", "HEAD").getFirst();
-			Git git = new Git(project);
-			// The index records the path in the work tree, which the configuration names relative to ".git"
-			git.run("update-index", "--add", "--cacheinfo", "160000," + commit + ",submodule");
-			git.run("config", "core.worktree", "../moved");
-			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
-			programs.nameAsFilter(submodule, "nested", "*.md");
-			// Git reads a file through its clean filter when the file's time differs from the recorded one
-			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.fromMillis(0));
+			Files.createSymbolicLink(sourceProject.resolve("notes"), notes);
+			Files.createSymbolicLink(sourceProject.resolve("other"), other);
+			Path workspace = Files.createDirectory(root.resolve("workspace"));
+			Path entry = workspace.resolve(".git");
+			switch (type)
+			{
+				case FOLDER -> Files.createSymbolicLink(Files.createDirectories(entry.resolve("info")).resolve("exclude"),
+					Path.of("../../notes"));
+				case FILE -> Files.writeString(entry, "gitdir: " + other.resolve(".git") + "\n", UTF_8);
+				case LINK -> Files.createSymbolicLink(entry, Path.of("other/.git"));
+			}
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+			Map<Path, String> otherBefore = contents(other);
+
+			String refusal = "";
+			try
+			{
+				manager.copyProject(sourceProject, nestedSession);
+				manager.copyWorkspace(workspace, nestedSession);
+				HarnessProjectRepository.initialize(sourceProject, nestedSession.directory().resolve("project"),
+					nestedSession.directory(), parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
+			}
+			catch (IOException e)
+			{
+				refusal = e.getMessage();
+			}
+
+			requireThat(Files.readString(notes, UTF_8), "notes").isEqualTo("notes\n");
+			requireThat(contents(other), "other").isEqualTo(otherBefore);
+			requireThat(refusal, "refusal").contains(entry.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a project whose source is a repository and whose workspace holds a {@code .git} folder below its top
+	 * level gets a repository of its own.
+	 *
+	 * @throws IOException if the fixture cannot be created, copied or initialized
+	 */
+	@Test
+	public void acceptsNestedGitFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-nested-"));
+			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
+			Files.writeString(sourceProject.resolve("file.txt"), "content", UTF_8);
+			Path workspace = Files.createDirectory(root.resolve("workspace"));
+			Files.writeString(Files.createDirectories(workspace.resolve("sub/.git")).resolve("notes.txt"), "notes", UTF_8);
+			Files.writeString(workspace.resolve("sub/kept.txt"), "kept", UTF_8);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			Path project = nestedSession.directory().resolve("project");
 			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
 
-			HarnessProjectRepository.initialize(sourceProject, project, sessionFolder,
+			manager.copyProject(sourceProject, nestedSession);
+			manager.copyWorkspace(workspace, nestedSession);
+			HarnessProjectRepository.initialize(sourceProject, project, nestedSession.directory(),
 				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
 
-			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
+				isEqualTo(List.of("file.txt", "sub/kept.txt"));
+			requireThat(Files.readString(project.resolve("sub/.git/notes.txt"), UTF_8), "nested").isEqualTo("notes");
 		}
 	}
 
@@ -492,6 +589,49 @@ public final class HarnessProjectRepositoryTest
 	{
 		return Map.of("PATH", System.getenv("PATH"), "HOME", root.resolve("home").toString(),
 			"GIT_CONFIG_GLOBAL", hostConfiguration.toString(), "GIT_CONFIG_NOSYSTEM", "1");
+	}
+
+	/**
+	 * Returns the names of a directory's entries.
+	 *
+	 * @param directory the directory
+	 * @return the names, sorted
+	 * @throws IOException if the directory cannot be listed
+	 */
+	private static List<String> names(Path directory) throws IOException
+	{
+		try (Stream<Path> entries = Files.list(directory))
+		{
+			return entries.map(entry -> entry.getFileName().toString()).sorted().toList();
+		}
+	}
+
+	/**
+	 * Returns the content of every file below a directory.
+	 *
+	 * @param directory the directory
+	 * @return each file's bytes as ISO-8859-1 text, which keeps every byte, by its path relative to {@code directory}
+	 * @throws IOException if a file cannot be read
+	 */
+	private static Map<Path, String> contents(Path directory) throws IOException
+	{
+		Map<Path, String> contents = new TreeMap<>();
+		try (Stream<Path> paths = Files.walk(directory))
+		{
+			for (Path file : paths.filter(Files::isRegularFile).toList())
+				contents.put(directory.relativize(file), Files.readString(file, ISO_8859_1));
+		}
+		return contents;
+	}
+
+	/**
+	 * The file type of a {@code .git} entry.
+	 */
+	private enum EntryType
+	{
+		FOLDER,
+		FILE,
+		LINK
 	}
 
 	/**

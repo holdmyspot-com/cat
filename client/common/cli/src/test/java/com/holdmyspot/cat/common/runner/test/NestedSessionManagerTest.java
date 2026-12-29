@@ -2165,6 +2165,59 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Returns names that a workspace's top-level {@code .git} folder can have.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider
+	public Object[][] gitFolderNames()
+	{
+		return new Object[][]
+		{
+			{".git"},
+			// A file system that ignores letter case gives Git this as ".git"
+			{".GIT"}
+		};
+	}
+
+	/**
+	 * Verifies that a workspace whose top level holds a {@code .git} entry is refused, naming the entry, before any of
+	 * its files reaches the project.
+	 *
+	 * @param name the entry's name
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "gitFolderNames")
+	public void refusesWorkspaceWithGitEntry(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.writeString(project.resolve("README.md"), "project");
+			Path workspace = Files.createDirectories(root.resolve("workspaces"));
+			Files.writeString(workspace.resolve("fixture.md"), "fixture");
+			Path entry = Files.createDirectory(workspace.resolve(name));
+			Files.writeString(entry.resolve("config"), "[core]\n");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+
+			IOException refusal = expectThrows(IOException.class,
+				() -> manager.copyWorkspace(workspace, nestedSession));
+
+			requireThat(refusal.getMessage(), "message").contains(entry.toString());
+			try (Stream<Path> copied = Files.list(nestedSession.directory().resolve("project")))
+			{
+				requireThat(copied.map(path -> path.getFileName().toString()).toList(), "copied").
+					isEqualTo(List.of("README.md"));
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a session is denied reading every other entry under the results folder, including other nested
 	 * sessions, workspaces and the records of its own nested session, but not the paths that it uses, the paths inside
 	 * them, or the directories that contain them.
