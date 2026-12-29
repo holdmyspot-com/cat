@@ -73,7 +73,9 @@ public final class CodexSessionEnvironmentVersionTest
 			// Requirement: R-I258
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
-				Path root = cleanup.add(Files.createTempDirectory("cat-codex-session-environment-"));
+				// The configuration names a path under both its real form and the form that the runner receives, so the root
+				// is real: a temporary folder spelled otherwise, such as with a Windows short name, would add lines
+				Path root = cleanup.add(Files.createTempDirectory("cat-codex-session-environment-")).toRealPath();
 				Path source = root.resolve("host.toml");
 				Path destination = root.resolve("home/.codex/config.toml");
 				Path temporaryDirectory = Files.createDirectories(root.resolve("home/tmp"));
@@ -148,8 +150,8 @@ public final class CodexSessionEnvironmentVersionTest
 				// project, so the hash covers that configuration too
 				Path sandboxedDestination = root.resolve("sandboxed/.codex/config.toml");
 				Files.createDirectories(sandboxedDestination.getParent());
-				ParentPolicy sandboxedRequester = new ParentPolicy(true, List.of(root.toRealPath()), List.of(), List.of(),
-					List.of(), HostAccess.NONE, false, List.of());
+				ParentPolicy sandboxedRequester = new ParentPolicy(true, List.of(root), List.of(), List.of(), List.of(),
+					HostAccess.NONE, false, List.of());
 				CodexConnectionConfiguration.copy(source, sandboxedDestination, root.resolve("home"), credentialSettings,
 					nestedSession.directory().resolve("project"), caches, temporaryDirectory, 0, requestAccess,
 					Platform.LINUX_X64, CodexParentMultiAgentState.NONE, ChildPolicy.intersect(sandboxedRequester, needs),
@@ -166,7 +168,7 @@ public final class CodexSessionEnvironmentVersionTest
 				// The instructions name paths in plain text, which each platform separates in its own way
 				String instructions = CodexRunner.developerInstructions(manager.root().toRealPath(),
 					nestedSession.directory().resolve("project"), nestedSession.directory().resolve("home"), "").
-					replace(root.toRealPath().toString(), "<root>").replace(root.toString(), "<root>").replace('\\', '/');
+					replace(root.toString(), "<root>").replace('\\', '/');
 
 				// Session folders differ per nested session, so the hash covers the configuration and instructions with their
 				// root and the nested session's identifier replaced
@@ -188,22 +190,16 @@ public final class CodexSessionEnvironmentVersionTest
 	 * by {@code /}, so that every platform hashes the same content.
 	 *
 	 * @param configuration the configuration
-	 * @param root          the root, which the configuration names in its own form or its real form, inside TOML
-	 *                      strings that escape each backslash or in literal strings that do not
+	 * @param root          the root's real path, which the configuration names inside TOML strings that escape each
+	 *                      backslash or in literal strings that do not
 	 * @return the configuration with the root replaced
-	 * @throws IOException if the root's real path cannot be read
 	 */
-	private static String replaceRoot(String configuration, Path root) throws IOException
+	private static String replaceRoot(String configuration, Path root)
 	{
-		String result = configuration;
-		for (Path form : List.of(root.toRealPath(), root))
-		{
-			String escaped = form.toString().replace("\\", "\\\\");
-			result = Pattern.compile(Pattern.quote(escaped) + "([^\"]*)").matcher(result).
-				replaceAll(match -> Matcher.quoteReplacement("<root>" + match.group(1).replace("\\\\", "/")));
-			result = Pattern.compile(Pattern.quote(form.toString()) + "([^\"']*)").matcher(result).
-				replaceAll(match -> Matcher.quoteReplacement("<root>" + match.group(1).replace('\\', '/')));
-		}
-		return result;
+		String escaped = root.toString().replace("\\", "\\\\");
+		String result = Pattern.compile(Pattern.quote(escaped) + "([^\"]*)").matcher(configuration).
+			replaceAll(match -> Matcher.quoteReplacement("<root>" + match.group(1).replace("\\\\", "/")));
+		return Pattern.compile(Pattern.quote(root.toString()) + "([^\"']*)").matcher(result).
+			replaceAll(match -> Matcher.quoteReplacement("<root>" + match.group(1).replace('\\', '/')));
 	}
 }

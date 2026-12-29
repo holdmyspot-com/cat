@@ -764,7 +764,9 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 				Optional<String> start = reportedStart.get();
 				if (pid != CODEX_PID || start.isEmpty())
 					return Optional.empty();
-				return Optional.of(new ProcessDescription(pid, start, Optional.of("/usr/lib/codex/bin/codex"),
+				// CAT asks only a program with an absolute path for its version
+				return Optional.of(new ProcessDescription(pid, start,
+					Optional.of(CodexParentSession.CODEX_PROGRAM.toString()),
 					Optional.empty(), Optional.of(liveArguments)));
 			};
 			CodexSession session = new CodexSession(List.of(), Map.of("HOME", home.toString()), home, project,
