@@ -13417,3 +13417,15 @@ item, ask the user about it again before doing anything. Do not implement it bef
 
 After the user answers, a planner drafts the decision, the requirement and the work items. Take the next free ids at
 that time, because the ids drafted earlier may collide with other items.
+
+### WI-458 — Keep Git that CAT runs on a child's project copy from reaching other files (queued 2026-12-28)
+
+- **Status:** IN PROGRESS (top-level `.git` refusal); the rest queued.
+- **Found by:** code reading at 2c51c548a6, nothing run. A workspace `.git` reaches the copy, and CAT's `init`, `add`,
+	`commit` and exclude-file append then run on it outside the requester's sandbox.
+- **Scope:** (1) refuse a top-level `.git` in the workspace and the copy; (2) after the submodule-filter change merges,
+	override `hook.<name>.enabled` for hooks defined in Git configuration (Git 2.54 and later) in `RepositoryPrograms`;
+	(3) confirm whether the requester's sandbox can write the session's `slots` folder, which the child-folder move
+	is meant to close.
+- **Gate:** failing tests first; a full build.
+
