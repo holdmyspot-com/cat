@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
@@ -59,6 +60,20 @@ public final class RequesterProjectFilesTest
 		CHANGED,
 		ADDED,
 		REMOVED
+	}
+
+	/**
+	 * A folder link of a requested session's project that leads outside it, where the requester's commands can change
+	 * what Claude Code finds through the link.
+	 */
+	private enum ChangeableFolderLink
+	{
+		TO_WRITABLE_FOLDER,
+		FROM_SUBFOLDER_TO_WRITABLE_FOLDER,
+		TO_NO_FILE_IN_WRITABLE_FOLDER,
+		TO_PARENT_OF_WRITABLE_FOLDER,
+		TO_FOLDER_WITH_LINK_TO_WRITABLE_FOLDER,
+		THROUGH_WRITABLE_FOLDER
 	}
 
 	/**
@@ -870,6 +885,100 @@ public final class RequesterProjectFilesTest
 	}
 
 	/**
+	 * Returns every kind of folder link that the requester's commands can change.
+	 *
+	 * @return the links
+	 */
+	@DataProvider
+	public Object[][] changeableFolderLinks()
+	{
+		return Arrays.stream(ChangeableFolderLink.values()).map(kind -> new Object[]{kind}).toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a folder link of the requested session's project that leads outside it is refused when the
+	 * requester's commands can change what it leads to, although nothing there holds a {@code .claude} folder.
+	 *
+	 * @param kind the link
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "changeableFolderLinks")
+	public void refusesChangeableFolderLink(ChangeableFolderLink kind) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path link = projects.child.resolve("tools");
+			if (kind == ChangeableFolderLink.FROM_SUBFOLDER_TO_WRITABLE_FOLDER)
+				link = Files.createDirectories(projects.child.resolve("source")).resolve("tools");
+			Path writable = Files.createDirectories(projects.requester.resolve("tools"));
+			Path outside = Files.createDirectories(projects.root.resolve("outside"));
+
+			// The path that the refusal must name, because the requester's commands can change it
+			Path changeable = switch (kind)
+			{
+				case TO_WRITABLE_FOLDER, FROM_SUBFOLDER_TO_WRITABLE_FOLDER ->
+				{
+					Files.createSymbolicLink(link, writable);
+					yield writable;
+				}
+				case TO_NO_FILE_IN_WRITABLE_FOLDER ->
+				{
+					Path missing = projects.requester.resolve("later");
+					Files.createSymbolicLink(link, missing);
+					yield missing;
+				}
+				case TO_PARENT_OF_WRITABLE_FOLDER ->
+				{
+					Path cache = Files.createDirectories(outside.resolve("cache"));
+					projects.requesterWritable.add(cache);
+					Files.createSymbolicLink(link, outside);
+					yield cache;
+				}
+				case TO_FOLDER_WITH_LINK_TO_WRITABLE_FOLDER ->
+				{
+					Path library = Files.createDirectories(outside.resolve("library"));
+					Path inner = Files.createSymbolicLink(library.resolve("tools"), writable);
+					Files.createSymbolicLink(link, outside);
+					yield inner;
+				}
+				case THROUGH_WRITABLE_FOLDER ->
+				{
+					Path alias = Files.createSymbolicLink(projects.requester.resolve("alias"), outside);
+					Files.createSymbolicLink(link, alias);
+					yield projects.requester;
+				}
+			};
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(link.toString()).contains(changeable.toString()).
+				contains("the requesting session's commands can change");
+		}
+	}
+
+	/**
+	 * Verifies that a folder link of the requested session's project is accepted when it leads to a folder that the
+	 * requester's commands cannot change, or stays inside the project, which they can change here.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void acceptsUnchangeableFolderLinks() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path outside = Files.createDirectories(projects.root.resolve("outside/library"));
+			Files.createSymbolicLink(projects.child.resolve("library"), outside);
+			Files.createDirectories(projects.child.resolve("docs"));
+			Files.createSymbolicLink(projects.child.resolve("manual"), Path.of("docs"));
+			Files.createSymbolicLink(projects.child.resolve("later"), Path.of("docs/later"));
+			projects.requesterWritable.add(projects.child);
+
+			projects.compare();
+		}
+	}
+
+	/**
 	 * The requester's project and the requested session's copy of a project, side by side in a folder of their own.
 	 */
 	private static final class Projects implements AutoCloseable
@@ -879,6 +988,10 @@ public final class RequesterProjectFilesTest
 		private final Path root;
 		private final Path requester;
 		private final Path child;
+		/**
+		 * The folders that the requester's commands write.
+		 */
+		private final List<Path> requesterWritable = new ArrayList<>();
 		private UserPrincipal user;
 		private Path userHome;
 		private Platform platform = Platform.LINUX_X64;
@@ -899,6 +1012,7 @@ public final class RequesterProjectFilesTest
 			Files.createDirectories(root.resolve(".git"));
 			user = Files.getOwner(root);
 			userHome = Files.createDirectories(root.resolve("home"));
+			requesterWritable.add(requester);
 		}
 
 		/**
@@ -966,19 +1080,18 @@ public final class RequesterProjectFilesTest
 		void compare(Path... added) throws IOException
 		{
 			new RequesterProjectFiles(requester, user, userHome, platform).requireIdentical(child, List.of(added),
-				List.of(writes(requester)), List.of(writes(child.getParent())));
+				List.of(writes(requesterWritable)), List.of(writes(List.of(child.getParent()))));
 		}
 
 		/**
-		 * Returns what a sandboxed session that writes one folder may write.
+		 * Returns what a sandboxed session that writes some folders may write.
 		 *
-		 * @param folder the folder
+		 * @param folders the folders
 		 * @return the session's writes
 		 */
-		private static ParentPolicy writes(Path folder)
+		private static ParentPolicy writes(List<Path> folders)
 		{
-			return new ParentPolicy(true, List.of(folder), List.of(), List.of(), List.of(), HostAccess.NONE, false,
-				List.of());
+			return new ParentPolicy(true, folders, List.of(), List.of(), List.of(), HostAccess.NONE, false, List.of());
 		}
 
 		/**

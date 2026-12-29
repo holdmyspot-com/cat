@@ -39,8 +39,10 @@ import java.util.stream.Stream;
  * every file under {@code .claude/skills}, {@code .claude/agents}, {@code .claude/commands} and {@code .claude/hooks},
  * and every file under {@code .claude/skills} and {@code .claude/commands} of each folder below the requested session's
  * project. The comparison reads each file once. A process that may write a file can change it afterwards, before
- * Claude Code reads it, so a symbolic link to a place that the commands of either session can write is refused whatever
- * it holds.
+ * Claude Code reads it, so a symbolic link among the compared files to a place that the commands of either session can
+ * write is refused whatever it holds. A link in the requested session's project to a folder outside it that the
+ * requester's commands can write is refused even if the folder holds no compared file, because one can be added to it
+ * later.
  *
  * @param requesterProject the requesting session's project folder
  * @param user             the user that the sessions run as, who must own a repository for Claude Code to keep its
@@ -148,6 +150,11 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 	 * A compared path of either session that is reached through a symbolic link is refused, even if the contents match,
 	 * when the commands of either session can change what it leads to, or a link on the way there. A link that stays
 	 * among the compared files of its own folder is accepted, because those are compared and protected where they are.
+	 * <p>
+	 * A symbolic link anywhere in the requested session's project that leads to a folder, or to no file, outside the
+	 * project is refused when the requester's commands can change what it leads to, anything below that, a folder above
+	 * it or a link on the way, even if no {@code .claude} folder is there. Claude Code loads skills and commands from the
+	 * {@code .claude} folder of a folder that it works in, and the commands could add one after this comparison.
 	 * <p>
 	 * Claude Code also reads {@code .mcp.json} in every folder above a project. One in a folder above the requested
 	 * session's project that is not also above the requester's must be a file with the content of the requester's, or
@@ -284,7 +291,7 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 	 */
 	private static void requireSameNestedFiles(Path child, RequesterFiles requester, Writers writers) throws IOException
 	{
-		for (Path folder : findFoldersBelow(child))
+		for (Path folder : findFoldersBelow(child, writers))
 		{
 			Path configuration = child.relativize(folder).resolve(CONFIGURATION_FOLDER);
 			// The requester's project may hold more, so there is nothing to compare where the requested one has none
@@ -303,14 +310,18 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 	}
 
 	/**
-	 * Returns the folders below a project, including those that links lead to. A folder that several paths lead to is
-	 * returned once, under a path without links if it has one below the project.
+	 * Returns the folders below a requested session's project, including those that links lead to. A folder that several
+	 * paths lead to is returned once, under a path without links if it has one below the project. The session is refused
+	 * at a link to a folder, or to no file, that leads outside the project where the requester's commands can change what
+	 * it leads to.
 	 *
-	 * @param project the real path of a project
+	 * @param project the real path of the requested session's project
+	 * @param writers what the commands of the two sessions may write
 	 * @return the paths of the folders
-	 * @throws IOException if a folder cannot be listed
+	 * @throws SessionRefusedException if the requested session is refused
+	 * @throws IOException             if a folder cannot be listed or a link cannot be read
 	 */
-	private static List<Path> findFoldersBelow(Path project) throws IOException
+	private static List<Path> findFoldersBelow(Path project, Writers writers) throws IOException
 	{
 		List<Path> folders = new ArrayList<>();
 		Set<Path> listed = new HashSet<>();
@@ -331,9 +342,16 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 				folders.add(folder);
 			try (Stream<Path> children = Files.list(folder))
 			{
-				for (Path child : children.filter(Files::isDirectory).sorted().toList())
+				for (Path child : children.sorted().toList())
 				{
-					if (Files.isSymbolicLink(child))
+					boolean isLink = Files.isSymbolicLink(child);
+					boolean isFolder = Files.isDirectory(child);
+					// A link that leads to no file can come to lead to a folder. It is checked before its folder is listed.
+					if (isLink && (isFolder || Files.notExists(child)))
+						writers.requireRequesterCannotChangeFolderLink(child, project);
+					if (!isFolder)
+						continue;
+					if (isLink)
 						linked.add(child);
 					else
 						unlinked.add(child);
@@ -609,6 +627,47 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 					throw new SessionRefusedException("Claude Code reads the requesting session's local settings from " +
 						localSettings + ", which the requesting session's commands can change: " + e.reason() + ". " +
 						LOCAL_SETTINGS_REMEDY + "." + RESUMED_SESSION_REMEDY, e);
+				}
+			}
+		}
+
+		/**
+		 * Refuses a link that leads outside the requested session's project when the requesting session's commands can
+		 * change what it leads to: the file or folder that it reaches, anything below that folder or reached from a link
+		 * there, a folder above it, or a link on the way.
+		 *
+		 * @param link    a symbolic link to a folder, or to no file
+		 * @param project the real path of the requested session's project
+		 * @throws SessionRefusedException if the commands can change what the link leads to
+		 * @throws IOException             if a link cannot be read or a folder cannot be listed
+		 */
+		private void requireRequesterCannotChangeFolderLink(Path link, Path project) throws IOException
+		{
+			Path destination = link.getParent().toRealPath().resolve(Files.readSymbolicLink(link));
+			Path target = RealPaths.resolve(destination);
+			List<Path> linkFolders = RealPaths.findLinkFolders(destination);
+			boolean staysInProject = target.startsWith(project) &&
+				linkFolders.stream().allMatch(folder -> folder.startsWith(project));
+			if (staysInProject)
+				return;
+
+			for (ParentPolicy policy : requester)
+			{
+				try
+				{
+					policy.requireTrustedWithParents(target, LINK_REMEDY);
+					for (Path folder : linkFolders)
+						policy.requireTrustedWithParents(folder, LINK_REMEDY);
+					policy.requireTrustedTreeDespiteUnreadWrites(target);
+				}
+				catch (PolicyRefusal e)
+				{
+					throw new SessionRefusedException(link + " is a symbolic link that leads to " + target + ", which the " +
+						"requesting session's commands can change: " + e.reason() + ". Claude Code loads skills and commands " +
+						"from the .claude folder of a folder that it works in, so a link to a folder must lead to a place that " +
+						"those commands cannot write, even if it holds no .claude folder yet. Remove the link or make it lead " +
+						"to such a place, or request the session from a session whose commands are not sandboxed." +
+						RESUMED_SESSION_REMEDY, e);
 				}
 			}
 		}
