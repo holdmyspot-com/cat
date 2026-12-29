@@ -1518,7 +1518,8 @@ public final class ClaudeWriteGrantsTest
 			Fixture fixture = new Fixture(cleanup);
 			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
 
-			SandboxWrites writes = ClaudeWriteGrants.read(fixture.released(release));
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.released(release, List.of(),
+				Fixture.platformForOldRelease()));
 
 			requireThat(writes.denials(), "denials").contains(fixture.project.resolve(".claude")).
 				contains(fixture.config).doesNotContain(fixture.project.resolve(".mcp.json")).
@@ -1587,12 +1588,12 @@ public final class ClaudeWriteGrantsTest
 			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
 			fixture.write(managed.resolve("managed-settings.json"),
 				"{\"sandbox\":{\"allowUnsandboxedCommands\":false}}");
-			Platform platform = Platform.current();
+			Platform platform = Fixture.platformForOldRelease();
 			Path local = fixture.write(fixture.project.resolve(".claude/settings.local.json"),
 				"{\"sandbox\":{\"enabled\":false}}");
 			requireThat(ClaudeWriteGrants.read(fixture.released("2.1.318", List.of(managed), platform)).grants(),
 				"oldLocal").isEmpty();
-			requireThat(ClaudeWriteGrants.read(fixture.released("2.1.337", List.of(managed), platform)).grants(),
+			requireThat(ClaudeWriteGrants.read(fixture.released("2.1.337", List.of(managed), Platform.current())).grants(),
 				"newLocal").isNotEmpty();
 
 			Files.delete(local);
@@ -1619,6 +1620,10 @@ public final class ClaudeWriteGrantsTest
 				Platform.WINDOWS_X64)), "oldWindows").isFalse();
 			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.released("2.1.337", List.of(),
 				Platform.WINDOWS_X64)), "newWindows").isTrue();
+			SandboxWrites oldWindows = ClaudeWriteGrants.read(fixture.released("2.1.318", List.of(),
+				Platform.WINDOWS_X64));
+			requireThat(oldWindows.grants(), "oldWindowsGrants").isEmpty();
+			requireThat(oldWindows.denials(), "oldWindowsDenials").isEmpty();
 			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
 			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabledPlatforms\":[]}}");
 
@@ -1842,6 +1847,20 @@ public final class ClaudeWriteGrantsTest
 		{
 			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(), List.of(),
 				List.of(), Optional.of(launch), Optional.of(HarnessRelease.of(release)), Platform.current());
+		}
+
+		/**
+		 * Returns the platform for a session of a release of Claude Code before 2.1.337, which runs no sandbox on native
+		 * Windows.
+		 *
+		 * @return this platform, or {@link Platform#LINUX_X64} if this platform is Windows
+		 */
+		private static Platform platformForOldRelease()
+		{
+			Platform current = Platform.current();
+			if (current.isWindows())
+				return Platform.LINUX_X64;
+			return current;
 		}
 
 		/**
