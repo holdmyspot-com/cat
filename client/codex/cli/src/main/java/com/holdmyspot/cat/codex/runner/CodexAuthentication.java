@@ -39,6 +39,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.toml.TomlMapper;
 
@@ -184,8 +185,11 @@ public final class CodexAuthentication
 	 *
 	 * @param commandSettings the TOML dotted keys that make the session's Codex run the folder's token command as CAT
 	 *                        checked it, or empty text if the folder sets no command or CAT did not check it
+	 * @param launcher        the program that starts the command so that it looks up programs on the runner's
+	 *                        {@code PATH}, which the sessions' commands must be unable to change, or {@code null} if
+	 *                        {@code commandSettings} names none
 	 */
-	private record HarnessHome(String commandSettings) implements Route
+	private record HarnessHome(String commandSettings, Path launcher) implements Route
 	{
 		@Override
 		public String toString()
@@ -440,7 +444,7 @@ public final class CodexAuthentication
 		}
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
 		return new CodexAuthentication(source, Platform.current(), harnessHome, configuration, providerId, provider, false,
-			openaiBaseUrl, "", new HarnessHome(""), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
+			openaiBaseUrl, "", new HarnessHome("", null), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
 			List.of(), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
@@ -1198,6 +1202,8 @@ public final class CodexAuthentication
 				SourceCommandCheck check = null;
 				if (sourceCommand != null)
 					check = commandCheck(environment);
+				if (check != null && harness.launcher() != null)
+					check = check.startedThrough(harness.launcher());
 				yield CodexSessionLogin.ofHarnessHome(modelHosts(), evidence(), secretFiles, check,
 					harness.commandSettings());
 			}
@@ -1221,6 +1227,13 @@ public final class CodexAuthentication
 	 * When a requesting session has a sandbox, the login service starts the program's file that {@code PATH} leads to,
 	 * by its absolute path; otherwise it starts the program as the command names it.
 	 * <p>
+	 * A harness home's command runs in the session's Codex, whose {@code PATH} can start with a folder of stand-ins for
+	 * programs. When the session or a requesting session has a sandbox, the session's Codex therefore starts the file
+	 * that the runner's {@code PATH} leads to from the program's name, and the command looks up every other program on
+	 * the runner's {@code PATH}. Except on Windows, {@code env} of the runner's {@code PATH} starts the command: the
+	 * sessions' commands must be unable to change {@code env} too, and the program's path must hold no {@code =}. On
+	 * Windows, {@link CodexSearchPathCommand} starts it.
+	 * <p>
 	 * Who may read the files that the command names does not count. A launch whose home sets no command passes.
 	 * <p>
 	 * For a harness home, the command is the one in the folder's configuration. The returned authentication also records
@@ -1229,10 +1242,11 @@ public final class CodexAuthentication
 	 * home if the command's table names none. Call this for a harness home only for a launch whose session or a
 	 * requesting session has a sandbox, because a launch without one uses the folder as it is.
 	 *
-	 * @param json        the parser of the file in which the user adds programs that a token command may run
-	 * @param readings    what the commands of each session above the launched one may write
-	 * @param environment the runner's environment, whose {@code PATH} leads to a program that the command names without a
-	 *                    folder
+	 * @param json             the parser of the file in which the user adds programs that a token command may run
+	 * @param readings         what the commands of each session above the launched one may write
+	 * @param sandboxedSession {@code true} if the launched session has a sandbox
+	 * @param environment      the runner's environment, whose {@code PATH} leads to a program that the command names
+	 *                         without a folder
 	 * @return this authentication if the home sets no command, or if a source home's command has no requesting session
 	 *   with a sandbox; otherwise one that starts the checked program
 	 * @throws NullPointerException    if any of the arguments are null
@@ -1242,13 +1256,13 @@ public final class CodexAuthentication
 	 * @throws IOException             if a path cannot be read
 	 */
 	public CodexAuthentication withTrustedCommand(JsonMapper json, List<ParentPolicy> readings,
-		Map<String, String> environment) throws IOException
+		boolean sandboxedSession, Map<String, String> environment) throws IOException
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(readings, "readings").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		if (route instanceof HarnessHome)
-			return withTrustedHarnessCommand(json, readings, environment);
+			return withTrustedHarnessCommand(json, readings, sandboxedSession, environment);
 		if (sourceCommand == null)
 			return this;
 
@@ -1263,16 +1277,17 @@ public final class CodexAuthentication
 	 * a source home's command: the session's Codex starts the checked program in the checked folder, and the files that
 	 * hold the command's secrets are recorded, so that the session is denied reading them.
 	 *
-	 * @param json        the parser of the file of added programs
-	 * @param readings    what the commands of each session above the launched one may write
-	 * @param environment the runner's environment
+	 * @param json             the parser of the file of added programs
+	 * @param readings         what the commands of each session above the launched one may write
+	 * @param sandboxedSession {@code true} if the launched session has a sandbox
+	 * @param environment      the runner's environment
 	 * @return the authentication; this one if the folder sets no command
 	 * @throws SessionRefusedException if the command or {@code PATH} breaks a rule of {@link #withTrustedCommand}, or a
 	 *                                 file that holds the command's secret is not safe from other users
 	 * @throws IOException             if a path cannot be read
 	 */
 	private CodexAuthentication withTrustedHarnessCommand(JsonMapper json, List<ParentPolicy> readings,
-		Map<String, String> environment) throws IOException
+		boolean sandboxedSession, Map<String, String> environment) throws IOException
 	{
 		if (provider == null)
 			return this;
@@ -1285,10 +1300,20 @@ public final class CodexAuthentication
 			return this;
 		CodexLoginPlan.Command command = found.get();
 		SourceCommandCheck check = new SourceCommandCheck(commandName(command), command, environment, platform);
-		if (readings.stream().anyMatch(ParentPolicy::sandboxed))
+		boolean sandboxedRequester = readings.stream().anyMatch(ParentPolicy::sandboxed);
+		boolean confined = sandboxedSession || sandboxedRequester;
+		Path env = null;
+		if (confined && !platform.isWindows())
+		{
+			env = check.findExecutable("env");
+			check = check.startedThrough(env);
+		}
+		if (sandboxedRequester)
 			check.requireApprovedProgram(json, readings);
-		String program = check.requireUnchangeable(readings).map(Path::toString).orElse(command.program());
-		CodexLoginPlan.Command checked = withProgram(command, program);
+		check.requireUnchangeable(readings);
+		CodexLoginPlan.Command checked = command;
+		if (confined)
+			checked = withProgram(command, check.findExecutable(command.program()).toString());
 
 		TomlMapper mapper = TomlMapper.builder().build();
 		ObjectNode settings = mapper.createObjectNode();
@@ -1297,15 +1322,28 @@ public final class CodexAuthentication
 			table = table.putObject("gateway_oauth").putObject("credential_export");
 		else
 			table = table.putObject("auth");
-		table.put("command", checked.program());
+		if (confined)
+		{
+			List<String> words = new ArrayList<>(List.of(checked.program()));
+			words.addAll(checked.arguments());
+			CodexKeyFileCommand.Invocation invocation = CodexSearchPathCommand.invocation(commandName(command), env,
+				platform.environment(environment).getOrDefault("PATH", ""), words, platform,
+				Path.of(System.getProperty("java.home")), System.getProperty("jdk.module.path"));
+			table.put("command", invocation.program());
+			ArrayNode arguments = table.putArray("args");
+			for (String argument : invocation.arguments())
+				arguments.add(argument);
+		}
+		else
+			table.put("command", checked.program());
 		table.put("cwd", checked.directory().orElseThrow().toString());
 
 		Set<Path> files = new LinkedHashSet<>(sourceFiles);
 		files.add(configuration);
 		files.addAll(state.credentialSources());
 		return new CodexAuthentication(source, platform, folder, configuration, providerId, provider, openaiLogin,
-			openaiBaseUrl, forcedLoginMethod, new HarnessHome(mapper.writeValueAsString(settings)), checked, settingNames,
-			loginParts, state.findSecretFiles(), List.copyOf(files), sourceHomeFiles, webSearch);
+			openaiBaseUrl, forcedLoginMethod, new HarnessHome(mapper.writeValueAsString(settings), env), checked,
+			settingNames, loginParts, state.findSecretFiles(), List.copyOf(files), sourceHomeFiles, webSearch);
 	}
 
 	/**

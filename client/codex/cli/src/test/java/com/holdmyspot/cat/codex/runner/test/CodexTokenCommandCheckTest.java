@@ -4,7 +4,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.codex.runner.CodexAuthentication;
+import com.holdmyspot.cat.codex.runner.CodexKeyFileCommand;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
+import com.holdmyspot.cat.codex.runner.CodexSearchPathCommand;
 import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -53,6 +56,13 @@ public final class CodexTokenCommandCheckTest
 	 * The setting of a custom provider's own token command.
 	 */
 	private static final String AUTH = "model_providers.gateway.auth";
+	/**
+	 * A provider's table whose token command is {@code print-key}.
+	 */
+	private static final String PRINT_KEY_TABLE = """
+		[model_providers.gateway.auth]
+		command = "print-key"
+		""";
 	/**
 	 * The words with which a refusal tells the user how to replace a command that CAT does not accept.
 	 */
@@ -1254,7 +1264,8 @@ public final class CodexTokenCommandCheckTest
 			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> authentication.withTrustedCommand(JSON, writing(folders.written()), folders.environment()));
+				() -> authentication.withTrustedCommand(JSON, writing(folders.written()), false,
+					folders.environment()));
 
 			requireThat(refusal.getMessage(), "message").contains(harnessCommand(setting, harnessHome)).
 				contains(program.toString());
@@ -1262,8 +1273,9 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
-	 * Verifies that under a sandboxed requester the harness is told to start the program's file that the checks passed,
-	 * in the folder that they read the command's relative names in, and that the harness home stays as it was.
+	 * Verifies that under a sandboxed requester the harness is told to run the program's file that the checks passed with
+	 * the runner's {@code PATH}, in the folder that they read the command's relative names in, and that the harness home
+	 * stays as it was.
 	 *
 	 * @param setting the command's setting
 	 * @param table   the provider's table
@@ -1281,18 +1293,93 @@ public final class CodexTokenCommandCheckTest
 			Files.createDirectories(harnessHome.resolve("keys"));
 			createEntry(harnessHome.resolve("keys"), "api.key");
 			String configuration = Files.readString(harnessHome.resolve("config.toml"));
+			Path env = null;
+			if (!Platform.current().isWindows())
+				env = folders.system().resolve("env");
+			CodexKeyFileCommand.Invocation expected = CodexSearchPathCommand.invocation("the command", env,
+				folders.environment().get("PATH"), List.of(program.toString(), "keys/api.key"), Platform.current(),
+				Path.of(System.getProperty("java.home")), System.getProperty("jdk.module.path"));
 
 			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome).
-				withTrustedCommand(JSON, writing(folders.written()), folders.environment()).
+				withTrustedCommand(JSON, writing(folders.written()), false, folders.environment()).
 				open(folders.environment()))
 			{
 				JsonNode command = new TomlMapper().readTree(login.settings(harnessHome));
 				for (String name : setting.split("\\."))
 					command = command.path(name);
-				requireThat(command.path("command").asString(""), "command").isEqualTo(program.toString());
+				requireThat(command.path("command").asString(""), "command").isEqualTo(expected.program());
+				List<String> arguments = new ArrayList<>();
+				for (JsonNode argument : command.path("args"))
+					arguments.add(argument.asString());
+				requireThat(arguments, "arguments").isEqualTo(expected.arguments());
 				requireThat(command.path("cwd").asString(""), "cwd").isEqualTo(harnessHome.toString());
 			}
 			requireThat(Files.readString(harnessHome.resolve("config.toml")), "configuration").isEqualTo(configuration);
+		}
+	}
+
+	/**
+	 * Verifies that a launch refuses the command of a harness home when the sessions' commands may change the file that
+	 * {@code env} links to, which would start the command: both for a sandboxed requester and for the session itself.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesEnvTheSessionsMayChange() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows starts a harness home's command without env");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path env = folders.system().resolve("env");
+			Files.delete(env);
+			Files.createSymbolicLink(env, installProgram(folders.written(), "env"));
+			Path harnessHome = harnessHome(folders, PRINT_KEY_TABLE);
+			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
+			ParentPolicy writer = writing(folders.written()).getFirst();
+
+			SessionRefusedException requested = expectThrows(SessionRefusedException.class,
+				() -> authentication.withTrustedCommand(JSON, List.of(writer), false, folders.environment()));
+			requireThat(requested.getMessage(), "message").contains(env.toString());
+
+			try (CodexSessionLogin login = authentication.withTrustedCommand(JSON, List.of(), true, folders.environment()).
+				open(folders.environment()))
+			{
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> login.requireUnchangeableBy(writer));
+
+				requireThat(refusal.getMessage(), "message").contains(env.toString());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch of a sandboxed session refuses the command of a harness home when {@code PATH} leads to no
+	 * {@code env}, without which the session's commands could choose what the command runs.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesCommandWithoutEnv() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows starts a harness home's command without env");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Files.delete(folders.system().resolve("env"));
+			Path harnessHome = harnessHome(folders, PRINT_KEY_TABLE);
+			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> authentication.withTrustedCommand(JSON, List.of(), true, folders.environment()));
+
+			requireThat(refusal.getMessage(), "message").contains("needs env").contains("PATH");
 		}
 	}
 
@@ -1316,7 +1403,7 @@ public final class CodexTokenCommandCheckTest
 			ParentPolicy session = writing(folders.programs()).getFirst();
 
 			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome).
-				withTrustedCommand(JSON, List.of(), folders.environment()).open(folders.environment()))
+				withTrustedCommand(JSON, List.of(), true, folders.environment()).open(folders.environment()))
 			{
 				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 					() -> login.requireUnchangeableBy(session));
@@ -1503,7 +1590,7 @@ public final class CodexTokenCommandCheckTest
 	 *
 	 * @param root     the test's directory
 	 * @param home     the runner's home folder, which is the default source home
-	 * @param programs the folder that {@code PATH} names
+	 * @param programs the folder that {@code PATH} names first, before that of {@code env}
 	 * @param written  a folder that the requesting session's commands may write
 	 */
 	private record Folders(Path root, Path home, Path programs, Path written)
@@ -1522,8 +1609,20 @@ public final class CodexTokenCommandCheckTest
 			Path home = CodexSourceHomes.create(root, "runner-home");
 			// The fixtures' own token command is one that the user added
 			approve(home, "print-key");
+			installProgram(Files.createDirectories(root.resolve("system")), "env");
 			return new Folders(root, home, Files.createDirectories(root.resolve("programs")),
 				Files.createDirectories(root.resolve("written")));
+		}
+
+		/**
+		 * Returns the folder of {@code PATH} that holds a stand-in for {@code env}, which starts a harness home's
+		 * command.
+		 *
+		 * @return the folder
+		 */
+		private Path system()
+		{
+			return root.resolve("system");
 		}
 
 		/**
@@ -1546,7 +1645,8 @@ public final class CodexTokenCommandCheckTest
 		 */
 		private Map<String, String> environment()
 		{
-			return new HashMap<>(Map.of("PATH", programs.toString(), Platform.current().homeVariable(), home.toString()));
+			return new HashMap<>(Map.of("PATH", programs + File.pathSeparator + system(),
+				Platform.current().homeVariable(), home.toString()));
 		}
 
 		/**

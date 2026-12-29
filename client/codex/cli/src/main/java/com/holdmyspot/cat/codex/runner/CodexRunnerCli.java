@@ -775,7 +775,7 @@ public final class CodexRunnerCli
 			List<ParentPolicy> requesters = bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
 			CodexAuthentication checked = authentication;
 			if (!authentication.isHarnessHome() || bound.sandboxed() || !requesters.isEmpty())
-				checked = authentication.withTrustedCommand(scope.json(), requesters, environment);
+				checked = authentication.withTrustedCommand(scope.json(), requesters, bound.sandboxed(), environment);
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())

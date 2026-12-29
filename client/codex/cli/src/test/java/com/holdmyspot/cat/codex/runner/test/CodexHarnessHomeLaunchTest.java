@@ -50,6 +50,7 @@ import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -71,6 +72,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.toml.TomlMapper;
@@ -1085,7 +1087,13 @@ public final class CodexHarnessHomeLaunchTest
 
 			JsonNode command = launch.readCommandLineSetting("model_providers").path("model_providers").path("gateway").
 				path("auth");
-			requireThat(command.path("command").asString(), "command").isEqualTo("cat");
+			// env starts the program that the runner's PATH leads to, with that PATH
+			requireThat(command.path("command").asString(), "command").endsWith("/env");
+			List<String> words = new ArrayList<>();
+			for (JsonNode word : command.path("args"))
+				words.add(word.asString());
+			requireThat(words.get(1), "program").endsWith("/cat");
+			requireThat(words.subList(2, words.size()), "programArguments").isEqualTo(List.of("keys/api.key"));
 			requireThat(command.path("cwd").asString(), "cwd").isEqualTo(launch.project.toString());
 			String profile = launch.requestedParameters("thread/start").path("permissions").asString("");
 			JsonNode filesystem = launch.readCommandLineSetting("permissions").path("permissions").path(profile).
@@ -1093,6 +1101,110 @@ public final class CodexHarnessHomeLaunchTest
 			Path copy = launch.results.resolve("codex").resolve(slot).resolve("project/keys/api.key");
 			requireThat(filesystem.path(copy.toString()).asString(""), "copyAccess").isEqualTo("deny");
 			requireThat(filesystem.path(key.toString()).asString(""), "keyAccess").isEqualTo("deny");
+		}
+	}
+
+	/**
+	 * Provides the token commands that look up a program on their command search path.
+	 *
+	 * @return for each case, {@code false} if the command is the bare name of a program on the runner's {@code PATH}, or
+	 *   {@code true} if it is a script that runs that program by its bare name
+	 */
+	@DataProvider
+	public static Object[][] tokenCommandForms()
+	{
+		return new Object[][]
+		{
+			{false},
+			{true}
+		};
+	}
+
+	/**
+	 * Verifies that the token command of a harness home in a sandboxed session, which no sandboxed session requested,
+	 * runs the runner's program although the session's command search path leads to a stub of the same name first.
+	 *
+	 * @param scripted {@code true} if the command is a script that runs the program by its bare name
+	 * @throws IOException          if a fixture cannot be created or the launch fails
+	 * @throws InterruptedException if the wait for the command is interrupted
+	 */
+	@Test(dataProvider = "tokenCommandForms", timeOut = 60_000)
+	public void runsHarnessCommandOnRunnerPath(boolean scripted) throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The token command of this test is a shell script");
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.sandboxedInHarnessHome = true;
+			launch.systemPath = "/usr/bin:/bin";
+			launch.programs = Files.createDirectories(launch.root.resolve("programs"));
+			Path workspace = launch.root.resolve("workspace");
+			writeScript(Files.createDirectories(workspace.resolve("tools")).resolve("cat-fixture-token"), "echo stub");
+			writeScript(launch.programs.resolve("cat-fixture-token"), "echo real");
+			String tokenCommand = "cat-fixture-token";
+			if (scripted)
+				tokenCommand = writeScript(launch.programs.resolve("token.sh"), "cat-fixture-token").toString();
+			Files.writeString(launch.home.resolve("config.toml"), """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://api.openai.com/v1"
+				[model_providers.gateway.auth]
+				command = "%s"
+				cwd = "%s"
+				""".formatted(tokenCommand, launch.project), StandardOpenOption.APPEND);
+			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path codex = Path.of(launch.fakeCodex(true));
+
+			serveAbandonedStart(launch, codex, slot, List.of("--harness-home", launch.home.toString(), "--workspace",
+				workspace.toString(), "--stub-directory", "tools"));
+
+			String sessionPath = Files.readString(launch.pathLog).strip();
+			Path stubFolder = launch.results.resolve("codex").resolve(slot).resolve("project/tools");
+			requireThat(sessionPath, "sessionPath").startsWith(stubFolder + ":");
+			JsonNode auth = launch.readCommandLineSetting("model_providers").path("model_providers").path("gateway").
+				path("auth");
+			requireThat(runTokenCommand(auth, sessionPath), "printed").isEqualTo("real");
+		}
+	}
+
+	/**
+	 * Writes a shell script that every user may run.
+	 *
+	 * @param file the script
+	 * @param body the script's command
+	 * @return the script
+	 * @throws IOException if the script cannot be written
+	 */
+	private static Path writeScript(Path file, String body) throws IOException
+	{
+		Files.writeString(file, "#!/bin/sh\n" + body + "\n");
+		return Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
+	}
+
+	/**
+	 * Runs a provider's token command as the session's Codex does: with the session's command search path, on which it
+	 * also looks up the command's program.
+	 *
+	 * @param auth        the provider's {@code auth} table as the session's Codex receives it
+	 * @param sessionPath the {@code PATH} of the session's Codex
+	 * @return what the command printed, without surrounding whitespace
+	 * @throws IOException          if the command cannot be started
+	 * @throws InterruptedException if the wait for the command is interrupted
+	 */
+	private static String runTokenCommand(JsonNode auth, String sessionPath) throws IOException, InterruptedException
+	{
+		List<String> command = new ArrayList<>();
+		command.add(Platform.current().findProgram(auth.path("command").asString(), Map.of("PATH", sessionPath)));
+		for (JsonNode argument : auth.path("args"))
+			command.add(argument.asString());
+		ProcessBuilder builder = new ProcessBuilder(command).directory(Path.of(auth.path("cwd").asString()).toFile());
+		builder.environment().put("PATH", sessionPath);
+		try (Process process = builder.start())
+		{
+			String printed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+			requireThat(process.waitFor(), "exitStatus").isEqualTo(0);
+			return printed.strip();
 		}
 	}
 
@@ -1137,6 +1249,23 @@ public final class CodexHarnessHomeLaunchTest
 			args = ["keys/api.key"]
 			cwd = "%s"
 			""".formatted(directory), StandardOpenOption.APPEND);
+	}
+
+	/**
+	 * Requires that a key file is neither in the session's project, nor in a commit of the project, nor in the copy of
+	 * the project that the session's file changes are compared with.
+	 *
+	 * @param project the session's project
+	 * @param key     the key file, relative to the project
+	 * @throws IOException          if Git cannot be started
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static void requireNoCopy(Path project, String key) throws IOException, InterruptedException
+	{
+		requireThat(Files.exists(project.resolve(key)), "copyExists(" + key + ")").isFalse();
+		requireThat(Files.exists(project.resolveSibling("initial-project").resolve(key)), "initialCopyExists").isFalse();
+		Git git = new Git(project);
+		expectThrows(IOException.class, () -> git.run("show", "HEAD:" + key));
 	}
 
 	/**
@@ -1239,23 +1368,6 @@ public final class CodexHarnessHomeLaunchTest
 			requireThat(resumed.has("project_root_markers"), "resumeWroteConfiguration").isTrue();
 			return new Configurations(workingDirectory, started, resumed);
 		}
-	}
-
-	/**
-	 * Requires that a key file is neither in the session's project, nor in a commit of the project, nor in the copy of
-	 * the project that the session's file changes are compared with.
-	 *
-	 * @param project the session's project
-	 * @param key     the key file, relative to the project
-	 * @throws IOException          if Git cannot be started
-	 * @throws InterruptedException if the test is interrupted
-	 */
-	private static void requireNoCopy(Path project, String key) throws IOException, InterruptedException
-	{
-		requireThat(Files.exists(project.resolve(key)), "copyExists(" + key + ")").isFalse();
-		requireThat(Files.exists(project.resolveSibling("initial-project").resolve(key)), "initialCopyExists").isFalse();
-		Git git = new Git(project);
-		expectThrows(IOException.class, () -> git.run("show", "HEAD:" + key));
 	}
 
 	/**
@@ -1672,6 +1784,74 @@ public final class CodexHarnessHomeLaunchTest
 		}
 
 		/**
+		 * Has a sandboxed session request a session through the production request: the requester's side packs the
+		 * folders, and its broker unpacks them and chooses the runner's options.
+		 *
+		 * @param requestedProject   the project of the requested session
+		 * @param requestedWorkspace the workspace of the requested session
+		 * @return the options that the broker gave the requested session's runner
+		 * @throws IOException if the request fails
+		 */
+		List<String> requestedLaunch(Path requestedProject, Path requestedWorkspace) throws IOException
+		{
+			Path folder = root.resolve("requester");
+			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1))
+			{
+				// The requested session reads the CAT that the requester runs
+				Files.createDirectories(requester.plugin());
+				SessionRequestForwarder.serve("The test", "codex", Files.createDirectories(root.resolve("own")),
+					List.of("--project", requestedProject.toString(), "--workspace", requestedWorkspace.toString(),
+						"--results", root.resolve("requester-results").toString(), "--model", "gpt-6-luna", "--effort",
+						"low"),
+					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), requester.requests(), Thread::yield);
+				return requester.launches().getFirst();
+			}
+		}
+
+		/**
+		 * Runs the launch of a requested session through {@link CodexRunnerCli#serve} with the stand-in for the
+		 * {@code codex} program, in a results folder of the fixture's own, with input that completes the session without a
+		 * turn.
+		 *
+		 * @param requested  the options that the broker gave the runner
+		 * @param sourceHome the home folder whose Codex authentication the session takes
+		 * @return the directory of the nested session
+		 * @throws IOException if a file cannot be written or the launch fails
+		 */
+		Path serveRequested(List<String> requested, Path sourceHome) throws IOException
+		{
+			List<String> options = new ArrayList<>(requested);
+			// The broker's own results folder and startup permit name the requester, which has ended
+			for (String option : List.of("--results", "--slot-id", "--startup-permit"))
+			{
+				int index = options.indexOf(option);
+				if (index >= 0)
+					options.subList(index, index + 2).clear();
+			}
+			options.addFirst("serve");
+			options.addAll(List.of("--artifact", root.resolve("artifact").toString(), "--results", results.toString(),
+				AuthenticationOptions.HOME_OPTION, sourceHome.toString()));
+			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve("request-bound"),
+				new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of("gateway.example"), false));
+			Path checkedProgram = Path.of(fakeCodex(true));
+			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
+			{
+				throw new AssertionError("The only session waits for no capacity");
+			}, Clock.systemUTC());
+
+			CodexRunnerCli.serve(jvm, artifact -> artifact,
+				CheckedProgramFile.runnerArguments(arguments, Files.createTempDirectory(root, "checked-program-"),
+					checkedProgram).toArray(String[]::new),
+				new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+				environment(), _ -> capacity);
+
+			try (Stream<Path> sessions = Files.list(results.resolve("codex")))
+			{
+				return sessions.filter(Files::isDirectory).findFirst().orElseThrow();
+			}
+		}
+
+		/**
 		 * Returns the working directory that the stand-in for the app-server received in its last request to start or
 		 * continue a thread.
 		 *
@@ -1777,74 +1957,6 @@ public final class CodexHarnessHomeLaunchTest
 			Path manifest = NestedSessionManager.manifestFile(sessionDirectory);
 			Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"owner_started_at\": \"[^\"]+\"",
 				"\"owner_started_at\": \"0\""));
-		}
-
-		/**
-		 * Has a sandboxed session request a session through the production request: the requester's side packs the
-		 * folders, and its broker unpacks them and chooses the runner's options.
-		 *
-		 * @param requestedProject   the project of the requested session
-		 * @param requestedWorkspace the workspace of the requested session
-		 * @return the options that the broker gave the requested session's runner
-		 * @throws IOException if the request fails
-		 */
-		List<String> requestedLaunch(Path requestedProject, Path requestedWorkspace) throws IOException
-		{
-			Path folder = root.resolve("requester");
-			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1))
-			{
-				// The requested session reads the CAT that the requester runs
-				Files.createDirectories(requester.plugin());
-				SessionRequestForwarder.serve("The test", "codex", Files.createDirectories(root.resolve("own")),
-					List.of("--project", requestedProject.toString(), "--workspace", requestedWorkspace.toString(),
-						"--results", root.resolve("requester-results").toString(), "--model", "gpt-6-luna", "--effort",
-						"low"),
-					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), requester.requests(), Thread::yield);
-				return requester.launches().getFirst();
-			}
-		}
-
-		/**
-		 * Runs the launch of a requested session through {@link CodexRunnerCli#serve} with the stand-in for the
-		 * {@code codex} program, in a results folder of the fixture's own, with input that completes the session without a
-		 * turn.
-		 *
-		 * @param requested  the options that the broker gave the runner
-		 * @param sourceHome the home folder whose Codex authentication the session takes
-		 * @return the directory of the nested session
-		 * @throws IOException if a file cannot be written or the launch fails
-		 */
-		Path serveRequested(List<String> requested, Path sourceHome) throws IOException
-		{
-			List<String> options = new ArrayList<>(requested);
-			// The broker's own results folder and startup permit name the requester, which has ended
-			for (String option : List.of("--results", "--slot-id", "--startup-permit"))
-			{
-				int index = options.indexOf(option);
-				if (index >= 0)
-					options.subList(index, index + 2).clear();
-			}
-			options.addFirst("serve");
-			options.addAll(List.of("--artifact", root.resolve("artifact").toString(), "--results", results.toString(),
-				AuthenticationOptions.HOME_OPTION, sourceHome.toString()));
-			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve("request-bound"),
-				new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of("gateway.example"), false));
-			Path checkedProgram = Path.of(fakeCodex(true));
-			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
-			{
-				throw new AssertionError("The only session waits for no capacity");
-			}, Clock.systemUTC());
-
-			CodexRunnerCli.serve(jvm, artifact -> artifact,
-				CheckedProgramFile.runnerArguments(arguments, Files.createTempDirectory(root, "checked-program-"),
-					checkedProgram).toArray(String[]::new),
-				new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), new PrintWriter(Writer.nullWriter()),
-				environment(), _ -> capacity);
-
-			try (Stream<Path> sessions = Files.list(results.resolve("codex")))
-			{
-				return sessions.filter(Files::isDirectory).findFirst().orElseThrow();
-			}
 		}
 
 		/**

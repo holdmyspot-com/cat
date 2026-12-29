@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.codex.runner;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
@@ -56,9 +58,13 @@ final class SourceCommandCheck
 	 * The platform that the runner runs on.
 	 */
 	private final Platform platform;
+	/**
+	 * The program that starts the command, outside every sandbox too, or {@code null} if the command starts by itself.
+	 */
+	private final Path launcher;
 
 	/**
-	 * Creates the check of a command.
+	 * Creates the check of a command that starts by itself.
 	 *
 	 * @param named       the words with which a refusal names the command: its setting and the setting's file
 	 * @param command     the command
@@ -72,6 +78,55 @@ final class SourceCommandCheck
 		this.command = command;
 		this.environment = Map.copyOf(environment);
 		this.platform = platform;
+		this.launcher = null;
+	}
+
+	/**
+	 * Creates a copy of a check for a command that another program starts.
+	 *
+	 * @param check    the check
+	 * @param launcher the program that starts the command
+	 */
+	private SourceCommandCheck(SourceCommandCheck check, Path launcher)
+	{
+		this.named = check.named;
+		this.command = check.command;
+		this.environment = check.environment;
+		this.platform = check.platform;
+		this.launcher = launcher;
+	}
+
+	/**
+	 * Returns the check of this command when another program starts it, which the sessions' commands must be unable to
+	 * change either.
+	 *
+	 * @param launcher the absolute path of the program that starts the command
+	 * @return the check
+	 * @throws NullPointerException if {@code launcher} is null
+	 */
+	SourceCommandCheck startedThrough(Path launcher)
+	{
+		requireThat(launcher, "launcher").isNotNull();
+		return new SourceCommandCheck(this, launcher);
+	}
+
+	/**
+	 * Returns the file that the runner's {@code PATH} leads to from a program's name.
+	 *
+	 * @param program the program's bare name or absolute path
+	 * @return the file's absolute path
+	 * @throws SessionRefusedException if {@code PATH} leads the name to no file
+	 * @throws IOException             if the file cannot be looked up
+	 */
+	Path findExecutable(String program) throws IOException
+	{
+		Path found = Path.of(platform.findProgram(program, environment));
+		if (!found.isAbsolute())
+		{
+			throw refusal("needs " + program + ", which PATH leads to no file",
+				"Put the folder that holds " + program + " on PATH by its absolute path");
+		}
+		return found;
 	}
 
 	/**
@@ -109,6 +164,34 @@ final class SourceCommandCheck
 		}
 		files.addAll(findRelativeFiles(command, environment, platform));
 		return List.copyOf(files);
+	}
+
+	/**
+	 * Returns the key files that a command names by an absolute path or a path under {@code ~/} and by no relative path:
+	 * the files of {@link #findCommandSources} that the command neither runs nor names relatively, apart from a file that
+	 * another user owns and every user may read. The command reads such a file where the path leads.
+	 *
+	 * @param command     the command, as {@link #findCommandSources} takes it
+	 * @param environment the runner's environment
+	 * @param platform    the platform that the runner runs on
+	 * @return the files, each once
+	 * @throws IOException as {@link #findCommandSources} throws it
+	 */
+	static List<Path> findAbsoluteKeys(CodexLoginPlan.Command command, Map<String, String> environment,
+		Platform platform) throws IOException
+	{
+		Set<Path> runFiles = findRunFiles(command);
+		Set<Path> relativeFiles = new HashSet<>();
+		for (Path file : findRelativeFiles(command, environment, platform))
+			relativeFiles.add(file.toRealPath());
+		List<Path> keys = new ArrayList<>();
+		for (Path file : findCommandSources(command, environment, platform))
+		{
+			boolean isKey = !runFiles.contains(file) && !SecretFile.isPublicFileOfAnotherUser(file);
+			if (isKey && !relativeFiles.contains(file.toRealPath()))
+				keys.add(file);
+		}
+		return List.copyOf(keys);
 	}
 
 	/**
@@ -171,34 +254,6 @@ final class SourceCommandCheck
 		return ApprovedKeyHelperPrograms.findFileNames(platform, line(command),
 			findProgramFile(command, environment, platform).orElse(null),
 			ShellCommand.fileNameCandidates(line(command)));
-	}
-
-	/**
-	 * Returns the key files that a command names by an absolute path or a path under {@code ~/} and by no relative path:
-	 * the files of {@link #findCommandSources} that the command neither runs nor names relatively, apart from a file that
-	 * another user owns and every user may read. The command reads such a file where the path leads.
-	 *
-	 * @param command     the command, as {@link #findCommandSources} takes it
-	 * @param environment the runner's environment
-	 * @param platform    the platform that the runner runs on
-	 * @return the files, each once
-	 * @throws IOException as {@link #findCommandSources} throws it
-	 */
-	static List<Path> findAbsoluteKeys(CodexLoginPlan.Command command, Map<String, String> environment,
-		Platform platform) throws IOException
-	{
-		Set<Path> runFiles = findRunFiles(command);
-		Set<Path> relativeFiles = new HashSet<>();
-		for (Path file : findRelativeFiles(command, environment, platform))
-			relativeFiles.add(file.toRealPath());
-		List<Path> keys = new ArrayList<>();
-		for (Path file : findCommandSources(command, environment, platform))
-		{
-			boolean isKey = !runFiles.contains(file) && !SecretFile.isPublicFileOfAnotherUser(file);
-			if (isKey && !relativeFiles.contains(file.toRealPath()))
-				keys.add(file);
-		}
-		return List.copyOf(keys);
 	}
 
 	/**
@@ -327,6 +382,8 @@ final class SourceCommandCheck
 			else
 				check.requireTrustedFile(found);
 			check.requireTrustedSearchPath();
+			if (launcher != null)
+				check.requireTrustedFile(launcher);
 			for (ShellCommand.ProgramWord word : words)
 				requireTrustedProgram(word, check);
 			requireUnchangeableNamedFiles(check);

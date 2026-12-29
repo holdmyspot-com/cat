@@ -793,6 +793,13 @@ The request server treats every request as the session's and checks it before it
 	the session that asks may not read one of them. `~/` in an `apiKeyHelper` names the harness home, and in a Codex
 	token command your home folder. A Codex token command without a `cwd` runs in the harness home. When neither session
 	has a sandbox, the folder's commands run as they are.
+	When the session that asks or the new session has a sandbox, Codex starts the program that the runner's `PATH` leads
+	to from the token command's name, and the command's own lookups use that `PATH`, not the session's `PATH`, which
+	`--stub-directory` starts with a folder of stand-in programs. On Linux and macOS, `env` sets the `PATH`, so CAT
+	refuses the launch when the runner's `PATH` leads to no `env`, when the session's commands can change `env`, or when
+	the path of the command's program holds `=`. On Windows, a program of CAT's sets the `PATH`, and CAT refuses a
+	batch-file token command with an argument that holds any of `% " & | < > ^`, because `cmd.exe` reads a batch file's
+	command line again.
 	A sandboxed session of a Codex harness home also cannot read the copies that `--project` or `--workspace` holds of
 	the folder's `auth.json`, of its keyring file `secrets/codex_auth.age`, or of a `config.toml` that holds a token or
 	headers.
