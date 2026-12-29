@@ -27,6 +27,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -97,6 +98,17 @@ public final class ClaudeAuthentication
 	 */
 	private static final String HELPER = "apiKeyHelper";
 	/**
+	 * The settings that name a command for a credential: one that prints a key, a credential or request headers, or that
+	 * renews a login. Claude Code runs each command itself, outside every sandbox.
+	 */
+	private static final List<String> CREDENTIAL_COMMANDS = List.of(HELPER, "awsAuthRefresh", "awsCredentialExport",
+		"gcpAuthRefresh", "otelHeadersHelper", "proxyAuthHelper", "customHeadersHelper");
+	/**
+	 * The entries of {@link #CREDENTIAL_COMMANDS} whose value Claude Code documents as a shell command or as a program's
+	 * path, which may hold a space.
+	 */
+	private static final Set<String> PATH_SETTINGS = Set.of("otelHeadersHelper", "customHeadersHelper");
+	/**
 	 * The {@code env} entry that sets how long Claude Code keeps the key that {@link #HELPER} printed.
 	 */
 	private static final String HELPER_LIFETIME = "CLAUDE_CODE_API_KEY_HELPER_TTL_MS";
@@ -157,23 +169,25 @@ public final class ClaudeAuthentication
 	 */
 	private final String token;
 	/**
-	 * The source's {@code apiKeyHelper} when Claude Code's order selects it, or {@code null}.
+	 * The commands that a check covers and that the session's settings receive: the source's {@code apiKeyHelper} when
+	 * Claude Code's order selects it, or the {@link #CREDENTIAL_COMMANDS} of a harness home's settings once taken for a
+	 * check. A harness home for which this is empty leaves its commands to Claude Code.
 	 */
-	private final String helper;
+	private final List<CredentialCommand> commands;
 	/**
-	 * The {@code apiKeyHelper} of a harness home's own settings while no check covers it, or {@code null}. The session's
-	 * Claude Code then runs it from those settings, as the user's own Claude Code does.
+	 * The {@link #CREDENTIAL_COMMANDS} of a harness home's own settings while no check covers them. The session's Claude
+	 * Code then runs them from those settings, as the user's own Claude Code does.
 	 */
-	private final String harnessHelper;
+	private final List<CredentialCommand> harnessCommands;
 	/**
-	 * The programs that the session's {@code apiKeyHelper} runs.
+	 * The programs that the session's credential commands run.
 	 */
 	private final HelperPrograms programs;
 	/**
-	 * The runner's {@code PATH}, as a POSIX shell reads it, if a session that a check of the helper covers has a sandbox:
-	 * a source's helper then runs with it, and the session's {@code apiKeyHelper} names {@code cat}, {@code env} and
-	 * {@code sh} by their absolute paths. {@code null} otherwise: the {@code apiKeyHelper} then runs with the
-	 * {@code PATH} of the session's Claude process and names these programs without a folder.
+	 * The runner's {@code PATH}, as a POSIX shell reads it, if a session that a check of the commands covers has a
+	 * sandbox: the commands then run with it, and the session's settings name {@code cat}, {@code env} and {@code sh} by
+	 * their absolute paths. {@code null} otherwise: the commands then run with the {@code PATH} of the session's Claude
+	 * process, and the settings name these programs without a folder.
 	 */
 	private final String helperPath;
 	private final String helperLifetime;
@@ -189,7 +203,7 @@ public final class ClaudeAuthentication
 	 */
 	private final List<Path> deniedFiles;
 	/**
-	 * The files that hold a secret which the source's helper names by relative paths in the folders that
+	 * The files that hold a secret which a command of {@link #commands} names by relative paths in the folders that
 	 * {@link #withTrustedHelper} received. The session's project holds copies of them, which
 	 * {@link #findRelativeSecrets} finds.
 	 */
@@ -203,11 +217,11 @@ public final class ClaudeAuthentication
 	 * @param baseUrl         the source's {@code ANTHROPIC_BASE_URL}, or {@code null} if it sets none
 	 * @param selected        the name of the part that Claude Code's order selects
 	 * @param token           the selected token, or {@code null} if the source's helper is selected
-	 * @param helper          the source's {@code apiKeyHelper} when it is selected, or {@code null}
-	 * @param harnessHelper   the {@code apiKeyHelper} of a harness home's settings, or {@code null}
+	 * @param commands        the source's {@code apiKeyHelper} when it is selected, or no command
+	 * @param harnessCommands the credential commands of a harness home's settings
 	 * @param helperLifetime  the source's {@code CLAUDE_CODE_API_KEY_HELPER_TTL_MS} when the helper is selected, or
 	 *                        {@code null}
-	 * @param programs        the programs of the session's {@code apiKeyHelper}
+	 * @param programs        the programs of the session's credential commands
 	 * @param modelHost       the host of the session's model provider
 	 * @param secretFiles     the source files that hold a secret
 	 * @param sourceFiles     the source files that the runner reads
@@ -215,16 +229,17 @@ public final class ClaudeAuthentication
 	 * @param deniedFiles     the source files that the session and every session that it requests must not read
 	 */
 	private ClaudeAuthentication(SourceHome source, Path settings, String baseUrl, String selected, String token,
-		String helper, String harnessHelper, String helperLifetime, HelperPrograms programs, String modelHost,
-		List<Path> secretFiles, List<Path> sourceFiles, List<Path> sourceHomeFiles, List<Path> deniedFiles)
+		List<CredentialCommand> commands, List<CredentialCommand> harnessCommands, String helperLifetime,
+		HelperPrograms programs, String modelHost, List<Path> secretFiles, List<Path> sourceFiles,
+		List<Path> sourceHomeFiles, List<Path> deniedFiles)
 	{
 		this.source = source;
 		this.settings = settings;
 		this.baseUrl = baseUrl;
 		this.selected = selected;
 		this.token = token;
-		this.helper = helper;
-		this.harnessHelper = harnessHelper;
+		this.commands = commands;
+		this.harnessCommands = harnessCommands;
 		this.helperLifetime = helperLifetime;
 		this.programs = programs;
 		this.helperPath = null;
@@ -250,8 +265,8 @@ public final class ClaudeAuthentication
 		this.baseUrl = authentication.baseUrl;
 		this.selected = authentication.selected;
 		this.token = authentication.token;
-		this.helper = authentication.helper;
-		this.harnessHelper = authentication.harnessHelper;
+		this.commands = authentication.commands;
+		this.harnessCommands = authentication.harnessCommands;
 		this.helperLifetime = authentication.helperLifetime;
 		this.programs = authentication.programs;
 		this.helperPath = helperPath;
@@ -278,8 +293,8 @@ public final class ClaudeAuthentication
 		this.baseUrl = authentication.baseUrl;
 		this.selected = authentication.selected;
 		this.token = authentication.token;
-		this.helper = authentication.helper;
-		this.harnessHelper = authentication.harnessHelper;
+		this.commands = authentication.commands;
+		this.harnessCommands = authentication.harnessCommands;
 		this.helperLifetime = authentication.helperLifetime;
 		this.programs = authentication.programs;
 		this.helperPath = authentication.helperPath;
@@ -292,32 +307,30 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Creates a copy of a harness home's authentication that holds the helper of the folder's settings, to check it and
-	 * to give it to the session as a source's helper.
+	 * Creates a copy of a harness home's authentication that holds the credential commands of the folder's settings, to
+	 * check them and to give them to the session.
 	 *
 	 * @param authentication the authentication of the harness home
-	 * @param harnessHelper  the helper of the folder's settings
-	 * @param helperFiles    the files that the helper reads for the session's credential
-	 * @param helperSecrets  the files among them that the session must not read
+	 * @param commandFiles   the files that the commands read for the session's credential
+	 * @param commandSecrets the files among them that the session must not read
 	 */
-	private ClaudeAuthentication(ClaudeAuthentication authentication, String harnessHelper, List<Path> helperFiles,
-		List<Path> helperSecrets)
+	private ClaudeAuthentication(ClaudeAuthentication authentication, Set<Path> commandFiles, Set<Path> commandSecrets)
 	{
 		this.source = authentication.source;
 		this.settings = authentication.settings;
 		this.baseUrl = authentication.baseUrl;
 		this.selected = authentication.selected;
 		this.token = authentication.token;
-		this.helper = harnessHelper;
-		this.harnessHelper = null;
+		this.commands = authentication.harnessCommands;
+		this.harnessCommands = List.of();
 		this.helperLifetime = authentication.helperLifetime;
 		this.programs = authentication.programs;
 		this.helperPath = authentication.helperPath;
 		this.modelHost = authentication.modelHost;
-		this.secretFiles = union(authentication.secretFiles, helperSecrets);
-		this.sourceFiles = union(authentication.sourceFiles, helperFiles);
+		this.secretFiles = union(authentication.secretFiles, commandSecrets);
+		this.sourceFiles = union(authentication.sourceFiles, commandFiles);
 		this.sourceHomeFiles = authentication.sourceHomeFiles;
-		this.deniedFiles = union(authentication.deniedFiles, helperSecrets);
+		this.deniedFiles = union(authentication.deniedFiles, commandSecrets);
 		this.relativeSecrets = authentication.relativeSecrets;
 	}
 
@@ -328,7 +341,7 @@ public final class ClaudeAuthentication
 	 * @param second the second list
 	 * @return each file of the lists once, those of {@code first} ahead of the others
 	 */
-	private static List<Path> union(List<Path> first, List<Path> second)
+	private static List<Path> union(List<Path> first, Collection<Path> second)
 	{
 		Set<Path> files = new LinkedHashSet<>(first);
 		files.addAll(second);
@@ -452,14 +465,14 @@ public final class ClaudeAuthentication
 		String token = tokens.get(selected);
 		if (selected.equals(ClaudeCredentialFile.RELATIVE_NAME))
 			token = credential.orElseThrow().token();
-		String selectedHelper = null;
+		List<CredentialCommand> selectedCommands = List.of();
 		String selectedLifetime = null;
 		if (selected.equals(HELPER))
 		{
-			selectedHelper = helper;
+			selectedCommands = List.of(new CredentialCommand(HELPER, helper));
 			selectedLifetime = helperLifetime;
 		}
-		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedHelper, null,
+		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedCommands, List.of(),
 			selectedLifetime, HelperPrograms.find(environment, platform), modelHost, secretFiles,
 			List.copyOf(sourceFiles), sourceHomeFiles, List.copyOf(deniedFiles));
 	}
@@ -534,15 +547,19 @@ public final class ClaudeAuthentication
 	 * Code takes its login from that folder, as the user's own Claude Code does, so the runner copies and writes no
 	 * credential: the authentication holds no token, because the runner does not read the folder's login. The folder's
 	 * own settings decide the model host, as its {@code env.ANTHROPIC_BASE_URL} does for the user's Claude Code. Claude
-	 * Code runs the {@code apiKeyHelper} of those settings itself, unless a requesting session or the session has a
-	 * sandbox: {@link #withTrustedHelper} and the launch of such a session then check that helper as a source's helper.
+	 * Code runs the credential commands of those settings itself, unless a requesting session or the session has a
+	 * sandbox: {@link #withTrustedHelper} and the launch of such a session then check each command as a source's
+	 * {@code apiKeyHelper}. The credential commands are those of {@code apiKeyHelper}, {@code awsAuthRefresh},
+	 * {@code awsCredentialExport}, {@code gcpAuthRefresh}, {@code otelHeadersHelper}, {@code proxyAuthHelper} and
+	 * {@code customHeadersHelper}. A value of {@code otelHeadersHelper} or {@code customHeadersHelper} that is, as a
+	 * whole, the absolute path or path under {@code ~/} of a file runs that file.
 	 * <p>
 	 * The folder's login and settings files that exist are denied to the session's commands and file tools, as the
 	 * user's own are, because the files that hold a login are not theirs to read.
 	 *
 	 * @param json         reads the folder's settings file
 	 * @param harnessHome  the absolute folder that the session uses as its Claude configuration directory
-	 * @param environment  the runner's environment, whose {@code PATH} finds the programs that a helper runs
+	 * @param environment  the runner's environment, whose {@code PATH} finds the programs that the commands run
 	 * @param platform     the platform that the session runs on
 	 * @return the authentication
 	 * @throws NullPointerException    if any of the arguments are null
@@ -565,9 +582,39 @@ public final class ClaudeAuthentication
 			if (Files.exists(file, NOFOLLOW_LINKS))
 				denied.add(file);
 		}
-		return new ClaudeAuthentication(new SourceHome(harnessHome, true), settings, baseUrl, HARNESS_HOME_PART, null,
-			null, text(document.path(HELPER)), null, HelperPrograms.find(environment, platform),
+		SourceHome source = new SourceHome(harnessHome, true);
+		return new ClaudeAuthentication(source, settings, baseUrl, HARNESS_HOME_PART, null, List.of(),
+			findCommands(document, source, platform), null, HelperPrograms.find(environment, platform),
 			modelHost(settings, baseUrl), List.of(), List.of(), List.of(), List.copyOf(denied));
+	}
+
+	/**
+	 * Returns the credential commands of a harness home's settings, each as the shell command that runs it.
+	 *
+	 * @param document the settings
+	 * @param home     the harness home, which {@code ~/} names in a program's path
+	 * @param platform the platform of the harness home
+	 * @return the commands, in the order of {@link #CREDENTIAL_COMMANDS}
+	 */
+	private static List<CredentialCommand> findCommands(JsonNode document, SourceHome home, Platform platform)
+	{
+		List<CredentialCommand> commands = new ArrayList<>();
+		for (String setting : CREDENTIAL_COMMANDS)
+		{
+			String command = text(document.path(setting));
+			if (command == null)
+				continue;
+			// A shell would split an unquoted path at its spaces, while Claude Code takes the whole value as the path
+			if (PATH_SETTINGS.contains(setting))
+			{
+				command = findNamedFile(command, home, platform).
+					filter(Files::isRegularFile).
+					map(file -> shellQuoted(file.toString())).
+					orElse(command);
+			}
+			commands.add(new CredentialCommand(setting, command));
+		}
+		return List.copyOf(commands);
 	}
 
 	/**
@@ -818,7 +865,7 @@ public final class ClaudeAuthentication
 	/**
 	 * Indicates whether this is the authentication of a harness home of the caller's choice, which holds the login
 	 * itself. Such an authentication writes no key file, and adds nothing to the session's settings
-	 * except the folder's own {@code apiKeyHelper} when a check for a session with a sandbox covers it.
+	 * except the folder's own credential commands when a check for a session with a sandbox covers them.
 	 *
 	 * @return {@code true} for a harness home
 	 */
@@ -830,8 +877,9 @@ public final class ClaudeAuthentication
 	/**
 	 * Returns the files that hold a secret, which the session's commands and file tools, and those of every session that
 	 * it requests, must not read: the source files that do and, in the result of {@link #withTrustedHelper}, the files
-	 * of the folders that the session's project is a copy of that the {@code apiKeyHelper} command names by relative
-	 * paths.
+	 * of the folders that the session's project is a copy of that a checked command names by relative paths. The checked
+	 * commands are a source's {@code apiKeyHelper} and, once taken for a check, the credential commands of a harness
+	 * home.
 	 *
 	 * @return the files
 	 */
@@ -841,11 +889,11 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns the source files that the runner reads, or that the session's Claude Code or its helper read, for the
-	 * session's credential: the settings file if it exists, each file that holds a secret, and each file that another
-	 * user owns and every user may read that the {@code apiKeyHelper} command names. In the result of
-	 * {@link #withTrustedHelper}, they include the files that the command names by relative paths in the folders that the
-	 * session's project is a copy of.
+	 * Returns the source files that the runner reads, or that the session's Claude Code or a checked command read, for
+	 * the session's credential: the settings file if it exists, each file that holds a secret, and each file that another
+	 * user owns and every user may read that a checked command names. In the result of {@link #withTrustedHelper}, they
+	 * include the files that a checked command names by relative paths in the folders that the session's project is a
+	 * copy of.
 	 *
 	 * @return the files
 	 */
@@ -881,8 +929,9 @@ public final class ClaudeAuthentication
 	 * folder that the launch adds. Otherwise the helper names these programs by their bare names, and the source's helper
 	 * runs with the {@code PATH} of the session's Claude process.
 	 * <p>
-	 * For a harness home, this adds the helper of the folder's own settings, wrapped in the same way with the folder as
-	 * its home folder, when the helper was checked for a requester or a session with a sandbox, and otherwise nothing.
+	 * For a harness home, this adds each credential command of the folder's own settings under its own setting,
+	 * wrapped in the same way with the folder as its home folder, when the commands were checked for a requester or a
+	 * session with a sandbox, and otherwise nothing.
 	 *
 	 * @param sessionSettings the session's settings
 	 * @param claudeFolder    the session's Claude folder, which holds its key file
@@ -892,7 +941,7 @@ public final class ClaudeAuthentication
 	{
 		requireThat(sessionSettings, "sessionSettings").isNotNull();
 		requireThat(claudeFolder, "claudeFolder").isNotNull();
-		// A harness home's helper is added only once checked, which is what gives it the runner's search path
+		// A harness home's commands are added only once checked, which is what gives them the runner's search path
 		if (isHarnessHome() && helperPath == null)
 			return;
 		if (token != null)
@@ -904,9 +953,10 @@ public final class ClaudeAuthentication
 		String searchPath = "";
 		if (helperPath != null)
 			searchPath = " PATH=" + shellQuoted(helperPath);
-		sessionSettings.put(HELPER, wrapperWord("env", programs.env()) + " HOME=" +
-			shellQuoted(source.directory().toString()) + searchPath + " " + wrapperWord("sh", programs.sh()) + " -c " +
-			shellQuoted(helper));
+		String wrapper = wrapperWord("env", programs.env()) + " HOME=" + shellQuoted(source.directory().toString()) +
+			searchPath + " " + wrapperWord("sh", programs.sh()) + " -c ";
+		for (CredentialCommand command : commands)
+			sessionSettings.put(command.setting(), wrapper + shellQuoted(command.text()));
 		if (helperLifetime == null)
 			return;
 		JsonNode env = sessionSettings.path("env");
@@ -1034,9 +1084,10 @@ public final class ClaudeAuthentication
 
 	/**
 	 * Returns this authentication for a launch, after checking the session's {@code apiKeyHelper}, which Claude Code runs
-	 * outside every sandbox. For a harness home, the helper is the one of the folder's own settings: under a requesting
-	 * session with a sandbox, it is checked as a source's helper is, with the harness home as its home folder, and
-	 * without one, the result is this authentication.
+	 * outside every sandbox. For a harness home, the rules below apply to each credential command of the folder's own
+	 * settings, as {@link #ofHarnessHome} lists them, in place of a source's helper: under a requesting session with a
+	 * sandbox, each is checked as a source's helper is, with the harness home as its home folder, and without one, the
+	 * result is this authentication.
 	 * <p>
 	 * Under a requesting session with a sandbox, a source's helper must be one program followed by its arguments, without
 	 * any construct of the shell that {@link ShellCommand#findShellConstruct} finds, and the program must be one that
@@ -1094,23 +1145,26 @@ public final class ClaudeAuthentication
 		ClaudeAuthentication authentication = this;
 		if (sandboxedRequester)
 			authentication = withHarnessHelper();
-		if (sandboxedRequester && authentication.helper != null)
-			authentication.requirePlainHelper(json, readings);
+		if (sandboxedRequester)
+		{
+			for (CredentialCommand command : authentication.commands)
+				authentication.requirePlainHelper(command, json, readings);
+		}
 		ClaudeAuthentication checked = authentication.withUnchangeableHelper(readings, projectFolders,
 			sandboxedRequester);
-		if (authentication.helper == null)
+		if (authentication.commands.isEmpty())
 			return checked;
 		return checked.withRelativeFiles(projectFolders);
 	}
 
 	/**
-	 * Returns this authentication for a session with a sandbox, outside which its helper runs. For a harness home whose
-	 * settings name an {@code apiKeyHelper}, the result holds that helper, which the launch then checks and gives the
-	 * session as it does a source's helper, and the files that the helper names.
+	 * Returns this authentication for a session with a sandbox, outside which its credential commands run. For a harness
+	 * home whose settings name such commands, the result holds them, which the launch then checks and gives the session
+	 * as it does a source's helper, and the files that they name.
 	 *
 	 * @param projectFolders as {@link #withTrustedHelper} takes them
-	 * @return the authentication, which is this one for a source home and for a harness home without a helper
-	 * @throws SessionRefusedException if a file that the helper names does not hold its secret safely
+	 * @return the authentication, which is this one for a source home and for a harness home without such a command
+	 * @throws SessionRefusedException if a file that a command names does not hold its secret safely
 	 * @throws IOException             if a file cannot be read
 	 */
 	ClaudeAuthentication withConfinedSessionHelper(List<Path> projectFolders) throws IOException
@@ -1122,20 +1176,27 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns this authentication with the helper of a harness home's settings as its helper.
+	 * Returns this authentication with the credential commands of a harness home's settings among those that a check
+	 * covers.
 	 *
-	 * @return the authentication, which is this one if there is no such helper to take
-	 * @throws SessionRefusedException if a file that the helper names does not hold its secret safely
+	 * @return the authentication, which is this one if there is no such command to take
+	 * @throws SessionRefusedException if a file that a command names does not hold its secret safely
 	 * @throws IOException             if a file cannot be read
 	 */
 	private ClaudeAuthentication withHarnessHelper() throws IOException
 	{
-		if (harnessHelper == null)
+		if (harnessCommands.isEmpty())
 			return this;
-		List<Path> helperFiles = findCredentialSources(source, List.of(), harnessHelper, programs.platform());
-		List<Path> helperSecrets = requireSafeSources(helperFiles, List.of(),
-			findRunFiles(source, harnessHelper, programs.platform()));
-		return new ClaudeAuthentication(this, harnessHelper, helperFiles, helperSecrets);
+		Set<Path> files = new LinkedHashSet<>();
+		Set<Path> secrets = new LinkedHashSet<>();
+		for (CredentialCommand command : harnessCommands)
+		{
+			List<Path> commandFiles = findCredentialSources(source, List.of(), command.text(), programs.platform());
+			secrets.addAll(requireSafeSources(commandFiles, List.of(),
+				findRunFiles(source, command.text(), programs.platform())));
+			files.addAll(commandFiles);
+		}
+		return new ClaudeAuthentication(this, files, secrets);
 	}
 
 	/**
@@ -1156,45 +1217,105 @@ public final class ClaudeAuthentication
 	ClaudeAuthentication withUnchangeableHelper(List<ParentPolicy> readings, List<Path> projectFolders,
 		boolean programsMustBeFound) throws IOException
 	{
-		// The runner leaves a harness home's login to Claude Code unless it took the folder's helper to check it
-		if (isHarnessHome() && helper == null)
+		// The runner leaves a harness home's login to Claude Code unless it took the folder's commands to check them
+		if (isHarnessHome() && commands.isEmpty())
 			return this;
 
-		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(programs.searchEnvironment(), readings,
-			"the " + HELPER + " of " + settings);
+		if (commands.isEmpty())
+			requireTrustedKeyReader(readings, programsMustBeFound);
+		for (CredentialCommand command : commands)
+			requireUnchangeableCommand(command, readings, projectFolders, programsMustBeFound);
+		if (readings.stream().noneMatch(ParentPolicy::sandboxed))
+			return this;
+		return new ClaudeAuthentication(this, shellSearchPath());
+	}
+
+	/**
+	 * Checks the program that prints a selected token's key file, which the session's {@code apiKeyHelper} runs.
+	 *
+	 * @param readings            as {@link #withUnchangeableHelper} takes them
+	 * @param programsMustBeFound as {@link #withUnchangeableHelper} takes it
+	 * @throws SessionRefusedException if the {@code PATH} or the program does not pass the check
+	 * @throws IOException             if a path cannot be read
+	 */
+	private void requireTrustedKeyReader(List<ParentPolicy> readings, boolean programsMustBeFound) throws IOException
+	{
+		UnsandboxedCommandCheck check = newCheck(HELPER, readings);
 		try
 		{
 			check.requireAbsoluteSearchPath();
-			if (helper == null)
-			{
-				requireTrustedWrapper("cat", check, programsMustBeFound);
-				if (readings.stream().noneMatch(ParentPolicy::sandboxed))
-					return this;
-				return new ClaudeAuthentication(this, shellSearchPath());
-			}
-			List<ShellCommand.ProgramWord> words = ShellCommand.programWords(helper);
+			requireTrustedWrapper("cat", check, programsMustBeFound);
+		}
+		catch (PolicyRefusal e)
+		{
+			throw checkRefusal(HELPER, e);
+		}
+	}
+
+	/**
+	 * Checks that a command uses no relative path and, when a session that the check covers has a sandbox, nothing that
+	 * the sessions' commands may change.
+	 *
+	 * @param command             the command
+	 * @param readings            as {@link #withUnchangeableHelper} takes them
+	 * @param projectFolders      as {@link #withTrustedHelper} takes them
+	 * @param programsMustBeFound as {@link #withUnchangeableHelper} takes it
+	 * @throws SessionRefusedException if the command does not pass the check
+	 * @throws IOException             if a path cannot be read
+	 */
+	private void requireUnchangeableCommand(CredentialCommand command, List<ParentPolicy> readings,
+		List<Path> projectFolders, boolean programsMustBeFound) throws IOException
+	{
+		UnsandboxedCommandCheck check = newCheck(command.setting(), readings);
+		try
+		{
+			check.requireAbsoluteSearchPath();
+			List<ShellCommand.ProgramWord> words = ShellCommand.programWords(command.text());
 			for (ShellCommand.ProgramWord word : words)
-				requireNoRelativePath(word);
+				requireNoRelativePath(command, word);
 			if (readings.stream().noneMatch(ParentPolicy::sandboxed))
-				return this;
+				return;
 
 			check.requireTrustedSearchPath();
 			requireTrustedWrapper("env", check, programsMustBeFound);
 			requireTrustedWrapper("sh", check, programsMustBeFound);
 			for (ShellCommand.ProgramWord word : words)
-				requireTrustedProgram(word, check);
-			requireUnchangeableNamedFiles(check);
-			List<String> arguments = findArgumentFileNames();
+				requireTrustedProgram(command, word, check);
+			requireUnchangeableNamedFiles(command, check);
+			List<String> arguments = findArgumentFileNames(command);
 			check.requireNamedDrives(arguments, programs.platform());
 			check.requireUnchangeableArguments(arguments, projectFolders,
 				word -> findNamedFile(word, source, programs.platform()), SCRIPT_RECOVERY + ", then start a new session");
 		}
 		catch (PolicyRefusal e)
 		{
-			throw new SessionRefusedException("CAT does not start the session, because of the " + HELPER + " of " +
-				settings + ", which Claude Code runs outside every sandbox: " + e.getMessage(), e);
+			throw checkRefusal(command.setting(), e);
 		}
-		return new ClaudeAuthentication(this, shellSearchPath());
+	}
+
+	/**
+	 * Returns the check of one setting's command.
+	 *
+	 * @param setting  the setting that names the command
+	 * @param readings as {@link #withUnchangeableHelper} takes them
+	 * @return the check
+	 */
+	private UnsandboxedCommandCheck newCheck(String setting, List<ParentPolicy> readings)
+	{
+		return new UnsandboxedCommandCheck(programs.searchEnvironment(), readings, "the " + setting + " of " + settings);
+	}
+
+	/**
+	 * Returns the refusal of a launch whose command does not pass its check.
+	 *
+	 * @param setting the setting that names the command
+	 * @param refusal what the check found
+	 * @return the refusal, which names the settings file and the setting
+	 */
+	private SessionRefusedException checkRefusal(String setting, PolicyRefusal refusal)
+	{
+		return new SessionRefusedException("CAT does not start the session, because of the " + setting + " of " +
+			settings + ", which Claude Code runs outside every sandbox: " + refusal.getMessage(), refusal);
 	}
 
 	/**
@@ -1209,32 +1330,35 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns the key files that the helper names by absolute paths or paths under {@code ~/}: the files that such a path
-	 * leads to, apart from a program or script that the helper runs and from a file that another user owns and every user
-	 * may read. The helper reads such a file where the path leads, so a session's project needs no copy of it. The list
-	 * holds a file that the helper also names by a relative path, as {@link #findRelativeSecrets} finds.
+	 * Returns the key files that a checked command names by absolute paths or paths under {@code ~/}: the files that such
+	 * a path leads to, apart from a program or script that the command runs and from a file that another user owns and
+	 * every user may read. The command reads such a file where the path leads, so a session's project needs no copy of
+	 * it. The list holds a file that a command also names by a relative path, as {@link #findRelativeSecrets} finds.
 	 *
-	 * @return the files, or an empty list without a helper
+	 * @return the files, or an empty list without a checked command
 	 * @throws IOException if the metadata of a file cannot be read
 	 */
 	List<Path> findAbsoluteKeys() throws IOException
 	{
-		Set<Path> runFiles = findRunFiles(source, helper, programs.platform());
-		List<Path> keys = new ArrayList<>();
-		for (Path file : findCredentialSources(source, List.of(), helper, programs.platform()))
+		Set<Path> keys = new LinkedHashSet<>();
+		for (CredentialCommand command : commands)
 		{
-			if (!runFiles.contains(file) && !SecretFile.isPublicFileOfAnotherUser(file))
-				keys.add(file);
+			Set<Path> runFiles = findRunFiles(source, command.text(), programs.platform());
+			for (Path file : findCredentialSources(source, List.of(), command.text(), programs.platform()))
+			{
+				if (!runFiles.contains(file) && !SecretFile.isPublicFileOfAnotherUser(file))
+					keys.add(file);
+			}
 		}
 		return List.copyOf(keys);
 	}
 
 	/**
-	 * Returns the files that the session must not read because the helper names them by relative paths: those that
+	 * Returns the files that the session must not read because a checked command names them by relative paths: those that
 	 * {@link #withTrustedHelper} found in the folders that the session's project is a copy of, and those that the paths
-	 * name in the folder where the helper runs, apart from one that another user owns and every user may read.
+	 * name in the folder where the command runs, apart from one that another user owns and every user may read.
 	 *
-	 * @param runFolder the folder where the helper runs, or {@code null} if the session has no project
+	 * @param runFolder the folder where the commands run, or {@code null} if the session has no project
 	 * @return the files
 	 * @throws SessionRefusedException if a path leads out of {@code runFolder} to a file that does not hold its secret
 	 *                                 safely
@@ -1243,7 +1367,7 @@ public final class ClaudeAuthentication
 	List<Path> findRelativeSecrets(Path runFolder) throws IOException
 	{
 		Set<Path> files = new LinkedHashSet<>(relativeSecrets);
-		if (helper != null && runFolder != null)
+		if (runFolder != null)
 		{
 			Path folder = runFolder.toAbsolutePath().normalize();
 			for (Path file : findRelativeFiles(folder))
@@ -1259,7 +1383,7 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns this authentication with the files that the helper names by relative paths in the folders that the
+	 * Returns this authentication with the files that the checked commands name by relative paths in the folders that the
 	 * session's project is a copy of.
 	 *
 	 * @param projectFolders the absolute paths of the folders
@@ -1288,9 +1412,9 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Finds the existing files that the helper's arguments name by relative paths, read against a folder. A part of an
-	 * argument that starts with {@code ~} is not read as such a path: one whose {@code ~} may also name a folder is among
-	 * the arguments' parts as {@code ./~/} too.
+	 * Finds the existing files that the checked commands' arguments name by relative paths, read against a folder. A
+	 * part of an argument that starts with {@code ~} is not read as such a path: one whose {@code ~} may also name a
+	 * folder is among the arguments' parts as {@code ./~/} too.
 	 *
 	 * @param folder the absolute folder
 	 * @return the files, normalized
@@ -1298,8 +1422,11 @@ public final class ClaudeAuthentication
 	 */
 	private List<Path> findRelativeFiles(Path folder) throws IOException
 	{
+		List<String> names = new ArrayList<>();
+		for (CredentialCommand command : commands)
+			names.addAll(findArgumentFileNames(command));
 		List<Path> files = new ArrayList<>();
-		for (String name : findArgumentFileNames())
+		for (String name : names)
 		{
 			if (name.startsWith("~"))
 				continue;
@@ -1322,20 +1449,21 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns the parts of the helper's arguments that may name a file: the parts that
-	 * {@link ShellCommand#argumentCandidates(String)} reads, narrowed for a helper that is one program followed by its
+	 * Returns the parts of a command's arguments that may name a file: the parts that
+	 * {@link ShellCommand#argumentCandidates(String)} reads, narrowed for a command that is one program followed by its
 	 * arguments as {@link ApprovedKeyHelperPrograms#findFileNames} decides.
 	 *
+	 * @param command the command
 	 * @return the parts
-	 * @throws IOException if the file of the helper's program cannot be read
+	 * @throws IOException if the file of the command's program cannot be read
 	 */
-	private List<String> findArgumentFileNames() throws IOException
+	private List<String> findArgumentFileNames(CredentialCommand command) throws IOException
 	{
-		List<String> candidates = ShellCommand.argumentCandidates(helper);
-		// Only in a helper without a construct of the shell are all the words those of one program
-		if (ShellCommand.findShellConstruct(helper).isPresent())
+		List<String> candidates = ShellCommand.argumentCandidates(command.text());
+		// Only in a command without a construct of the shell are all the words those of one program
+		if (ShellCommand.findShellConstruct(command.text()).isPresent())
 			return candidates;
-		List<String> words = ShellCommand.wordTexts(helper);
+		List<String> words = ShellCommand.wordTexts(command.text());
 		return ApprovedKeyHelperPrograms.findFileNames(programs.platform(), words,
 			findProgramFile(words.getFirst()).orElse(null), candidates);
 	}
@@ -1375,21 +1503,25 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Checks that the source's helper is one program followed by its arguments, and that the program is approved for a
-	 * key helper with those arguments. CAT cannot tell from the text of any other command which files it runs.
+	 * Checks that a command is one program followed by its arguments, and that the program is approved for a key helper
+	 * with those arguments. CAT cannot tell from the text of any other command which files it runs.
 	 *
+	 * @param command  the command
 	 * @param json     the parser of the file of added programs
 	 * @param readings what the commands of each session above the launched one may write
-	 * @throws SessionRefusedException if the helper is no such command
+	 * @throws SessionRefusedException if the command is no such command
 	 * @throws IOException             if the program's file, a symbolic link or the file of added programs cannot be read
 	 */
-	private void requirePlainHelper(JsonMapper json, List<ParentPolicy> readings)
+	private void requirePlainHelper(CredentialCommand command, JsonMapper json, List<ParentPolicy> readings)
 		throws IOException, SessionRefusedException
 	{
-		Optional<String> construct = ShellCommand.findShellConstruct(helper);
+		Optional<String> construct = ShellCommand.findShellConstruct(command.text());
 		if (construct.isPresent())
-			throw helperRefusal("holds " + construct.get() + ", which CAT does not accept from a sandboxed requester");
-		List<String> words = ShellCommand.wordTexts(helper);
+		{
+			throw helperRefusal(command, "holds " + construct.get() +
+				", which CAT does not accept from a sandboxed requester");
+		}
+		List<String> words = ShellCommand.wordTexts(command.text());
 		ApprovedKeyHelperPrograms approved = new ApprovedKeyHelperPrograms(json, programs.searchEnvironment(),
 			programs.platform());
 		try
@@ -1398,7 +1530,7 @@ public final class ClaudeAuthentication
 		}
 		catch (PolicyRefusal e)
 		{
-			SessionRefusedException refusal = helperRefusal(e.reason(), e.fix());
+			SessionRefusedException refusal = helperRefusal(command, e.reason(), e.fix());
 			refusal.initCause(e);
 			throw refusal;
 		}
@@ -1432,39 +1564,43 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns the refusal of a helper that CAT does not accept.
+	 * Returns the refusal of a command that CAT does not accept.
 	 *
-	 * @param problem what the helper holds or runs, as the predicate of a sentence whose subject is the helper
-	 * @return the refusal, which names the settings file and how to recover
+	 * @param command the command
+	 * @param problem what the command holds or runs, as the predicate of a sentence whose subject is the command
+	 * @return the refusal, which names the settings file, the setting and how to recover
 	 */
-	private SessionRefusedException helperRefusal(String problem)
+	private SessionRefusedException helperRefusal(CredentialCommand command, String problem)
 	{
-		return helperRefusal(problem, SCRIPT_RECOVERY);
+		return helperRefusal(command, problem, SCRIPT_RECOVERY);
 	}
 
 	/**
-	 * Returns the refusal of a helper that CAT does not accept.
+	 * Returns the refusal of a command that CAT does not accept.
 	 *
-	 * @param problem what the helper holds or runs, as the predicate of a sentence whose subject is the helper
+	 * @param command the command
+	 * @param problem what the command holds or runs, as the predicate of a sentence whose subject is the command
 	 * @param fix     what the user does to recover, as one or more sentences without the last one's final period
-	 * @return the refusal, which names the settings file and how to recover
+	 * @return the refusal, which names the settings file, the setting and how to recover
 	 */
-	private SessionRefusedException helperRefusal(String problem, String fix)
+	private SessionRefusedException helperRefusal(CredentialCommand command, String problem, String fix)
 	{
-		return new SessionRefusedException("CAT does not start the session: the " + HELPER + " of " + settings +
+		return new SessionRefusedException("CAT does not start the session: the " + command.setting() + " of " + settings +
 			", which Claude Code runs outside every sandbox, " + problem + ". " + fix +
 			", then start the session again.");
 	}
 
 	/**
-	 * Checks that a word of the source's helper names no program or script file by a path relative to the session's
-	 * project, whose commands may change the file. A word that holds an expansion, or that names a home folder, passes.
+	 * Checks that a word of a command names no program or script file by a path relative to the session's project, whose
+	 * commands may change the file. A word that holds an expansion, or that names a home folder, passes.
 	 *
-	 * @param word the word that names the program or script file
+	 * @param command the command
+	 * @param word    the word that names the program or script file
 	 * @throws SessionRefusedException if the word is a relative path, which is also what a bare name is when the file is
 	 *                                 read from the current folder
 	 */
-	private void requireNoRelativePath(ShellCommand.ProgramWord word) throws SessionRefusedException
+	private void requireNoRelativePath(CredentialCommand command, ShellCommand.ProgramWord word)
+		throws SessionRefusedException
 	{
 		String text = word.text();
 		// The shell knows what an expansion leads to only when the helper runs
@@ -1472,7 +1608,10 @@ public final class ClaudeAuthentication
 			return;
 		boolean isPath = text.contains("/") || (programs.platform().isWindows() && text.contains("\\"));
 		if (word.lookup() == ShellCommand.Lookup.CURRENT_FOLDER || isPath)
-			throw helperRefusal("runs " + text + ", a path relative to the session's project, which its commands may change");
+		{
+			throw helperRefusal(command, "runs " + text +
+				", a path relative to the session's project, which its commands may change");
+		}
 	}
 
 	/**
@@ -1487,26 +1626,26 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Checks a program or script file that the source's helper runs under a session with a sandbox. A word that holds an
-	 * expansion, such as {@code $PWD/print-key} or {@code ~+/print-key}, is refused: CAT cannot tell which file it
-	 * names.
+	 * Checks a program or script file that a command runs under a session with a sandbox. A word that holds an expansion,
+	 * such as {@code $PWD/print-key} or {@code ~+/print-key}, is refused: CAT cannot tell which file it names.
 	 *
-	 * @param word  the word that names the program or script file, which is no relative path
-	 * @param check the check of the helper
+	 * @param command the command
+	 * @param word    the word that names the program or script file, which is no relative path
+	 * @param check   the check of the command
 	 * @throws PolicyRefusal           if a session's commands may change the file that the word names, or if no folder of
 	 *                                 the {@code PATH} holds a bare name that {@code .} or {@code source} reads
 	 * @throws SessionRefusedException if the word holds an expansion, or if the platform is Windows and the word begins
 	 *                                 with {@code /} without naming a drive
 	 * @throws IOException             if the file cannot be resolved
 	 */
-	private void requireTrustedProgram(ShellCommand.ProgramWord word, UnsandboxedCommandCheck check)
-		throws IOException, PolicyRefusal
+	private void requireTrustedProgram(CredentialCommand command, ShellCommand.ProgramWord word,
+		UnsandboxedCommandCheck check) throws IOException, PolicyRefusal
 	{
 		String text = word.text();
 		// The shell reads every ~ prefix but ~/ as a folder that only it knows, such as ~+ for the current one
 		boolean namesUnknownFolder = word.startsWithTilde() && !text.startsWith("~/");
 		if (word.expands() || namesUnknownFolder)
-			throw helperRefusal("names a program or script through an expansion");
+			throw helperRefusal(command, "names a program or script through an expansion");
 		if (text.isBlank())
 			return;
 		if (word.startsWithTilde())
@@ -1515,7 +1654,7 @@ public final class ClaudeAuthentication
 			return;
 		}
 		if (isAbsolute(text))
-			check.requireTrustedFile(programPath(text));
+			check.requireTrustedFile(programPath(command, text));
 		else if (word.lookup() == ShellCommand.Lookup.SOURCED_FILE)
 			check.requireTrustedSourcedName(text);
 		else
@@ -1523,16 +1662,18 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Checks that the commands of no session that the check covers may change a file that the helper's command names,
-	 * whatever the command does with the file. A device or a pipe that the command names passes.
+	 * Checks that the commands of no session that the check covers may change a file that a command names, whatever the
+	 * command does with the file. A device or a pipe that the command names passes.
 	 *
-	 * @param check the check of the helper
+	 * @param command the command
+	 * @param check   the check of the command
 	 * @throws PolicyRefusal if a session's commands may change, replace or create one of the files
 	 * @throws IOException   if a path cannot be read
 	 */
-	private void requireUnchangeableNamedFiles(UnsandboxedCommandCheck check) throws IOException, PolicyRefusal
+	private void requireUnchangeableNamedFiles(CredentialCommand command, UnsandboxedCommandCheck check)
+		throws IOException, PolicyRefusal
 	{
-		for (String candidate : ShellCommand.fileNameCandidates(helper))
+		for (String candidate : ShellCommand.fileNameCandidates(command.text()))
 		{
 			Optional<Path> named = findNamedFile(candidate, source, programs.platform());
 			if (named.isEmpty())
@@ -1545,15 +1686,16 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns the file that an absolute path in the helper's command names. The shell of Git for Windows reads
-	 * {@code /c/tools} as {@code C:/tools}.
+	 * Returns the file that an absolute path in a command names. The shell of Git for Windows reads {@code /c/tools} as
+	 * {@code C:/tools}.
 	 *
-	 * @param word the path, as the command spells it without quotes
+	 * @param command the command
+	 * @param word    the path, as the command spells it without quotes
 	 * @return the file
 	 * @throws SessionRefusedException if the platform is Windows and the path begins with {@code /} without naming a
 	 *                                 drive
 	 */
-	private Path programPath(String word) throws SessionRefusedException
+	private Path programPath(CredentialCommand command, String word) throws SessionRefusedException
 	{
 		if (!programs.platform().isWindows() || !word.startsWith("/"))
 			return Path.of(word);
@@ -1561,9 +1703,9 @@ public final class ClaudeAuthentication
 		if (drivePath.isPresent())
 			return drivePath.get();
 		throw new SessionRefusedException("CAT does not start the session: CAT cannot tell which file " + word +
-			" names in the " + HELPER + " of " + settings + ", because only the shell of Git for Windows knows what such " +
-			"a path leads to. Name the program by its Windows path, such as C:/Tools/program.exe, then start the session " +
-			"again.");
+			" names in the " + command.setting() + " of " + settings + ", because only the shell of Git for Windows " +
+			"knows what such a path leads to. Name the program by its Windows path, such as C:/Tools/program.exe, then " +
+			"start the session again.");
 	}
 
 	/**
@@ -1619,6 +1761,16 @@ public final class ClaudeAuthentication
 	{
 		return "ClaudeAuthentication{source=" + source.directory() + ", settings=" + settings + ", parts=" +
 			evidence().parts() + "}";
+	}
+
+	/**
+	 * A command for a credential that Claude Code runs itself.
+	 *
+	 * @param setting the setting that names the command, such as {@code apiKeyHelper}
+	 * @param text    the shell command that runs it
+	 */
+	private record CredentialCommand(String setting, String text)
+	{
 	}
 
 	/**

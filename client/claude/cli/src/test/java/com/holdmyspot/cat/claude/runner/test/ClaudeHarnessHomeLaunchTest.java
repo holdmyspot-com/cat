@@ -1069,28 +1069,30 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that the sandboxed session of a harness home runs the folder's own helper with the folder as its home
-	 * folder, through settings that lie outside the folder, that the session can read neither through its sandbox nor
-	 * through its file tools the key file that the helper names, and that the harness home stays as it was.
+	 * Verifies that the sandboxed session of a harness home runs each credential command of the folder's own settings
+	 * with the folder as its home folder and the runner's {@code PATH}, through settings that lie outside the folder,
+	 * that the session can read neither through its sandbox nor through its file tools the key file that the command
+	 * names, and that the harness home stays as it was.
 	 *
+	 * @param setting the setting that names the command
 	 * @throws IOException          if a fixture cannot be created
 	 * @throws InterruptedException if the test is interrupted
 	 */
-	@Test
-	public void confinedSessionRunsHarnessKeyHelper() throws IOException, InterruptedException
+	@Test(dataProvider = "credentialSettings", dataProviderClass = ClaudeHarnessHomeTest.class)
+	public void confinedSessionRunsHarnessCommand(String setting) throws IOException, InterruptedException
 	{
 		try (Launch launch = new Launch())
 		{
 			launch.confine();
 			Path key = SourceHomes.secret(launch.root.resolve("keys/harness.key"));
-			launch.useHarnessHelper("cat " + key);
+			launch.useHarnessSetting(setting, "cat " + key);
 			Map<String, String> before = snapshot(launch.home);
 
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
 			{
 				JsonNode settings = JsonMapper.builder().build().readTree(launch.settings(session));
-				requireThat(settings.path("apiKeyHelper").asString(), "apiKeyHelper").
-					contains("HOME='" + launch.home + "'").contains("cat " + key);
+				requireThat(settings.path(setting).asString(), setting).
+					contains("HOME='" + launch.home + "'").contains(" PATH='").contains("cat " + key);
 				requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
 					contains(key.toString());
 				requireThat(strings(settings.path("permissions").path("deny")), "deny").contains("Read(/" + key + ")");
@@ -1119,6 +1121,30 @@ public final class ClaudeHarnessHomeLaunchTest
 
 			requireThat(refusal.getMessage(), "message").contains(launch.home.resolve("settings.json").toString()).
 				contains("keys/relative.key");
+			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed session does not start in a harness home whose settings run, for a credential, a
+	 * program by a path relative to the session's project.
+	 *
+	 * @param setting the setting that names the command
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "credentialSettings", dataProviderClass = ClaudeHarnessHomeTest.class)
+	public void refusesHarnessProgramInProject(String setting) throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.useHarnessSetting(setting, "bin/print-key");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude()));
+
+			requireThat(refusal.getMessage(), "message").
+				contains("the " + setting + " of " + launch.home.resolve("settings.json")).contains("bin/print-key");
 			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
 		}
 	}
@@ -1385,9 +1411,21 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		void useHarnessHelper(String helper) throws IOException
 		{
+			useHarnessSetting("apiKeyHelper", helper);
+		}
+
+		/**
+		 * Makes the harness home's own settings name a credential command, beside the model host that they already name.
+		 *
+		 * @param setting the setting that names the command
+		 * @param command the command
+		 * @throws IOException if the settings cannot be written
+		 */
+		void useHarnessSetting(String setting, String command) throws IOException
+		{
 			Files.writeString(home.resolve("settings.json"), """
-				{"env": {"ANTHROPIC_BASE_URL": "https://%s/v1"}, "apiKeyHelper": %s}
-				""".formatted(GATEWAY_HOST, JsonMapper.builder().build().writeValueAsString(helper)));
+				{"env": {"ANTHROPIC_BASE_URL": "https://%s/v1"}, "%s": %s}
+				""".formatted(GATEWAY_HOST, setting, JsonMapper.builder().build().writeValueAsString(command)));
 		}
 
 		/**

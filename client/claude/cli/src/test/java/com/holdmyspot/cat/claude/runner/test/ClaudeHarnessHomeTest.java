@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.claude.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
 import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
@@ -15,6 +16,8 @@ import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -23,8 +26,10 @@ import java.time.Clock;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -191,6 +196,130 @@ public final class ClaudeHarnessHomeTest
 		List<String> command = ClaudeRunner.withSettings(List.of("claude", "--print"), file);
 
 		requireThat(command, "command").isEqualTo(List.of("claude", "--print", "--settings", file.toString()));
+	}
+
+	/**
+	 * Returns the settings that name a command that Claude Code runs for a credential, outside every sandbox.
+	 *
+	 * @return one setting name per row
+	 */
+	@DataProvider
+	public static Object[][] credentialSettings()
+	{
+		return new Object[][]{{"apiKeyHelper"}, {"awsAuthRefresh"}, {"awsCredentialExport"}, {"gcpAuthRefresh"},
+			{"otelHeadersHelper"}, {"proxyAuthHelper"}, {"customHeadersHelper"}};
+	}
+
+	/**
+	 * Verifies that under a sandboxed requesting session, a launch refuses each credential command of a harness home's
+	 * settings that is more than one approved program, and that an accepted command reaches the session's settings under
+	 * its own setting, to run with the folder as its home folder and the runner's {@code PATH}, while the key file that
+	 * it names counts as a secret.
+	 *
+	 * @param setting the setting that names the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "credentialSettings")
+	public void checksCommandForRequester(String setting) throws IOException
+	{
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-harness-home-")).toRealPath();
+			Path home = harnessHome(cleanup);
+			Path key = SourceHomes.secret(root.resolve("keys/harness.key"));
+
+			nameCommand(scope, home, setting, "cat " + key + "; true");
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> checkForRequester(scope, home, root));
+
+			requireThat(refusal.getMessage(), "message").
+				contains("the " + setting + " of " + home.resolve("settings.json"));
+
+			nameCommand(scope, home, setting, "cat " + key);
+			ClaudeAuthentication checked = checkForRequester(scope, home, root);
+			ObjectNode sessionSettings = scope.json().createObjectNode();
+			checked.addTo(sessionSettings, root.resolve("claude"));
+
+			requireThat(sessionSettings.path(setting).asString(), setting).
+				contains("HOME='" + home + "'").contains(" PATH='").contains("cat " + key);
+			requireThat(checked.secretFiles(), "secretFiles").contains(key);
+		}
+	}
+
+	/**
+	 * Returns the settings whose value Claude Code documents as a program's path or a shell command.
+	 *
+	 * @return one setting name per row
+	 */
+	@DataProvider
+	public Object[][] programPathSettings()
+	{
+		return new Object[][]{{"otelHeadersHelper"}, {"customHeadersHelper"}};
+	}
+
+	/**
+	 * Verifies that a setting that may hold a program's path runs a program whose path holds a space as that one program
+	 * once a check covers it.
+	 *
+	 * @param setting the setting that names the program
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "programPathSettings")
+	public void runsProgramPathWithSpace(String setting) throws IOException
+	{
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-harness-home-")).toRealPath();
+			Path home = harnessHome(cleanup);
+			Path program = Files.writeString(Files.createDirectories(root.resolve("my scripts")).resolve("headers.sh"),
+				"#!/bin/sh\necho '{}'\n");
+			requireThat(program.toFile().setExecutable(true), "executable").isTrue();
+			nameCommand(scope, home, setting, program.toString());
+
+			ClaudeAuthentication checked = checkForRequester(scope, home, root);
+			ObjectNode sessionSettings = scope.json().createObjectNode();
+			checked.addTo(sessionSettings, root.resolve("claude"));
+
+			// The path is one quoted word of the command, which is itself the quoted argument of sh -c
+			requireThat(sessionSettings.path(setting).asString(), setting).
+				endsWith(" -c ''\\''" + program + "'\\'''");
+		}
+	}
+
+	/**
+	 * Makes a harness home's settings name one credential command.
+	 *
+	 * @param scope   the scope whose JSON mapper writes the settings
+	 * @param home    the harness home
+	 * @param setting the setting that names the command
+	 * @param command the command
+	 * @throws IOException if the settings cannot be written
+	 */
+	private static void nameCommand(HarnessRunnerScope scope, Path home, String setting, String command)
+		throws IOException
+	{
+		ObjectNode settings = scope.json().createObjectNode();
+		settings.put(setting, command);
+		Files.writeString(home.resolve("settings.json"), scope.json().writeValueAsString(settings));
+	}
+
+	/**
+	 * Checks a harness home's credential commands for a launch that a sandboxed session requests.
+	 *
+	 * @param scope the scope whose JSON mapper reads the home
+	 * @param home  the harness home
+	 * @param root  the folder whose {@code written} folder the requesting session's commands may write
+	 * @return the checked authentication
+	 * @throws IOException if the check fails
+	 */
+	private static ClaudeAuthentication checkForRequester(HarnessRunnerScope scope, Path home, Path root)
+		throws IOException
+	{
+		ParentWrites requester = new ParentWrites(List.of(root.resolve("written")), List.of(), List.of(), Set.of());
+		return ClaudeAuthentication.ofHarnessHome(scope.json(), home, Map.of("PATH", System.getenv("PATH")),
+			Platform.current()).withTrustedHelper(scope.json(), List.of(requester.asParentPolicy()), List.of());
 	}
 
 	/**
