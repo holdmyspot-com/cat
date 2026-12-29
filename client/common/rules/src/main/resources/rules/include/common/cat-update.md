@@ -113,7 +113,8 @@ Before step 1, lazy load `./cat-update/harness.md`, which names this harness's i
 		yourself.
 	- When the user says that an install or update command that you gave them has finished, take `version` from `status`
 		and run that release's `repoint-cat-paths` the same way. When that update deleted `${CAT_PLUGIN_ROOT}`, run
-		`status` with the installer in the version folder that exists beside it.
+		`status` with the installer in the version folder that exists beside it, and in Codex run both commands directly,
+		not through `run-part`, which lies in the deleted folder.
 	- After `installed` or `updated`, in Codex follow the post-install handoff in the session's CAT Environment
 		guidance. In Codex, the install may have deleted the CAT plugin folder that this session started with, so run and read
 		nothing in it. In Claude Code, tell the user that the release takes effect once they restart or resume the session.

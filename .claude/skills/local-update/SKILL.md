@@ -90,7 +90,8 @@ none, use the harness of this session. When the user asks for both, build once, 
 		yourself. Tell the user which files it changed, and which old paths it left and why. When the command is missing,
 		as in an earlier version, or fails, report that and change no path yourself.
 	- When the user says that an install or update command that you gave them has finished, take `version` from
-		`status`, run as step 3 describes, and run that version's `repoint-cat-paths` the same way.
+		`status`, run as step 3 describes, and run that version's `repoint-cat-paths` the same way. In Codex, run both
+		commands directly, not through `run-part`, which lies in a folder that the update can have deleted.
 	- `up_to_date`: tell the user that the active version, which `version` names, is already the one that was asked for,
 		and that the install changed nothing. A local install replaces the files of a version folder that already holds
 		its version, so this result is not expected; say that it is unexpected.
