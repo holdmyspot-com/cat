@@ -905,10 +905,12 @@ public final class HookCheckTest
 			Path project = Files.createDirectory(directory.resolve("project"));
 			Path release = Files.createFile(directory.resolve("release"));
 			Path holder = directory.resolve("holder");
+			// The comparison runs the hook twice, one run after the other, and each run waits its whole time limit for the
+			// held output, so twice this limit must stay well below the test's own time limit
 			HookInvocation hook = new HookInvocation("The hook",
 				ChildJvm.command(List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC"), OutputHolderHook.class,
 					"start", held, release.toString(), holder.toString()),
-				Map.of(), "{}", Duration.ofSeconds(30));
+				Map.of(), "{}", Duration.ofSeconds(5));
 			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
 
 			HookCheck.Result result;
