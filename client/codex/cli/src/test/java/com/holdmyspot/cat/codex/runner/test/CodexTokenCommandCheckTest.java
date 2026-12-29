@@ -857,7 +857,7 @@ public final class CodexTokenCommandCheckTest
 	public static Object[][] builtInPrograms()
 	{
 		return new Object[][]{{List.of("cat", "token")}, {List.of("security", "find-generic-password", "-w")},
-			{List.of("security", "find-internet-password", "-w")}, {List.of("secret-tool", "token")},
+			{List.of("security", "find-internet-password", "-w")}, {List.of("secret-tool", "lookup", "service", "key")},
 			{List.of("op", "read", "op://vault/key")}, {List.of("op", "item", "get", "key")}};
 	}
 
@@ -934,12 +934,12 @@ public final class CodexTokenCommandCheckTest
 	@DataProvider
 	public static Object[][] limitedPrograms()
 	{
-		return new Object[][]{{"op"}, {"security"}};
+		return new Object[][]{{"op"}, {"secret-tool"}, {"security"}};
 	}
 
 	/**
 	 * Verifies that a launch under a sandboxed requesting session goes on to open its login with any command of a
-	 * program that can run other programs, when the user added that program.
+	 * program that passes only to read a value, when the user added that program.
 	 *
 	 * @param name the program's name
 	 * @throws IOException if the fixture cannot be written

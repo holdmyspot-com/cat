@@ -1211,7 +1211,7 @@ public final class ClaudeKeyHelperCheckTest
 	public static Object[][] builtInPrograms()
 	{
 		return new Object[][]{{"cat --key"}, {"security find-generic-password -w"}, {"security find-internet-password -w"},
-			{"secret-tool --key"}, {"op read op://vault/key"}, {"op item get key"}};
+			{"secret-tool lookup service key"}, {"op read op://vault/key"}, {"op item get key"}};
 	}
 
 	/**
@@ -1281,8 +1281,8 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
-	 * Verifies that a launch under a sandboxed requesting session goes on with any command of a program that can run
-	 * other programs, when the user added that program.
+	 * Verifies that a launch under a sandboxed requesting session goes on with any command of a program that passes only
+	 * to read a value, when the user added that program.
 	 *
 	 * @param name the program's name
 	 * @throws IOException if the fixture cannot be written
@@ -1310,7 +1310,7 @@ public final class ClaudeKeyHelperCheckTest
 	@DataProvider
 	public static Object[][] limitedPrograms()
 	{
-		return new Object[][]{{"op"}, {"security"}};
+		return new Object[][]{{"op"}, {"secret-tool"}, {"security"}};
 	}
 
 	/**

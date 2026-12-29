@@ -475,11 +475,14 @@ refuses to start a session in these cases. Each refusal names the settings file.
   redirections, expansions, command substitutions, here-documents, variable assignments, unquoted pattern characters,
   a `~` that does not start a path under `~/`, comments and shell words such as `if`.
 - A sandboxed session requests the launch, and the program is none of these:
-  - `cat` or `secret-tool`.
-  - `op` as `op read ...` or `op item get ...`, or `security` as `security find-generic-password ...` or
-    `security find-internet-password ...`, with these words as its first arguments. Both programs can run other
-    programs, so CAT refuses every other form, such as `op --account work read ...`, also of a script file with one of
-    these names, unless you added the name.
+  - `cat`.
+  - `op` as `op read ...` or `op item get ...`, `security` as `security find-generic-password ...` or
+    `security find-internet-password ...`, or `secret-tool` as `secret-tool lookup ...`, with the words after the
+    program's name as its first arguments. `op` and `security` can run other programs, and `secret-tool` can change the
+    key store, so CAT refuses every other form, such as `op --account work read ...`, also of a script file with one of
+    these names, unless you added the name. An `op` form is also refused when it writes a file: with `-o`,
+    `--out-file`, `--file-mode`, `-f` or `--force`, or with one-letter options written together that hold `o` or `f`,
+    such as `-no`.
   - A script file that the command names by an absolute path or a `~/` path and that starts with `#!`, or on Windows a
     `.cmd` or `.bat` file. A file named like a shell, an interpreter or a program that runs another command, such as
     `sh`, `env`, `timeout`, `python3.12`, `npx`, `git`, `ssh` or `docker`, does not count.

@@ -342,9 +342,11 @@ A key helper is a command of yours that CAT's runners run to get a key or token:
 Codex provider's token command or `credential_export` command. It runs outside every sandbox. When the session that
 starts a runner has sandboxed commands, the runner accepts the key helper only if its program is one of these:
 
-- `cat` or `secret-tool`.
-- `op` to read a value, as `op read ...` or `op item get ...`.
+- `cat`.
+- `op` to read a value, as `op read ...` or `op item get ...`, without the options that write a file: `-o`,
+  `--out-file`, `--file-mode`, `-f` and `--force`.
 - `security` to read a password, as `security find-generic-password ...` or `security find-internet-password ...`.
+- `secret-tool` to look up a secret, as `secret-tool lookup ...`.
 - A script file that the command names by an absolute path (for Claude Code, also by a `~/` path) and that starts with
   `#!`, or on Windows a `.cmd` or `.bat` file. A script named like a program that runs other code, such as `npx`,
   `docker` or `python3`, does not count.
@@ -357,7 +359,7 @@ starts a runner has sandboxed commands, the runner accepts the key helper only i
   An added program passes even when it is a shell, an interpreter or a program that runs other commands. It runs outside
   the sandbox with whatever arguments your command gives it.
 
-The words after `op` or `security` in this list must be the program's first arguments. For example,
+The words after `op`, `security` or `secret-tool` in these forms must be the program's first arguments. For example,
 `op --account work read ...` is refused, unless you add `op`.
 
 When the program is a symbolic link, the name of the file that it leads to must pass too. For example, when `python3`

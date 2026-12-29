@@ -38,10 +38,12 @@ import java.util.regex.Pattern;
  * A program that is a symbolic link must pass under the name of its final target too. Names are compared as they are,
  * and on Windows without case and without the extension {@code .exe}, {@code .cmd} or {@code .bat}.
  * <p>
- * {@code op} and {@code security} can run other programs, so under either name a program passes only to read a value:
- * as {@code op read ...}, {@code op item get ...}, {@code security find-generic-password ...} or
- * {@code security find-internet-password ...}, with these words as its first arguments. Any other form passes only for
- * a name that the user added.
+ * {@code op} and {@code security} can run other programs, and {@code secret-tool} can change the key store. So under
+ * these names a program passes only to read a value: as {@code op read ...}, {@code op item get ...},
+ * {@code security find-generic-password ...}, {@code security find-internet-password ...} or
+ * {@code secret-tool lookup ...}, with these words as its first arguments. An {@code op} form passes only without the
+ * options that write a file: {@code -o}, {@code --out-file}, {@code --file-mode}, {@code -f} and {@code --force}. Any
+ * other form passes only for a name that the user added.
  * <p>
  * The file of added programs is JSON, such as {@code {"format_version": 1, "programs": ["git"]}}, whose names hold no
  * folder. CAT reads it only for a program that does not pass without it, and only if the commands of no requesting
@@ -58,6 +60,15 @@ public final class ApprovedKeyHelperPrograms
 	 * a Linux desktop, or from 1Password.
 	 */
 	private static final Set<String> BUILT_IN_NAMES = Set.of("cat", "security", "secret-tool", "op");
+	/**
+	 * An argument of 1Password's {@code op} that writes the value it reads to a file, or says how it does:
+	 * {@code --out-file}, {@code --file-mode} or {@code --force}, alone or with {@code =} and a value, or one-letter
+	 * options written together that hold {@code o}, the short form of {@code --out-file}, or {@code f}, that of
+	 * {@code --force}. In the forms that read a value, {@code -o} is the only one-letter option that takes a value, so no
+	 * other option's attached value can hold these letters. An {@code op} command with such an argument is refused.
+	 */
+	private static final Pattern OP_FILE_OPTION = Pattern.compile("--(out-file|file-mode|force)(=.*)?|-[^-=]*[of].*",
+		Pattern.DOTALL);
 	/**
 	 * The version of the format of the file of added programs.
 	 */
@@ -170,16 +181,21 @@ public final class ApprovedKeyHelperPrograms
 	 *
 	 * @param name      the name under which the program is approved
 	 * @param arguments the program's arguments
-	 * @return {@code false} if the name is one of a program that can run other programs and the arguments are not those
-	 *   of reading a value
+	 * @return {@code false} if the name is one of a program that passes only to read a value and the arguments are not
+	 *   those of reading one
 	 */
 	private static boolean acceptsArguments(String name, List<String> arguments)
 	{
 		return switch (name)
 		{
-			case "op" -> startsWith(arguments, "read") || startsWith(arguments, "item", "get");
+			case "op" ->
+			{
+				boolean readsValue = startsWith(arguments, "read") || startsWith(arguments, "item", "get");
+				yield readsValue && arguments.stream().noneMatch(OP_FILE_OPTION.asMatchPredicate());
+			}
 			case "security" -> startsWith(arguments, "find-generic-password") ||
 				startsWith(arguments, "find-internet-password");
+			case "secret-tool" -> startsWith(arguments, "lookup");
 			default -> true;
 		};
 	}
@@ -197,7 +213,7 @@ public final class ApprovedKeyHelperPrograms
 	}
 
 	/**
-	 * Describes the forms in which a program that can run other programs passes without the user adding it.
+	 * Describes the forms in which a program that passes only to read a value does so without the user adding it.
 	 *
 	 * @param name the program's name, one that {@link #acceptsArguments} refuses with some arguments
 	 * @return the words with which a message names the forms
@@ -206,9 +222,11 @@ public final class ApprovedKeyHelperPrograms
 	{
 		return switch (name)
 		{
-			case "op" -> "op only as `op read ...` or `op item get ...`";
+			case "op" -> "op only as `op read ...` or `op item get ...`, without `-o`, `--out-file`, `--file-mode`, `-f` " +
+				"or `--force`";
 			case "security" ->
 				"security only as `security find-generic-password ...` or `security find-internet-password ...`";
+			case "secret-tool" -> "secret-tool only as `secret-tool lookup ...`";
 			default -> throw new AssertionError("Every form of this program passes: " + name);
 		};
 	}
@@ -417,7 +435,7 @@ public final class ApprovedKeyHelperPrograms
 	}
 
 	/**
-	 * Returns the refusal of a program that can run other programs, in a form other than reading a value.
+	 * Returns the refusal of a program that passes only to read a value, in another form.
 	 *
 	 * @param program    the word that names the program
 	 * @param target     the program's final target under another name, or {@code null} if it has none
