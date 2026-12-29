@@ -88,6 +88,11 @@ The user authorizes cancelling any GitHub Actions run or job of this project's r
 example a queued Build run for a commit that a newer push replaced (ruling of 2026-12-03). Say in your next reply which
 runs you cancelled and why.
 
+Do not stop, pause or delay work because a usage window looks nearly used up, and do not write a script that does so.
+This project's model requests go through a load balancer, so another account can take the next request even when the
+account that a usage reading describes is almost out (ruling of 2026-12-29). Stop or wait only when a request is
+actually refused. When you delegate work that starts model sessions, state this in the brief.
+
 When writing or changing how a CLI program, script, launcher or tool that this project ships parses its arguments or
 reports a usage error, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/cli-arguments.md`.
 
