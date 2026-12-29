@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
@@ -28,6 +29,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -915,10 +917,9 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that a key file of the project or workspace that the {@code apiKeyHelper} command names by an absolute or
-	 * a {@code ~/} path stays in the session's project, where the helper runs, while neither the commands nor the file
-	 * tools of a sandboxed session can read the copy, no commit holds it, and the copy that the session's file changes
-	 * are compared with is denied as a whole.
+	 * Verifies that a key file of the project or workspace that the {@code apiKeyHelper} command names only by an
+	 * absolute or a {@code ~/} path is neither in the project of a sandboxed session, nor in any commit of it, nor in
+	 * the copy that the session's file changes are compared with. The helper reads the file where the path leads.
 	 *
 	 * @throws IOException          if a fixture cannot be created
 	 * @throws InterruptedException if the test is interrupted
@@ -936,17 +937,11 @@ public final class ClaudeHarnessHomeLaunchTest
 			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
 			{
 				Path project = session.nestedSession().directory().resolve("project");
-				JsonNode settings = scope.json().readTree(launch.settings(session));
-				JsonNode filesystem = settings.path("sandbox").path("filesystem");
-				Path initialProject = project.resolveSibling("initial-project");
-				requireThat(strings(filesystem.path("denyRead")), "denyRead").contains(initialProject.toString());
 				for (String key : List.of("keys/absolute.key", "agent-home/keys/home.key", "keys/workspace.key"))
-				{
-					Path copy = requireHiddenCopy(project, key, settings);
-					requireThat(strings(filesystem.path("denyRead")), "denyRead").contains(copy.toString());
-					// The comparison copy keeps the file, inside the folder that the session cannot read
-					requireThat(Files.exists(initialProject.resolve(key)), "initialCopyExists").isTrue();
-				}
+					requireNoCopy(project, key);
+				// A file of the project that the helper does not name stays
+				requireThat(Files.readString(project.resolve("keys/relative.key")), "unnamedFile").
+					isEqualTo(SourceHomes.SECRET);
 			}
 		}
 	}
@@ -954,7 +949,9 @@ public final class ClaudeHarnessHomeLaunchTest
 	/**
 	 * Verifies that a key file of the project that the {@code apiKeyHelper} command names by a relative path stays in
 	 * the project of a session whose commands are unconfined, where the helper runs, while the file tools cannot read
-	 * the copy and no commit holds it. A sandboxed session with such a helper does not start.
+	 * the copy and no commit holds it, also when the command names the file by an absolute path too. A sandboxed session
+	 * with such a helper does not start. The keys that the command names only by an absolute or a {@code ~/} path are
+	 * not in the project.
 	 *
 	 * @throws IOException          if a fixture cannot be created
 	 * @throws InterruptedException if the test is interrupted
@@ -966,12 +963,107 @@ public final class ClaudeHarnessHomeLaunchTest
 			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
 		{
 			Path workspace = launch.root.resolve("workspace");
-			useKeyFiles(launch, scope, workspace, "keys/relative.key");
+			useKeyFiles(launch, scope, workspace, "keys/relative.key keys/absolute.key");
 
 			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
 			{
 				Path project = session.nestedSession().directory().resolve("project");
-				requireHiddenCopy(project, "keys/relative.key", scope.json().readTree(launch.settings(session)));
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireHiddenCopy(project, "keys/relative.key", settings);
+				requireHiddenCopy(project, "keys/absolute.key", settings);
+				requireNoCopy(project, "agent-home/keys/home.key");
+				requireNoCopy(project, "keys/workspace.key");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a session that a sandboxed session requests has in its project neither a copy of a key file that
+	 * its {@code apiKeyHelper} command names by the file's absolute path in the requested project or workspace, nor a
+	 * commit that holds it, and that it reads through neither its commands nor its file tools the request's own copy of
+	 * the file. The request carries copies of both folders, from which the runner prepares the project.
+	 *
+	 * @throws IOException          if a fixture cannot be created, or the request or the launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void deniesRequestedKeyCopies() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			Path project = launch.root.resolve("requested-project");
+			Path projectKey = SourceHomes.secret(project.resolve("keys/project.key"));
+			Path workspace = launch.root.resolve("requested-workspace");
+			Path workspaceKey = SourceHomes.secret(workspace.resolve("keys/workspace.key"));
+			Path sourceHome = SourceHomes.create(launch.root, "helper-home");
+			SourceHomes.settings(sourceHome, """
+				{"apiKeyHelper": "cat %s %s"}
+				""".formatted(projectKey, workspaceKey));
+
+			List<String> requested = launch.requestedLaunch(project, workspace);
+			Path sessionDirectory = launch.serveRequested(requested, sourceHome);
+
+			JsonNode settings = scope.json().readTree(Files.readString(launch.settingsCopy));
+			JsonNode denyRead = settings.path("sandbox").path("filesystem").path("denyRead");
+			Map<String, Path> received = Map.of(
+				"keys/project.key", Path.of(requested.get(requested.indexOf("--project") + 1)),
+				"keys/workspace.key", Path.of(requested.get(requested.indexOf("--workspace") + 1)));
+			for (Map.Entry<String, Path> entry : received.entrySet())
+			{
+				String key = entry.getKey();
+				Path requestCopy = entry.getValue().resolve(key);
+				requireThat(strings(denyRead), "denyRead").contains(requestCopy.toString());
+				requireThat(strings(settings.path("permissions").path("deny")), "deny").
+					contains("Read(/" + requestCopy + ")");
+				requireNoCopy(sessionDirectory.resolve("project"), key);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a resumed session reads neither through its sandbox nor through its file tools a copy that its start
+	 * hid, also when the copied file no longer exists, so that the resume itself finds no copy of it.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void resumeDeniesCopiesOfRemovedKeys() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.isolatedHome = true;
+			Path sourceHome = SourceHomes.create(launch.project, "agent-home");
+			Path login = SourceHomes.storedLogin(sourceHome);
+			SourceHomes.settings(sourceHome, """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
+			AuthenticationOptions options = new AuthenticationOptions(Optional.of(sourceHome), false);
+			launch.sourceAuthentication = ClaudeAuthentication.read(scope.json(), options,
+				Map.of("PATH", System.getenv("PATH")), Platform.current(), SourceHomes.PLUGIN);
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			Files.delete(login);
+			launch.sourceAuthentication = ClaudeAuthentication.read(scope.json(), options,
+				Map.of("PATH", System.getenv("PATH")), Platform.current(), SourceHomes.PLUGIN);
+			launch.resumedSession = HARNESS_SESSION;
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				Path copy = sessionDirectory.resolve("project/agent-home/.claude/.credentials.json");
+				requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
+					contains(copy.toString());
+				requireThat(strings(settings.path("permissions").path("deny")), "deny").contains("Read(/" + copy + ")");
 			}
 		}
 	}
@@ -1080,6 +1172,23 @@ public final class ClaudeHarnessHomeLaunchTest
 		Git git = new Git(project);
 		expectThrows(IOException.class, () -> git.run("show", "HEAD:" + key));
 		return copy;
+	}
+
+	/**
+	 * Requires that a key file is neither in the session's project, nor in a commit of the project, nor in the copy of
+	 * the project that the session's file changes are compared with.
+	 *
+	 * @param project the session's project
+	 * @param key     the key file, relative to the project
+	 * @throws IOException          if Git cannot be started
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static void requireNoCopy(Path project, String key) throws IOException, InterruptedException
+	{
+		requireThat(Files.exists(project.resolve(key)), "copyExists(" + key + ")").isFalse();
+		requireThat(Files.exists(project.resolveSibling("initial-project").resolve(key)), "initialCopyExists").isFalse();
+		Git git = new Git(project);
+		expectThrows(IOException.class, () -> git.run("show", "HEAD:" + key));
 	}
 
 	/**
@@ -1232,6 +1341,11 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		private boolean policyReported;
 		private final Path configurationLog;
+		/**
+		 * The copy of the {@code settings.json} of the started session's Claude folder, which the runner removes with the
+		 * session's home folder once a retained session completes.
+		 */
+		private final Path settingsCopy;
 
 		/**
 		 * Creates the fixture.
@@ -1252,6 +1366,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			results = root.resolve("results");
 			pathLog = root.resolve("search-path");
 			configurationLog = root.resolve("configuration-directory");
+			settingsCopy = root.resolve("session-settings.json");
 			Files.writeString(home.resolve("settings.json"), """
 				{"env": {"ANTHROPIC_BASE_URL": "https://%s/v1"}}
 				""".formatted(GATEWAY_HOST));
@@ -1288,6 +1403,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				"echo \"$CLAUDE_CONFIG_DIR\" > '" + configurationLog + "'\n" +
 				"echo \"$PATH\" > '" + pathLog + "'\n" +
 				"echo '{}' > \"$CLAUDE_CONFIG_DIR/projects/transcript.jsonl\"\n" +
+				"if [ -f \"$CLAUDE_CONFIG_DIR/settings.json\" ]; then cp \"$CLAUDE_CONFIG_DIR/settings.json\" '" +
+				settingsCopy + "'; fi\n" +
 				"cat > /dev/null\n");
 			Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwxr-xr-x"));
 			return program.toString();
@@ -1351,6 +1468,70 @@ public final class ClaudeHarnessHomeLaunchTest
 				"sonnet", "low", null, false, readOnlyEvidence, List.of(), "", false, 0, bound, _ -> policyReported = true,
 				ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, harnessHome,
 				stubDirectory);
+		}
+
+		/**
+		 * Has a sandboxed session request a session through the production request: the requester's side packs the
+		 * folders, and its broker unpacks them and chooses the runner's options.
+		 *
+		 * @param requestedProject   the project of the requested session
+		 * @param requestedWorkspace the workspace of the requested session
+		 * @return the options that the broker gave the requested session's runner
+		 * @throws IOException if the request fails
+		 */
+		List<String> requestedLaunch(Path requestedProject, Path requestedWorkspace) throws IOException
+		{
+			Path folder = root.resolve("requester");
+			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1))
+			{
+				// The requested session reads the CAT that the requester runs
+				Files.createDirectories(requester.plugin());
+				SessionRequestForwarder.serve("The test", "claude", Files.createDirectories(root.resolve("own")),
+					List.of("--project", requestedProject.toString(), "--workspace", requestedWorkspace.toString(),
+						"--results", root.resolve("requester-results").toString(), "--model", "sonnet", "--effort", "low"),
+					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), requester.requests(), Thread::yield);
+				return requester.launches().getFirst();
+			}
+		}
+
+		/**
+		 * Runs the launch of a requested session through {@link ClaudeRunnerCli#serve} with the stand-in for the
+		 * {@code claude} program, in a results folder of the fixture's own, with input that completes the session without
+		 * a turn.
+		 *
+		 * @param requested  the options that the broker gave the runner
+		 * @param sourceHome the home folder whose Claude authentication the session takes
+		 * @return the directory of the nested session
+		 * @throws IOException if a file cannot be written or the launch fails
+		 */
+		Path serveRequested(List<String> requested, Path sourceHome) throws IOException
+		{
+			List<String> options = new ArrayList<>(requested);
+			// The broker's own results folder and startup permit name the requester, which has ended
+			for (String option : List.of("--results", "--slot-id", "--startup-permit"))
+			{
+				int index = options.indexOf(option);
+				if (index >= 0)
+					options.subList(index, index + 2).clear();
+			}
+			options.addAll(List.of("--artifact", root.resolve("artifact").toString(), "--results", results.toString(),
+				AuthenticationOptions.HOME_OPTION, sourceHome.toString()));
+			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve("request-bound"),
+				new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of("api.anthropic.com"), false));
+			Files.move(Path.of(fakeClaude()), programs.resolve("claude"));
+			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
+			{
+				throw new AssertionError("The only session waits for no capacity");
+			}, Clock.systemUTC());
+
+			ClaudeRunnerCli.serve(jvm, arguments.toArray(String[]::new), new StringReader("{\"type\":\"complete\"}\n"),
+				new StringWriter(), environment(), _ -> capacity, new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
+				new PrintWriter(Writer.nullWriter())));
+
+			try (Stream<Path> sessions = Files.list(results.resolve("claude")))
+			{
+				return sessions.filter(Files::isDirectory).findFirst().orElseThrow();
+			}
 		}
 
 		/**

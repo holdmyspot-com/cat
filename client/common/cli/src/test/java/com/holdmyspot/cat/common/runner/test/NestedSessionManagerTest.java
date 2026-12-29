@@ -365,6 +365,72 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a nested session's record of hidden files returns, besides the files of a call, the earlier files
+	 * that still exist, and names each by a path relative to the nested session's folder with {@code /} between names, so
+	 * that the record finds the files also after the folder that holds the nested sessions has moved.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void keepsRecordOfHiddenFiles() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path parent = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path root = Files.createDirectory(parent.resolve("first"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer()).withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("harness");
+			Path keys = Files.createDirectories(nestedSession.directory().resolve("project/keys"));
+			Path inside = Files.writeString(keys.resolve("inside.key"), "secret");
+			Path inputs = Files.createDirectory(root.resolve("inputs"));
+			Path outside = Files.writeString(inputs.resolve("outside.key"), "secret");
+
+			requireThat(manager.recordHiddenFiles(nestedSession, List.of(inside, outside)), "hidden").
+				isEqualTo(List.of(inside, outside));
+
+			JsonNode record = JsonMapper.builder().build().
+				readTree(Files.readString(nestedSession.directory().resolve("control/hidden-files.json")));
+			requireThat(record.path("paths").toString(), "paths").
+				isEqualTo("[\"project/keys/inside.key\",\"../../inputs/outside.key\"]");
+
+			// Windows refuses to move a folder that holds an open lock file
+			manager.closeStartupLease();
+			Path moved = Files.move(root, parent.resolve("second"));
+			NestedSessionManager movedManager = new NestedSessionManager(jvm.fileLocks(), moved, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession movedSession = new NestedSession("harness", "slot-1", moved.resolve("harness/slot-1"));
+			Files.delete(moved.resolve("inputs/outside.key"));
+			requireThat(movedManager.recordHiddenFiles(movedSession, List.of()), "kept").
+				isEqualTo(List.of(movedSession.directory().resolve("project/keys/inside.key")));
+		}
+	}
+
+	/**
+	 * Verifies that a launch fails when a nested session's record of hidden files is not one that CAT writes, so that no
+	 * session starts without the record's denials.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesUnknownHiddenFilesRecord() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			Files.writeString(nestedSession.directory().resolve("control/hidden-files.json"),
+				"{\"format_version\":2,\"paths\":[]}");
+
+			expectThrows(IOException.class, () -> manager.recordHiddenFiles(nestedSession, List.of()));
+		}
+	}
+
+	/**
 	 * Verifies receipt-retained evidence keeps the project and event artifacts while pruning disposable isolated runtime
 	 * state.
 	 *

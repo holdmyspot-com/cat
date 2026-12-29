@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.ExclusiveFileLock;
 import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.PortableFiles;
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
@@ -61,8 +62,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Creates, records, and deletes the isolated directories used by harness executions.
@@ -102,6 +106,12 @@ public final class NestedSessionManager
 	static final String CONTROL_DIRECTORY = "control";
 	static final String MANIFEST_FILE = "session.json";
 	static final String TURN_CHECKPOINT_FILE = "turn-checkpoint.json";
+	/**
+	 * The file of a nested session's control folder that names the files that {@link #recordHiddenFiles} received, as a
+	 * JSON object with a {@code format_version} of {@code 1} and the array {@code paths}. Each path is relative to the
+	 * nested session's folder, with {@code /} between names.
+	 */
+	private static final String HIDDEN_FILES_FILE = "hidden-files.json";
 	static final String TURN_CHECKPOINT_READY = "ready";
 	private static final String TURN_CHECKPOINT_IN_PROGRESS = "turn_in_progress";
 	static final String TURN_REPLY_FILE_PREFIX = "turn-";
@@ -226,6 +236,10 @@ public final class NestedSessionManager
 	 * sessions record none.
 	 */
 	private final List<String> launchArguments;
+	/**
+	 * The folder that each folder that a session's project is copied from is itself a copy of, by that folder.
+	 */
+	private Map<Path, Path> folderOrigins = Map.of();
 	/**
 	 * The startup lock shared by this manager's fixed-slot copies until one publishes its runner identity.
 	 */
@@ -420,6 +434,7 @@ public final class NestedSessionManager
 			launchArguments);
 		manager.startupLease = startupLease;
 		manager.skipGitignored = skipGitignored;
+		manager.folderOrigins = folderOrigins;
 		return manager;
 	}
 
@@ -440,6 +455,27 @@ public final class NestedSessionManager
 			fixedSlotId, arguments);
 		manager.startupLease = startupLease;
 		manager.skipGitignored = skipGitignored;
+		manager.folderOrigins = folderOrigins;
+		return manager;
+	}
+
+	/**
+	 * Returns a manager over the same root that knows which folders the folders, from which its sessions' projects are
+	 * copied, are themselves copies of, so that {@link #findProjectCopies(NestedSession, List, List)} finds a copy of a
+	 * file that is named where it originally lies.
+	 *
+	 * @param origins the original folder of each copy, by the copy
+	 * @return the manager
+	 * @throws NullPointerException if {@code origins} is null or holds null
+	 */
+	public NestedSessionManager withFolderOrigins(Map<Path, Path> origins)
+	{
+		requireThat(origins, "origins").isNotNull();
+		NestedSessionManager manager = new NestedSessionManager(fileLocks, root, clock, replacer, processLiveness,
+			fixedSlotId, launchArguments);
+		manager.startupLease = startupLease;
+		manager.skipGitignored = skipGitignored;
+		manager.folderOrigins = Map.copyOf(origins);
 		return manager;
 	}
 
@@ -1954,7 +1990,8 @@ public final class NestedSessionManager
 	/**
 	 * Finds the copies that the project of an owned nested session holds of files of the folders that it was copied
 	 * from. A file that lies in one of the folders, whatever path names it, has a copy if the session's project holds an
-	 * entry at the same path relative to the project.
+	 * entry at the same path relative to the project. A file that lies in the folder that one of them is itself a copy
+	 * of, as {@link #withFolderOrigins(Map)} names it, has a copy there in the same way, and one in that folder too.
 	 *
 	 * @param nestedSession the owned nested session
 	 * @param sourceFolders the folders that the session's project was copied from, such as its project and workspace; a
@@ -1972,30 +2009,125 @@ public final class NestedSessionManager
 		requireThat(sourceFolders, "sourceFolders").isNotNull();
 		requireThat(files, "files").isNotNull();
 		Path project = nestedSession.directory().resolve("project");
-		List<Path> roots = new ArrayList<>();
-		for (Path folder : sourceFolders)
-		{
-			if (Files.isDirectory(folder))
-				roots.add(folder.toRealPath());
-		}
-
 		Set<Path> copies = new LinkedHashSet<>();
 		for (Path file : files)
 		{
 			if (!Files.exists(file))
 				continue;
 			Path target = file.toRealPath();
-			for (Path root : roots)
+			for (Path folder : sourceFolders)
 			{
-				boolean liesInFolder = target.startsWith(root) && !target.equals(root);
-				if (!liesInFolder)
-					continue;
-				Path copy = project.resolve(root.relativize(target));
-				if (Files.exists(copy))
-					copies.add(copy.toRealPath());
+				if (Files.isDirectory(folder))
+					addCopy(copies, folder.toRealPath(), target, project);
+				Path original = folderOrigins.get(folder);
+				if (original != null && Files.isDirectory(original))
+				{
+					Path root = original.toRealPath();
+					addCopy(copies, root, target, project);
+					addCopy(copies, root, target, folder);
+				}
 			}
 		}
 		return List.copyOf(copies);
+	}
+
+	/**
+	 * Adds the copy that a folder holds of a file of another folder, if the file lies in the other folder and the folder
+	 * holds an entry at the same relative path.
+	 *
+	 * @param copies the copies found so far
+	 * @param root   the real path of the folder that the file may lie in
+	 * @param target the file's real path
+	 * @param copied the folder that was copied from {@code root}
+	 * @throws IOException if the copy cannot be resolved
+	 */
+	private static void addCopy(Set<Path> copies, Path root, Path target, Path copied) throws IOException
+	{
+		boolean liesInFolder = target.startsWith(root) && !target.equals(root);
+		if (!liesInFolder)
+			return;
+		Path copy = copied.resolve(root.relativize(target));
+		if (Files.exists(copy))
+			copies.add(copy.toRealPath());
+	}
+
+	/**
+	 * Removes from the project of an owned nested session its copies of files that the session needs no copy of, such as
+	 * a key that the session's token command reads by an absolute path. Only an entry inside the project is removed: the
+	 * files themselves and copies in other folders stay. Call this before {@link #snapshotProject(NestedSession)}, so
+	 * that the copy that the session's changes are compared with does not hold the files either.
+	 *
+	 * @param nestedSession the owned nested session
+	 * @param sourceFolders the folders that the session's project was copied from, as
+	 *                      {@link #findProjectCopies(NestedSession, List, List)} takes them
+	 * @param files         the files whose copies to remove
+	 * @param keptFiles     files whose copies stay, even where one is also a copy of one of {@code files}; a file in the
+	 *                      session's project stays itself
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if a file or a copy cannot be resolved or removed
+	 */
+	public void removeProjectCopies(NestedSession nestedSession, List<Path> sourceFolders, List<Path> files,
+		List<Path> keptFiles) throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(keptFiles, "keptFiles").isNotNull();
+		Path project = nestedSession.directory().resolve("project").toRealPath();
+		Set<Path> kept = new HashSet<>(findProjectCopies(nestedSession, sourceFolders, keptFiles));
+		for (Path file : keptFiles)
+		{
+			if (Files.exists(file))
+				kept.add(file.toRealPath());
+		}
+		for (Path copy : findProjectCopies(nestedSession, sourceFolders, files))
+		{
+			if (copy.startsWith(project) && !kept.contains(copy))
+			{
+				// Windows refuses to delete a file whose read-only attribute the copy took over
+				PortableFiles.clearReadOnly(copy);
+				Files.delete(copy);
+			}
+		}
+	}
+
+	/**
+	 * Adds files that an owned nested session's commands must not read to the nested session's record of them, and
+	 * returns every file that the record names and that exists. A runner calls this at every launch, so that a resumed
+	 * session keeps the denial of a file that the resume itself does not find, such as a copy of a key that has since
+	 * been removed.
+	 *
+	 * @param nestedSession the owned nested session
+	 * @param files         the files that this launch found
+	 * @return the real paths of the files that the record names and that exist, each once, in the order in which the
+	 *         record first named them
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if a file of {@code files} does not exist, or the record cannot be read or written or
+	 *                              is not one that this method writes
+	 */
+	public List<Path> recordHiddenFiles(NestedSession nestedSession, List<Path> files) throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(files, "files").isNotNull();
+		Path folder = nestedSession.directory().toRealPath();
+		Path record = folder.resolve(CONTROL_DIRECTORY).resolve(HIDDEN_FILES_FILE);
+		Set<String> paths = readHiddenFiles(record);
+		for (Path file : files)
+			paths.add(PortablePaths.text(folder.relativize(file.toRealPath())));
+
+		JsonMapper json = JsonMapper.builder().build();
+		ObjectNode content = json.createObjectNode().put("format_version", 1);
+		ArrayNode recorded = content.putArray("paths");
+		for (String path : paths)
+			recorded.add(path);
+		writeAtomically(record, json.writeValueAsString(content));
+
+		List<Path> hidden = new ArrayList<>();
+		for (String path : paths)
+		{
+			Path file = folder.resolve(path).normalize();
+			if (Files.exists(file))
+				hidden.add(file);
+		}
+		return List.copyOf(hidden);
 	}
 
 	/**
@@ -2399,6 +2531,42 @@ public final class NestedSessionManager
 		if (!manifest.harness().equals(nestedSession.harness()) || !manifest.id().equals(nestedSession.id()))
 			throw new IOException("Session manifest does not identify the owned nested session");
 		return manifest;
+	}
+
+	/**
+	 * Reads the paths that a record of hidden files names.
+	 *
+	 * @param record the record's file
+	 * @return the paths, in the record's order, or an empty set if the file does not exist
+	 * @throws IOException if the file cannot be read or is not such a record
+	 */
+	private static Set<String> readHiddenFiles(Path record) throws IOException
+	{
+		Set<String> paths = new LinkedHashSet<>();
+		if (Files.notExists(record))
+			return paths;
+		JsonNode content;
+		try
+		{
+			content = JsonMapper.builder().build().readTree(Files.readString(record));
+		}
+		catch (JacksonException e)
+		{
+			throw new IOException("The record of hidden files is not JSON: " + record, e);
+		}
+
+		JsonNode version = content.path("format_version");
+		boolean isRecord = content.size() == 2 && version.isInt() && version.intValue() == 1 &&
+			content.path("paths").isArray();
+		if (!isRecord)
+			throw new IOException("The record of hidden files is malformed or unsupported: " + record);
+		for (JsonNode path : content.path("paths"))
+		{
+			if (!path.isString())
+				throw new IOException("The record of hidden files holds a path that is not a string: " + record);
+			paths.add(path.stringValue());
+		}
+		return paths;
 	}
 
 	/**

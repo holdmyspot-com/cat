@@ -78,6 +78,14 @@ public final class RequestArchive
 	 */
 	private static final String WORKSPACE = "workspace";
 	/**
+	 * The manifest field that names by its real path the folder that a request's {@code project} was packed from.
+	 */
+	private static final String ORIGINAL_PROJECT = "original_project";
+	/**
+	 * The manifest field that names by its real path the folder that a request's {@code workspace} was packed from.
+	 */
+	private static final String ORIGINAL_WORKSPACE = "original_workspace";
+	/**
 	 * The prefix of the temporary file that a sender writes beside a request before renaming it into place.
 	 */
 	private static final String TEMPORARY_PREFIX = ".tmp-";
@@ -157,7 +165,7 @@ public final class RequestArchive
 		StreamedRequest.INPUT_FIELD, "workspace", "read_only_evidence", "deny_read", "instruction_files",
 		"session_role", "tool_output_token_limit", "turn_copy", "held_out", RESUME, RETAINED_TRIAL_CLAIM,
 		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, OPTIMIZER_SESSION, STUB_DIRECTORY,
-		ANSWER_SCHEMA, SKIP_GITIGNORED, PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS);
+		ANSWER_SCHEMA, SKIP_GITIGNORED, PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS, ORIGINAL_PROJECT, ORIGINAL_WORKSPACE);
 	/**
 	 * The manifest fields that a nested session fixed at its start, which a request that resumes the nested session's
 	 * harness session may not name.
@@ -165,7 +173,7 @@ public final class RequestArchive
 	private static final Set<String> FIXED_FIELDS = Set.of("project", "plugins", "install_cat", "workspace",
 		"read_only_evidence", "deny_read", "instruction_files", "session_role", "tool_output_token_limit", "agent",
 		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, HARNESS_HOME, STUB_DIRECTORY, SKIP_GITIGNORED,
-		PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS);
+		PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS, ORIGINAL_PROJECT, ORIGINAL_WORKSPACE);
 	/**
 	 * The manifest field that names the source home whose harness folders hold the requested session's credential.
 	 */
@@ -188,7 +196,9 @@ public final class RequestArchive
 	 * travel inside the archive too; the workspace's symbolic links whose targets stay inside the workspace travel as
 	 * links with the same targets, even if a target is missing, as a draft's link to a file that the project supplies.
 	 * The manifest also names the directory of each plugin's original files, and each plugin that CAT built for the
-	 * trials of a plugin that the project builds (see {@link PluginCopyRecords}).
+	 * trials of a plugin that the project builds (see {@link PluginCopyRecords}). It also names the real folders that the
+	 * project and the workspace were packed from, so that the runner can tell which of their files is a key file that the
+	 * session must not read.
 	 *
 	 * @param json        the manifest mapper
 	 * @param destination the final request file
@@ -215,6 +225,7 @@ public final class RequestArchive
 			{
 				Path project = Path.of(request.path("project").asString());
 				packProject(archive, project, budget, nullDevice, skipped);
+				request.put(ORIGINAL_PROJECT, project.toRealPath().toString());
 				request.put("project", "project");
 			}
 			for (String field : new String[]{"prompts", "plugins"})
@@ -237,8 +248,9 @@ public final class RequestArchive
 			}
 			if (request.has(WORKSPACE))
 			{
-				packTree(archive, Path.of(request.path(WORKSPACE).asString()), WORKSPACE, true, budget, nullDevice,
-					skipped);
+				Path workspace = Path.of(request.path(WORKSPACE).asString());
+				packTree(archive, workspace, WORKSPACE, true, budget, nullDevice, skipped);
+				request.put(ORIGINAL_WORKSPACE, workspace.toRealPath().toString());
 				request.put(WORKSPACE, WORKSPACE);
 			}
 			if (request.has("read_only_evidence"))
@@ -1302,7 +1314,8 @@ public final class RequestArchive
 			nonNegative(value, "capacity_wait"), positive(value, "max_concurrency"), flag(value, "held_out"), resume,
 			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
 			stubDirectory, answerSchema, flag(value, SKIP_GITIGNORED), absolutePaths(value, PLUGIN_ORIGINALS),
-			pluginNames(value, PROJECT_BUILT_PLUGINS));
+			pluginNames(value, PROJECT_BUILT_PLUGINS), absolutePath(value, ORIGINAL_PROJECT),
+			absolutePath(value, ORIGINAL_WORKSPACE));
 	}
 
 	/**
@@ -1335,6 +1348,33 @@ public final class RequestArchive
 		if (number.isPresent() && number.get() <= 0)
 			throw new IOException(field + " must be positive");
 		return number;
+	}
+
+	/**
+	 * Reads an optional field that holds one absolute path.
+	 *
+	 * @param value the manifest
+	 * @param field the field
+	 * @return the path, or empty when the field is absent
+	 * @throws IOException if the field is present but not an absolute path
+	 */
+	private static Optional<Path> absolutePath(JsonNode value, String field) throws IOException
+	{
+		Optional<String> text = optionalText(value, field);
+		if (text.isEmpty())
+			return Optional.empty();
+		Path path;
+		try
+		{
+			path = Path.of(text.get());
+		}
+		catch (InvalidPathException e)
+		{
+			throw new IOException(field + " must be an absolute path: " + e.getInput(), e);
+		}
+		if (!path.isAbsolute())
+			throw new IOException(field + " must be an absolute path: " + path);
+		return Optional.of(path);
 	}
 
 	/**
@@ -1689,6 +1729,10 @@ public final class RequestArchive
 	 *                             empty list when the request names none
 	 * @param projectBuiltPlugins  the names of the plugins whose copies in {@code plugins} CAT built for the trials of a
 	 *                             plugin that the requester's project builds
+	 * @param originalProject      the real folder that {@code project} was packed from, or empty if the request names
+	 *                             none, as one that resumes a session does
+	 * @param originalWorkspace    the real folder that {@code workspace} was packed from, or empty if the request names
+	 *                             none
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1700,7 +1744,8 @@ public final class RequestArchive
 		Optional<RetainedTrialClaim> retainedTrialClaim, Optional<Path> resultProjectLinks,
 		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
 		Optional<String> stubDirectory, Optional<String> answerSchema, boolean skipGitignored,
-		List<Path> pluginOriginals, List<String> projectBuiltPlugins)
+		List<Path> pluginOriginals, List<String> projectBuiltPlugins, Optional<Path> originalProject,
+		Optional<Path> originalWorkspace)
 	{
 	}
 

@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +100,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   the session words it without a final period, or {@code null} if the server withheld no requests
  * @param sandboxedRequesterProject the project folder of the session that requested this one, when that session's
  *   commands run in a sandbox, or {@code null} for a session that no sandboxed session requested
+ * @param folderOrigins the folder that {@code project} or {@code workspace} is a copy of, by the copy, for each of them
+ *   that a request carried to this runner; a key file that lies in an original folder has a copy in its copy
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -107,7 +110,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
 	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
-	Path answerSchema, boolean skipGitignored, String withheldRequestsReason, Path sandboxedRequesterProject)
+	Path answerSchema, boolean skipGitignored, String withheldRequestsReason, Path sandboxedRequesterProject,
+	Map<Path, Path> folderOrigins)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -150,7 +154,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		RunnerArguments.SLOT_ID_OPTION, RunnerArguments.RESUME_SLOT_OPTION, RunnerArguments.STARTUP_PERMIT_OPTION,
 		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.HARNESS_HOME_OPTION,
 		RunnerArguments.STUB_DIRECTORY_OPTION, RunnerArguments.ANSWER_SCHEMA_OPTION,
-		RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION);
+		RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION, RunnerArguments.ORIGINAL_PROJECT_OPTION,
+		RunnerArguments.ORIGINAL_WORKSPACE_OPTION);
 	/**
 	 * The size in bytes of the largest schema file that a runner reads from its starter. The starter takes the schema
 	 * from a request's manifest, which holds at most 65,536 bytes, so no schema that it writes comes near this size.
@@ -278,7 +283,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
 			input, conversation, policyBound, extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot,
 			pluginInputs, resultProjectLinks, authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema,
-			false, null, null);
+			false, null, null, Map.of());
 	}
 
 	/**
@@ -514,6 +519,10 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 				options.answerSchema = Path.of(value);
 			else if (option.equals(RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION))
 				options.sandboxedRequesterProject = Path.of(value);
+			else if (option.equals(RunnerArguments.ORIGINAL_PROJECT_OPTION))
+				options.originalProject = Path.of(value);
+			else if (option.equals(RunnerArguments.ORIGINAL_WORKSPACE_OPTION))
+				options.originalWorkspace = Path.of(value);
 			else if (option.equals(RunnerArguments.STUB_DIRECTORY_OPTION))
 			{
 				String problem = StubDirectory.problem(value);
@@ -572,7 +581,32 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
 			options.stubDirectory, options.answerSchema, options.skipGitignored, null,
-			options.sandboxedRequesterProject);
+			options.sandboxedRequesterProject, folderOrigins(project, options));
+	}
+
+	/**
+	 * Pairs each folder that the launch names with the folder that the launch says it is a copy of.
+	 *
+	 * @param project the launch's project folder
+	 * @param options the parsed options
+	 * @return the original folder of each copy, by the copy
+	 * @throws InvalidArgumentsException if the launch names the original of a workspace and no workspace
+	 */
+	private static Map<Path, Path> folderOrigins(Path project, ParsedOptions options)
+	{
+		Map<Path, Path> origins = new HashMap<>();
+		if (options.originalProject != null)
+			origins.put(project, options.originalProject);
+		if (options.originalWorkspace != null)
+		{
+			if (options.workspace == null)
+			{
+				throw new InvalidArgumentsException(RunnerArguments.ORIGINAL_WORKSPACE_OPTION +
+					" requires --workspace");
+			}
+			origins.put(options.workspace, options.originalWorkspace);
+		}
+		return origins;
 	}
 
 	/**
@@ -1433,6 +1467,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 *   allows, without a final period, or {@code null} if it withheld none
 	 * @param sandboxedRequesterProject the absolute project folder of the sandboxed session that requested this one, or
 	 *   {@code null} if none did
+	 * @param folderOrigins the absolute folder that {@code project} or {@code workspace} is a copy of, by that copy
 	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
 	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId},
@@ -1443,7 +1478,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 *   requestDepth} is negative, {@code requestDepth} is positive while {@code sessionRequests} is zero, or {@code
 	 *   capacityWait} is not positive, {@code slotId} is not a slot ID, or {@code resumeSlot} is not a harness
 	 *   session identifier or is named without {@code slotId}, or {@code withheldRequestsReason} is blank or
-	 *   {@code sessionRequests} is positive beside it, or {@code sandboxedRequesterProject} is not absolute
+	 *   {@code sessionRequests} is positive beside it, or {@code sandboxedRequesterProject} or an original folder of
+	 *   {@code folderOrigins} is not absolute
 	 */
 	public HarnessRunnerOptions
 	{
@@ -1476,6 +1512,13 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			throw new IllegalArgumentException("sandboxedRequesterProject must be absolute: " +
 				sandboxedRequesterProject);
 		}
+		requireThat(folderOrigins, "folderOrigins").isNotNull();
+		for (Path original : folderOrigins.values())
+		{
+			if (!original.isAbsolute())
+				throw new IllegalArgumentException("Each original folder must be absolute: " + original);
+		}
+		folderOrigins = Map.copyOf(folderOrigins);
 		if (stubDirectory != null)
 		{
 			String problem = StubDirectory.problem(stubDirectory);
@@ -1526,7 +1569,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
 			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored,
-			withheldRequestsReason, sandboxedRequesterProject);
+			withheldRequestsReason, sandboxedRequesterProject, folderOrigins);
 	}
 
 	/**
@@ -1552,7 +1595,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
 			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored, reason.get(),
-			sandboxedRequesterProject);
+			sandboxedRequesterProject, folderOrigins);
 	}
 
 	/**
@@ -1670,6 +1713,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private Path answerSchema;
 
 		private Path sandboxedRequesterProject;
+		private Path originalProject;
+		private Path originalWorkspace;
 		private final List<Path> deniedReads = new ArrayList<>();
 		private final List<Path> readOnlyEvidence = new ArrayList<>();
 		private Path workspace;

@@ -445,6 +445,48 @@ public final class CodexAuthentication
 	}
 
 	/**
+	 * Returns the files of a harness home that hold its login, which the authentication of the home does not list, as the
+	 * runner reads none of them: {@code auth.json}, the keyring's age-encrypted file, and {@code config.toml} when a
+	 * provider's table in it holds a token or headers. {@code auth.json} and the keyring's file are listed whether or not
+	 * they exist.
+	 *
+	 * @param harnessHome the harness home
+	 * @return the files
+	 * @throws NullPointerException    if {@code harnessHome} is null
+	 * @throws SessionRefusedException if the folder's configuration cannot be parsed
+	 * @throws IOException             if the folder's configuration cannot be read
+	 */
+	public static List<Path> harnessHomeLoginFiles(Path harnessHome) throws IOException
+	{
+		requireThat(harnessHome, "harnessHome").isNotNull();
+		Path configuration = harnessHome.resolve(CONFIGURATION);
+		List<Path> files = new ArrayList<>(List.of(harnessHome.resolve(LOGIN), keyringFile(harnessHome)));
+		for (JsonNode provider : readConfiguration(configuration).path("model_providers"))
+		{
+			boolean holdsToken = !provider.path("experimental_bearer_token").asString("").isBlank();
+			boolean holdsHeaders = !provider.path("http_headers").isEmpty();
+			if (holdsToken || holdsHeaders)
+			{
+				files.add(configuration);
+				break;
+			}
+		}
+		return List.copyOf(files);
+	}
+
+	/**
+	 * Returns the file in which Codex keeps a keyring login of a Codex folder, encrypted with a key that the keyring
+	 * holds.
+	 *
+	 * @param folder the Codex folder
+	 * @return the file
+	 */
+	private static Path keyringFile(Path folder)
+	{
+		return folder.resolve("secrets").resolve("codex_auth.age");
+	}
+
+	/**
 	 * Indicates whether this is the authentication of a harness home of the caller's choice.
 	 *
 	 * @return {@code true} for a harness home
@@ -850,7 +892,7 @@ public final class CodexAuthentication
 			{
 				CodexLoginPlan.Store store = CodexLoginPlan.Store.of(storeSetting);
 				loginParts.add(KEYRING_PART);
-				keyringFile = folder.resolve("secrets").resolve("codex_auth.age");
+				keyringFile = keyringFile(folder);
 				if (Files.isRegularFile(keyringFile))
 					loginFiles.add(keyringFile);
 				if (store == CodexLoginPlan.Store.AUTO && Files.exists(loginFile))
@@ -1118,10 +1160,27 @@ public final class CodexAuthentication
 	 *                                 service is gone or refuses the login; if {@code forced_login_method} names
 	 *                                 another kind of login; or if the launch declares no class for a key that the
 	 *                                 source sends to its {@code openai_base_url}. The reason holds no secret.
+	 * @throws IOException             if a file that the source's token command names cannot be read
 	 */
-	public CodexSessionLogin open(Map<String, String> environment) throws SessionRefusedException
+	public CodexSessionLogin open(Map<String, String> environment) throws IOException
 	{
 		requireThat(environment, "environment").isNotNull();
+		// Before the login opens, so that a failure to read a file leaves no login open
+		List<Path> absoluteKeys = List.of();
+		if (sourceCommand != null)
+			absoluteKeys = SourceCommandCheck.findAbsoluteKeys(sourceCommand, environment, platform);
+		return openRoute(environment).withAbsoluteKeys(absoluteKeys);
+	}
+
+	/**
+	 * Opens the login of the route that the session's configuration selects.
+	 *
+	 * @param environment the runner's environment, which names the login service
+	 * @return the session's login
+	 * @throws SessionRefusedException as {@link #open(Map)} throws it
+	 */
+	private CodexSessionLogin openRoute(Map<String, String> environment) throws SessionRefusedException
+	{
 		String sessionProvider = providerId;
 		if (provider == null)
 			sessionProvider = SESSION_PROVIDER;

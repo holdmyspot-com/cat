@@ -545,6 +545,8 @@ public final class ClaudeRunner
 		ExecutableFiles executables = scope.executableFiles();
 		try
 		{
+			Path worktree = nestedSession.directory().resolve("project");
+			List<Path> sourceFolders = Stream.of(project, workspace).filter(Objects::nonNull).toList();
 			// The empty files keep Claude Code's sandbox from mounting a file that the session's tools could not find
 			if (confined)
 				ClaudeMarketplace.writeEmptyMcpConfiguration(nestedSession.directory().getParent().getParent());
@@ -559,19 +561,21 @@ public final class ClaudeRunner
 						caller = bound.asParentPolicy();
 					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks);
 				}
+				// The helper reads a key that it names by an absolute path where the path leads, so the session's project
+				// needs no copy of it, apart from a key that a relative path names too
+				manager.removeProjectCopies(nestedSession, sourceFolders, authentication.findAbsoluteKeys(),
+					authentication.findRelativeSecrets(worktree));
 				manager.snapshotProject(nestedSession);
 			}
-			Path worktree = nestedSession.directory().resolve("project");
 			// The project and the workspace can hold files with the session's secrets, and the session must read no copy of
 			// one
-			List<Path> secretCopies = manager.findProjectCopies(nestedSession,
-				Stream.of(project, workspace).filter(Objects::nonNull).toList(), authentication.deniedFiles());
+			List<Path> secretCopies = new ArrayList<>(manager.findProjectCopies(nestedSession, sourceFolders,
+				authentication.deniedFiles()));
+			secretCopies.addAll(authentication.findRelativeSecrets(worktree));
 			if (!resumes)
 			{
-				List<Path> hidden = new ArrayList<>(secretCopies);
-				hidden.addAll(authentication.findRelativeSecrets(worktree));
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
-					stubDirectory, hidden);
+					stubDirectory, secretCopies);
 			}
 			// After everything that writes into the session's project folder, and before Claude Code reads it
 			if (requesterFiles != null)
@@ -584,7 +588,9 @@ public final class ClaudeRunner
 			Path stubPath = null;
 			String program = executable;
 			List<Path> unreadable = new ArrayList<>(deniedReads);
-			unreadable.addAll(secretCopies);
+			// Also the copies that an earlier launch of a resumed session found, such as one of a key that has since been
+			// removed
+			unreadable.addAll(manager.recordHiddenFiles(nestedSession, secretCopies));
 			// A check of the helper can find key files that the launch's denied reads do not name yet
 			unreadable.addAll(authentication.deniedFiles());
 			List<String> stubbedCommands = List.of();

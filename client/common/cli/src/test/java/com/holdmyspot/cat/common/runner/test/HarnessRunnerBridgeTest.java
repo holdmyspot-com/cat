@@ -507,7 +507,7 @@ public final class HarnessRunnerBridgeTest
 			HarnessRunnerOptions options = new HarnessRunnerOptions(root.resolve("artifact"), source, root, "model-a",
 				"effort-a", null, null, false, false, 1, List.of(), List.of(), null, 0, null, 0, null, null, null,
 				null, null, false, null, null, List.of(), null, AuthenticationOptions.DEFAULT, false, null, null, null,
-				skip, null, null);
+				skip, null, null, Map.of());
 
 			HarnessRunnerBridge.serve(() ->
 			{

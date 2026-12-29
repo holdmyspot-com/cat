@@ -671,7 +671,8 @@ public final class ClaudeRunnerCli
 				Clock.systemUTC(), replacer, options.slotId(),
 				HarnessRunnerOptions.startupPermit(args).orElse(null));
 			// A nested session in a slot keeps the slot's identifier, so that its paths repeat from one session to the next
-			NestedSessionManager manager = inSlot(opened, options.slotId(), args);
+			NestedSessionManager manager = inSlot(opened, options.slotId(), args).
+				withFolderOrigins(options.folderOrigins());
 			// The runners of the sessions that this session requests start the checked claude
 			try (CheckedHarnessPrograms.Choice _ = checkedClaude.map(path ->
 				CheckedHarnessPrograms.use(HARNESS_ID, path)).orElse(null))

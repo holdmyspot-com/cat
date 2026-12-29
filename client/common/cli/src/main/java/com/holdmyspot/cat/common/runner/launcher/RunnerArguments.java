@@ -83,6 +83,17 @@ public final class RunnerArguments
 	 */
 	public static final String SANDBOXED_REQUESTER_PROJECT_OPTION = "--sandboxed-requester-project";
 	/**
+	 * The launch option with which a request server, or a nested session's runner, names by its real path the folder that
+	 * the request's {@code --project} folder is a copy of. The session then reads no copy of a key file that lies in that
+	 * folder.
+	 */
+	public static final String ORIGINAL_PROJECT_OPTION = "--original-project";
+	/**
+	 * The launch option that does for the {@code --workspace} folder what {@value #ORIGINAL_PROJECT_OPTION} does for the
+	 * {@code --project} folder.
+	 */
+	public static final String ORIGINAL_WORKSPACE_OPTION = "--original-workspace";
+	/**
 	 * The launch option that selects one project directory whose link declarations are returned as result data.
 	 */
 	public static final String RESULT_PROJECT_LINKS_OPTION = "--result-project-links";

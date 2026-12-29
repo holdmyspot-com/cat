@@ -174,6 +174,34 @@ final class SourceCommandCheck
 	}
 
 	/**
+	 * Returns the key files that a command names by an absolute path or a path under {@code ~/} and by no relative path:
+	 * the files of {@link #findCommandSources} that the command neither runs nor names relatively, apart from a file that
+	 * another user owns and every user may read. The command reads such a file where the path leads.
+	 *
+	 * @param command     the command, as {@link #findCommandSources} takes it
+	 * @param environment the runner's environment
+	 * @param platform    the platform that the runner runs on
+	 * @return the files, each once
+	 * @throws IOException as {@link #findCommandSources} throws it
+	 */
+	static List<Path> findAbsoluteKeys(CodexLoginPlan.Command command, Map<String, String> environment,
+		Platform platform) throws IOException
+	{
+		Set<Path> runFiles = findRunFiles(command);
+		Set<Path> relativeFiles = new HashSet<>();
+		for (Path file : findRelativeFiles(command, environment, platform))
+			relativeFiles.add(file.toRealPath());
+		List<Path> keys = new ArrayList<>();
+		for (Path file : findCommandSources(command, environment, platform))
+		{
+			boolean isKey = !runFiles.contains(file) && !SecretFile.isPublicFileOfAnotherUser(file);
+			if (isKey && !relativeFiles.contains(file.toRealPath()))
+				keys.add(file);
+		}
+		return List.copyOf(keys);
+	}
+
+	/**
 	 * Finds the programs and script files that a command runs and names by an absolute path or by a path under
 	 * {@code ~/}.
 	 *

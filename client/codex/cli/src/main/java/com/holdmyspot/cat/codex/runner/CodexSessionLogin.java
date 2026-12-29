@@ -52,6 +52,10 @@ public final class CodexSessionLogin implements AutoCloseable
 	private final AuthenticationEvidence evidence;
 	private final List<Path> secretFiles;
 	/**
+	 * The key files that the source's token command names only by absolute paths or paths under {@code ~/}.
+	 */
+	private final List<Path> absoluteKeys;
+	/**
 	 * The check of the source's token command that the login service runs, or {@code null} if it runs none.
 	 */
 	private final SourceCommandCheck commandCheck;
@@ -93,8 +97,33 @@ public final class CodexSessionLogin implements AutoCloseable
 		this.modelHost = this.modelHosts.stream().sorted().findFirst().orElseThrow();
 		this.evidence = evidence;
 		this.secretFiles = List.copyOf(secretFiles);
+		this.absoluteKeys = List.of();
 		this.commandCheck = commandCheck;
 		this.harnessSettings = harnessSettings;
+	}
+
+	/**
+	 * Creates a copy of a login whose token command names key files by absolute paths.
+	 *
+	 * @param login        the login, which is not closed and which the copy replaces
+	 * @param absoluteKeys the key files
+	 */
+	private CodexSessionLogin(CodexSessionLogin login, List<Path> absoluteKeys)
+	{
+		this.providerId = login.providerId;
+		this.provider = login.provider;
+		this.webSearch = login.webSearch;
+		this.key = login.key;
+		this.socket = login.socket;
+		this.credential = login.credential;
+		this.commandTimeout = login.commandTimeout;
+		this.modelHosts = login.modelHosts;
+		this.modelHost = login.modelHost;
+		this.evidence = login.evidence;
+		this.secretFiles = login.secretFiles;
+		this.absoluteKeys = List.copyOf(absoluteKeys);
+		this.commandCheck = login.commandCheck;
+		this.harnessSettings = login.harnessSettings;
 	}
 
 	/**
@@ -231,6 +260,29 @@ public final class CodexSessionLogin implements AutoCloseable
 	List<Path> secretFiles()
 	{
 		return secretFiles;
+	}
+
+	/**
+	 * Returns this login with the key files that its token command names only by absolute paths or paths under
+	 * {@code ~/}.
+	 *
+	 * @param absoluteKeys the key files
+	 * @return the login that replaces this one
+	 */
+	CodexSessionLogin withAbsoluteKeys(List<Path> absoluteKeys)
+	{
+		return new CodexSessionLogin(this, absoluteKeys);
+	}
+
+	/**
+	 * Returns the key files that the source's token command names only by absolute paths or paths under {@code ~/},
+	 * which the command reads where the paths lead, so that a session's project needs no copy of them.
+	 *
+	 * @return the files, empty if CAT checked no command
+	 */
+	List<Path> absoluteKeys()
+	{
+		return absoluteKeys;
 	}
 
 	/**

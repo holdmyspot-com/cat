@@ -29,6 +29,8 @@ import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
+import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
@@ -378,10 +380,11 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that each key file that the source's token command names, by a relative path, an absolute path or a path
-	 * under {@code ~/}, in the project or in a workspace, is in the session's project, where the session's commands
-	 * cannot read it and no commit holds it. The copy that the session's file changes are compared with keeps the files,
-	 * in a folder that the session's commands cannot read.
+	 * Verifies that a key file that the source's token command names by a relative path, also when it names the file by
+	 * an absolute path too, is in the session's project, where the session's commands cannot read it and no commit holds
+	 * it. A key file of the project or a workspace that the command names only by an absolute path or a path under
+	 * {@code ~/} is neither in the session's project, nor in a commit of it, nor in the copy that the session's file
+	 * changes are compared with.
 	 *
 	 * @throws IOException          if a fixture cannot be created
 	 * @throws InterruptedException if the test is interrupted
@@ -409,9 +412,9 @@ public final class CodexHarnessHomeLaunchTest
 				base_url = "https://gateway.example/v1"
 				[model_providers.gateway.auth]
 				command = "cat"
-				args = ["keys/relative.key", "%s", "~/keys/home.key", "%s"]
+				args = ["keys/relative.key", "%s", "%s", "~/keys/home.key", "%s"]
 				cwd = "%s"
-				""".formatted(absoluteKey, workspaceKey, launch.project));
+				""".formatted(launch.project.resolve("keys/relative.key"), absoluteKey, workspaceKey, launch.project));
 
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
 			{
@@ -423,20 +426,160 @@ public final class CodexHarnessHomeLaunchTest
 				String profile = launch.requestedParameters("thread/start").path("permissions").asString("");
 				JsonNode filesystem = configuration.path("permissions").path(profile).path("filesystem");
 				Path initialProject = sessionDirectory.resolve("initial-project");
-				// Either the profile denies the folder that holds the copy, or the app-server's mounts hide the copy
-				boolean initialProjectHidden = isUnderDenial(filesystem, initialProject) ||
-					Files.readString(launch.initialProjectLog).isEmpty();
+				requireThat(Files.exists(initialProject.resolve("keys/relative.key")), "initialCopyExists").isTrue();
+				// Either the profile denies the folder that holds the copy, or the app-server's mounts hide the copy. A
+				// list shows the second only if it holds a file of the session's project, which proves that find
+				// searched the session's folder
+				String sessionFiles = Files.readString(launch.sessionFilesLog);
+				boolean mountsHideInitialProject = sessionFiles.contains("/../../project/README.md\n") &&
+					!sessionFiles.contains("/../../initial-project/");
+				boolean initialProjectHidden = isUnderDenial(filesystem, initialProject) || mountsHideInitialProject;
 				requireThat(initialProjectHidden, "initialProjectHidden").isTrue();
-				for (String key : List.of("keys/relative.key", "keys/absolute.key", "agent-home/keys/home.key",
-					"keys/workspace.key"))
+				Path relativeCopy = project.resolve("keys/relative.key");
+				requireThat(Files.readString(relativeCopy), "copy").isEqualTo(CodexSourceHomes.SECRET);
+				// The session may write its project, so only an entry of the copy's own denies reading it
+				requireThat(filesystem.path(relativeCopy.toString()).asString(""), "access").isEqualTo("deny");
+				expectThrows(IOException.class, () -> new Git(project).run("show", "HEAD:keys/relative.key"));
+				for (String key : List.of("keys/absolute.key", "agent-home/keys/home.key", "keys/workspace.key"))
+					requireNoCopy(project, key);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed session of a harness home that lies in the project cannot read the project's copies of
+	 * the home's login files, and that no commit of its project holds them: {@code auth.json}, the keyring's encrypted
+	 * file, and a {@code config.toml} that holds a token.
+	 *
+	 * @throws IOException if a fixture cannot be created or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void deniesCopiesOfHarnessLoginFiles() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.sandboxedInHarnessHome = true;
+			launch.home = Files.move(launch.home, launch.project.resolve("agent-home"));
+			CodexSourceHomes.secret(Files.createDirectories(launch.home.resolve("secrets")).
+				resolve("codex_auth.age"));
+			Files.writeString(launch.home.resolve("config.toml"), """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				experimental_bearer_token = "inline-token"
+				""");
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				Path project = session.nestedSession().directory().resolve("project");
+				// A harness home's session takes its settings, the profile that its thread names included, on the command line
+				String profile = launch.requestedParameters("thread/start").path("permissions").asString("");
+				JsonNode filesystem = launch.readCommandLineSetting("permissions").path("permissions").path(profile).
+					path("filesystem");
+				for (String file : List.of("agent-home/auth.json", "agent-home/secrets/codex_auth.age",
+					"agent-home/config.toml"))
 				{
-					Path copy = project.resolve(key);
-					requireThat(Files.readString(copy), "copy").isEqualTo(CodexSourceHomes.SECRET);
-					// The session may write its project, so only an entry of the copy's own denies reading it
-					requireThat(filesystem.path(copy.toString()).asString(""), "access(" + key + ")").isEqualTo("deny");
-					expectThrows(IOException.class, () -> new Git(project).run("show", "HEAD:" + key));
-					requireThat(Files.exists(initialProject.resolve(key)), "initialCopyExists").isTrue();
+					Path copy = project.resolve(file);
+					requireThat(filesystem.path(copy.toString()).asString(""), "access(" + file + ")").
+						isEqualTo("deny");
+					expectThrows(IOException.class, () -> new Git(project).run("show", "HEAD:" + file));
 				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a resumed session cannot read a copy that its start hid, also when the copied file no longer exists,
+	 * so that the resume itself finds no copy of it.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeDeniesCopiesOfRemovedKeys() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.sandboxedInHarnessHome = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.home = Files.move(launch.home, launch.project.resolve("agent-home"));
+			Path key = CodexSourceHomes.secret(Files.createDirectories(launch.home.resolve("secrets")).
+				resolve("codex_auth.age"));
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			Files.delete(key);
+			launch.resumedSession = THREAD;
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				String profile = launch.requestedParameters("thread/resume").path("permissions").asString("");
+				JsonNode filesystem = launch.readCommandLineSetting("permissions").path("permissions").path(profile).
+					path("filesystem");
+				Path copy = session.nestedSession().directory().resolve("project/agent-home/secrets/codex_auth.age");
+				requireThat(filesystem.path(copy.toString()).asString(""), "access").isEqualTo("deny");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a session that a sandboxed session requests has in its project neither a copy of a key file that
+	 * the source's token command names by the file's absolute path in the requested project or workspace, nor a commit
+	 * that holds it, and that it cannot read the request's own copy of the file. The request carries copies of both
+	 * folders, from which the runner prepares the project.
+	 *
+	 * @throws IOException          if a fixture cannot be created, or the request or the launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void deniesRequestedKeyCopies() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			Path project = launch.root.resolve("requested-project");
+			Path projectKey = CodexSourceHomes.secret(Files.createDirectories(project.resolve("keys")).
+				resolve("project.key"));
+			Path workspace = launch.root.resolve("requested-workspace");
+			Path workspaceKey = CodexSourceHomes.secret(Files.createDirectories(workspace.resolve("keys")).
+				resolve("workspace.key"));
+			Path sourceHome = CodexSourceHomes.create(launch.root, "helper-home");
+			CodexSourceHomes.configuration(sourceHome.resolve(".codex"), """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				[model_providers.gateway.auth]
+				command = "cat"
+				args = ["%s", "%s"]
+				""".formatted(projectKey, workspaceKey));
+
+			List<String> requested = new ArrayList<>(launch.requestedLaunch(project, workspace));
+			// The broker of a requesting session denies that session's results folder, which holds the request's copies.
+			// A request server denies no folder that holds them, so the runner serves the launch without that denial
+			int denial = requested.indexOf("--deny-read");
+			requested.subList(denial, denial + 2).clear();
+			Path sessionDirectory = launch.serveRequested(requested, sourceHome);
+
+			JsonNode configuration = TomlMapper.builder().build().readTree(Files.readString(launch.configurationCopy));
+			String profile = launch.requestedParameters("thread/start").path("permissions").asString("");
+			JsonNode filesystem = configuration.path("permissions").path(profile).path("filesystem");
+			Map<String, Path> received = Map.of(
+				"keys/project.key", Path.of(requested.get(requested.indexOf("--project") + 1)),
+				"keys/workspace.key", Path.of(requested.get(requested.indexOf("--workspace") + 1)));
+			for (Map.Entry<String, Path> entry : received.entrySet())
+			{
+				String key = entry.getKey();
+				Path requestCopy = entry.getValue().resolve(key);
+				requireThat(filesystem.path(requestCopy.toString()).asString(""), "requestAccess(" + key + ")").
+					isEqualTo("deny");
+				requireNoCopy(sessionDirectory.resolve("project"), key);
 			}
 		}
 	}
@@ -1099,6 +1242,23 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Requires that a key file is neither in the session's project, nor in a commit of the project, nor in the copy of
+	 * the project that the session's file changes are compared with.
+	 *
+	 * @param project the session's project
+	 * @param key     the key file, relative to the project
+	 * @throws IOException          if Git cannot be started
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static void requireNoCopy(Path project, String key) throws IOException, InterruptedException
+	{
+		requireThat(Files.exists(project.resolve(key)), "copyExists(" + key + ")").isFalse();
+		requireThat(Files.exists(project.resolveSibling("initial-project").resolve(key)), "initialCopyExists").isFalse();
+		Git git = new Git(project);
+		expectThrows(IOException.class, () -> git.run("show", "HEAD:" + key));
+	}
+
+	/**
 	 * Serves a session that a sandboxed session requests and whose requester goes away before completing it, then serves
 	 * a launch that resumes it, as a request server starts one, over a configuration in its home which records the
 	 * session's working directory as trusted. That launch names the session's slot and thread and a startup permit, and
@@ -1280,7 +1440,7 @@ public final class CodexHarnessHomeLaunchTest
 		private final TestJvmScope jvm = new TestJvmScope();
 		private final TemporaryDirectories cleanup = new TemporaryDirectories();
 		private final Path root;
-		private final Path home;
+		private Path home;
 		private final Path project;
 		private final Path results;
 		private final Path pathLog;
@@ -1352,10 +1512,14 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private final Path arguments;
 		/**
-		 * The file to which the stand-in for the app-server lists the files that it sees in the session's comparison copy
-		 * of the project.
+		 * The file to which the stand-in for the app-server lists the files that it sees in the session's folder.
 		 */
-		private final Path initialProjectLog;
+		private final Path sessionFilesLog;
+		/**
+		 * The copy of the {@code config.toml} that the stand-in for the {@code codex} program found in its Codex home,
+		 * which the runner removes with the session's home folder once a retained session completes.
+		 */
+		private final Path configurationCopy;
 		private CodexSessionLogin login;
 		/**
 		 * The source home whose login the sessions that start receive, or {@code null} for the harness home's.
@@ -1387,7 +1551,8 @@ public final class CodexHarnessHomeLaunchTest
 			programLog = root.resolve("codex-programs");
 			homeLog = root.resolve("codex-home");
 			arguments = root.resolve("codex-arguments");
-			initialProjectLog = root.resolve("initial-project-files");
+			sessionFilesLog = root.resolve("session-files");
+			configurationCopy = root.resolve("session-config.toml");
 			Files.writeString(home.resolve("config.toml"), "model = \"mine\"\n");
 			CodexSourceHomes.apiKeyLogin(home);
 			Files.writeString(CodexAuthentication.keyFile(home), KEY_FILE_CONTENT);
@@ -1419,8 +1584,10 @@ public final class CodexHarnessHomeLaunchTest
 				append("printf '%s\\n' \"$@\" > '").append(arguments).append("'\n");
 			if (answers)
 			{
-				script.append("find \"$CODEX_HOME/../../initial-project\" -type f > '").append(initialProjectLog).
+				script.append("find \"$CODEX_HOME/../..\" -type f > '").append(sessionFilesLog).
 					append("' 2>/dev/null\n").
+					append("if [ -f \"$CODEX_HOME/config.toml\" ]; then cp \"$CODEX_HOME/config.toml\" '").
+					append(configurationCopy).append("'; fi\n").
 					append("read line\n").
 					append("echo '{\"id\":1,\"result\":{}}'\n").
 					append("read line\n").
@@ -1610,6 +1777,74 @@ public final class CodexHarnessHomeLaunchTest
 			Path manifest = NestedSessionManager.manifestFile(sessionDirectory);
 			Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"owner_started_at\": \"[^\"]+\"",
 				"\"owner_started_at\": \"0\""));
+		}
+
+		/**
+		 * Has a sandboxed session request a session through the production request: the requester's side packs the
+		 * folders, and its broker unpacks them and chooses the runner's options.
+		 *
+		 * @param requestedProject   the project of the requested session
+		 * @param requestedWorkspace the workspace of the requested session
+		 * @return the options that the broker gave the requested session's runner
+		 * @throws IOException if the request fails
+		 */
+		List<String> requestedLaunch(Path requestedProject, Path requestedWorkspace) throws IOException
+		{
+			Path folder = root.resolve("requester");
+			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1))
+			{
+				// The requested session reads the CAT that the requester runs
+				Files.createDirectories(requester.plugin());
+				SessionRequestForwarder.serve("The test", "codex", Files.createDirectories(root.resolve("own")),
+					List.of("--project", requestedProject.toString(), "--workspace", requestedWorkspace.toString(),
+						"--results", root.resolve("requester-results").toString(), "--model", "gpt-6-luna", "--effort",
+						"low"),
+					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), requester.requests(), Thread::yield);
+				return requester.launches().getFirst();
+			}
+		}
+
+		/**
+		 * Runs the launch of a requested session through {@link CodexRunnerCli#serve} with the stand-in for the
+		 * {@code codex} program, in a results folder of the fixture's own, with input that completes the session without a
+		 * turn.
+		 *
+		 * @param requested  the options that the broker gave the runner
+		 * @param sourceHome the home folder whose Codex authentication the session takes
+		 * @return the directory of the nested session
+		 * @throws IOException if a file cannot be written or the launch fails
+		 */
+		Path serveRequested(List<String> requested, Path sourceHome) throws IOException
+		{
+			List<String> options = new ArrayList<>(requested);
+			// The broker's own results folder and startup permit name the requester, which has ended
+			for (String option : List.of("--results", "--slot-id", "--startup-permit"))
+			{
+				int index = options.indexOf(option);
+				if (index >= 0)
+					options.subList(index, index + 2).clear();
+			}
+			options.addFirst("serve");
+			options.addAll(List.of("--artifact", root.resolve("artifact").toString(), "--results", results.toString(),
+				AuthenticationOptions.HOME_OPTION, sourceHome.toString()));
+			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve("request-bound"),
+				new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of("gateway.example"), false));
+			Path checkedProgram = Path.of(fakeCodex(true));
+			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
+			{
+				throw new AssertionError("The only session waits for no capacity");
+			}, Clock.systemUTC());
+
+			CodexRunnerCli.serve(jvm, artifact -> artifact,
+				CheckedProgramFile.runnerArguments(arguments, Files.createTempDirectory(root, "checked-program-"),
+					checkedProgram).toArray(String[]::new),
+				new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+				environment(), _ -> capacity);
+
+			try (Stream<Path> sessions = Files.list(results.resolve("codex")))
+			{
+				return sessions.filter(Files::isDirectory).findFirst().orElseThrow();
+			}
 		}
 
 		/**

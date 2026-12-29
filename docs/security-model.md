@@ -479,11 +479,20 @@ Windows `\`) or starts with `~`, is the value of `op --config`, or is a keychain
 script file and every other program, any argument may name a file.
 
 One of the files that your sessions cannot read can lie in `--project` or `--workspace`, such as a key file
-`keys/api.key` that the helper reads. The new session's project holds a copy of it, so that the helper can read it there
-by a relative path, but the session's commands and file tools can read neither that copy nor the original. The first
-commit of the Git repository that CAT creates for that project leaves the file out, so `git show HEAD:keys/api.key`
-fails there. The copy of the project as the session received it, which CAT keeps with the session's results, holds the
-file, and the session cannot read it.
+`keys/api.key` that the helper reads. When the helper names the file only by an absolute path or a `~/` path, the new
+session's project holds no copy of it, and neither does the copy of the project as the session received it, which CAT
+keeps with the session's results: the helper reads the original. When the helper names it by a relative path, the new
+session's project holds a copy, so that the helper can read it there, but the session's commands and file tools can read
+neither that copy nor the original. The first commit of the Git repository that CAT creates for that project leaves the
+file out, so `git show HEAD:keys/api.key` fails there. The copy of the project as the session received it holds the
+file, and the session cannot read it. A resume of the session hides every copy that an earlier start of it hid, also
+when the original file or its folder has since been removed or renamed.
+
+A launch through the [request server](#the-request-server) carries copies of `--project` and `--workspace`, which the
+server unpacks into its response folder. CAT matches the absolute and `~/` paths that the helper names against your own
+folders, and the new session's commands cannot read the copies of the file that the server unpacked. A relative path
+leads to those copies and to the new session's copy, so the file in your own project is not one that CAT denies for it:
+name the key by an absolute path to deny it.
 
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.
@@ -784,6 +793,9 @@ The request server treats every request as the session's and checks it before it
 	the session that asks may not read one of them. `~/` in an `apiKeyHelper` names the harness home, and in a Codex
 	token command your home folder. A Codex token command without a `cwd` runs in the harness home. When neither session
 	has a sandbox, the folder's commands run as they are.
+	A sandboxed session of a Codex harness home also cannot read the copies that `--project` or `--workspace` holds of
+	the folder's `auth.json`, of its keyring file `secrets/codex_auth.age`, or of a `config.toml` that holds a token or
+	headers.
 - It refuses, with status 2, a launch with a plugin, such as a prompt optimizer's trial, when the session's sandbox lets
 	its commands change the plugin's original files. The new session runs the plugin's hooks outside the sandbox of the
 	session that asks, so a session that could change them would choose what runs there. A plugin's original files are in

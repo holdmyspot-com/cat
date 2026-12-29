@@ -796,7 +796,8 @@ public final class CodexRunnerCli
 					HarnessRunnerOptions.startupPermit(args).orElse(null));
 				// A nested session in a slot keeps the slot's identifier, so that its paths repeat from one session to the
 				// next
-				NestedSessionManager manager = inSlot(opened, options.slotId(), args);
+				NestedSessionManager manager = inSlot(opened, options.slotId(), args).
+					withFolderOrigins(options.folderOrigins());
 				try
 				{
 					HarnessCapacity.Permit permit;

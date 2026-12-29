@@ -1209,6 +1209,27 @@ public final class ClaudeAuthentication
 	}
 
 	/**
+	 * Returns the key files that the helper names by absolute paths or paths under {@code ~/}: the files that such a path
+	 * leads to, apart from a program or script that the helper runs and from a file that another user owns and every user
+	 * may read. The helper reads such a file where the path leads, so a session's project needs no copy of it. The list
+	 * holds a file that the helper also names by a relative path, as {@link #findRelativeSecrets} finds.
+	 *
+	 * @return the files, or an empty list without a helper
+	 * @throws IOException if the metadata of a file cannot be read
+	 */
+	List<Path> findAbsoluteKeys() throws IOException
+	{
+		Set<Path> runFiles = findRunFiles(source, helper, programs.platform());
+		List<Path> keys = new ArrayList<>();
+		for (Path file : findCredentialSources(source, List.of(), helper, programs.platform()))
+		{
+			if (!runFiles.contains(file) && !SecretFile.isPublicFileOfAnotherUser(file))
+				keys.add(file);
+		}
+		return List.copyOf(keys);
+	}
+
+	/**
 	 * Returns the files that the session must not read because the helper names them by relative paths: those that
 	 * {@link #withTrustedHelper} found in the folders that the session's project is a copy of, and those that the paths
 	 * name in the folder where the helper runs, apart from one that another user owns and every user may read.

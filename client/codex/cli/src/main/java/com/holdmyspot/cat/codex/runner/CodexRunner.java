@@ -503,19 +503,25 @@ public final class CodexRunner
 		ExecutableFiles executables = scope.executableFiles();
 		try
 		{
+			List<Path> sourceFolders = Stream.of(project, workspace).filter(Objects::nonNull).toList();
 			// A resumed nested session keeps the project that its start copied, as its thread left it
 			if (!resumes)
 			{
 				manager.copyProject(project, nestedSession);
 				if (workspace != null)
 					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks);
+				// The token command reads a key that it names only by an absolute path where the path leads, so the
+				// session's project needs no copy of it
+				manager.removeProjectCopies(nestedSession, sourceFolders, login.absoluteKeys(), List.of());
 				manager.snapshotProject(nestedSession);
 			}
 			Path worktree = nestedSession.directory().resolve("project");
 			// The project and the workspace can hold files with the login's secrets, and the session must read no copy
-			// of one
-			List<Path> secretCopies = manager.findProjectCopies(nestedSession,
-				Stream.of(project, workspace).filter(Objects::nonNull).toList(), login.secretFiles());
+			// of one. A harness home's session takes its login from that folder, so the login lists none of its files
+			List<Path> secretFiles = new ArrayList<>(login.secretFiles());
+			if (harnessHome != null)
+				secretFiles.addAll(CodexAuthentication.harnessHomeLoginFiles(harnessHome));
+			List<Path> secretCopies = manager.findProjectCopies(nestedSession, sourceFolders, secretFiles);
 			if (!resumes)
 			{
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
@@ -586,7 +592,9 @@ public final class CodexRunner
 			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
 			Path stubPath = null;
 			List<Path> unreadable = new ArrayList<>(deniedReads);
-			unreadable.addAll(secretCopies);
+			// Also the copies that an earlier launch of a resumed session found, such as one of a key that has since been
+			// removed
+			unreadable.addAll(manager.recordHiddenFiles(nestedSession, secretCopies));
 			if (stubDirectory != null)
 			{
 				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
