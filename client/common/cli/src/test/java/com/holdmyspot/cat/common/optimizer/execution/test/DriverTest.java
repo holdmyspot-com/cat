@@ -8199,15 +8199,16 @@ public final class DriverTest
 			harness.settings(SliceSettings.DEFAULT.withInterruptWait(wait));
 			requireThat(SliceSettings.DEFAULT.grace(), "grace").isGreaterThan(Duration.ofSeconds(30));
 			List<SessionRole> interrupts = new CopyOnWriteArrayList<>();
-			Instant closeStart;
+			long closeStart;
 			try (Driver driver = Driver.open(harness.context(delayInterrupts(harness.sessions(), interrupts)),
 				DriverHarness.CAMPAIGN).orElseThrow())
 			{
 				harness.settle(driver);
 				requireThat(harness.workspace().authoringCopies().size(), "copies").isEqualTo(1);
-				closeStart = Instant.now();
+				closeStart = System.nanoTime();
 			}
-			Duration closing = Duration.between(closeStart, Instant.now());
+			// The driver times its wait on the monotonic clock, and an interval of the wall clock can fall short of it
+			Duration closing = Duration.ofNanos(System.nanoTime() - closeStart);
 			requireThat(closing, "closing").isGreaterThanOrEqualTo(wait).isLessThan(wait.plusSeconds(5));
 			requireThat(interrupts, "interrupts").contains(SessionRole.PROMPT_AUTHOR);
 			requireThat(harness.workspace().authoringCopies().size(), "copiesAfterWait").isEqualTo(1);

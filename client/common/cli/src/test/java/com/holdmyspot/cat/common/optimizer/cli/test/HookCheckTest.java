@@ -35,6 +35,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
@@ -904,31 +905,37 @@ public final class HookCheckTest
 			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
 			Path project = Files.createDirectory(directory.resolve("project"));
 			Path release = Files.createFile(directory.resolve("release"));
-			Path holder = directory.resolve("holder");
+			Path holders = directory.resolve("holders");
 			// The comparison runs the hook twice, one run after the other, and each run waits its whole time limit for the
 			// held output, so twice this limit must stay well below the test's own time limit
 			HookInvocation hook = new HookInvocation("The hook",
 				ChildJvm.command(List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC"), OutputHolderHook.class,
-					"start", held, release.toString(), holder.toString()),
+					"start", held, release.toString(), holders.toString()),
 				Map.of(), "{}", Duration.ofSeconds(5));
 			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
 
 			HookCheck.Result result;
-			// The process that the hook leaves behind runs until it can lock the file, which is once the comparison ended
+			AtomicInteger hookRuns = new AtomicInteger();
+			// Each process that a run of the hook leaves behind runs until it can lock the file, which is once the
+			// comparison ended
 			try (FileChannel channel = FileChannel.open(release, StandardOpenOption.WRITE);
 				FileLock _ = channel.lock())
 			{
 				result = HookCheck.comparePrepared(inspection, (builder, _, _) ->
 				{
+					hookRuns.incrementAndGet();
 					Process process = builder.start();
 					awaitExit(process);
 					return process;
 				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)),
 					HookCheck.OutputSource.OWNED_PIPES);
 			}
-			// Windows cannot remove the folder while the process still has the file open
-			ProcessHandle.of(Long.parseLong(Files.readString(holder))).ifPresent(process -> process.onExit().join());
+			// Windows cannot remove the folder while any of those processes still runs
+			List<String> holderIds = Files.readAllLines(holders);
+			for (String id : holderIds)
+				ProcessHandle.of(Long.parseLong(id)).ifPresent(process -> process.onExit().join());
 
+			requireThat(holderIds, "holderIds").size().isEqualTo(hookRuns.get());
 			requireThat(result.unfinished().toString(), "unfinished").contains(stream);
 		}
 	}

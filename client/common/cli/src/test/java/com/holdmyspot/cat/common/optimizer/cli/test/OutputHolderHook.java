@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.cli.test;
 
+import static java.nio.file.StandardOpenOption.APPEND;
+import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.WRITE;
 
 import com.holdmyspot.cat.common.test.ChildJvm;
@@ -27,8 +29,9 @@ public final class OutputHolderHook
 
 	/**
 	 * With {@code start}, the output to keep open ({@code output} or {@code error}), the absolute path of the release
-	 * file and that of a new file, starts the process that keeps the output open, writes that process's identifier into
-	 * the new file and exits. With {@code hold} and the release file, runs until it can lock that file.
+	 * file and that of the identifier file, starts the process that keeps the output open, appends that process's
+	 * identifier as a line to the identifier file, which it creates if missing, and exits. With {@code hold} and the
+	 * release file, runs until it can lock that file.
 	 *
 	 * @param args the arguments that the mode takes
 	 * @throws IOException if the process cannot be started, or a file cannot be written or locked
@@ -52,6 +55,6 @@ public final class OutputHolderHook
 		else
 			builder.redirectError(ProcessBuilder.Redirect.INHERIT);
 		// The process outlives this one, so nothing here waits for it or closes it
-		Files.writeString(Path.of(args[3]), Long.toString(builder.start().pid()));
+		Files.writeString(Path.of(args[3]), builder.start().pid() + "\n", CREATE, APPEND);
 	}
 }
