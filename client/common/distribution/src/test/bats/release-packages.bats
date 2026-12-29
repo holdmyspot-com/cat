@@ -36,14 +36,16 @@ digest()
 }
 
 # Prints one workflow run as the GitHub API lists it.
-# Arguments: the run's id, its event, its status, its conclusion (empty while it runs), its head commit and the
-#   repository that holds it.
+# Arguments: the run's id, its event, its status, its conclusion (empty while it runs), its head commit, the
+#   repository that holds it and, optionally, the branch that was pushed, which is main by default.
 # Output: one JSON object.
 build_run()
 {
-	jq -n --argjson id "$1" --arg event "$2" --arg status "$3" --arg conclusion "$4" --arg sha "$5" --arg repository "$6" \
+	jq -n --argjson id "$1" --arg event "$2" --arg status "$3" --arg conclusion "$4" --arg sha "$5" \
+		--arg repository "$6" --arg branch "${7:-main}" \
 		'{id: $id, event: $event, status: $status, conclusion: (if $conclusion == "" then null else $conclusion end),
-			head_sha: $sha, head_repository: {full_name: $repository}, repository: {full_name: $repository}}'
+			head_sha: $sha, head_branch: $branch, head_repository: {full_name: $repository},
+			repository: {full_name: $repository}}'
 }
 
 # Writes the objects that it reads from standard input as the API's list of a workflow's runs.
@@ -125,6 +127,19 @@ make_native()
 	run --separate-stderr "${SCRIPT}" select-run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
 	[ "${status}" -eq 0 ]
 	[ "${output}" = "300" ]
+}
+
+# A debug run succeeds without building or uploading anything. The workflow's startsWith ignores case, so a Debug/
+# branch holds a session too.
+@test "a newer passing debug run of the release commit is not used" {
+	{
+		build_run 100 push completed success "${FULL_COMMIT}" "${REPOSITORY}"
+		build_run 200 push completed success "${FULL_COMMIT}" "${REPOSITORY}" debug/windows
+		build_run 300 push completed success "${FULL_COMMIT}" "${REPOSITORY}" Debug/windows
+	} | runs_to "${RUNS}"
+	run --separate-stderr "${SCRIPT}" select-run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "100" ]
 }
 
 # Requirement: R-I20

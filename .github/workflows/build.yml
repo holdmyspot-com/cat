@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   build:
+    # A push to a branch under debug/ holds a remote session in the debug jobs below instead of building.
+    if: ${{ !startsWith(github.ref, 'refs/heads/debug/') }}
     name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -44,13 +46,15 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - &setup-java
+        uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: '27'
           cache: maven
           cache-dependency-path: client/pom.xml
-      - name: Install test tools on Linux
+      - &linux-tools
+        name: Install test tools on Linux
         if: runner.os == 'Linux'
         run: .github/scripts/install-linux-test-tools.sh
       # A hung brew install otherwise holds the job until GitHub's 6-hour limit, so the step fails after 20 minutes and
@@ -83,7 +87,8 @@ jobs:
           "${shellcheck_directory}/shellcheck" --version
       # Chocolatey's community feed can be unavailable to GitHub's runners, and choco then reports success without
       # installing anything, so ShellCheck comes from its own GitHub release, pinned by checksum.
-      - name: Install test tools on Windows
+      - &windows-tools
+        name: Install test tools on Windows
         if: runner.os == 'Windows'
         run: |
           shellcheck_directory="$(cygpath --unix "${RUNNER_TEMP}")/shellcheck"
@@ -167,6 +172,7 @@ jobs:
       #   launchers on Windows.
       # - codex-plugin-launchers.bats: the Codex plugin's part launchers.
       # - release-packages.bats: the tests of the checks that Release makes of these packages.
+      # - debug-session.bats: the script behind the debug jobs' remote session.
       - name: Verify bootstrap boundaries, installers, launchers and release package checks
         if: runner.os != 'Windows'
         run: >-
@@ -179,6 +185,7 @@ jobs:
           client/common/distribution/src/test/bats/jlink-launchers.bats
           client/common/distribution/src/test/bats/codex-plugin-launchers.bats
           client/common/distribution/src/test/bats/release-packages.bats
+          client/common/distribution/src/test/bats/debug-session.bats
       # Claude Code installs CAT from Git Bash on Windows, and Codex from PowerShell through codex-installer.ps1,
       # which bootstrap-windows.bats tests.
       # bootstrap-codex.bats runs the Windows Codex plugin's hooks through their .cmd launchers, as Codex does, because
@@ -239,3 +246,69 @@ jobs:
             client/common/distribution/target/release/cat-*-*.tar.gz
             client/common/distribution/target/release/SHA256SUMS.txt
             client/common/distribution/target/release/cat-release-assets-*.json
+
+  # A push to a branch under debug/ runs the next two jobs instead of build: they hold a remote session on each platform
+  # that the branch's .github/debug-session.json names. .github/scripts/debug-session.sh describes how to start and join
+  # one. Neither job is given a secret, so neither can sign or publish a release.
+  debug-plan:
+    if: startsWith(github.ref, 'refs/heads/debug/')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      public-key: ${{ steps.plan.outputs.public_key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the debug run request
+        id: plan
+        run: |
+          matrix="${RUNNER_TEMP}/build-matrix.json"
+          yq --output-format=json '.jobs.build.strategy.matrix.include' .github/workflows/build.yml > "${matrix}"
+          .github/scripts/debug-session.sh plan .github/debug-session.json "${matrix}" >> "${GITHUB_OUTPUT}"
+
+  # The session starts where build's Verify step would: with the same tools installed, so that the commands under test
+  # run in the shared shell.
+  debug:
+    needs: debug-plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.debug-plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    # The longest that a session can hold a runner, however busy its shell is.
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - *setup-java
+      - *linux-tools
+      - *windows-tools
+      - name: Start the Upterm session
+        env:
+          CAT_DEBUG_PUBLIC_KEY: ${{ needs.debug-plan.outputs.public-key }}
+        run: |
+          mkdir "${RUNNER_TEMP}/debug-session"
+          .github/scripts/debug-session.sh start "${RUNNER_TEMP}/debug-session" "${CAT_DEBUG_PUBLIC_KEY}"
+      # An artifact can be downloaded while the job still runs, unlike the job's log.
+      - name: Publish how to join the session
+        uses: actions/upload-artifact@v7
+        with:
+          name: upterm-${{ matrix.platform }}
+          path: ${{ runner.temp }}/debug-session/session.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Wait for the session to end
+        run: .github/scripts/debug-session.sh wait "${RUNNER_TEMP}/debug-session"
+      - name: Close the Upterm session
+        if: always()
+        run: |
+          .github/scripts/debug-session.sh stop "${RUNNER_TEMP}/debug-session"
+          rm -rf -- "${RUNNER_TEMP:?}/debug-session"

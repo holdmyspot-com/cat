@@ -80,7 +80,8 @@ derive_public_key()
 }
 
 # Chooses the Build run whose packages the release publishes: the newest run on a push, in the repository, that
-# finished successfully with the release commit as its head. A run on a pull request never qualifies.
+# finished successfully with the release commit as its head. A run on a pull request never qualifies, and neither does
+# a run of a debug/ branch, which holds a remote session instead of building packages.
 # Arguments:
 #   $1 - The release commit's full object name.
 #   $2 - The repository, as owner/name.
@@ -98,7 +99,7 @@ select_build_run()
 		[.workflow_runs[] |
 			select(.head_sha == $commit and .event == "push" and .status == "completed" and
 				.conclusion == "success" and .head_repository.full_name == $repository and
-				.repository.full_name == $repository)] |
+				.repository.full_name == $repository and (.head_branch | ascii_downcase | startswith("debug/") | not))] |
 		max_by(.id) | .id // empty' "${runs_file}")"
 	if [[ -n "${run_id}" ]]; then
 		printf '%s\n' "${run_id}"

@@ -1,0 +1,6 @@
+# The host key of the public Upterm relay, uptermd.upterm.dev, as the certificate authority that signs the relay's
+# host certificate. The lines are those of etc/known_hosts/uptermd.upterm.dev in Upterm's release v0.41.1, and the
+# key's fingerprint, SHA256:9ajV8JqMe6jJE/s3TYjb/9xw7T0pfJ2+gADiBIJWDPE, is the one that Upterm's README publishes.
+# Both lines are needed because a known_hosts pattern matches the port exactly: a bare host means port 22.
+@cert-authority uptermd.upterm.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICiecex8Dq718eSe1CCLgLvDmI7AagvCtax7brPFWkh4
+@cert-authority [uptermd.upterm.dev]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICiecex8Dq718eSe1CCLgLvDmI7AagvCtax7brPFWkh4
