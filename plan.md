@@ -13422,7 +13422,9 @@ that time, because the ids drafted earlier may collide with other items.
 
 ### WI-458 — Keep Git that CAT runs on a child's project copy from reaching other files (queued 2026-12-28)
 
-- **Status:** IN PROGRESS; (1) done (75152ab827, 9b4e7728bc); the rest queued.
+- **Status:** IN PROGRESS; (1) and (2) done; the rest queued. Accepted limit of (2): `init` in a folder whose `.git`
+	holds no `HEAD` misses hooks configured there, which the only caller cannot reach since (1) refuses that `.git`.
+	Not run with Git 2.54 (this host has 2.43).
 - **Found by:** code reading at 2c51c548a6, nothing run. A workspace `.git` reaches the copy, and CAT's `init`, `add`,
 	`commit` and exclude-file append then run on it outside the requester's sandbox.
 - **Scope:** (1) refuse a top-level `.git` in the workspace and the copy; (2) after the submodule-filter change merges,
