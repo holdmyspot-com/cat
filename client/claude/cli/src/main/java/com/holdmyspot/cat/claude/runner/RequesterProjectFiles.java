@@ -43,6 +43,9 @@ import java.util.stream.Stream;
  * write is refused whatever it holds. A link in the requested session's project, or in a folder that it adds, that
  * leads outside that project or folder is refused when the requester's commands can write what it leads to, a file or
  * a folder, even if no compared file is there now, because they can change what is there later.
+ * <p>
+ * A compared file that the requester's commands may write is refused even when the requested session's is identical,
+ * because those commands could have written it.
  *
  * @param requesterProject the requesting session's project folder
  * @param user             the user that the sessions run as, who must own a repository for Claude Code to keep its
@@ -95,9 +98,9 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 	 * What the refusal of a file that differs tells the requester to do.
 	 */
 	private static final String REMEDY = " A session whose commands run in a sandbox may start a Claude Code session " +
-		"only with Claude Code project files identical to its own, because those files can make the new session run " +
-		"programs outside the sandbox. Request the session with identical files, or request it from a session whose " +
-		"commands are not sandboxed." + RESUMED_SESSION_REMEDY;
+		"only with Claude Code project files identical to its own, which its commands cannot write, because those files " +
+		"can make the new session run programs outside the sandbox. Request the session with identical files, or " +
+		"request it from a session whose commands are not sandboxed." + RESUMED_SESSION_REMEDY;
 	/**
 	 * What the refusal of a symbolic link tells the requester to do.
 	 */
@@ -110,6 +113,12 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 	 */
 	private static final String LOCAL_SETTINGS_REMEDY = "Protect the file from the requesting session's commands, or " +
 		"request the session from a session whose commands are not sandboxed";
+	/**
+	 * What the refusal of a compared file that the requester's commands may write tells the requester to do.
+	 */
+	private static final String WRITABLE_FILE_REMEDY = "Those commands could have written the file, so an identical " +
+		"file of the requested session does not help. Protect the file from those commands, remove it from both " +
+		"sessions' files, or request the session from a session whose commands are not sandboxed";
 
 	/**
 	 * Creates the comparison with a requesting session's project.
@@ -142,10 +151,15 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 	 * The requester's {@code .claude/settings.local.json} is the one at the root of the repository that holds its
 	 * project, which is the main checkout for a linked work tree. It is the project's own file when the root holds none,
 	 * on Windows, when the root is the home folder, and when {@code user} does not own the root or its {@code .git} or
-	 * {@code .claude} entry. The session is refused if the requester's commands can change a file read from outside its
-	 * project. In a folder below the requested session's project, every file under {@code .claude/skills} and
-	 * {@code .claude/commands} must be identical to the requester's file at the same path; the requester's project may
-	 * hold more.
+	 * {@code .claude} entry. In a folder below the requested session's project, every file under {@code .claude/skills}
+	 * and {@code .claude/commands} must be identical to the requester's file at the same path; the requester's project
+	 * may hold more.
+	 * <p>
+	 * A file that both sessions hold is refused, even if the contents match, when the requester's commands may write the
+	 * requester's file or a link on the way to it. When CAT cannot tell all that they may write, every file that the
+	 * harness does not protect counts as one that they may write. The session is also refused if they may write the
+	 * local settings that Claude Code reads for the requester from outside its project, or a folder above them, even
+	 * while those settings are absent.
 	 * <p>
 	 * A compared path of either session that is reached through a symbolic link is refused, even if the contents match,
 	 * when the commands of either session can change what it leads to, or a link on the way there. A link that stays
@@ -189,7 +203,8 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 
 		Writers writers = new Writers(requesterWrites, childWrites);
 		Path localSettings = findLocalSettings(requester);
-		// The requesting session's sandbox protects the file of its own project, not one of another folder
+		// The requesting session's commands write its project folder, so a file there is judged alone, with the other
+		// compared files. One of another folder, such as a main checkout, is judged here with the folders above it
 		if (!localSettings.equals(requester.resolve(LOCAL_SETTINGS)))
 			writers.requireRequesterCannotChange(localSettings);
 		RequesterFiles requesterFiles = new RequesterFiles(requester, localSettings);
@@ -613,6 +628,31 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 		}
 
 		/**
+		 * Refuses a compared file of the requesting session that its commands may write. The write denials of their sandbox
+		 * apply. A file is not refused only because they may write a folder above it, because they write their project
+		 * folder.
+		 *
+		 * @param file a compared file of the requesting session, which exists
+		 * @throws SessionRefusedException if the commands may write the file or a link on the way to it
+		 * @throws IOException             if a link cannot be read
+		 */
+		private void requireRequesterCannotWrite(Path file) throws IOException
+		{
+			for (ParentPolicy policy : requester)
+			{
+				try
+				{
+					policy.requireTrustedDespiteUnreadWrites(file);
+				}
+				catch (PolicyRefusal e)
+				{
+					throw new SessionRefusedException("The requesting session's commands may write " + file + ": " +
+						e.reason() + ". " + WRITABLE_FILE_REMEDY + "." + RESUMED_SESSION_REMEDY, e);
+				}
+			}
+		}
+
+		/**
 		 * Refuses local settings that the requesting session's commands can change.
 		 *
 		 * @param localSettings the file that Claude Code reads as the requesting session's local settings
@@ -845,6 +885,7 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 						Files.mismatch(own.target(), requesters.target()) == -1;
 					if (!identical)
 						throw differs(relative);
+					writers.requireRequesterCannotWrite(requester.resolve(relative));
 				}
 				case ABSENT, DIRECTORY ->
 				{

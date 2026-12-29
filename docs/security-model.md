@@ -649,18 +649,28 @@ The request server treats every request as the session's and checks it before it
 	change it while the new session runs or before that session is resumed, and so still choose what the hooks run. CAT
 	infers this from where it installs the copy; it has not been tried.
 - It refuses, with status 2, a Claude Code session that a session with a sandbox asks for when the new session's
-	project files are not the asking session's. Claude Code's settings, MCP configuration, skills, agents, commands and
-	hooks can make a session run programs outside its sandbox, and the asking session chooses the new session's project.
-	The refusal names the path that differs and says what to do. A session without a sandbox has no such check.
+	project files are not the asking session's, or are files that the asking session's commands can write. Claude Code's
+	settings, MCP configuration, skills, agents, commands and hooks can make a session run programs outside its sandbox,
+	and the asking session chooses the new session's project. The refusal names the path and says what to do. A session
+	without a sandbox has no such check.
 	- The new session's `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` and every file under
 		`.claude/skills`, `.claude/agents`, `.claude/commands` and `.claude/hooks` must be identical to the asking session's
 		project's. A file that only one of the two projects holds differs. A new session that you resume keeps the project
 		copy of its earlier turns, so after a refusal request a new session.
+	- A file that is identical in both sessions is refused too when the asking session's commands can write the asking
+		session's file, or a link on the way to it, because those commands could have written both. From Claude Code
+		2.1.337, Claude Code's sandbox keeps its commands from writing these files in the project folder; an earlier
+		release does not protect `.mcp.json`. Claude Code's sandbox does not protect the skills and commands of a folder
+		below the project. A sandboxed Codex session can write its project's `.claude` folder and `.mcp.json` unless its
+		settings deny that. When CAT cannot tell all that the asking session may write, it accepts a file of that
+		session only if the harness protects it whatever the settings say, such as a Claude Code session's
+		`.claude/settings.json`.
 	- CAT compares `.claude/settings.local.json` with the file that Claude Code reads for the asking session: the one in
 		the root folder of the repository that holds its project, which for a linked Git worktree is the main checkout's.
 		CAT compares with the project's own file instead when the repository's root folder holds no such file, and, as
 		Claude Code does, on Windows, when the root folder is your home folder, and when you do not own the root folder or
-		its `.git` or `.claude`. The asking session's commands must not be able to write the repository root's file.
+		its `.git` or `.claude`. The asking session's commands must not be able to write the repository root's file or a
+		folder above it.
 	- Claude Code also loads the skills and commands of a folder below a project, so each file under a
 		`<folder>/.claude/skills` or `<folder>/.claude/commands` of the new session's project must be identical to the
 		asking session's project's file at the same path. The asking session's project may hold more.
@@ -676,11 +686,13 @@ The request server treats every request as the session's and checks it before it
 		there: Claude Code loads skills and commands from the `.claude` folder of a folder that it works in, and the
 		commands could add such a folder, or put one in place of a file, after CAT compares.
 
-	The comparison does not cover every program that these files can run. A hook or an MCP server that identical settings
-	name can run a script in the project, which CAT does not compare; the asking session's own hooks already run such
-	scripts from a project that it can write. It also does not stop the asking session from writing a skill or command
-	below a folder of its own project before it asks: Claude Code does not keep its commands from writing there, and the
-	new session's identical copy of that file passes.
+	The comparison does not cover every program that these files can run. A hook or an MCP server that identical
+	settings name can run a script in the project, which CAT does not compare; the asking session's own hooks already
+	run such scripts from a project that it can write. CAT decides whether the asking session can write a file of its
+	own project from the write rules for that file, not for the folders above it, because a session writes its own
+	project folder. It does not check whether the asking session could move a folder that holds a protected file and put
+	another file there. CAT also does not check a `.mcp.json` in a folder above both projects, even one that the asking
+	session can write.
 - When CAT cannot read a session's sandbox policy safely, such as a settings file that cannot be parsed, a settings
 	file that the session's sandbox lets its commands write, or a harness option that CAT does not know, it starts
 	nothing and says what failed and how to fix it. Fix it, then start a new session.

@@ -804,6 +804,88 @@ public final class RequesterProjectFilesTest
 	}
 
 	/**
+	 * Returns one file of each compared place.
+	 *
+	 * @return the file's path relative to a project
+	 */
+	@DataProvider
+	public Object[][] comparedFiles()
+	{
+		return COMPARED_FILES.stream().map(file -> new Object[]{file}).toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a compared file that the requester's commands can write is refused, with a message that names the
+	 * file and what to do, although the requested session's is identical, because those commands could have written it.
+	 *
+	 * @param file the file's path relative to a project
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "comparedFiles")
+	public void refusesWritableIdenticalFile(String file) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			projects.requesterDenied.clear();
+			projects.writeBoth(file, "content of " + file);
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(projects.requester.resolve(file).toString()).
+				contains("commands may write").contains("not sandboxed");
+		}
+	}
+
+	/**
+	 * Verifies that a compared file that is a link to another compared file is refused when the requester's commands can
+	 * write the file that it leads to, although they cannot write the folder that holds the link.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesLinkToWritableComparedFile() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			projects.requesterDenied.clear();
+			projects.requesterDenied.add(projects.requester.resolve(".claude/skills"));
+			projects.writeBoth(".claude/agents/reviewer.md", "reviewer");
+			for (Path project : List.of(projects.requester, projects.child))
+			{
+				Files.createDirectories(project.resolve(".claude/skills"));
+				Files.createSymbolicLink(project.resolve(".claude/skills/reviewer.md"), Path.of("../agents/reviewer.md"));
+			}
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").
+				contains(projects.requester.resolve(".claude/skills/reviewer.md").toString()).
+				contains("commands may write");
+		}
+	}
+
+	/**
+	 * Verifies that an identical skill of a folder below the two projects is refused when the requester's commands can
+	 * write the requester's file, although they cannot write its project's own {@code .claude} folder.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesWritableNestedFile() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			projects.writeBoth("sub/.claude/skills/review/SKILL.md", "review");
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").
+				contains(projects.requester.resolve("sub/.claude/skills/review/SKILL.md").toString()).
+				contains("commands may write");
+		}
+	}
+
+	/**
 	 * Returns a skill and a command of a folder below a project, each added and changed by the requested session.
 	 *
 	 * @return the file's path relative to a project, and whether the requester's project holds it with other content
@@ -854,6 +936,7 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
+			projects.requesterDenied.add(projects.requester.resolve("sub/.claude"));
 			projects.writeBoth("sub/.claude/skills/review/SKILL.md", "review");
 			Projects.write(projects.requester, "sub/.claude/commands/deploy.md", "deploy");
 			Projects.write(projects.requester, "other/.claude/commands/deploy.md", "deploy");
@@ -1061,13 +1144,19 @@ public final class RequesterProjectFilesTest
 		 * The folders that the requester's commands write.
 		 */
 		private final List<Path> requesterWritable = new ArrayList<>();
+		/**
+		 * The paths inside those folders that the requester's commands do not write.
+		 */
+		private final List<Path> requesterDenied = new ArrayList<>();
 		private UserPrincipal user;
 		private Path userHome;
 		private Platform platform = Platform.LINUX_X64;
 
 		/**
 		 * Creates the two projects in a folder that is a Git repository, so that no repository around it is found for the
-		 * requester's project. The requested session's project is a repository of its own, as the runner's copy is.
+		 * requester's project. The requested session's project is a repository of its own, as the runner's copy is. As
+		 * under Claude Code's sandbox, the requester's commands write its project, but not the project's {@code .claude}
+		 * folder and {@code .mcp.json}.
 		 *
 		 * @throws IOException if a folder cannot be created
 		 */
@@ -1082,6 +1171,8 @@ public final class RequesterProjectFilesTest
 			user = Files.getOwner(root);
 			userHome = Files.createDirectories(root.resolve("home"));
 			requesterWritable.add(requester);
+			requesterDenied.add(requester.resolve(".claude"));
+			requesterDenied.add(requester.resolve(".mcp.json"));
 		}
 
 		/**
@@ -1149,18 +1240,20 @@ public final class RequesterProjectFilesTest
 		void compare(Path... added) throws IOException
 		{
 			new RequesterProjectFiles(requester, user, userHome, platform).requireIdentical(child, List.of(added),
-				List.of(writes(requesterWritable)), List.of(writes(List.of(child.getParent()))));
+				List.of(writes(requesterWritable, requesterDenied)),
+				List.of(writes(List.of(child.getParent()), List.of())));
 		}
 
 		/**
 		 * Returns what a sandboxed session that writes some folders may write.
 		 *
 		 * @param folders the folders
+		 * @param denied  the paths inside {@code folders} that the session's commands do not write
 		 * @return the session's writes
 		 */
-		private static ParentPolicy writes(List<Path> folders)
+		private static ParentPolicy writes(List<Path> folders, List<Path> denied)
 		{
-			return new ParentPolicy(true, folders, List.of(), List.of(), List.of(), HostAccess.NONE, false, List.of());
+			return new ParentPolicy(true, folders, denied, List.of(), List.of(), HostAccess.NONE, false, List.of());
 		}
 
 		/**

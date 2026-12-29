@@ -367,7 +367,8 @@ public final class ClaudeHarnessHomeLaunchTest
 
 	/**
 	 * Verifies that a sandboxed session that a sandboxed requester asks for starts when its project files are the
-	 * requester's: the files that the runner itself writes around the session's project do not refuse it.
+	 * requester's and the requester's commands cannot write them: the files that the runner itself writes around the
+	 * session's project do not refuse it.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -378,6 +379,11 @@ public final class ClaudeHarnessHomeLaunchTest
 		{
 			launch.confine();
 			launch.requesterProject = launch.project;
+			// The requester's commands may write its project folder, but not the .claude folder there
+			ParentWrites requesterWrites = new ParentWrites(List.of(launch.project),
+				List.of(launch.project.resolve(".claude")), List.of(), Set.of());
+			launch.sandboxBound = new ChildPolicy(List.of(launch.root), List.of(), List.of(), List.of(),
+				Set.of(Launch.GATEWAY_HOST), false).withParentWrites(List.of(requesterWrites));
 			Files.writeString(Files.createDirectories(launch.project.resolve(".claude/commands")).resolve("deploy.md"),
 				"deploy");
 
@@ -956,6 +962,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * The content of the key file's name in the harness home.
 		 */
 		static final String KEY_FILE_CONTENT = "the user's own file";
+		/**
+		 * The host of the API that the harness home's settings name, which a sandboxed session needs to reach.
+		 */
+		static final String GATEWAY_HOST = "gateway.example";
 		private final TestJvmScope jvm = new TestJvmScope();
 		private final TemporaryDirectories cleanup = new TemporaryDirectories();
 		private final Path root;
@@ -988,6 +998,11 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * {@code true} to give the sessions that start a sandbox.
 		 */
 		private boolean sandboxed;
+		/**
+		 * The bound of the sessions that start with a sandbox, which states what the commands of the sessions above them
+		 * may write, or {@code null} to give those sessions no bound.
+		 */
+		private ChildPolicy sandboxBound;
 		/**
 		 * The variables with which a request server tells the runner about its login service, which the runner's
 		 * environment holds.
@@ -1031,8 +1046,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			pathLog = root.resolve("search-path");
 			configurationLog = root.resolve("configuration-directory");
 			Files.writeString(home.resolve("settings.json"), """
-				{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example/v1"}}
-				""");
+				{"env": {"ANTHROPIC_BASE_URL": "https://%s/v1"}}
+				""".formatted(GATEWAY_HOST));
 			Files.writeString(home.resolve(".credentials.json"), "{\"login\":\"mine\"}");
 			Files.writeString(ClaudeAuthentication.keyFile(home), KEY_FILE_CONTENT);
 			Files.writeString(home.resolve("marker"), "kept");
@@ -1085,7 +1100,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			if (slot != null)
 				manager = manager.withFixedSlotId(slot);
 			// A session with a parent that has no sandbox gets none
-			ChildPolicy bound = null;
+			ChildPolicy bound = sandboxBound;
 			if (!sandboxed)
 			{
 				bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
