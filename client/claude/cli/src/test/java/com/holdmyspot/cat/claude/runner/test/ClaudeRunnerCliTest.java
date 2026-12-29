@@ -2371,22 +2371,22 @@ public final class ClaudeRunnerCliTest
 			Path root = cleanup.add(Files.createTempDirectory("source-home-")).toRealPath();
 			Path source = SourceHomes.create(root, "source");
 			SourceHomes.settings(source, """
-				{"apiKeyHelper": "cat keys/api.key"}
+				{"apiKeyHelper": "cat api.key"}
 				""");
-			Path key = SourceHomes.secret(root.resolve("project/keys/api.key"));
+			Path key = SourceHomes.secret(root.resolve("project/api.key"));
 			Map<String, String> environment = Map.of("PATH", SandboxPrograms.path(root),
 				Platform.current().homeVariable(), SourceHomes.create(root, "runner").toString());
 			StringWriter errors = new StringWriter();
 
 			int status = launchWithAuthentication(root, List.of("--home", source.toString()), environment, errors,
-				List.of(key.getParent()));
+				List.of(key));
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains(key.toString());
 
 			StringWriter inheritedErrors = new StringWriter();
 			requireLaunchStarts(() -> launchWithAuthentication(root, List.of("--home", source.toString(),
-				"--inherited-source-home"), environment, inheritedErrors, List.of(key.getParent())), inheritedErrors);
+				"--inherited-source-home"), environment, inheritedErrors, List.of(key)), inheritedErrors);
 		}
 	}
 

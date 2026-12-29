@@ -1050,7 +1050,7 @@ public final class ClaudeKeyHelperCheckTest
 	/**
 	 * Verifies that a launch under a sandboxed requesting session is refused when the shell passes an argument that
 	 * starts with {@code ~} to the program unchanged and the file of that name in the project, which the program reads,
-	 * is one that the session's commands may write.
+	 * exists: it lies in the project's subfolder {@code ~}.
 	 *
 	 * @param command the command
 	 * @throws IOException if the fixture cannot be written
@@ -1070,7 +1070,7 @@ public final class ClaudeKeyHelperCheckTest
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(project));
 
 			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
-				contains("The argument ./~/key names ").contains(SCRIPT_RECOVERY);
+				contains("names ./~/key, a file in a subfolder of the project or workspace");
 		}
 	}
 
@@ -1812,6 +1812,81 @@ public final class ClaudeKeyHelperCheckTest
 			List<Path> writable = List.of(folders.written(), folders.home().resolve(folder));
 
 			requireReachesCapacity(jvm, folders, folders.environment(), writable);
+		}
+	}
+
+	/**
+	 * Returns the folders of a launch in which the helper names a file in a subfolder.
+	 *
+	 * @return the folder that holds the file, with the option that names it
+	 */
+	@DataProvider
+	public static Object[][] launchedFolders()
+	{
+		return new Object[][]{{"project", "--project"}, {"workspace", "--workspace"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the helper names by a relative path a
+	 * file in a subfolder of the project or workspace, also when that session's commands may not change the file.
+	 *
+	 * @param folder the folder of the launch that holds the file
+	 * @param option the option that names the folder
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "launchedFolders")
+	public void refusesKeyHelperOfSubfolderFile(String folder, String option) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path launched = folders.root().resolve(folder);
+			SourceHomes.secret(launched.resolve("keys/token"));
+			useHelper(folders.home(), "cat keys/token");
+			String[] options = {};
+			if (folder.equals("workspace"))
+				options = new String[]{option, launched.toString()};
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true),
+				options);
+
+			requireThat(refusal.getMessage(), "message").
+				contains("the apiKeyHelper of " + folders.settings() + " names keys/token,").
+				contains("Move the key outside the project and name it by its full path");
+		}
+	}
+
+	/**
+	 * Returns helpers that name a file by a relative path and still start.
+	 *
+	 * @return whether the requesting session is sandboxed, with the name of the project's file
+	 */
+	@DataProvider
+	public static Object[][] acceptedRelativeFiles()
+	{
+		return new Object[][]{{true, "token"}, {false, "keys/token"}};
+	}
+
+	/**
+	 * Verifies that a launch goes on when the helper names by a relative path a file in the top folder of the project,
+	 * and, without a sandboxed requesting session, a file in a subfolder.
+	 *
+	 * @param sandboxed whether the requesting session is sandboxed
+	 * @param file      the file, relative to the project
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "acceptedRelativeFiles")
+	public void startsKeyHelperOfRelativeFile(boolean sandboxed, String file) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			SourceHomes.secret(folders.root().resolve("project").resolve(file));
+			useHelper(folders.home(), "cat " + file);
+
+			requireReachesCapacity(jvm, folders, folders.environment(), folders.writable(sandboxed));
 		}
 	}
 

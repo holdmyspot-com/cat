@@ -53,6 +53,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -1102,25 +1103,54 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that a sandboxed session does not start in a harness home whose own helper names a file by a relative
-	 * path.
+	 * Returns whether the helper is that of a source home, whose sessions have a home folder of their own, rather than
+	 * the harness home's own.
 	 *
+	 * @return the two places of a helper
+	 */
+	@DataProvider
+	public static Object[][] helperPlaces()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a sandboxed session does not start when its helper names by a relative path a file in a subfolder of
+	 * the project, and that the refusal says to move the key outside the project.
+	 *
+	 * @param sourceHome whether the helper is that of a source home
 	 * @throws IOException if a fixture cannot be created
 	 */
-	@Test
-	public void refusesRelativeHarnessKeyHelper() throws IOException
+	@Test(dataProvider = "helperPlaces")
+	public void refusesSubfolderKeyOfSandboxed(boolean sourceHome) throws IOException
 	{
-		try (Launch launch = new Launch())
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
 		{
 			launch.confine();
 			SourceHomes.secret(launch.project.resolve("keys/relative.key"));
-			launch.useHarnessHelper("cat keys/relative.key");
+			Path settings = launch.home.resolve("settings.json");
+			if (sourceHome)
+			{
+				Path home = SourceHomes.create(launch.root, "helper-home");
+				SourceHomes.settings(home, """
+					{"apiKeyHelper": "cat keys/relative.key"}
+					""");
+				launch.isolatedHome = true;
+				launch.sourceAuthentication = ClaudeAuthentication.read(scope.json(),
+					new AuthenticationOptions(Optional.of(home), false), Map.of("PATH", System.getenv("PATH")),
+					Platform.current(), SourceHomes.PLUGIN);
+				settings = home.resolve(".claude/settings.json");
+			}
+			else
+				launch.useHarnessHelper("cat keys/relative.key");
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> launch.start(launch.fakeClaude()));
 
-			requireThat(refusal.getMessage(), "message").contains(launch.home.resolve("settings.json").toString()).
-				contains("keys/relative.key");
+			requireThat(refusal.getMessage(), "message").
+				contains("the apiKeyHelper of " + settings + " names keys/relative.key,").
+				contains("Move the key outside the project and name it by its full path");
 			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
 		}
 	}

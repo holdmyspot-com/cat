@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.ShellCommand;
+import com.holdmyspot.cat.common.runner.policy.SubfolderFileCheck;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -1126,13 +1127,14 @@ public final class ClaudeAuthentication
 	 * @return the authentication
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if the helper breaks one of the rules above; if a file that it names by a relative
-	 *                                 path does not hold its secret safely; if a requesting session's commands may
-	 *                                 change what the helper uses; if the {@code PATH} leads to no file of {@code env},
-	 *                                 {@code sh} or {@code cat} by an absolute path under a requesting session with a
-	 *                                 sandbox; or if the helper reads with {@code .} or {@code source} a bare name that
-	 *                                 no folder of the {@code PATH} holds or that zsh reads in the session's project
-	 *                                 first. The reason names the settings file or the folder of {@code PATH}, and how to
-	 *                                 recover.
+	 *                                 path does not hold its secret safely or, under a requesting session with a sandbox,
+	 *                                 lies in a subfolder of {@code projectFolders}; if a requesting session's commands
+	 *                                 may change what the helper uses; if the {@code PATH} leads to no file of
+	 *                                 {@code env}, {@code sh} or {@code cat} by an absolute path under a requesting
+	 *                                 session with a sandbox; or if the helper reads with {@code .} or {@code source}
+	 *                                 a bare name that no folder of the {@code PATH} holds or that zsh reads in the
+	 *                                 session's project first. The reason names the settings file or the folder of
+	 *                                 {@code PATH}, and how to recover.
 	 * @throws IOException             if a path cannot be read
 	 */
 	public ClaudeAuthentication withTrustedHelper(JsonMapper json, List<ParentPolicy> readings, List<Path> projectFolders)
@@ -1148,7 +1150,10 @@ public final class ClaudeAuthentication
 		if (sandboxedRequester)
 		{
 			for (CredentialCommand command : authentication.commands)
+			{
 				authentication.requirePlainHelper(command, json, readings);
+				authentication.requireNoSubfolderFile(command, projectFolders);
+			}
 		}
 		ClaudeAuthentication checked = authentication.withUnchangeableHelper(readings, projectFolders,
 			sandboxedRequester);
@@ -1164,12 +1169,15 @@ public final class ClaudeAuthentication
 	 *
 	 * @param projectFolders as {@link #withTrustedHelper} takes them
 	 * @return the authentication, which is this one for a source home and for a harness home without such a command
-	 * @throws SessionRefusedException if a file that a command names does not hold its secret safely
+	 * @throws SessionRefusedException if a command names, by a relative path, a file in a subfolder of
+	 *                                 {@code projectFolders}, or a file that it names does not hold its secret safely
 	 * @throws IOException             if a file cannot be read
 	 */
 	ClaudeAuthentication withConfinedSessionHelper(List<Path> projectFolders) throws IOException
 	{
 		ClaudeAuthentication authentication = withHarnessHelper();
+		for (CredentialCommand command : authentication.commands)
+			authentication.requireNoSubfolderFile(command, projectFolders);
 		if (authentication == this)
 			return this;
 		return authentication.withRelativeFiles(projectFolders);
@@ -1446,6 +1454,21 @@ public final class ClaudeAuthentication
 			}
 		}
 		return files;
+	}
+
+	/**
+	 * Refuses a command that names, by a relative path, a file in a subfolder of the project or workspace, as
+	 * {@link SubfolderFileCheck} decides.
+	 *
+	 * @param command        the command
+	 * @param projectFolders as {@link #withTrustedHelper} takes them
+	 * @throws SessionRefusedException if the command names such a file
+	 * @throws IOException             if a path cannot be read
+	 */
+	private void requireNoSubfolderFile(CredentialCommand command, List<Path> projectFolders) throws IOException
+	{
+		SubfolderFileCheck.requireNoneNamed("the " + command.setting() + " of " + settings,
+			findArgumentFileNames(command), projectFolders);
 	}
 
 	/**
