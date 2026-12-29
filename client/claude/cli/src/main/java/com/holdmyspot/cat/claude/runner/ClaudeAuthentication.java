@@ -257,7 +257,8 @@ public final class ClaudeAuthentication
 	 * A source file holds a secret when it is CAT's credential file, the settings file when its {@code env} holds a
 	 * token, or a file that the {@code apiKeyHelper} command names by an absolute path or a path under {@code ~/}, which
 	 * names the source home. A program that the helper runs and that other users may use is not a source file that holds
-	 * a secret.
+	 * a secret, and neither is a file that another user owns and every user may read, as
+	 * {@link SecretFile#isPublicFileOfAnotherUser(Path)} finds.
 	 * <p>
 	 * Each source file that holds a secret must hold it safely, as {@link SecretFile} decides from its metadata, so that
 	 * other users may not read it. A program or script file that the helper runs need not, unless it is CAT's credential
@@ -340,9 +341,10 @@ public final class ClaudeAuthentication
 		if (!tokens.isEmpty())
 			credentialFiles.add(settings);
 		credential.ifPresent(file -> credentialFiles.add(file.file()));
-		List<Path> secretFiles = secretFiles(source, credentialFiles, helper, platform);
+		List<Path> credentialSources = findCredentialSources(source, credentialFiles, helper, platform);
 		Set<Path> runFiles = findRunFiles(source, helper, platform);
-		for (Path file : secretFiles)
+		List<Path> secretFiles = new ArrayList<>();
+		for (Path file : credentialSources)
 		{
 			Optional<String> problem = Optional.empty();
 			if (credentialFiles.contains(file))
@@ -351,17 +353,20 @@ public final class ClaudeAuthentication
 				problem = SecretFile.problemAllowingOtherOwners(file);
 			if (problem.isPresent())
 				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
+			// Denying the session's commands a public file, such as a CA bundle, keeps no secret and breaks their TLS
+			if (!SecretFile.isPublicFileOfAnotherUser(file))
+				secretFiles.add(file);
 		}
 		Set<Path> sourceFiles = new LinkedHashSet<>();
 		if (Files.exists(settings))
 			sourceFiles.add(settings);
-		sourceFiles.addAll(secretFiles);
+		sourceFiles.addAll(credentialSources);
 		List<Path> sourceHomeFiles = List.of();
 		if (source.named())
 		{
 			// The settings and the credential file are listed even when absent: creating one chooses the credential
 			Set<Path> named = new LinkedHashSet<>(List.of(settings, ClaudeCredentialFile.path(source.directory())));
-			named.addAll(secretFiles);
+			named.addAll(credentialSources);
 			sourceHomeFiles = List.copyOf(named);
 		}
 		List<Path> deniedFiles = new ArrayList<>(secretFiles);
@@ -546,9 +551,9 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns the source files that hold a secret: those of a credential that the runner knows, and every file that the
-	 * helper's command names, apart from a program that it runs and that other users may use, which holds no secret of
-	 * the user's.
+	 * Returns the files that the session's credential comes from: those of a credential that the runner knows, and every
+	 * file that the helper's command names, apart from a program that it runs and that other users may use, which holds
+	 * no secret of the user's.
 	 *
 	 * @param source          the source home, which {@code ~/} names in the helper's command
 	 * @param credentialFiles the settings file when it holds a token, and CAT's credential file when the source home has
@@ -558,7 +563,7 @@ public final class ClaudeAuthentication
 	 * @return the files, each once
 	 * @throws IOException if the metadata of a program cannot be read
 	 */
-	private static List<Path> secretFiles(SourceHome source, List<Path> credentialFiles, String helper,
+	private static List<Path> findCredentialSources(SourceHome source, List<Path> credentialFiles, String helper,
 		Platform platform) throws IOException
 	{
 		Set<Path> files = new LinkedHashSet<>(credentialFiles);
@@ -724,7 +729,8 @@ public final class ClaudeAuthentication
 
 	/**
 	 * Returns the source files that the runner reads, or that the session's Claude Code or its helper read, for the
-	 * session's credential: the settings file if it exists and each file that holds a secret.
+	 * session's credential: the settings file if it exists, each file that holds a secret, and each file that another
+	 * user owns and every user may read that the {@code apiKeyHelper} command names.
 	 *
 	 * @return the files
 	 */
@@ -735,8 +741,9 @@ public final class ClaudeAuthentication
 
 	/**
 	 * Returns the files that the runner reads from a home that the launch names, whether or not they exist: the home's
-	 * settings file, CAT's credential file in the home and each file that holds a secret, such as a file that the
-	 * {@code apiKeyHelper} command names. A session that requests this one must not be able to change them.
+	 * settings file, CAT's credential file in the home, each file that holds a secret, such as a file that the
+	 * {@code apiKeyHelper} command names, and each file that another user owns and every user may read that the command
+	 * names. A session that requests this one must not be able to change them.
 	 *
 	 * @return the files, or an empty list when the launch names no home, or a harness home
 	 */

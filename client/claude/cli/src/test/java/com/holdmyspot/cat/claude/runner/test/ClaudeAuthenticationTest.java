@@ -5,11 +5,14 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.credential.ClaudeCredentialFile;
 import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
+import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
+import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
+import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -99,13 +102,14 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
-	 * Verifies that a file that the {@code apiKeyHelper} names and another user owns, here {@code /etc/passwd}, which
-	 * every user may read, is accepted and stays one of the files that hold a secret.
+	 * Verifies that a file that the {@code apiKeyHelper} names, that another user owns and that every user may read, here
+	 * {@code /etc/passwd}, is accepted and is not denied to the session's reads, while a key file that the user owns is,
+	 * and that both stay among the files that the runner reads and that a requesting session must not be able to change.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
-	public void acceptsSharedFileThatAnotherUserOwns() throws IOException
+	public void leavesAnotherUsersPublicFileReadable() throws IOException
 	{
 		if (Platform.current().isWindows())
 			throw new SkipException("Windows checks the access list of a file whoever owns it");
@@ -116,12 +120,21 @@ public final class ClaudeAuthenticationTest
 			if (Files.getOwner(systemFile).equals(Files.getOwner(root)))
 				throw new SkipException("The user who runs this test owns " + systemFile);
 			Path source = SourceHomes.create(root, "system");
+			Path key = SourceHomes.secret(source.resolve("key"));
 			SourceHomes.settings(source, """
-				{"apiKeyHelper": "cat /etc/passwd"}
+				{"apiKeyHelper": "cat /etc/passwd ~/key"}
 				""");
 
-			requireThat(ClaudeAuthentication.read(JSON, named(source), environment(root), Platform.current(),
-				SourceHomes.PLUGIN).secretFiles(), "secretFiles").contains(systemFile);
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment(root),
+				Platform.current(), SourceHomes.PLUGIN);
+
+			HarnessRunnerOptions options = authentication.withDeniedReads(ClaudeRunnerCli.options(new String[]{
+				"--artifact", root.resolve("artifact").toString(), "--results", root.resolve("results").toString(),
+				"--model", "haiku", "--effort", "low"}, HarnessTemporaryRoot.withoutSession("no session")));
+			requireThat(options.deniedReads(), "deniedReads").contains(key).doesNotContain(systemFile);
+			requireThat(authentication.secretFiles(), "secretFiles").contains(key).doesNotContain(systemFile);
+			requireThat(authentication.sourceFiles(), "sourceFiles").contains(systemFile);
+			requireThat(authentication.sourceHomeFiles(), "sourceHomeFiles").contains(systemFile);
 		}
 	}
 

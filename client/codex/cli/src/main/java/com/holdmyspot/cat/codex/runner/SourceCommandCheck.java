@@ -73,15 +73,15 @@ final class SourceCommandCheck
 	}
 
 	/**
-	 * Returns the files that a command names that hold a secret: each existing regular file that an argument names by an
-	 * absolute path or a path under {@code ~/}, as {@link ShellCommand#fileNameCandidates(List)} reads the arguments,
+	 * Returns the files that the command's credential can come from: each existing regular file that an argument names by
+	 * an absolute path or a path under {@code ~/}, as {@link ShellCommand#fileNameCandidates(List)} reads the arguments,
 	 * apart from a program that the command runs and that other users may use.
 	 *
 	 * @param command the command, whose home folder {@code ~/} names
 	 * @return the files, each once
 	 * @throws IOException if the metadata of a program cannot be read
 	 */
-	static List<Path> secretFiles(CodexLoginPlan.Command command) throws IOException
+	static List<Path> findCommandSources(CodexLoginPlan.Command command) throws IOException
 	{
 		Set<Path> publicPrograms = new HashSet<>();
 		for (ShellCommand.ProgramWord word : programWords(command))

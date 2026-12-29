@@ -6,12 +6,15 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.codex.runner.CodexAuthentication;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
+import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
 import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.codex.runner.CodexTokenCommand;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
+import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
+import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.login.CodexLoginClient;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
@@ -399,13 +402,14 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
-	 * Verifies that a file that the command's arguments name and another user owns, here {@code /etc/passwd}, which
-	 * every user may read, is accepted and stays one of the files that hold a secret.
+	 * Verifies that a file that the command's arguments name, that another user owns and that every user may read, here
+	 * {@code /etc/passwd}, is accepted and is not denied to the session's reads, while a key file that the user owns is,
+	 * and that both stay among the files that the runner reads and that a requesting session must not be able to change.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
-	public void acceptsSharedFileThatAnotherUserOwns() throws IOException
+	public void leavesAnotherUsersPublicFileReadable() throws IOException
 	{
 		if (Platform.current().isWindows())
 			throw new SkipException("Windows checks the access list of a file whoever owns it");
@@ -416,12 +420,19 @@ public final class CodexAuthenticationTest
 			if (Files.getOwner(systemFile).equals(Files.getOwner(root)))
 				throw new SkipException("The user who runs this test owns " + systemFile);
 			Path source = CodexSourceHomes.create(root, "source");
-			useTokenCommand(source, "cat", "/etc/passwd");
+			Path key = CodexSourceHomes.secret(root.resolve("key"));
+			useTokenCommand(source, "cat", "/etc/passwd", key.toString());
 
 			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
 				Optional.of(source), false), Map.of(), Platform.current());
 
-			requireThat(authentication.secretFiles(), "secretFiles").contains(systemFile);
+			HarnessRunnerOptions options = authentication.withDeniedReads(CodexRunnerCli.options(new String[]{"serve",
+				"--artifact", root.resolve("artifact").toString(), "--results", root.resolve("results").toString(),
+				"--model", "gpt-6-luna", "--effort", "low"}, HarnessTemporaryRoot.withoutSession("no session")));
+			requireThat(options.deniedReads(), "deniedReads").contains(key).doesNotContain(systemFile);
+			requireThat(authentication.secretFiles(), "secretFiles").contains(key).doesNotContain(systemFile);
+			requireThat(authentication.sourceFiles(), "sourceFiles").contains(systemFile);
+			requireThat(authentication.sourceHomeFiles(), "sourceHomeFiles").contains(systemFile);
 		}
 	}
 

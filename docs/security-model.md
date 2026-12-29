@@ -453,16 +453,19 @@ the runner must also be allowed to read each file that the runner reads in the s
 a credential that its requester could not read. The commands and file tools of the session, and of every session that
 it requests, cannot read these two files, the session's key file, the source folder's `.credentials.json`, which holds
 your own `/login` login, or a file that the `apiKeyHelper` command names by an absolute path or a `~/` path, also
-after `=` or attached to a short option, as in `-F/keys/api` or `-F~/keys/api`. The one exception is a program that the
-command runs and whose mode grants its group or other users access, such as `/usr/bin/cat`: your sessions can still
-read and run it. Keep a key in a file that only you can read, not inside such a program. Every other file that the
-command names by such a path, such as the key file of `cat ~/keys/api`, must pass the same mode check as CAT's
-credential file. A program or script that the command runs need not. On Linux and macOS, a file that another user owns,
-such as a certificate file that `root` owns with mode `0644`, passes this check whatever its mode grants: who may read
-it is that user's choice. Your sessions still cannot read it, and a symbolic link is still refused. On Windows the check
-reads a file's access list, whoever owns the file. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to
-the shell, so this command names `~/keys/api` in the folder that the helper runs in: CAT applies neither the mode check
-nor the read denial to it.
+after `=` or attached to a short option, as in `-F/keys/api` or `-F~/keys/api`. Your sessions can still read two kinds
+of file that the command names. The first is a program that the command runs and whose mode grants its group or other
+users access, such as `/usr/bin/cat`, which they can also run. The second, on Linux and macOS, is a file that another
+user owns and every user can read, such as a certificate file that `root` owns with mode `0644`, which your commands
+may need, for example to check a server's certificate. Every user can read a file when its mode grants other users read
+access and every folder above it lets other users enter it. Keep a key in a file that only you can read, not in a file
+of either kind. Every other file that the command names by such a path, such as the key file of `cat ~/keys/api`, must
+pass the same mode check as CAT's credential file. A program or script that the command runs need not. On Linux and
+macOS, a file that another user owns passes this check whatever its mode grants: who may read it is that user's choice.
+Unless every user can read it, your sessions cannot, and a symbolic link is still refused. On Windows the check reads a
+file's access list, whoever owns the file. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to the
+shell, so this command names `~/keys/api` in the folder that the helper runs in: CAT applies neither the mode check nor
+the read denial to it.
 
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.
@@ -639,16 +642,18 @@ The secret files of a Codex source are the `auth.json` that the session's login 
 inline secret, and they pass the same mode check as CAT's credential file. The commands and file tools of the session,
 and of every session that it requests, cannot read them, the session's key file, the folder of the login service's
 socket, or a file that an argument of a token command or a `credential_export` command names by an absolute path, also
-after `=` or attached to a short option, as in `-F/keys/api`, except a program that the command runs and whose mode
-grants its group or other users access, such as `/usr/bin/cat`. A `~/` path counts as such a path after `=` or a short
+after `=` or attached to a short option, as in `-F/keys/api`. A `~/` path counts as such a path after `=` or a short
 option, as in `-F~/keys/api`, and unquoted within inline shell code, but not as a whole argument, which names a file
-in the folder that the command runs in. Every file that such an argument names must pass the same mode check, unless
-the command runs it as a program or script. On Linux and macOS, a named file that another user owns, such as a
-certificate file that `root` owns with mode `0644`, passes this check whatever its mode grants; the sessions still
-cannot read it, and a symbolic link is still refused. On Windows the check reads a file's access list, whoever owns the
-file.
-The one other exception is Codex's `unelevated` Windows sandbox, which Codex says cannot deny reads, so CAT gives its
-sessions no denied reads there (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
+in the folder that the command runs in. The sessions can still read a program that the command runs and whose mode
+grants its group or other users access, such as `/usr/bin/cat`, and, on Linux and macOS, a named file that another user
+owns and every user can read, such as a certificate file that `root` owns with mode `0644`. Every user can read a file
+when its mode grants other users read access and every folder above it lets other users enter it. Every file that such
+an argument names must pass the same mode check, unless the command runs it as a program or script. On Linux and macOS,
+a named file that another user owns passes this check whatever its mode grants; unless every user can read it, the
+sessions cannot, and a symbolic link is still refused. On Windows the check reads a file's access list, whoever owns
+the file.
+Codex's `unelevated` Windows sandbox cannot deny reads, as Codex says, so CAT gives its sessions no denied reads there
+(see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 Before it starts the session, and with status 2, `codex-runner` refuses a source home that holds no login that CAT can
 serve, with a message that names the files that it read, the keyring item and the variables; a `model_provider` without

@@ -281,7 +281,8 @@ public final class CodexAuthentication
 	 * <p>
 	 * A source file holds a secret when it is {@code auth.json}, the keyring's age-encrypted file, a file that the
 	 * selected provider's token or {@code credential_export} command names in its arguments by an absolute path or a
-	 * path under {@code ~/}, unless it is a program that the command runs and that other users may use, or
+	 * path under {@code ~/}, unless it is a program that the command runs and that other users may use, or a file that
+	 * another user owns and every user may read, as {@link SecretFile#isPublicFileOfAnotherUser(Path)} finds, or
 	 * {@code config.toml} when the selected provider holds {@code experimental_bearer_token} or {@code http_headers}.
 	 * <p>
 	 * Each of these files must hold its secret safely, as {@link SecretFile} decides from its metadata, so that other
@@ -367,9 +368,10 @@ public final class CodexAuthentication
 		}
 		if (provider == null && openaiBaseUrl.isPresent())
 			urlHost(configuration, "openai_base_url", openaiBaseUrl.get());
-		Set<Path> secretFiles = new LinkedHashSet<>(state.loginFiles);
-		secretFiles.addAll(state.commandFiles);
-		for (Path file : secretFiles)
+		Set<Path> credentialSources = new LinkedHashSet<>(state.loginFiles);
+		credentialSources.addAll(state.commandFiles);
+		List<Path> secretFiles = new ArrayList<>();
+		for (Path file : credentialSources)
 		{
 			Optional<String> problem = Optional.empty();
 			if (state.loginFiles.contains(file))
@@ -378,11 +380,14 @@ public final class CodexAuthentication
 				problem = SecretFile.problemAllowingOtherOwners(file);
 			if (problem.isPresent())
 				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
+			// Denying the session's commands a public file, such as a CA bundle, keeps no secret and breaks their TLS
+			if (!SecretFile.isPublicFileOfAnotherUser(file))
+				secretFiles.add(file);
 		}
 		Set<Path> sourceFiles = new LinkedHashSet<>();
 		if (Files.exists(configuration))
 			sourceFiles.add(configuration);
-		sourceFiles.addAll(secretFiles);
+		sourceFiles.addAll(credentialSources);
 		List<Path> sourceHomeFiles = List.of();
 		if (source.named())
 		{
@@ -390,7 +395,7 @@ public final class CodexAuthentication
 			Set<Path> named = new LinkedHashSet<>(List.of(configuration, folder.resolve(LOGIN)));
 			if (state.keyringFile != null)
 				named.add(state.keyringFile);
-			named.addAll(secretFiles);
+			named.addAll(credentialSources);
 			sourceHomeFiles = List.copyOf(named);
 		}
 		List<String> settingNames = new ArrayList<>();
@@ -686,7 +691,7 @@ public final class CodexAuthentication
 				timeout = DEFAULT_COMMAND_TIMEOUT_MS;
 			CodexLoginPlan.Command command = new CodexLoginPlan.Command(setting, program, arguments, directory, timeout,
 				refreshInterval, source.directory());
-			commandFiles.addAll(SourceCommandCheck.secretFiles(command));
+			commandFiles.addAll(SourceCommandCheck.findCommandSources(command));
 			runFiles.addAll(SourceCommandCheck.findRunFiles(command));
 			return command;
 		}
@@ -948,7 +953,8 @@ public final class CodexAuthentication
 
 	/**
 	 * Returns the source files that the runner or the login service reads for the session's credential: the source's
-	 * {@code config.toml} when it exists, and the files that hold a secret.
+	 * {@code config.toml} when it exists, the files that hold a secret, and each file that another user owns and every
+	 * user may read that the selected provider's command names.
 	 *
 	 * @return the files
 	 */
@@ -960,8 +966,9 @@ public final class CodexAuthentication
 	/**
 	 * Returns the files that the runner or the login service reads from a home that the launch names, whether or not they
 	 * exist: the home's {@code config.toml} and {@code auth.json}, the keyring's age-encrypted file when
-	 * {@code cli_auth_credentials_store} selects the keyring, and each file that holds a secret. A session that requests
-	 * this one must not be able to change them.
+	 * {@code cli_auth_credentials_store} selects the keyring, each file that holds a secret, and each file that another
+	 * user owns and every user may read that the selected provider's command names. A session that requests this one must
+	 * not be able to change them.
 	 *
 	 * @return the files, or an empty list when the launch names no home, or a harness home
 	 */

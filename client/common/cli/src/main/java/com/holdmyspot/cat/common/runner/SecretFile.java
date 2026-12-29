@@ -36,7 +36,8 @@ import java.util.StringJoiner;
  * link, and deny group and other access: on Linux and macOS its mode grants group and other nothing, and on Windows its
  * access list grants access to no one but its owner, {@code SYSTEM} and the Administrators group.
  * {@link #problemAllowingOtherOwners(Path)} excuses the mode, though not the access list, of a file that another user
- * owns. The decision uses only the file's metadata; it never opens the file.
+ * owns. {@link #isPublicFileOfAnotherUser(Path)} finds another user's file that every user may read already. Each
+ * decision uses only metadata; none opens the file.
  */
 public final class SecretFile
 {
@@ -173,9 +174,7 @@ public final class SecretFile
 		// Only a regular file that is not a link, on a file system with POSIX permissions, reports them
 		if (problem.isEmpty() || attributes.permissions() == null)
 			return problem;
-		// A new file's owner identifies the user who runs this process, even one without an account entry
-		UserPrincipal runningUser = newFileOwner(Path.of(System.getProperty("java.io.tmpdir")));
-		if (Files.getOwner(file, NOFOLLOW_LINKS).equals(runningUser))
+		if (Files.getOwner(file, NOFOLLOW_LINKS).equals(runningUser()))
 			return problem;
 		return Optional.empty();
 	}
@@ -196,6 +195,54 @@ public final class SecretFile
 			return false;
 		Path file = path.toRealPath();
 		return problem(file, read(file)).isPresent();
+	}
+
+	/**
+	 * Indicates whether a path leads to a file that another user owns and every user may read already, as a system's
+	 * certificate file is. Denying a read of such a file keeps no secret from anyone. The decision is that of
+	 * {@link #isPublicFileOfAnotherUser(UserPrincipal, UserPrincipal, Set, List)} for the file that the path's links lead
+	 * to, the folders above that file and the user who runs this process.
+	 *
+	 * @param path the path, which need not exist
+	 * @return {@code true} if it leads to such a file; {@code false} if it does not, leads to no regular file, or the
+	 *   file system has no POSIX permissions
+	 * @throws NullPointerException if {@code path} is null
+	 * @throws IOException          if the metadata cannot be read, or the user who runs this process cannot be learned
+	 */
+	public static boolean isPublicFileOfAnotherUser(Path path) throws IOException
+	{
+		requireThat(path, "path").isNotNull();
+		if (!Files.isRegularFile(path) || !path.getFileSystem().supportedFileAttributeViews().contains("posix"))
+			return false;
+		Path file = path.toRealPath();
+		List<Set<PosixFilePermission>> folderPermissions = new ArrayList<>();
+		for (Path folder = file.getParent(); folder != null; folder = folder.getParent())
+			folderPermissions.add(Files.getPosixFilePermissions(folder));
+		return isPublicFileOfAnotherUser(Files.getOwner(file), runningUser(), Files.getPosixFilePermissions(file),
+			folderPermissions);
+	}
+
+	/**
+	 * Indicates whether a file is another user's and public: a user other than the one who runs this process owns it, its
+	 * mode grants other users read access, and the mode of every folder above it lets other users enter that folder.
+	 *
+	 * @param owner             the file's owner
+	 * @param runningUser       the user who runs this process
+	 * @param filePermissions   the file's permissions
+	 * @param folderPermissions the permissions of each folder above the file
+	 * @return {@code true} if another user owns the file and every user may read it
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static boolean isPublicFileOfAnotherUser(UserPrincipal owner, UserPrincipal runningUser,
+		Set<PosixFilePermission> filePermissions, List<Set<PosixFilePermission>> folderPermissions)
+	{
+		requireThat(owner, "owner").isNotNull();
+		requireThat(runningUser, "runningUser").isNotNull();
+		requireThat(filePermissions, "filePermissions").isNotNull();
+		requireThat(folderPermissions, "folderPermissions").isNotNull();
+		if (owner.equals(runningUser) || !filePermissions.contains(PosixFilePermission.OTHERS_READ))
+			return false;
+		return folderPermissions.stream().allMatch(folder -> folder.contains(PosixFilePermission.OTHERS_EXECUTE));
 	}
 
 	/**
@@ -303,6 +350,17 @@ public final class SecretFile
 		}
 		throw new IOException("The file system of " + parent + " reports neither POSIX permissions nor an access " +
 			"list, so CAT cannot create a file there that its owner alone may read.");
+	}
+
+	/**
+	 * Returns the user who runs this process: the owner of a new file, even when that user has no account entry.
+	 *
+	 * @return the user
+	 * @throws IOException if an empty file cannot be created in the temporary folder, or its owner cannot be read
+	 */
+	private static UserPrincipal runningUser() throws IOException
+	{
+		return newFileOwner(Path.of(System.getProperty("java.io.tmpdir")));
 	}
 
 	/**

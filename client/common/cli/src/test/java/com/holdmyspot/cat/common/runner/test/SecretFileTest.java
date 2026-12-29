@@ -16,6 +16,7 @@ import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -224,6 +225,51 @@ public final class SecretFileTest
 				throw new SkipException("The user who runs this test owns " + systemFile);
 
 			requireThat(SecretFile.problemAllowingOtherOwners(systemFile), "problem").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that {@link SecretFile#isPublicFileOfAnotherUser(UserPrincipal, UserPrincipal, Set, List)} finds a file
+	 * public only when another user owns it, every user may read it, and every user may enter each folder above it.
+	 */
+	@Test
+	public void decidesWhichFilesArePublic()
+	{
+		UserPrincipal alice = () -> "alice";
+		UserPrincipal root = () -> "root";
+		Set<PosixFilePermission> everyoneReads = PosixFilePermissions.fromString("rw-r--r--");
+		Set<PosixFilePermission> groupReads = PosixFilePermissions.fromString("rw-r-----");
+		Set<PosixFilePermission> everyoneEnters = PosixFilePermissions.fromString("rwxr-xr-x");
+		Set<PosixFilePermission> groupEnters = PosixFilePermissions.fromString("rwxr-x---");
+		List<Set<PosixFilePermission>> open = List.of(everyoneEnters, everyoneEnters);
+
+		requireThat(SecretFile.isPublicFileOfAnotherUser(root, alice, everyoneReads, open), "public").isTrue();
+		requireThat(SecretFile.isPublicFileOfAnotherUser(alice, alice, everyoneReads, open), "ownFile").isFalse();
+		requireThat(SecretFile.isPublicFileOfAnotherUser(root, alice, groupReads, open), "unreadable").isFalse();
+		requireThat(SecretFile.isPublicFileOfAnotherUser(root, alice, everyoneReads,
+			List.of(everyoneEnters, groupEnters)), "closedFolder").isFalse();
+	}
+
+	/**
+	 * Verifies that {@link SecretFile#isPublicFileOfAnotherUser(Path)} finds the system's {@code /etc/passwd} public, and
+	 * finds no public file at a path that does not exist.
+	 *
+	 * @throws IOException if a file's metadata cannot be read
+	 */
+	@Test
+	public void findsSystemPublicFile() throws IOException
+	{
+		if (!hasPosixPermissions())
+			throw new SkipException("Only a file system with POSIX permissions excuses a file because of its owner");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("secret-file-"));
+			Path systemFile = Path.of("/etc/passwd");
+			if (Files.getOwner(systemFile).equals(Files.getOwner(directory)))
+				throw new SkipException("The user who runs this test owns " + systemFile);
+
+			requireThat(SecretFile.isPublicFileOfAnotherUser(systemFile), "systemFile").isTrue();
+			requireThat(SecretFile.isPublicFileOfAnotherUser(directory.resolve("absent")), "absent").isFalse();
 		}
 	}
 
