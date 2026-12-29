@@ -659,7 +659,7 @@ public final class CatPathRepointerTest
 			requireThat(result.out(), "out").isEqualTo("""
 				changed build: 2
 				changed first.ps1: 1
-				left notes.txt: 1, in a file that is not a script
+				left notes.txt: 1, in a file that is not a script, executable or configuration file
 				""");
 			requireThat(result.err(), "err").isEmpty();
 			requireThat(result.status(), "status").isEqualTo(0);
@@ -735,6 +735,172 @@ public final class CatPathRepointerTest
 				requireThat(Files.readString(script, UTF_8), script.getFileName().toString()).
 					contains(fixture.ownTool());
 			}
+		}
+	}
+
+	/**
+	 * Verifies that the command changes a path in a configuration file of each extension, in any letter case, and in a
+	 * file that is named {@code .env} or ends in {@code .env}.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void repointsEachConfigurationFile() throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			List<String> names = List.of("a.json", "a.jsonc", "a.toml", "a.yaml", "a.yml", "a.ini", "a.cfg", "a.conf",
+				"a.properties", "a.xml", ".env", "prod.env", "upper/B.JSON", "upper/.ENV");
+			List<Path> files = new ArrayList<>();
+			for (String name : names)
+				files.add(fixture.write(name, "tool=\"" + fixture.oldTool() + "\"\n"));
+
+			Result result = fixture.repoint();
+
+			for (Path file : files)
+			{
+				requireThat(Files.readString(file, UTF_8), file.getFileName().toString()).
+					isEqualTo("tool=\"" + fixture.ownTool() + "\"\n");
+			}
+			requireThat(result.out(), "out").isEqualTo(names.stream().sorted().
+				map(name -> "changed " + name + ": 1\n").collect(Collectors.joining()));
+		}
+	}
+
+	/**
+	 * Verifies that a configuration file that lies in a folder of logs, reports or results is left and reported, and that
+	 * the command does not search a harness's configuration directory inside the project for configuration files.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void leavesExcludedConfiguration() throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			String content = "{\"command\": \"" + fixture.oldTool() + "\"}\n";
+			List<String> records = List.of("logs/a.json", "reports/a.xml", "results/a.env");
+			List<Path> files = new ArrayList<>();
+			for (String record : records)
+				files.add(fixture.write(record, content));
+			files.add(fixture.write(".harness-default/settings.json", content));
+			files.add(fixture.write(".other/config.toml", content));
+
+			// The project is the user's home, which holds the harnesses' default configuration directories
+			Map<String, String> environment = fixture.environment();
+			environment.put("HOME", fixture.project().toString());
+			environment.put("USERPROFILE", fixture.project().toString());
+			Result result = fixture.repoint(Platform.current(), environment, Optional.of(OWN),
+				List.of(fixture.project().toString()));
+
+			for (Path file : files)
+				requireThat(Files.readString(file, UTF_8), "content").isEqualTo(content);
+			requireThat(result.out(), "out").isEqualTo(records.stream().
+				map(record -> "left " + record + ": 1, in a log, report or result\n").collect(Collectors.joining()));
+		}
+	}
+
+	/**
+	 * Verifies that the command changes a path in a text file with each extension that Windows runs as a program, in any
+	 * letter case and on any platform.
+	 *
+	 * @param platform the platform
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test(dataProvider = "platforms")
+	public void repointsEachExecutableExtension(Platform platform) throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			List<String> names = List.of("a.com", "a.exe", "a.bat", "a.cmd", "a.vbs", "a.vbe", "a.js", "a.jse", "a.wsf",
+				"a.wsh", "a.msc", "a.ps1", "upper/B.EXE");
+			List<Path> files = new ArrayList<>();
+			for (String name : names)
+				files.add(fixture.write(name, "run " + fixture.oldTool() + "\n"));
+
+			fixture.repoint(platform, fixture.environment(), Optional.of(OWN), List.of(fixture.project().toString()));
+
+			for (Path file : files)
+			{
+				requireThat(Files.readString(file, UTF_8), file.getFileName().toString()).
+					isEqualTo("run " + fixture.ownTool() + "\n");
+			}
+		}
+	}
+
+	/**
+	 * Supplies a platform that runs programs by their extension and one that runs them by their permissions.
+	 *
+	 * @return the platform
+	 */
+	@DataProvider
+	public Object[][] platforms()
+	{
+		return new Object[][]{{Platform.WINDOWS_X64}, {Platform.LINUX_X64}};
+	}
+
+	/**
+	 * Verifies that a program or configuration file that holds a NUL byte is not changed, whatever makes it one, even if
+	 * it holds a path into a replaced version folder.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void leavesBinaryPrograms() throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			String content = "MZ\0\0\n" + fixture.oldTool() + "\n";
+			List<Path> files = new ArrayList<>();
+			for (String name : List.of("tool.exe", "tool.com", "settings.json"))
+				files.add(fixture.write(name, content));
+			Path executable = fixture.write("tool", content);
+			if (PortableFiles.hasModes(executable))
+				Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwxr-xr-x"));
+			files.add(executable);
+
+			Result result = fixture.repoint();
+
+			for (Path file : files)
+				requireThat(Files.readString(file, UTF_8), file.getFileName().toString()).isEqualTo(content);
+			requireThat(result.out(), "out").isEqualTo(NOTHING);
+		}
+	}
+
+	/**
+	 * Verifies that a text file that is neither a script, an executable nor a configuration file is left and reported,
+	 * including one whose name only resembles a configuration file's.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void leavesOtherText() throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			String content = "See " + fixture.oldTool() + "\n";
+			List<String> names = List.of(".env.local", "env", "exe", "json", "notes.md", "notes.txt", "settings.json.bak");
+			List<Path> files = new ArrayList<>();
+			for (String name : names)
+				files.add(fixture.write(name, content));
+
+			Result result = fixture.repoint();
+
+			for (Path file : files)
+				requireThat(Files.readString(file, UTF_8), file.getFileName().toString()).isEqualTo(content);
+			requireThat(result.out(), "out").isEqualTo(names.stream().
+				map(name -> "left " + name + ": 1, in a file that is not a script, executable or configuration file\n").
+				collect(Collectors.joining()));
 		}
 	}
 
@@ -913,6 +1079,8 @@ public final class CatPathRepointerTest
 				List.of("--help"));
 
 			requireThat(result.out(), "out").startsWith("Usage: repoint-cat-paths <project>\n").contains("--help");
+			requireThat(result.out(), "out").contains("com exe bat cmd vbs vbe js jse wsf wsh msc").
+				contains("json jsonc toml yaml yml ini cfg conf properties xml env");
 			requireThat(result.status(), "status").isEqualTo(0);
 		}
 	}

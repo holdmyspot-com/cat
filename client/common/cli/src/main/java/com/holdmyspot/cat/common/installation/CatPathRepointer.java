@@ -34,6 +34,7 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -51,12 +52,14 @@ import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
- * The {@code repoint-cat-paths <project>} command: points the paths that a project's scripts saved into replaced CAT
- * version folders at the version folder of this command.
+ * The {@code repoint-cat-paths <project>} command: points the paths that a project's scripts and configuration files
+ * saved into replaced CAT version folders at the version folder of this command.
  * <p>
  * It changes a path that leads into another version folder of this command's own installation only when the resulting
- * path exists. It changes only the folder's name, in its {@code +} or {@code -} form, and only in a script: a file
- * with a {@code #!} first line, an executable file, a script or a build file. It never changes a log, report or result.
+ * path exists. It changes only the folder's name, in its {@code +} or {@code -} form, and only in a script, an
+ * executable or a configuration file: a file with a {@code #!} first line or a permission to execute it, a build file,
+ * or a file with the extension of a script, of a program that Windows runs or of a configuration file. {@code --help}
+ * lists those names and extensions. It never changes a binary file, or a log, report or result.
  * <p>
  * It leaves without a word paths into the active version and existing paths into another installation. It lists on
  * standard output every other path that it leaves, with the reason: in a file that it does not change, without a
@@ -80,15 +83,52 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public final class CatPathRepointer
 {
 	private static final String NAME = "repoint-cat-paths";
+	/**
+	 * The extensions, in lower case, of the scripts that a shell, an interpreter or a build tool reads, other than
+	 * those in {@code WINDOWS_PROGRAM_EXTENSIONS}.
+	 */
+	private static final List<String> SCRIPT_EXTENSIONS = List.of("sh", "bash", "zsh", "ksh", "fish", "ps1", "psm1",
+		"py", "mjs", "cjs", "ts", "rb", "pl", "php", "lua", "awk", "bats", "mk", "cmake", "gradle", "kts", "just");
+	/**
+	 * The extensions, in lower case, of the programs that Windows runs by name: the default entries of its
+	 * {@code PATHEXT} variable. A project for Windows may be edited on another platform, so they count on every one.
+	 */
+	private static final List<String> WINDOWS_PROGRAM_EXTENSIONS = List.of("com", "exe", "bat", "cmd", "vbs", "vbe",
+		"js", "jse", "wsf", "wsh", "msc");
+	/**
+	 * The extensions, in lower case, of the configuration files. {@code env} covers a file named {@code .env}.
+	 */
+	private static final List<String> CONFIGURATION_EXTENSIONS = List.of("json", "jsonc", "toml", "yaml", "yml", "ini",
+		"cfg", "conf", "properties", "xml", "env");
+	/**
+	 * The names of the files that tell a build tool or a CI service what to run.
+	 */
+	private static final List<String> BUILD_FILES = List.of("Makefile", "makefile", "GNUmakefile", "justfile",
+		"Justfile", "Rakefile", "Dockerfile", "Containerfile", "Jenkinsfile", "CMakeLists.txt");
+	/**
+	 * The names, in any letter case, of the folders whose files are logs, reports or results, which the command leaves.
+	 */
+	private static final List<String> RECORD_FOLDERS = List.of("log", "logs", "report", "reports", "result", "results");
 	private static final String USAGE = """
 		Usage: repoint-cat-paths <project>
 
-		Points the paths that the project's scripts saved into replaced CAT version folders at the version folder of
-		this command.
+		Points the paths that the project's scripts and configuration files saved into replaced CAT version folders at
+		the version folder of this command.
 
 		  <project>  the absolute project folder
 		  --help     prints this text
-		""";
+
+		It changes a file that has a #! first line or a permission to execute it, a build file named one of
+		  %s
+		and a file with one of these extensions, in any letter case:
+		  scripts:              %s
+		  Windows programs:     %s
+		  configuration files:  %s
+		It changes no file that holds a NUL character, no *.log file, nothing below a folder named
+		%s and nothing in a harness's configuration folder.
+		""".formatted(String.join(" ", BUILD_FILES), String.join(" ", SCRIPT_EXTENSIONS),
+		String.join(" ", WINDOWS_PROGRAM_EXTENSIONS), String.join(" ", CONFIGURATION_EXTENSIONS),
+		String.join(", ", RECORD_FOLDERS));
 	private static final int USAGE_ERROR = 2;
 	/**
 	 * How many characters of a file are held besides the {@code CONTEXT} on each side of them.
@@ -373,7 +413,7 @@ public final class CatPathRepointer
 		NO_COUNTERPART("no counterpart in the active version"),
 		OTHER_INSTALLATION("another CAT installation's folder, which does not exist"),
 		UNRESOLVED("its start cannot be resolved"),
-		NOT_SCRIPT("in a file that is not a script"),
+		OTHER_FILE("in a file that is not a script, executable or configuration file"),
 		RECORD("in a log, report or result");
 
 		private final String text;
@@ -449,13 +489,6 @@ public final class CatPathRepointer
 	 */
 	private final class Search extends SimpleFileVisitor<Path>
 	{
-		private static final Set<String> SCRIPT_EXTENSIONS = Set.of("sh", "bash", "zsh", "ksh", "fish", "ps1", "psm1",
-			"cmd", "bat", "py", "js", "mjs", "cjs", "ts", "rb", "pl", "php", "lua", "awk", "bats", "mk", "cmake",
-			"gradle", "kts", "just");
-		private static final Set<String> BUILD_FILES = Set.of("Makefile", "makefile", "GNUmakefile", "justfile",
-			"Justfile", "Rakefile", "Dockerfile", "Containerfile", "Jenkinsfile", "CMakeLists.txt");
-		private static final Set<String> RECORD_FOLDERS = Set.of("log", "logs", "report", "reports", "result",
-			"results");
 		private final Path project;
 		private final Set<Path> homes;
 		private final VersionPaths paths;
@@ -642,13 +675,26 @@ public final class CatPathRepointer
 			if (isRecord(relative))
 				return Optional.of(Reason.RECORD);
 			String name = relative.getFileName().toString();
-			String extension = name.substring(name.lastIndexOf('.') + 1);
-			boolean hasExtension = name.indexOf('.') != -1;
-			boolean script = startsWithShebang || BUILD_FILES.contains(name) ||
-				(hasExtension && SCRIPT_EXTENSIONS.stream().anyMatch(extension::equalsIgnoreCase)) || isExecutable(file);
-			if (script)
+			if (startsWithShebang || BUILD_FILES.contains(name) || hasRepairableExtension(name) || isExecutable(file))
 				return Optional.empty();
-			return Optional.of(Reason.NOT_SCRIPT);
+			return Optional.of(Reason.OTHER_FILE);
+		}
+
+		/**
+		 * Indicates whether a file's name ends in the extension of a script, of a program that Windows runs or of a
+		 * configuration file.
+		 *
+		 * @param name the file's name
+		 * @return {@code true} if it does, in any letter case
+		 */
+		private static boolean hasRepairableExtension(String name)
+		{
+			int dot = name.lastIndexOf('.');
+			if (dot == -1)
+				return false;
+			String extension = name.substring(dot + 1).toLowerCase(Locale.ROOT);
+			return SCRIPT_EXTENSIONS.contains(extension) || WINDOWS_PROGRAM_EXTENSIONS.contains(extension) ||
+				CONFIGURATION_EXTENSIONS.contains(extension);
 		}
 
 		/**
@@ -850,7 +896,10 @@ public final class CatPathRepointer
 		private static final Pattern ANY_REST = Pattern.compile("(?:[/\\\\]++[A-Za-z0-9._+@~-]++)*+");
 		private static final Pattern SEPARATORS = Pattern.compile("[/\\\\]+");
 		private static final Pattern QUOTING = Pattern.compile("[\"`]|(?<!\\p{L})'|'(?!\\p{L})");
-		private static final List<String> WINDOWS_PROGRAM_EXTENSIONS = List.of(".cmd", ".bat", ".ps1");
+		/**
+		 * The extensions of the files that a program's path without an extension can stand for on Windows.
+		 */
+		private static final List<String> IMPLIED_EXTENSIONS = List.of(".cmd", ".bat", ".ps1");
 		private static final List<String> VARIABLE_GROUPS = List.of("braced", "plain", "percent", "environment");
 		private final List<Path> folders;
 		private final PluginVersion own;
@@ -1261,7 +1310,7 @@ public final class CatPathRepointer
 			if (!program)
 				return false;
 			String name = target.getFileName().toString();
-			for (String extension : WINDOWS_PROGRAM_EXTENSIONS)
+			for (String extension : IMPLIED_EXTENSIONS)
 			{
 				if (Files.exists(target.resolveSibling(name + extension)))
 					return true;

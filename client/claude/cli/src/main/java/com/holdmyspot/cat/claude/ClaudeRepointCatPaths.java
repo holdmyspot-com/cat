@@ -17,8 +17,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The {@code repoint-cat-paths} command of the Claude Code plugin, which repairs the paths in a project's scripts that
- * lead into a replaced CAT version folder. {@link CatPathRepointer} states what the command changes and prints.
+ * The {@code repoint-cat-paths} command of the Claude Code plugin, which repairs the paths in a project's scripts and
+ * configuration files that lead into a replaced CAT version folder. {@link CatPathRepointer} states what the command
+ * changes and prints.
  */
 public final class ClaudeRepointCatPaths
 {
