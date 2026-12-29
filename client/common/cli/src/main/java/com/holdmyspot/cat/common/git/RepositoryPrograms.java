@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,12 @@ import java.util.regex.Pattern;
  * the uncommitted changes inside a submodule, and {@code add} leaves each submodule that the index records unchanged in
  * the index. Another command that enters submodules, such as a {@code checkout} that recurses into them, is not
  * covered.
+ * <p>
+ * As Git does, {@code status} and {@code diff} leave out the changed commit of an ignored submodule: one whose
+ * {@code submodule.<name>.ignore} setting, in the configuration or else in {@code .gitmodules}, is {@code all}, or, if
+ * neither sets it, any submodule when {@code diff.ignoreSubmodules} is {@code all}. A {@code diff} reports such a
+ * commit all the same if it names a revision other than {@code HEAD}, or a path without {@code --} before it, or gives
+ * an option's value as a separate word. A {@code diff} also reports a staged removal of an ignored submodule.
  */
 final class RepositoryPrograms
 {
@@ -54,6 +61,12 @@ final class RepositoryPrograms
 	 * How {@code git ls-files --stage} starts the entry of a submodule.
 	 */
 	private static final byte[] SUBMODULE_ENTRY_PREFIX = "160000 ".getBytes(UTF_8);
+	/**
+	 * The names of the empty tree under each of Git's hash algorithms, SHA-1 and SHA-256. Git knows the empty tree in
+	 * every repository, whether or not the repository stores it.
+	 */
+	private static final String SHA1_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+	private static final String SHA256_EMPTY_TREE = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
 	/**
 	 * The longest record of an inspection's output, which holds one path, one line of a path or one configuration entry.
 	 */
@@ -124,20 +137,16 @@ final class RepositoryPrograms
 			arguments.add(subcommandIndex, "--no-textconv");
 		// Otherwise Git runs "git status" in each submodule, which runs the filters that the submodule names. "dirty",
 		// unlike "all", still reports a changed submodule commit. The command line overrides what ".gitmodules" and the
-		// configuration set for each submodule.
+		// configuration set for each submodule, also when another process changes them after this method reads them.
 		if (subcommand.equals("status") || subcommand.equals("diff"))
 			arguments.add(subcommandIndex, "--ignore-submodules=dirty");
+		List<String> words = arguments.subList(subcommandIndex, arguments.size());
+		// That option also has Git report the commits that the project has it leave out, so exclude those submodules' paths
+		if (subcommand.equals("status") || (subcommand.equals("diff") && comparesOnlyWithHead(words)))
+			appendPathspecs(arguments, findHiddenExclusions(builder, settings, launcher, subcommand));
 		// "git add" runs "git status" in submodules too, and has no option against that
-		if (subcommand.equals("add") && namesFiles(arguments.subList(subcommandIndex, arguments.size())))
-		{
-			List<String> exclusions = findSubmoduleExclusions(builder, settings, launcher);
-			if (!exclusions.isEmpty())
-			{
-				if (!arguments.contains("--"))
-					arguments.add("--");
-				arguments.addAll(exclusions);
-			}
-		}
+		else if (subcommand.equals("add") && namesFiles(words))
+			appendPathspecs(arguments, toExclusions(findSubmodules(builder, settings, launcher).keySet()));
 
 		List<String> replacement = new ArrayList<>(settings);
 		replacement.addAll(filterOverrides);
@@ -234,21 +243,119 @@ final class RepositoryPrograms
 	}
 
 	/**
-	 * Finds the pathspecs that exclude, from the pathspecs of a command, each submodule that the command's index records.
+	 * Indicates whether the submodules to exclude from a {@code diff} can be decided from the index and {@code HEAD}, and
+	 * excluded by pathspecs at its end: each word before {@code --} is an option or {@code HEAD}. Another commit can hold
+	 * a folder of files where the index records a submodule, and Git reads a word before {@code --} as a revision, so
+	 * {@code --} cannot follow a path that has none before it.
+	 *
+	 * @param words the words that follow the subcommand
+	 * @return {@code true} if each word before {@code --} is an option or {@code HEAD}
+	 */
+	private static boolean comparesOnlyWithHead(List<String> words)
+	{
+		int end = words.indexOf("--");
+		if (end == -1)
+			end = words.size();
+		return words.subList(0, end).stream().allMatch(word -> word.startsWith("-") || word.equals("HEAD"));
+	}
+
+	/**
+	 * Adds pathspecs to the end of a command.
+	 *
+	 * @param arguments the command's words
+	 * @param pathspecs the pathspecs, which may be none
+	 */
+	private static void appendPathspecs(List<String> arguments, List<String> pathspecs)
+	{
+		if (pathspecs.isEmpty())
+			return;
+		if (!arguments.contains("--"))
+			arguments.add("--");
+		arguments.addAll(pathspecs);
+	}
+
+	/**
+	 * Finds the pathspecs that exclude, from a {@code status} or {@code diff}, each submodule that the index records and
+	 * whose changes Git hides, unless excluding its path would also hide a change that Git reports.
+	 *
+	 * @param command    the command that will run in the repository
+	 * @param settings   the Git program and the settings that the inspections run with
+	 * @param launcher   starts each Git process
+	 * @param subcommand {@code status} or {@code diff}
+	 * @return one pathspec for each such submodule
+	 * @throws IOException if the index cannot be listed or compared
+	 */
+	private static List<String> findHiddenExclusions(ProcessBuilder command, List<String> settings,
+		ExecutableFiles.ProcessLauncher launcher, String subcommand) throws IOException
+	{
+		Map<String, String> submodules = findSubmodules(command, settings, launcher);
+		if (submodules.isEmpty())
+			return List.of();
+		String emptyTree = SHA256_EMPTY_TREE;
+		if (submodules.values().iterator().next().length() == SHA1_EMPTY_TREE.length())
+			emptyTree = SHA1_EMPTY_TREE;
+		// Git lists each submodule that the index records, except those that it hides
+		Set<String> hidden = new LinkedHashSet<>(submodules.keySet());
+		hidden.removeAll(listStagedPaths(command, settings, launcher, submodules.keySet(), emptyTree));
+		if (hidden.isEmpty())
+			return List.of();
+
+		// "status" reports each staged change of a hidden submodule. A diff reports no staged commit of one, but excluding
+		// its path would also hide the removal of the files that "HEAD" holds in a folder there, or the replacement of a
+		// file there.
+		List<String> options = new ArrayList<>(List.of("--ignore-submodules=none"));
+		if (subcommand.equals("diff"))
+			options.add("--diff-filter=DT");
+		List<String> reported = listStagedPaths(command, settings, launcher, hidden, options.toArray(String[]::new));
+		hidden.removeIf(path -> reported.stream().anyMatch(change ->
+			change.equals(path) || change.startsWith(path + "/")));
+		return toExclusions(hidden);
+	}
+
+	/**
+	 * Compares the index, at and under some paths, with {@code HEAD} or with the tree that the options name, reading
+	 * nothing of any submodule.
 	 *
 	 * @param command  the command that will run in the repository
 	 * @param settings the Git program and the settings that the inspection runs with
 	 * @param launcher starts the Git process
-	 * @return one pathspec for each submodule
+	 * @param paths    the paths relative to the top of the work tree
+	 * @param options  what to compare the index with and how, as words of {@code git diff --cached}
+	 * @return the paths that Git lists as differing, relative to the top of the work tree
+	 * @throws IOException if the index cannot be compared
+	 */
+	private static List<String> listStagedPaths(ProcessBuilder command, List<String> settings,
+		ExecutableFiles.ProcessLauncher launcher, Set<String> paths, String... options) throws IOException
+	{
+		List<String> words = new ArrayList<>(List.of("diff", "--cached", "--name-only", "-z", "--no-renames",
+			"--no-relative"));
+		words.addAll(List.of(options));
+		words.add("--");
+		for (String path : paths)
+			words.add(":(top,literal)" + path);
+		ProcessBuilder listing = inspection(command, settings, words.toArray(String[]::new));
+		Path folder = listing.directory().toPath();
+		List<String> staged = new ArrayList<>();
+		readRecords(listing, launcher, Set.of(0), record -> staged.add(decode(record, folder)));
+		return staged;
+	}
+
+	/**
+	 * Finds each submodule that the command's index records.
+	 *
+	 * @param command  the command that will run in the repository
+	 * @param settings the Git program and the settings that the inspection runs with
+	 * @param launcher starts the Git process
+	 * @return the name of the recorded commit by the submodule's path relative to the top of the work tree
 	 * @throws IOException if the index cannot be listed
 	 */
-	private static List<String> findSubmoduleExclusions(ProcessBuilder command, List<String> settings,
+	private static Map<String, String> findSubmodules(ProcessBuilder command, List<String> settings,
 		ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
 		ProcessBuilder listing = inspection(command, settings, "ls-files", "--stage", "--full-name", "-z", "--", ":/");
 		Path folder = listing.directory().toPath();
 		// A submodule in conflict has one entry for each stage
-		Set<String> exclusions = new LinkedHashSet<>();
+		Map<String, String> submodules = new LinkedHashMap<>();
 		// Each record is "<mode> <object> <stage>\t<path>"
 		readRecords(listing, launcher, Set.of(0), record ->
 		{
@@ -256,9 +363,21 @@ final class RepositoryPrograms
 			if (record.length < length || !Arrays.equals(record, 0, length, SUBMODULE_ENTRY_PREFIX, 0, length))
 				return;
 			String entry = decode(record, folder);
-			exclusions.add(":(top,exclude,literal)" + entry.substring(entry.indexOf('\t') + 1));
+			String object = entry.substring(length, entry.indexOf(' ', length));
+			submodules.put(entry.substring(entry.indexOf('\t') + 1), object);
 		});
-		return List.copyOf(exclusions);
+		return submodules;
+	}
+
+	/**
+	 * Creates the pathspecs that exclude paths.
+	 *
+	 * @param paths the paths relative to the top of the work tree
+	 * @return one pathspec for each path
+	 */
+	private static List<String> toExclusions(Set<String> paths)
+	{
+		return paths.stream().map(path -> ":(top,exclude,literal)" + path).toList();
 	}
 
 	/**

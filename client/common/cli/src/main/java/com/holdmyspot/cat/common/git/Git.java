@@ -32,6 +32,12 @@ import java.util.Objects;
  * changes inside a submodule, and {@code add} leaves each submodule that the index records unchanged in the index.
  * Another command that enters submodules, such as a {@code checkout} that recurses into them, is not covered.
  * <p>
+ * As Git does, {@code status} and {@code diff} leave out the changed commit of an ignored submodule: one whose
+ * {@code submodule.<name>.ignore} setting, in the configuration or else in {@code .gitmodules}, is {@code all}, or, if
+ * neither sets it, any submodule when {@code diff.ignoreSubmodules} is {@code all}. A {@code diff} reports such a
+ * commit all the same if it names a revision other than {@code HEAD}, or a path without {@code --} before it, or gives
+ * an option's value as a separate word. A {@code diff} also reports a staged removal of an ignored submodule.
+ * <p>
  * Commands of an object that {@link #inCatRepository(Path, Map, ExecutableFiles.ProcessLauncher)} creates run as given.
  */
 public final class Git

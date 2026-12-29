@@ -477,8 +477,116 @@ public final class GitTest
 	}
 
 	/**
+	 * Returns the settings with which Git hides a submodule's changes, as the commands that make each setting in a
+	 * repository whose {@code .gitmodules} sets {@code ignore = none} for the submodule {@code module}.
+	 *
+	 * @return the Git commands of each setting
+	 */
+	@DataProvider
+	public static Object[][] ignoreAllSettings()
+	{
+		return new Object[][]
+		{
+			{new String[][]{{"config", "--file", ".gitmodules", "submodule.module.ignore", "all"}}},
+			{new String[][]{{"config", "submodule.module.ignore", "all"}}},
+			{new String[][]
+			{
+				{"config", "--file", ".gitmodules", "--unset", "submodule.module.ignore"},
+				{"config", "diff.ignoreSubmodules", "all"}
+			}}
+		};
+	}
+
+	/**
+	 * Verifies that neither {@code status} nor a {@code diff} reports the changed commit of a submodule whose changes the
+	 * project has Git hide.
+	 *
+	 * @param settings the Git commands that have Git hide the submodule
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test(dataProvider = "ignoreAllSettings")
+	public void hidesCommitOfSubmoduleIgnoredByProject(String[][] settings) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = projectWithSubmodule(root);
+			Git git = new Git(project);
+			for (String[] setting : settings)
+				git.run(setting);
+			git.run("commit", "--quiet", "--all", "--allow-empty", "-m", "ignore the submodule");
+			GitWorkTrees.recordFiles(project.resolve("module"));
+
+			requireThat(git.lines("status", "--porcelain"), "porcelain").isEmpty();
+			requireThat(git.lines("diff", "HEAD"), "diff").isEmpty();
+			// A path without "--" before it, which "--" cannot follow
+			requireThat(git.lines("diff", "HEAD", ".gitmodules"), "pathDiff").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that {@code status} reports, and a {@code diff} does not, a staged commit of a submodule whose changes
+	 * the project has Git hide, which is what Git does when it looks inside submodules.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void reportsStagedCommitOfIgnoredSubmodule() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = projectWithSubmodule(root);
+			Path submodule = project.resolve("module");
+			Git git = new Git(project);
+			git.run("config", "submodule.module.ignore", "all");
+			GitWorkTrees.recordFiles(submodule);
+			String commit = new Git(submodule).lines("rev-parse", "HEAD").getFirst();
+			git.run("update-index", "--cacheinfo", "160000," + commit + ",module");
+
+			requireThat(git.lines("status", "--porcelain"), "porcelain").isEqualTo(List.of("M  module"));
+			requireThat(git.lines("diff", "HEAD"), "diff").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the removal of a folder's files is reported when a submodule whose changes the project has Git hide
+	 * takes the folder's place, both while the replacement is staged and in a diff of the commit that records it.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void reportsFilesReplacedByIgnoredSubmodule() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Path folder = Files.createDirectory(project.resolve("module"));
+			Path file = Files.writeString(folder.resolve("old.md"), "old", UTF_8);
+			GitWorkTrees.recordFiles(project);
+			Git git = new Git(project);
+			git.run("rm", "--quiet", "-r", "module");
+			Files.deleteIfExists(file);
+			Path submodule = GitWorkTrees.create(folder);
+			Files.writeString(submodule.resolve("part.md"), "part", UTF_8);
+			GitWorkTrees.recordFiles(submodule);
+			git.run("config", "--file", ".gitmodules", "submodule.module.path", "module");
+			git.run("config", "--file", ".gitmodules", "submodule.module.ignore", "all");
+			git.run("add", "module", ".gitmodules");
+
+			requireThat(git.lines("status", "--porcelain"), "porcelain").contains("D  module/old.md");
+			requireThat(git.lines("diff", "--name-only", "HEAD"), "changedFiles").contains("module/old.md");
+
+			git.run("commit", "--quiet", "-m", "replace the folder");
+			requireThat(git.lines("diff", "--name-only", "HEAD~1", "HEAD", "--", "."), "committedFiles").
+				contains("module/old.md");
+		}
+	}
+
+	/**
 	 * Creates a repository whose commit holds the submodule {@code module}, which holds the committed file
-	 * {@code part.md}.
+	 * {@code part.md}, and a {@code .gitmodules} that has Git report every change of the submodule.
 	 *
 	 * @param root the folder that receives the repository
 	 * @return the repository's work tree
@@ -490,8 +598,11 @@ public final class GitTest
 		Path submodule = GitWorkTrees.create(project.resolve("module"));
 		Files.writeString(submodule.resolve("part.md"), "part", UTF_8);
 		GitWorkTrees.recordFiles(submodule);
+		// Overrides "diff.ignoreSubmodules", so only the command line keeps Git out of the submodule
+		Files.writeString(project.resolve(".gitmodules"),
+			"[submodule \"module\"]\n\tpath = module\n\turl = ./module\n\tignore = none\n", UTF_8);
 		Git git = new Git(project);
-		git.run("add", "module");
+		git.run("add", "module", ".gitmodules");
 		git.run("commit", "--quiet", "-m", "add module");
 		return project;
 	}
