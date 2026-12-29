@@ -755,6 +755,38 @@ public final class ForkTest
 	}
 
 	/**
+	 * Verifies that uncommitted files inside a submodule leave the base clean, so that a fork is created, and that
+	 * creating it runs no filter of the submodule.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void forksBaseWithUncommittedSubmoduleFiles() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			Path base = repository(root);
+			Git git = new Git(base);
+			Path submodule = GitWorkTrees.create(base.resolve("submodule"));
+			writeFile(submodule.resolve("part.md"), "part", READ_WRITE);
+			GitWorkTrees.recordFiles(submodule);
+			git.run("add", "submodule");
+			git.run("commit", "--quiet", "-m", "add submodule");
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsFilter(submodule, "nested", "*.md");
+			Files.writeString(submodule.resolve("part.md"), "edited", UTF_8);
+			Files.writeString(submodule.resolve("untracked.md"), "untracked", UTF_8);
+			Path campaign = base.resolve(CAMPAIGNS + "/c1");
+
+			Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR);
+			REGISTRAR.remove(base, campaign);
+
+			requireThat(programs.ran(), "ran").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that creating a fork runs no filter of a repository nested in a submodule's work tree, when the
 	 * submodule's {@code core.worktree} points to a folder other than the submodule's own.
 	 *

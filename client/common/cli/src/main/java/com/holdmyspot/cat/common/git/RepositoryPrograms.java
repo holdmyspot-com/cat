@@ -1,7 +1,6 @@
 package com.holdmyspot.cat.common.git;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
@@ -12,29 +11,30 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.StringJoiner;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Pattern;
 
 /**
  * Changes a Git command so that it runs no program that its repository's configuration or hooks name, so that code
  * which can write the repository cannot have a program run wherever the command runs. Filter programs that the system's
  * configuration, the user's configuration or the command's own environment names still run.
+ * <p>
+ * The programs that a submodule's configuration names do not run either, because {@code status}, {@code diff} and
+ * {@code add} are kept out of submodules. {@code status} and {@code diff} report a changed submodule commit, but not
+ * the uncommitted changes inside a submodule, and {@code add} leaves each submodule that the index records unchanged in
+ * the index. Another command that enters submodules, such as a {@code checkout} that recurses into them, is not
+ * covered.
  */
 final class RepositoryPrograms
 {
@@ -51,12 +51,6 @@ final class RepositoryPrograms
 	 */
 	private static final String CONFIG_FILE_VARIABLE = "GIT_CONFIG";
 	/**
-	 * The variables that an inspection of a submodule must not receive: the configuration file variable, and those that
-	 * point Git at the repository that holds the submodule.
-	 */
-	private static final Set<String> SUBMODULE_REMOVED_VARIABLES = Set.of(CONFIG_FILE_VARIABLE, "GIT_DIR",
-		"GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY");
-	/**
 	 * How {@code git ls-files --stage} starts the entry of a submodule.
 	 */
 	private static final byte[] SUBMODULE_ENTRY_PREFIX = "160000 ".getBytes(UTF_8);
@@ -65,16 +59,22 @@ final class RepositoryPrograms
 	 */
 	private static final int MAXIMUM_RECORD_BYTES = 64 * 1024;
 	private static final int MAXIMUM_ERROR_BYTES = 8 * 1024;
+	/**
+	 * The options of {@code git add} that have it add files although the command names no path: those that take every
+	 * changed file, alone or among other short options.
+	 */
+	private static final Pattern ALL_FILES_OPTION = Pattern.compile(
+		"--all|--update|--no-ignore-removal|-[a-zA-Z]*[Au][a-zA-Z]*");
 
 	/**
-	 * Changes a Git command so that it runs no program that the repository names. To find the repository's filters, this
-	 * method runs Git in the repository and in each of its checked-out submodules.
+	 * Changes a Git command so that it runs no program that the repository names, and keeps it out of submodules. To
+	 * find what to change, this method runs Git in the repository.
 	 *
 	 * @param builder  the command, whose first word is the Git program and whose directory is the repository or a folder
 	 *                 in it; this method changes its words and environment
 	 * @param launcher starts each Git process that inspects the repository
-	 * @throws IOException if the repository cannot be inspected, for example because it has no work tree, or it
-	 *                     configures a filter that a command line cannot override
+	 * @throws IOException if the repository cannot be inspected, or it configures a filter that a command line cannot
+	 *                     override
 	 */
 	static void block(ProcessBuilder builder, ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
@@ -93,7 +93,9 @@ final class RepositoryPrograms
 			"-c", "gc.auto=0",
 			// Otherwise a diff shows a changed submodule by running a diff in it, which converts its files with the
 			// programs that the submodule names
-			"-c", "diff.submodule=short"));
+			"-c", "diff.submodule=short",
+			// Otherwise the long form of status runs a log in each changed submodule
+			"-c", "status.submoduleSummary=false"));
 		// "init" reads no object, index or file content, so it fetches nothing and runs no filter, but Git 2.46 and later
 		// runs the "reference-transaction" hook during it when ".git" holds no "HEAD"
 		if (subcommand.equals("init"))
@@ -120,6 +122,22 @@ final class RepositoryPrograms
 		// "arguments" lacks the program, so the word after the subcommand has the subcommand's index in "command"
 		if (subcommand.equals("diff"))
 			arguments.add(subcommandIndex, "--no-textconv");
+		// Otherwise Git runs "git status" in each submodule, which runs the filters that the submodule names. "dirty",
+		// unlike "all", still reports a changed submodule commit. The command line overrides what ".gitmodules" and the
+		// configuration set for each submodule.
+		if (subcommand.equals("status") || subcommand.equals("diff"))
+			arguments.add(subcommandIndex, "--ignore-submodules=dirty");
+		// "git add" runs "git status" in submodules too, and has no option against that
+		if (subcommand.equals("add") && namesFiles(arguments.subList(subcommandIndex, arguments.size())))
+		{
+			List<String> exclusions = findSubmoduleExclusions(builder, settings, launcher);
+			if (!exclusions.isEmpty())
+			{
+				if (!arguments.contains("--"))
+					arguments.add("--");
+				arguments.addAll(exclusions);
+			}
+		}
 
 		List<String> replacement = new ArrayList<>(settings);
 		replacement.addAll(filterOverrides);
@@ -164,88 +182,24 @@ final class RepositoryPrograms
 	}
 
 	/**
-	 * Finds the settings that replace each filter entry that the repository, or one of its checked-out submodules, sets
-	 * by the value that the configuration outside the repository gives it, or by no value.
+	 * Finds the settings that replace each filter entry that the repository sets by the value that the configuration
+	 * outside the repository gives it, or by no value.
 	 *
 	 * @param command  the command that will run in the repository
-	 * @param settings the Git program and the settings that each inspection runs with
-	 * @param launcher starts each Git process
+	 * @param settings the Git program and the settings that the inspection runs with
+	 * @param launcher starts the Git process
 	 * @return the words that override the entries on a Git command line
-	 * @throws IOException if a repository cannot be inspected, or it sets a filter that a command line cannot override
+	 * @throws IOException if the repository cannot be inspected, or it sets a filter that a command line cannot override
 	 */
 	private static List<String> findFilterOverrides(ProcessBuilder command, List<String> settings,
 		ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
-		Map<String, String> overrides = new LinkedHashMap<>();
-		Set<Path> inspected = new HashSet<>();
-		Deque<Path> folders = new ArrayDeque<>();
-		Path repository = command.directory().toPath();
-		folders.add(repository);
-		while (!folders.isEmpty())
-		{
-			Path folder = folders.remove();
-			if (!inspected.add(folder.toRealPath()))
-				continue;
-			Set<String> removedVariables = SUBMODULE_REMOVED_VARIABLES;
-			if (folder.equals(repository))
-				removedVariables = Set.of(CONFIG_FILE_VARIABLE);
-			addFilterOverrides(inspection(command, settings, folder, removedVariables,
-				"config", "--null", "--show-scope", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"),
-				launcher, overrides);
-			// The repository's "core.worktree" can move its work tree away from the folder, and Git looks for the
-			// submodules in the work tree
-			Path workTree = findWorkTree(inspection(command, settings, folder, removedVariables,
-				"rev-parse", "--show-toplevel"), launcher);
-			folders.addAll(findSubmodules(inspection(command, settings, folder, removedVariables,
-				"ls-files", "--stage", "--full-name", "-z", "--", ":/"), workTree, launcher));
-		}
-
-		List<String> words = new ArrayList<>(overrides.size() * 2);
-		overrides.forEach((key, value) ->
-		{
-			words.add("-c");
-			words.add(key + "=" + value);
-		});
-		return words;
-	}
-
-	/**
-	 * Creates a Git command that inspects a folder with the environment of the command that will run.
-	 *
-	 * @param command          the command that will run
-	 * @param settings         the Git program and the settings of each inspection
-	 * @param folder           the folder to inspect
-	 * @param removedVariables the variables of the command's environment that the inspection does not receive
-	 * @param arguments        the inspecting subcommand and its arguments
-	 * @return the inspecting command
-	 */
-	private static ProcessBuilder inspection(ProcessBuilder command, List<String> settings, Path folder,
-		Set<String> removedVariables, String... arguments)
-	{
-		List<String> words = new ArrayList<>(settings);
-		words.addAll(List.of(arguments));
-		ProcessBuilder builder = new ProcessBuilder(words).directory(folder.toFile());
-		builder.environment().clear();
-		builder.environment().putAll(command.environment());
-		removedVariables.forEach(builder.environment()::remove);
-		return builder;
-	}
-
-	/**
-	 * Adds the overrides of the filter entries that one folder's repository sets.
-	 *
-	 * @param listing   the command that lists the folder's filter entries with their scopes
-	 * @param launcher  starts the command
-	 * @param overrides receives the value that replaces each entry, by the entry's name; a name that it already holds
-	 *                  keeps its value
-	 * @throws IOException if the entries cannot be listed, or a command line cannot override one
-	 */
-	private static void addFilterOverrides(ProcessBuilder listing, ExecutableFiles.ProcessLauncher launcher,
-		Map<String, String> overrides) throws IOException
-	{
+		ProcessBuilder listing = inspection(command, settings,
+			"config", "--null", "--show-scope", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$");
 		FilterEntries entries = new FilterEntries(listing.directory().toPath());
 		// Git exits with status 1 when no entry matches
-		readRecords(listing, launcher, Set.of(0, 1), (byte) 0, entries);
+		readRecords(listing, launcher, Set.of(0, 1), entries);
+		List<String> words = new ArrayList<>(entries.repositoryNames.size() * 2);
 		for (String name : entries.repositoryNames)
 		{
 			// Git ends the name of an entry that it takes from the command line at the first "="
@@ -258,56 +212,72 @@ final class RepositoryPrograms
 			String absentValue = "";
 			if (name.endsWith(".required"))
 				absentValue = "false";
-			overrides.putIfAbsent(name, entries.valuesOutsideRepository.getOrDefault(name, absentValue));
+			words.add("-c");
+			words.add(name + "=" + entries.valuesOutsideRepository.getOrDefault(name, absentValue));
 		}
+		return words;
 	}
 
 	/**
-	 * Finds the work tree of a folder's repository.
+	 * Indicates whether an {@code add} command names files to add, by a path or by an option that takes every changed
+	 * file. A command that names none adds nothing, and it would add every file if it held only exclusions.
 	 *
-	 * @param inspection the command that prints the work tree's path, followed by a line feed
-	 * @param launcher   starts the command
-	 * @return the work tree's top-level folder
-	 * @throws IOException if Git cannot tell the work tree, for example because the repository has none
+	 * @param words the words that follow the subcommand
+	 * @return {@code true} if the command names files
 	 */
-	private static Path findWorkTree(ProcessBuilder inspection, ExecutableFiles.ProcessLauncher launcher)
-		throws IOException
+	private static boolean namesFiles(List<String> words)
 	{
-		Path folder = inspection.directory().toPath();
-		// A path that holds line feeds arrives as several records
-		StringJoiner path = new StringJoiner("\n");
-		readRecords(inspection, launcher, Set.of(0), (byte) '\n', record -> path.add(decode(record, folder)));
-		return Path.of(path.toString());
+		int separator = words.indexOf("--");
+		boolean namesPathsAfterSeparator = separator != -1 && separator < words.size() - 1;
+		return namesPathsAfterSeparator ||
+			words.stream().anyMatch(word -> !word.startsWith("-") || ALL_FILES_OPTION.matcher(word).matches());
 	}
 
 	/**
-	 * Finds the checked-out submodules that a folder's index records.
+	 * Finds the pathspecs that exclude, from the pathspecs of a command, each submodule that the command's index records.
 	 *
-	 * @param listing  the command that lists the index entries with their paths relative to the work tree
-	 * @param workTree the work tree of the folder's repository
-	 * @param launcher starts the command
-	 * @return the folder of each checked-out submodule
+	 * @param command  the command that will run in the repository
+	 * @param settings the Git program and the settings that the inspection runs with
+	 * @param launcher starts the Git process
+	 * @return one pathspec for each submodule
 	 * @throws IOException if the index cannot be listed
 	 */
-	private static List<Path> findSubmodules(ProcessBuilder listing, Path workTree,
+	private static List<String> findSubmoduleExclusions(ProcessBuilder command, List<String> settings,
 		ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
+		ProcessBuilder listing = inspection(command, settings, "ls-files", "--stage", "--full-name", "-z", "--", ":/");
 		Path folder = listing.directory().toPath();
-		List<Path> submodules = new ArrayList<>();
+		// A submodule in conflict has one entry for each stage
+		Set<String> exclusions = new LinkedHashSet<>();
 		// Each record is "<mode> <object> <stage>\t<path>"
-		readRecords(listing, launcher, Set.of(0), (byte) 0, record ->
+		readRecords(listing, launcher, Set.of(0), record ->
 		{
 			int length = SUBMODULE_ENTRY_PREFIX.length;
 			if (record.length < length || !Arrays.equals(record, 0, length, SUBMODULE_ENTRY_PREFIX, 0, length))
 				return;
 			String entry = decode(record, folder);
-			Path submodule = workTree.resolve(entry.substring(entry.indexOf('\t') + 1)).normalize();
-			// A submodule that is not checked out holds no ".git", and Git starts nothing for it. Git enters a symbolic
-			// link that replaces the submodule's folder.
-			if (Files.isDirectory(submodule) && Files.exists(submodule.resolve(".git"), NOFOLLOW_LINKS))
-				submodules.add(submodule);
+			exclusions.add(":(top,exclude,literal)" + entry.substring(entry.indexOf('\t') + 1));
 		});
-		return submodules;
+		return List.copyOf(exclusions);
+	}
+
+	/**
+	 * Creates a Git command that inspects the repository of a command, with that command's folder and environment.
+	 *
+	 * @param command   the command that will run
+	 * @param settings  the Git program and the settings of the inspection
+	 * @param arguments the inspecting subcommand and its arguments
+	 * @return the inspecting command
+	 */
+	private static ProcessBuilder inspection(ProcessBuilder command, List<String> settings, String... arguments)
+	{
+		List<String> words = new ArrayList<>(settings);
+		words.addAll(List.of(arguments));
+		ProcessBuilder builder = new ProcessBuilder(words).directory(command.directory());
+		builder.environment().clear();
+		builder.environment().putAll(command.environment());
+		builder.environment().remove(CONFIG_FILE_VARIABLE);
+		return builder;
 	}
 
 	/**
@@ -316,12 +286,11 @@ final class RepositoryPrograms
 	 * @param inspection      the command
 	 * @param launcher        starts the command
 	 * @param successStatuses the exit statuses with which the command answers
-	 * @param terminator      the byte that ends each record of the command's output
-	 * @param consumer        receives each record without its terminator
+	 * @param consumer        receives each record of the command's output without the NUL byte that ends it
 	 * @throws IOException if the command cannot run or exits with another status, or a record is too long
 	 */
 	private static void readRecords(ProcessBuilder inspection, ExecutableFiles.ProcessLauncher launcher,
-		Set<Integer> successStatuses, byte terminator, RecordConsumer consumer) throws IOException
+		Set<Integer> successStatuses, RecordConsumer consumer) throws IOException
 	{
 		try (ExecutorService errorReader = Executors.newVirtualThreadPerTaskExecutor();
 			Process process = launcher.start(inspection))
@@ -329,7 +298,7 @@ final class RepositoryPrograms
 			Future<String> error = errorReader.submit(() -> readError(process.getErrorStream()));
 			try (InputStream output = process.getInputStream())
 			{
-				splitRecords(output, terminator, consumer);
+				splitRecords(output, consumer);
 			}
 			int status = process.waitFor();
 			if (!successStatuses.contains(status))
@@ -350,14 +319,13 @@ final class RepositoryPrograms
 	}
 
 	/**
-	 * Gives each terminated record of a stream to a consumer, holding one record at a time.
+	 * Gives each record of a stream that a NUL byte ends to a consumer, holding one record at a time.
 	 *
-	 * @param input      the stream
-	 * @param terminator the byte that ends each record
-	 * @param consumer   receives each record without its terminator
+	 * @param input    the stream
+	 * @param consumer receives each record without its NUL byte
 	 * @throws IOException if the stream cannot be read, a record is too long, or the consumer fails
 	 */
-	private static void splitRecords(InputStream input, byte terminator, RecordConsumer consumer) throws IOException
+	private static void splitRecords(InputStream input, RecordConsumer consumer) throws IOException
 	{
 		ByteArrayOutputStream record = new ByteArrayOutputStream();
 		byte[] buffer = new byte[8 * 1024];
@@ -367,7 +335,7 @@ final class RepositoryPrograms
 			int start = 0;
 			for (int i = 0; i < count; ++i)
 			{
-				if (buffer[i] != terminator)
+				if (buffer[i] != 0)
 					continue;
 				record.write(buffer, start, i - start);
 				consumer.accept(record.toByteArray());
@@ -417,8 +385,8 @@ final class RepositoryPrograms
 		}
 		catch (CharacterCodingException e)
 		{
-			throw new IOException("Refusing to run Git in " + folder + ": the path of its work tree, a submodule path or " +
-				"a filter entry of its Git configuration is not UTF-8", e);
+			throw new IOException("Refusing to run Git in " + folder + ": a submodule path or a filter entry of its Git " +
+				"configuration is not UTF-8", e);
 		}
 	}
 

@@ -9,18 +9,21 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.delegation.Repositories;
 import com.holdmyspot.cat.common.delegation.SourceSnapshot;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.MarkerPrograms;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -367,6 +370,130 @@ public final class GitTest
 
 			return started.getLast();
 		}
+	}
+
+	/**
+	 * Returns the commands that compare a work tree with what Git recorded of it.
+	 *
+	 * @return the subcommand and arguments of each command
+	 */
+	@DataProvider
+	public static Object[][] workTreeCommands()
+	{
+		return new Object[][]
+		{
+			{new String[]{"status", "--porcelain"}},
+			{new String[]{"diff", "HEAD"}},
+			{new String[]{"add", "--all"}},
+			{new String[]{"add", "--intent-to-add", "--force", "--", "."}}
+		};
+	}
+
+	/**
+	 * Verifies that a command that compares a work tree does not look inside a submodule: it runs no filter of the
+	 * submodule, not even one that another process configures just before the command starts, as sandboxed code that can
+	 * write the submodule might, and it does not report the submodule's uncommitted files.
+	 *
+	 * @param arguments the command's subcommand and arguments
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test(dataProvider = "workTreeCommands")
+	public void staysOutOfSubmodule(String[] arguments) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = projectWithSubmodule(root);
+			Path submodule = project.resolve("module");
+			Files.writeString(submodule.resolve("untracked.md"), "untracked", UTF_8);
+			// Git reads a file through its clean filter when the file's time differs from the recorded one
+			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.fromMillis(0));
+			Files.writeString(project.resolve("added.txt"), "added", UTF_8);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(project, builder ->
+			{
+				if (builder.command().contains(arguments[0]))
+					programs.nameAsFilter(submodule, "nested", "*.md");
+				return CodeLoadingVariables.start(builder);
+			});
+
+			String output = git.run(arguments);
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(output, "output").doesNotContain("module");
+			if (arguments[0].equals("add"))
+				requireThat(new Git(project).lines("ls-files"), "indexedFiles").contains("added.txt");
+		}
+	}
+
+	/**
+	 * Verifies that an {@code add} that names no file adds none in a repository that holds a submodule, which
+	 * {@code add} is kept out of by naming paths to leave out.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void addNamingNoFileAddsNothing() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = projectWithSubmodule(root);
+			Files.writeString(project.resolve("added.txt"), "added", UTF_8);
+			Git git = new Git(project);
+
+			git.run("add", "--intent-to-add", "--force", "--");
+
+			requireThat(git.lines("ls-files"), "indexedFiles").doesNotContain("added.txt");
+		}
+	}
+
+	/**
+	 * Verifies that a changed submodule commit is still reported, without looking inside the submodule, whatever the
+	 * repository configures about how submodules are shown.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void reportsChangedSubmoduleCommit() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = projectWithSubmodule(root);
+			Path submodule = project.resolve("module");
+			GitWorkTrees.recordFiles(submodule);
+			String commit = new Git(submodule).lines("rev-parse", "HEAD").getFirst();
+			Git git = new Git(project);
+			// Each of these has Git run a command inside the submodule to show its changed commit
+			git.run("config", "diff.submodule", "diff");
+			git.run("config", "status.submoduleSummary", "true");
+
+			requireThat(git.lines("status", "--porcelain"), "porcelain").isEqualTo(List.of(" M module"));
+			requireThat(git.run("diff", "HEAD"), "diff").contains("+Subproject commit " + commit + "\n");
+			requireThat(git.outcome("status").output(), "status").contains("module").
+				doesNotContain("Submodules changed");
+		}
+	}
+
+	/**
+	 * Creates a repository whose commit holds the submodule {@code module}, which holds the committed file
+	 * {@code part.md}.
+	 *
+	 * @param root the folder that receives the repository
+	 * @return the repository's work tree
+	 * @throws IOException if the repository cannot be created
+	 */
+	private static Path projectWithSubmodule(Path root) throws IOException
+	{
+		Path project = GitWorkTrees.create(root.resolve("project"));
+		Path submodule = GitWorkTrees.create(project.resolve("module"));
+		Files.writeString(submodule.resolve("part.md"), "part", UTF_8);
+		GitWorkTrees.recordFiles(submodule);
+		Git git = new Git(project);
+		git.run("add", "module");
+		git.run("commit", "--quiet", "-m", "add module");
+		return project;
 	}
 
 	/**
