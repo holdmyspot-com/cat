@@ -13037,6 +13037,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 ### WI-450 — Requested sessions' folders move to `~/.cat/nested`, which sandboxed commands cannot write (user rulings, 2026-12-28, D352)
 
+- **Progress (2026-12-29):** steps 2 and 3 are merged (bfea35404b, ab84d761e4) after their requirements review. No folder has moved. Steps 1 and 4-9 remain.
 - **Problem:** a sandboxed session can likely write its children's slots and response folders in the project. It could then change a child's limits (`policy-bound.json`), launch options (`launch.json`), record (`control/session.json`), installed plugin copies, Codex configuration tables, settings or project copy before a runner outside the sandbox uses them (WI-446 items 1, 6, 7, 8, 9).
 - **Step 1, probes.** Record each result before the step that uses it.
 	1. *Decides the fallback for the locks:* with `~/.cat` denied and `~/.cat/locks` allowed, can a sandboxed command of real Claude Code and real Codex write the locks and nothing else in `~/.cat`? If not, `CapacityLocks` names a folder beside `~/.cat` that the installer creates and grants, and the release notes say that locks taken by an older release are not counted.
