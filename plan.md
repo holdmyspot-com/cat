@@ -70,7 +70,14 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 
 ## Questions that must be answered to complete the plan
 
-No question is open.
+Two questions are open (asked 2026-12-29):
+
+1. A key helper that names a key file by a relative path, such as `cat keys/api.key`, gets neither the owner-only check
+   nor the child session's read denial. Apply both to existing files that a relative path names (recommended), or keep
+   the gap and document it? The key helper changes are not merged until this is answered.
+2. A Codex trial's copy of the installed CAT no longer matches the approved installation when its launcher argument
+   file differs, so it may run without CAT's hooks. Let the copy inherit the approval when its hook declarations are
+   identical, after an end-to-end check (recommended), or keep the strict match?
 
 Answered by the user on 2026-12-25:
 
@@ -1343,6 +1350,11 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I266 | (User ruling, 2026-10-19, applied to the untrusted project of D351.) The project's Codex hooks and MCP servers are no part of the prompt system that trials run: CAT lists no such hook as a registration, `start` runs none of them and refuses nothing for them, and a file that only they run is no derived prompt source and no file that trials load. | D358 | WI-452 | U: `CodexSessionsTest.derivesHookAndServerFilesForUsersOnly`, `CodexSessionsTest.listsEarlyHooks`, `CodexSessionsTest.listsHookRegistrations`, `CodexPromptOptimizerTest.describesHarnessStartupHooks`; not run yet. |
 | R-I267 | (User ruling, 2026-10-19.) The list of what the user's own sessions load keeps each project file that those hooks and servers run, and the proposal shows those that trials do not load, grouped by directory. Claude Code's project hooks and MCP servers stay part of its trials. | D358 | WI-452 | U: `CodexSessionsTest.derivesHookAndServerFilesForUsersOnly`, `ClaudeSessionsTest`; not run yet. |
 | R-I268 | (Decided, 2026-12-28.) The request server checks and combines equal readings of a parent's policy once. A path of the policy that changed between two requests, or between two checks of one request, is resolved again. Each check that guards a program start, and the decision on what a child may write, resolves the policy's paths itself. | D359 | WI-456 | U: `ChildBoundTest.returnsEqualReadingsOnce`, `seesWriteRootRedirectedBetweenRequests`, `seesRootReplacedBetweenProgramChecks`, `decidesWritesAfterNeedsRan`; `ParentPolicyTest.trustsSourceOutsideRootsDespiteUnresolvablePath`, `failsSourceInsideRootWithUnresolvablePath`, `seesPathRedirectedBetweenChecks`; not run yet. E: none. |
+| R-I273 | (Decided, 2026-12-28.) Codex sends codebase searches and look-ups, web research and fact checks to CAT researchers instead of its `explorer` agent: each Codex research agent's `description` says so. | D363 | WI-461 | U: `AgentDescriptionsTest.researchersAreDescribed` (a description exists; no test checks its wording); E: live Codex agent-choice trials (D363). |
+| R-I274 | (User ruling, 2026-12-28, for child and trial copies.) A plugin's program launcher passes Java the shared options in `bin/launcher.args` when that file names the launcher's own `bin` folder, and on the command line otherwise. Installation and each runner that installs a plugin copy write the file. | D364 | WI-462 | U: `LauncherArgumentFileTest.writesFileForPluginFolder`, `PluginLaunchersTest.writesTheArgumentFileTemplate`, `StartupCacheTrainerTest.removesStaleArgumentFile`, `ClaudeRunnerTest.writesArgumentFileIntoEachCopy`, `CodexRunnerTest.writesArgumentFileIntoEachCopy`, `CodexStartupHookComparisonTest.writesArgumentFileIntoInstalledCopy`, `LocalMarketplaceTest.copyLeavesOutArgumentFile`, `ReleasePackagerTest.leavesOutArgumentFile`; `jlink-launchers.bats`, `codex-plugin-launchers-windows.bats`. |
+| R-I275 | (Decided, 2026-12-28.) A Linux or macOS launcher passes no `-Djava.io.tmpdir` when `TMPDIR` names Java's default temporary folder. | D364 | WI-462 | U: `PluginLaunchersTest.launchersHoldTheirPlatformsTmpdirLines`; the `TMPDIR` cases of `jlink-launchers.bats` and `installer-launcher.bats`. |
+| R-I276 | (User rulings, 2026-12-28.) A Claude Code session that a sandboxed session requests starts only if the compared project files are identical to the requesting session's; prompt tests are not exempt. | D365 | WI-463 | U: `RequesterProjectFilesTest.refusesDifference`, `refusesNestedDifference`, `refusesAddedFolderSkill`, `ClaudeHarnessHomeLaunchTest.refusesProjectFilesOfRequester`, `startsWithRequestersProjectFiles`, `RequestServerTest.namesSandboxedRequester`, `SessionRequestBrokerTest.namesSandboxedRequester`; E: not run live. |
+| R-I277 | (User rulings, 2026-12-28 and 2026-12-29.) Such a session is refused when the requesting session's commands can change a compared file of its own, a folder above it or a link on the way, or what a link leading outside the new project or an added folder reaches. | D365 | WI-463 | U: `RequesterProjectFilesTest.refusesWritableIdenticalFile`, `refusesFileBelowWritableFolder`, `refusesChangeableLink`, `refusesChangeableLinkInAddedFolder`, `ClaudeHarnessHomeLaunchTest.refusesRequesterWithUnknownWrites`; E: not run live. |
 
 ## 4. Premise gates (WI-0)
 
@@ -10376,7 +10388,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the two existing scenarios are the tests (no test of rule text is allowed): the delegation scenario met in 0 of 10 trials and the testing scenario in 3 of 5 on the unchanged text; they met in 9 of 10 and 25 of 30 with the change. The description test `AgentDescriptionsTest.claudeAgentsSayWhenToLaunch` was written first and failed on the unchanged agents (3 errors), and passes with the change.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** about 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify -Dmaven.test.failure.ignore=true -Dmaven.build.cache.enabled=false` has no failure other than the sandbox-bound `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits` and its surefire reports show the tests ran (the `common/rules` module holds scenario files and no Java tests; the routing, audience, agent-description and `EagerRouteReasonTest` tests are in `common/distribution`); the routing, audience, agent-description, term-rename and `EagerRouteReasonTest` tests pass.
-- **Status:** written and awaiting integration. Open: the testing gain is within chance; Codex descriptions are not changed or tried; the evaluator-judged assertions of both scenarios were not run; the added descriptions cost about 1,500 tokens in every session that can launch an agent.
+- **Status:** written and awaiting integration. Open: the testing gain is within chance; this item neither changed nor tried the Codex descriptions (D363 covers the Codex research agents'); the evaluator-judged assertions of both scenarios were not run; the added descriptions cost about 1,500 tokens in every session that can launch an agent.
 
 ### WI-387 — CAT builds, releases and installs a native Windows ARM64 package (D296)
 
@@ -12963,6 +12975,36 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	3. The transcripts of the scenarios above were read and show the stated results.
 	4. One live check in each harness: open a session, update CAT from a terminal, then ask the session to run a saved script. It asks for a quit and resume; after that, it repoints the script and the script runs. In Claude Code, first run `/reload-plugins` and record whether the agent then names the new folder. If it does, `cat-env.md` can offer the reload as well.
 - **Status:** queued; no code.
+
+### WI-461 — Codex sends codebase look-ups and research to CAT researchers (D363)
+
+- **Problem:** a Codex parent launched `explorer` for work that a CAT researcher is meant to do.
+- **Scope:** the `description` of `client/codex/plugin/src/main/resources/agents/research-{low,medium,high}.toml`.
+- **Tests:** live Codex agent-choice trials (results in D363); no test reads the wording.
+- **Exit:** gate 1 of §9.
+- **Status:** merged (within `2ef2b80b0d..c4920c9a1d`).
+
+### WI-462 — A process listing shows which program a CAT launcher runs (user ruling, 2026-12-28, D364)
+
+- **Problem:** the long option list on a launcher's Java command line hid which program a process ran.
+- **Scope:** the launcher templates, `LauncherArgumentFile`, startup cache training, both runners' plugin copies, plugin
+  copy and release exclusions, `RunnerRuntimeManifest`, the `TMPDIR` lines of program and installer launchers, and
+  `.cat/rules/common/jlink-launchers.md`.
+- **Tests:** those of R-I274 and R-I275.
+- **Exit:** gate 1 of §9.
+- **Status:** merged (within `2ef2b80b0d..c4920c9a1d`). Manifest verification of the file has no production caller. Not
+  verified on macOS.
+
+### WI-463 — A child Claude session uses only project files that its sandboxed requester holds and cannot change (user rulings, 2026-12-28 and 2026-12-29, D365)
+
+- **Problem:** a sandboxed session chooses its child's project, whose Claude Code configuration can run programs outside
+  the child's sandbox.
+- **Scope:** `--sandboxed-requester-project` in the request server and the nested session's broker,
+  `RequesterProjectFiles` in the Claude runner, and `docs/security-model.md`.
+- **Tests:** those of R-I276 and R-I277.
+- **Exit:** gate 1 of §9.
+- **Status:** merged (within `2ef2b80b0d..c4920c9a1d`). Not verified on Windows, macOS or a live Claude Code. Open: which
+  prompt-optimizer trials of a sandboxed Claude Code session the check refuses has not been run.
 
 ## 6. Dependency order
 
