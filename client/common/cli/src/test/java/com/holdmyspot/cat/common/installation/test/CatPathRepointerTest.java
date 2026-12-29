@@ -739,6 +739,63 @@ public final class CatPathRepointerTest
 	}
 
 	/**
+	 * Verifies that a file that starts with a UTF-8 byte-order mark is a script when {@code #!} follows the mark, and
+	 * that its paths are changed while the mark stays.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void repointsScriptAfterUtf8Mark() throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			String content = "\uFEFF#!/bin/sh\n" + fixture.oldTool() + "\n";
+			Path script = fixture.write("build", content);
+
+			Result result = fixture.repoint();
+
+			requireThat(Files.readString(script, UTF_8), "script").isEqualTo(content.replace(OLD, OWN));
+			requireThat(result.out(), "out").isEqualTo("changed build: 1\n");
+		}
+	}
+
+	/**
+	 * Verifies that a path that the file's text starts with is changed, with or without a UTF-8 byte-order mark before
+	 * the text.
+	 *
+	 * @param mark the mark, or an empty string
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test(dataProvider = "utf8Marks")
+	public void repointsPathAtStartOfFile(String mark) throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			Path script = fixture.write("build.sh", mark + fixture.oldTool() + "\n");
+
+			Result result = fixture.repoint();
+
+			requireThat(Files.readString(script, UTF_8), "script").isEqualTo(mark + fixture.ownTool() + "\n");
+			requireThat(result.out(), "out").isEqualTo("changed build.sh: 1\n");
+		}
+	}
+
+	/**
+	 * Supplies the texts that may precede a file's text: none, and the UTF-8 byte-order mark.
+	 *
+	 * @return the text
+	 */
+	@DataProvider
+	public Object[][] utf8Marks()
+	{
+		return new Object[][]{{""}, {"\uFEFF"}};
+	}
+
+	/**
 	 * Verifies that the report names each changed file and each path that was left, with the reason, sorted by file.
 	 *
 	 * @throws IOException if the fixture cannot be used

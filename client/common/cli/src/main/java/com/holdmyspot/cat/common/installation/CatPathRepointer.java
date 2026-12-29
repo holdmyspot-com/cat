@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -28,6 +29,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -69,7 +71,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  * It reads a file that starts with a UTF-16 byte-order mark as UTF-16, and writes a changed one back in the same
  * encoding with the mark. Such a file is binary if it holds a NUL character or is not valid UTF-16; any other file is
  * binary if it holds a NUL byte. A path whose start lies more than 4,096 bytes, or 4,096 UTF-16 code units in a file
- * with that mark, before the version folder's name has a start that it cannot resolve.
+ * with that mark, before the version folder's name has a start that it cannot resolve. A UTF-8 byte-order mark is not
+ * part of a file's text: a {@code #!} line or a path may follow it.
  * <p>
  * <b>Thread Safety:</b> This class is immutable. Each replacement of a file happens in one step, but a change that
  * another process makes to a file while the command rewrites it is lost.
@@ -99,6 +102,10 @@ public final class CatPathRepointer
 	 * The character that the byte-order mark at the start of a UTF-16 file reads as.
 	 */
 	private static final char BYTE_ORDER_MARK = '\uFEFF';
+	/**
+	 * The UTF-8 byte-order mark as ISO 8859-1 reads it: one character for each of its bytes.
+	 */
+	private static final String UTF8_MARK = "\u00EF\u00BB\u00BF";
 	private final Path plugin;
 	private final Function<Path, HarnessInstallation> layout;
 	private final ActiveVersion activeVersion;
@@ -898,9 +905,10 @@ public final class CatPathRepointer
 			// The index of the first character that no earlier part decided, and that the copy does not hold yet
 			int pending = 0;
 			// A new decoder reports invalid text, which a reader that is given the encoding would replace
-			try (Reader input = new InputStreamReader(Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS),
-				encoding.newDecoder()))
+			try (InputStream bytes = new BufferedInputStream(Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS));
+				Reader input = new InputStreamReader(bytes, encoding.newDecoder()))
 			{
+				copyUtf8Mark(bytes, output);
 				while (true)
 				{
 					boolean atFileEnd;
@@ -929,6 +937,24 @@ public final class CatPathRepointer
 					atFileStart = atFileStart && discarded == 0;
 				}
 			}
+		}
+
+		/**
+		 * Copies the UTF-8 byte-order mark that a file starts with, so that the file's text starts after it.
+		 *
+		 * @param input  the file's bytes from their start, which must support {@code mark}; this method consumes only a
+		 *               byte-order mark
+		 * @param output receives the mark
+		 * @throws IOException if the file cannot be read or the copy cannot be written
+		 */
+		private static void copyUtf8Mark(InputStream input, Writer output) throws IOException
+		{
+			byte[] mark = UTF8_MARK.getBytes(ISO_8859_1);
+			input.mark(mark.length);
+			if (Arrays.equals(input.readNBytes(mark.length), mark))
+				output.write(UTF8_MARK);
+			else
+				input.reset();
 		}
 
 		/**
