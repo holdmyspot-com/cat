@@ -173,9 +173,10 @@ final class SourceCommandCheck
 
 	/**
 	 * Checks that the command names no program or script file by a relative path, that {@code PATH} names no folder by
-	 * one, and that the command uses nothing that the commands of some sessions may change. That covers every existing
-	 * file or folder that an argument names, as {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it; a
-	 * relative name of an argument is one in the folder that the command runs in. Under a session with a sandbox on
+	 * one, and that the command uses nothing that the commands of some sessions may change. That covers what an argument
+	 * names, as {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it: every existing file or folder,
+	 * and, for a path that starts with {@code ~}, also the file of that name that does not exist yet in the folder that
+	 * the command runs in. A relative name of an argument is one in that folder. Under a session with a sandbox on
 	 * Windows, no argument may hold a path that starts with {@code /} and names no drive, as
 	 * {@link UnsandboxedCommandCheck#requireNamedDrives} reads it.
 	 *
@@ -415,7 +416,8 @@ final class SourceCommandCheck
 	 * without its drive.
 	 *
 	 * @param check the check of the command
-	 * @throws PolicyRefusal if a session's commands may change or replace one of them, or a path names no drive
+	 * @throws PolicyRefusal if a session's commands may change or replace one of them, create the file of a {@code ~}
+	 *                       path in the folder that the command runs in, or a path names no drive
 	 * @throws IOException   if a path cannot be read
 	 */
 	private void requireUnchangeableArguments(UnsandboxedCommandCheck check) throws IOException, PolicyRefusal

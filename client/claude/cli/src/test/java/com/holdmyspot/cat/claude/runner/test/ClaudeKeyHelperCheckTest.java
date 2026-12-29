@@ -1035,14 +1035,16 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
-	 * Returns helper commands whose argument starts with a {@code ~} that the shell passes to the program unchanged.
+	 * Returns helper commands that pass the program a path that starts with a {@code ~} that the shell leaves unchanged,
+	 * as a whole argument or attached to a short option.
 	 *
 	 * @return the commands
 	 */
 	@DataProvider
 	public static Object[][] literalTildeArguments()
 	{
-		return new Object[][]{{"print-key \"~/key\""}, {"print-key '~/key'"}, {"print-key \\~/key"}};
+		return new Object[][]{{"print-key \"~/key\""}, {"print-key '~/key'"}, {"print-key \\~/key"},
+			{"print-key -F~/key"}};
 	}
 
 	/**
@@ -1063,6 +1065,32 @@ public final class ClaudeKeyHelperCheckTest
 			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
 			Path project = Files.createDirectories(folders.root().resolve("project"));
 			createEntry(Files.createDirectories(project.resolve("~")), "key");
+			useHelper(folders.home(), command);
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(project));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains("The argument ./~/key names ").contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the shell passes a path that starts
+	 * with {@code ~} to the program unchanged and the session's commands may create the file of that name in the
+	 * project, which the program reads and which does not exist yet.
+	 *
+	 * @param command the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "literalTildeArguments")
+	public void refusesLiteralTildeArgumentOfNewFile(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			Path project = Files.createDirectories(folders.root().resolve("project"));
 			useHelper(folders.home(), command);
 
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(project));
@@ -1119,7 +1147,9 @@ public final class ClaudeKeyHelperCheckTest
 	@DataProvider
 	public static Object[][] argumentsNamingNothingWritable()
 	{
-		return new Object[][]{{"print-key missing", true}, {"print-key key conf", false}, {"print-key", true}};
+		// The shell reads the unquoted ~ as the home folder, so the program reads no folder of the project for it
+		return new Object[][]{{"print-key missing", true}, {"print-key op://vault/item", true},
+			{"print-key ~/key", true}, {"print-key key conf", false}, {"print-key", true}};
 	}
 
 	/**

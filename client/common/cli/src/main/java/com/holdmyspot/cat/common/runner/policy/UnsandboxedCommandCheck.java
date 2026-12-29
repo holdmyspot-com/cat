@@ -226,7 +226,9 @@ public final class UnsandboxedCommandCheck
 	 * nor replace any of them that exists. An argument may name one as a whole, after its first {@code =}, or attached to
 	 * a short option, as in {@code -Ffile} and {@code -sFfile}. A name that {@code findNamedFile} does not resolve is a
 	 * path relative to each folder in {@code folders}. A name of nothing passes, although the commands may create such a
-	 * file later, as do a device and a pipe.
+	 * file later, because CAT cannot tell it from another word of the command. The exception is a name that starts with
+	 * {@code ./~}, as {@link ShellCommand} spells a name that starts with a {@code ~} that the program gets as it stands,
+	 * read in the current folder: the commands must not be able to create it either. A device and a pipe pass.
 	 *
 	 * @param arguments     the words of the command that may name files, without their quotes
 	 * @param folders       the absolute paths of the folders in which the command reads its relative names, such as the
@@ -238,7 +240,7 @@ public final class UnsandboxedCommandCheck
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a folder is relative or {@code recovery} is blank
 	 * @throws PolicyRefusal            if a covered session's commands may change or replace a file or folder that an
-	 *                                  argument names
+	 *                                  argument names, or create the file of a name that starts with {@code ./~}
 	 * @throws IOException              if a symbolic link in a path cannot be read
 	 */
 	public void requireUnchangeableArguments(List<String> arguments, List<Path> folders,
@@ -297,12 +299,13 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
-	 * Returns the existing files and folders that a name stands for.
+	 * Returns the files and folders that a name stands for and that commands must not change.
 	 *
 	 * @param name          the name
 	 * @param folders       the folders in which the command reads a relative name
 	 * @param findNamedFile returns the file that a name stands for when it is not a relative path
-	 * @return the files and folders, without devices and pipes
+	 * @return the files and folders that exist, without devices and pipes, and, for a name that starts with {@code ./~},
+	 *   also those that do not exist
 	 * @throws IOException if a symbolic link in a folder's path cannot be read
 	 */
 	private static List<Path> findEntries(String name, List<Path> folders,
@@ -317,8 +320,11 @@ public final class UnsandboxedCommandCheck
 			for (Path folder : folders)
 				findRelative(folder, name).ifPresent(candidates::add);
 		}
+		// Commands that can write the folder can create the file of a ~ name after this check, for the program to read
+		boolean isLiteralTildeName = name.startsWith(ShellCommand.CURRENT_FOLDER_PREFIX + "~");
 		return candidates.stream().
-			filter(path -> Files.isRegularFile(path) || Files.isDirectory(path)).
+			filter(path -> Files.isRegularFile(path) || Files.isDirectory(path) ||
+				(isLiteralTildeName && !Files.exists(path))).
 			toList();
 	}
 

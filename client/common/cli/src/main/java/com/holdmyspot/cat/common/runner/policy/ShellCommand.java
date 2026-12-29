@@ -29,6 +29,13 @@ import java.util.regex.Pattern;
 public final class ShellCommand
 {
 	/**
+	 * The prefix of a path that is read in the current folder. A name that starts with a {@code ~} that a program may get
+	 * as it stands, and read as part of a file name rather than as the home folder, is also a candidate with this prefix,
+	 * as in {@code ./~/key}. {@link UnsandboxedCommandCheck} refuses such a candidate also when commands can create the
+	 * file that it names.
+	 */
+	static final String CURRENT_FOLDER_PREFIX = "./";
+	/**
 	 * The words after which a shell still reads {@code case} or {@code esac} as a word of its own syntax.
 	 */
 	private static final Set<String> WORDS_BEFORE_RESERVED_WORD = Set.of("!", "{", "}", "if", "then", "else", "elif",
@@ -367,7 +374,7 @@ public final class ShellCommand
 			// A program that gets the ~ as it stands may read it as the home folder or as a folder of the current folder
 			boolean isExpandedByShell = isShellRead && name.equals(part);
 			if (name.startsWith("~") && !isExpandedByShell)
-				candidates.add("./" + name);
+				candidates.add(CURRENT_FOLDER_PREFIX + name);
 		}
 	}
 

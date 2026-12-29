@@ -512,8 +512,10 @@ refuses to start a session in these cases. Each refusal names the settings file.
   name is read in the folder that the helper runs in, the new session's project, which holds a copy of `--project` and
   `--workspace`: CAT checks the file or folder of that name in those folders and in the project. A program that gets a
   `~` as it stands, as from `"~/key"` or `-F~/path`, may read it as your home folder or as a folder named `~` in the
-  folder that it runs in, so CAT checks both. An unsandboxed session adds no refusal here, because its commands can
-  write everything.
+  folder that it runs in, so CAT checks both. In the folder named `~`, CAT also refuses a file that does not exist yet
+  when your sandboxed sessions can create it: `cat "~/keys/api"` in a project that they can write is refused even
+  without that file. Name such a file by its absolute path. An unsandboxed session adds no refusal here, because its
+  commands can write everything.
 - On Windows, the requesting session or the new session is sandboxed, and an argument, its part after `=` or a value
   attached to a short option starts with `/` and names no drive, such as `/tmp/key`, `//server/share/key` or a switch
   such as `/q`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
@@ -524,8 +526,10 @@ name that file by its absolute path.
 
 These checks have limits, which your sandboxed sessions could use to change what the command does:
 
-- CAT checks what exists when it starts the session. A relative name, or a path attached to a short option, that names
-  no file or folder passes, although your sessions may create one there afterwards.
+- CAT cannot tell a relative name of a file that does not exist from another word of the command, such as
+  `op://vault/item`. A relative name, also one attached to a short option as in `-Fssh.cfg`, that names no file or
+  folder when CAT starts the session therefore passes, although your sessions may create one there afterwards. The
+  exception is a file in a folder named `~`, described above.
 - CAT does not check the files inside a folder that the command names, and reads no other way of naming a file, such as
   the `@/path` of curl's `-d`.
 - CAT recognizes a program by its name and by the name of its link's final target, so a copy or a hard link of an
@@ -595,8 +599,9 @@ commands:
     after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
     name is read in the folder that the command runs in: its `cwd`, or else the source home. No shell reads the
     command's arguments, so the program gets an argument `~/key` or `--key=~/key` as it stands. It may read the `~` as
-    your home folder or as a folder named `~` in the folder that the command runs in, so CAT checks both. Within an
-    argument that holds inline shell code, as in `sh -c 'cat ~/key'`, an unquoted `~/` path is in your home folder.
+    your home folder or as a folder named `~` in the folder that the command runs in, so CAT checks both, and also
+    refuses a file of that folder that does not exist yet, as for the `apiKeyHelper` command above. Within an argument
+    that holds inline shell code, as in `sh -c 'cat ~/key'`, an unquoted `~/` path is in your home folder.
   - On Windows, the requesting session or the new session is sandboxed, and an argument holds a path that starts with
     `/` and names no drive, as for the `apiKeyHelper` command above. Name a file by a path such as `C:/Keys/key`.
   - A sandboxed session requests the launch, and `PATH` leads a bare program name to no file.

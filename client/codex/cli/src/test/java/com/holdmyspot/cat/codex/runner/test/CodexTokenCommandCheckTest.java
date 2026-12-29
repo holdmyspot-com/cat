@@ -764,6 +764,62 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when an argument of the command starts with
+	 * {@code ~}, which the program receives unchanged, and the session's commands may create the file of that name in the
+	 * command's folder, which does not exist yet.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesLiteralTildeArgumentOfNewFile() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			useProvider(folders.home(), """
+				[model_providers.gateway.auth]
+				command = "print-key"
+				args = ["~/key"]
+				cwd = %s
+				""".formatted(JSON.writeValueAsString(folders.written().toString())));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains("The argument ./~/key names ").contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on when an argument of the command that does not
+	 * start with {@code ~} names nothing, although the session's commands may write the command's folder.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void startsNewNamesOfWrittenCommandFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			useProvider(folders.home(), """
+				[model_providers.gateway.auth]
+				command = "print-key"
+				args = ["missing", "op://vault/item"]
+				cwd = %s
+				""".formatted(JSON.writeValueAsString(folders.written().toString())));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
+		}
+	}
+
+	/**
 	 * Verifies that a relative name of an argument is read in the folder that the command's {@code cwd} names.
 	 *
 	 * @throws IOException if the fixture cannot be written
