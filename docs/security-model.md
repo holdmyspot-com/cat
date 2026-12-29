@@ -467,9 +467,10 @@ refused. On Windows the check reads a file's access list, whoever owns the file.
 `cat "~/keys/api"`, is not your home folder to the shell, but some programs, such as `ssh`, read it as your home folder
 themselves. CAT cannot tell whether a program does, so it applies the mode check and the read denial to `~/keys/api` in
 your home folder. It also applies both to an existing file that the command names by a relative path, such as
-`keys/api.key` or `./~/keys/api`, read in the folder that the helper runs in, the new session's project, and checked in
+`api.key` or `./~/keys/api`, read in the folder that the helper runs in, the new session's project, and checked in
 `--project` and `--workspace`. A quoted `"~/keys/api"` is therefore checked in both places. A relative word that names
-no file adds nothing.
+no file adds nothing. Under a sandbox, a relative path to a file in a subfolder of the project is refused, as the list
+of refusals below says.
 
 A command by which `security`, `secret-tool` or `op` reads a value holds words that name what to read, not a file: in
 `security find-generic-password -s claude -w`, `claude` names a keychain item, even when the project holds a file
@@ -479,12 +480,12 @@ Windows `\`) or starts with `~`, is the value of `op --config`, or is a keychain
 script file and every other program, any argument may name a file.
 
 One of the files that your sessions cannot read can lie in `--project` or `--workspace`, such as a key file
-`keys/api.key` that the helper reads. When the helper names the file only by an absolute path or a `~/` path, the new
+`api.key` that the helper reads. When the helper names the file only by an absolute path or a `~/` path, the new
 session's project holds no copy of it, and neither does the copy of the project as the session received it, which CAT
 keeps with the session's results: the helper reads the original. When the helper names it by a relative path, the new
 session's project holds a copy, so that the helper can read it there, but the session's commands and file tools can read
 neither that copy nor the original. The first commit of the Git repository that CAT creates for that project leaves the
-file out, so `git show HEAD:keys/api.key` fails there. The copy of the project as the session received it holds the
+file out, so `git show HEAD:api.key` fails there. The copy of the project as the session received it holds the
 file, and the session cannot read it. A resume of the session hides every copy that an earlier start of it hid, also
 when the original file or its folder has since been removed or renamed.
 
@@ -541,6 +542,11 @@ refuses to start a session in these cases. Each refusal names the settings file.
   when your sandboxed sessions can create it: `cat "~/keys/api"` in a project that they can write is refused even
   without that file. Name such a file by its absolute path. An unsandboxed session adds no refusal here, because its
   commands can write everything.
+- The requesting session or the new session is sandboxed, and a relative path of the command names an existing file in a
+  subfolder of `--project` or `--workspace`, also through a symbolic link, as in `cat keys/api.key` or
+  `cat ./~/keys/api`. A sandbox hides a file by its path, which renaming a folder above the file changes: your sessions
+  could rename `keys` and read the key. Move the key outside the project and name it by its full path. A file directly
+  in `--project` or `--workspace`, as in `cat api.key`, passes this check.
 - On Windows, the requesting session or the new session is sandboxed, and an argument, its part after `=` or a value
   attached to a short option starts with `/` and names no drive, such as `/tmp/key`, `//server/share/key` or a switch
   such as `/q`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
@@ -552,9 +558,13 @@ name that file by its absolute path.
 These checks have limits, which your sandboxed sessions could use to change what the command does:
 
 - CAT cannot tell a relative name of a file that does not exist from another word of the command, such as
-  `op://vault/item`. A relative name, also one attached to a short option as in `-Fssh.cfg`, that names no file or
-  folder when CAT starts the session therefore passes, although your sessions may create one there afterwards. The
-  exception is a file in a folder named `~`, described above.
+  `op://vault/item`. A relative name, also one attached to a short option as in `-Fssh.cfg` or one in a subfolder as
+  in `keys/token`, that names no file or folder when CAT starts the session therefore passes, although your sessions may
+  create one there afterwards. The exception is a file in a folder named `~`, described above.
+- CAT reads the words of the command as they are written and runs none of its shell code. It therefore does not find a
+  file whose path the code builds as it runs, as in `cd keys && cat token` or `cat "$PWD/keys/token"`: neither the
+  mode check, the read denial nor the refusal of a file in a subfolder applies to it. A command that a sandboxed session
+  requests holds no such code.
 - CAT does not check the files inside a folder that the command names, and reads no other way of naming a file, such as
   the `@/path` of curl's `-d`.
 - CAT recognizes a program by its name and by the name of its link's final target, so a copy or a hard link of an
@@ -629,6 +639,10 @@ commands:
     that holds inline shell code, as in `sh -c 'cat ~/key'`, an unquoted `~/` path is in your home folder.
   - On Windows, the requesting session or the new session is sandboxed, and an argument holds a path that starts with
     `/` and names no drive, as for the `apiKeyHelper` command above. Name a file by a path such as `C:/Keys/key`.
+  - The requesting session or the new session is sandboxed, and a relative path of the command, read in its `cwd` or
+    else the source home, names an existing file in a subfolder of `--project` or `--workspace`, also through a symbolic
+    link, for the reason given for the `apiKeyHelper` command above. Move the key outside the project and name it by its
+    full path. A file directly in `--project` or `--workspace` passes this check.
   - A sandboxed session requests the launch, and `PATH` leads a bare program name to no file.
 
   To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
@@ -786,20 +800,22 @@ The request server treats every request as the session's and checks it before it
 	started with, and its runner checks that folder by the same rule before it starts the harness. A session without a
 	sandbox has no such check. A runner that starts a session in a harness home refuses a folder whose own configuration
 	widens the session past the runner's policy, and never writes into the folder.
-	The folder's configuration can also name a key helper, Claude Code's `apiKeyHelper` or the token or
-	`credential_export` command of the provider that the folder's Codex configuration selects, which runs outside every
-	sandbox. When the session that asks or the new session has a sandbox, CAT checks that command as it checks a source
-	home's (see [Login](#login)), denies the new session the key files that it names, and also refuses the launch when
-	the session that asks may not read one of them. `~/` in an `apiKeyHelper` names the harness home, and in a Codex
-	token command your home folder. A Codex token command without a `cwd` runs in the harness home. When neither session
-	has a sandbox, the folder's commands run as they are.
-	When the session that asks or the new session has a sandbox, Codex starts the program that the runner's `PATH` leads
-	to from the token command's name, and the command's own lookups use that `PATH`, not the session's `PATH`, which
-	`--stub-directory` starts with a folder of stand-in programs. On Linux and macOS, `env` sets the `PATH`, so CAT
-	refuses the launch when the runner's `PATH` leads to no `env`, when the session's commands can change `env`, or when
-	the path of the command's program holds `=`. On Windows, a program of CAT's sets the `PATH`, and CAT refuses a
-	batch-file token command with an argument that holds any of `% " & | < > ^`, because `cmd.exe` reads a batch file's
-	command line again.
+	The folder's configuration can also name commands that run outside every sandbox: a key helper, Claude Code's
+	`apiKeyHelper` or the token or `credential_export` command of the provider that the folder's Codex configuration
+	selects, and Claude Code's other credential commands, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`,
+	`otelHeadersHelper`, `proxyAuthHelper` and `customHeadersHelper`. When the session that asks or the new session has a
+	sandbox, CAT checks each of them as it checks a source home's `apiKeyHelper` or token command (see
+	[Login](#login)), denies the new session the key files that it names, and also refuses the launch when the session
+	that asks may not read one of them. `~/` in a Claude Code command names the harness home, and in a Codex token
+	command your home folder. A Codex token command without a `cwd` runs in the harness home. When neither session has a
+	sandbox, the folder's commands run as they are.
+	When the session that asks or the new session has a sandbox, each of these commands finds programs through the
+	runner's `PATH`, not through the session's `PATH`, which `--stub-directory` starts with a folder of stand-in
+	programs. Codex starts the program that the runner's `PATH` leads to from the token command's name. On Linux and
+	macOS, `env` sets that `PATH` for a Codex token command, so CAT refuses the launch when the runner's `PATH` leads to
+	no `env`, when the session's commands can change `env`, or when the path of the command's program holds `=`. On
+	Windows, a program of CAT's sets the `PATH`, and CAT refuses a batch-file token command with an argument that holds
+	any of `% " & | < > ^`, because `cmd.exe` reads a batch file's command line again.
 	A sandboxed session of a Codex harness home also cannot read the copies that `--project` or `--workspace` holds of
 	the folder's `auth.json`, of its keyring file `secrets/codex_auth.age`, or of a `config.toml` that holds a token or
 	headers.

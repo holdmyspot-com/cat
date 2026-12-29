@@ -313,11 +313,14 @@ credential:
   example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that holds a token must be readable by
   you alone, such as after `chmod go= <file>`. The session's commands cannot read those files, or a key file that the
   `apiKeyHelper` command names by an absolute path, a `~/` path or the relative path of an existing file, such as
-  `keys/api.key` in your project, not even in the copy of your project that a session works in. Such a key file must be
+  `api.key` in your project, not even in the copy of your project that a session works in. Such a key file must be
   readable by you alone too. A program or script that the command runs need not be, and on Linux and macOS neither need
   a file that another user owns, such as a certificate file that `root` owns. The session's commands can read such a
   file only when every user can, as with a system's certificate file. The runner refuses to start a session without such
-  a credential. "Login" in the [security model](security-model.md#login) gives the details.
+  a credential. When the session that starts the runner or the new session has sandboxed commands, the runner refuses a
+  helper that names, by a relative path, a file in a subfolder of your project, such as `keys/api.key`: move such a key
+  outside the project and name it by its full path. "Login" in the [security model](security-model.md#login) gives the
+  details.
 - A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the one
   that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in its
   `auth.json` or in the operating system's keyring, or the credential of the model provider that its `config.toml`
@@ -336,8 +339,9 @@ credential:
   an argument `~/key` from a folder named `~`, not from your home folder. Such a key file must be readable by you alone
   too. A program or script that the command runs need not be, and on Linux and macOS neither need a file that another
   user owns, such as a certificate file that `root` owns. The session's commands can read such a file only when every
-  user can, as with a system's certificate file. "Login" in the [security model](security-model.md#login) gives the
-  details.
+  user can, as with a system's certificate file. As for Claude, when the session that starts the runner or the new
+  session has sandboxed commands, the runner refuses a token command that names, by a relative path, a file in a
+  subfolder of your project. "Login" in the [security model](security-model.md#login) gives the details.
 - A Codex session that a runner starts reaches its model, so Codex's sandbox needs network access on. On Linux,
   `codex-runner` also needs bubblewrap (`bwrap`) on your `PATH`.
 
