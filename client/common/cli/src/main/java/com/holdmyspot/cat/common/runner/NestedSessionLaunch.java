@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner;
 
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -9,8 +10,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.Set;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 /**
  * The launch options that a nested session's start fixed, which a nested session keeps in {@value #FILE_NAME} beside
@@ -97,6 +99,9 @@ public final class NestedSessionLaunch
 	 * @throws InvalidArgumentsException if the runner resumes a nested session but names no {@code --results} or
 	 *                                   {@value RunnerArguments#SLOT_ID_OPTION}, or names an option that the nested
 	 *                                   session fixed at its start
+	 * @throws SessionRefusedException   if the nested session's {@value #FILE_NAME} is not a regular file, such as a
+	 *                                   symbolic link, or records anything but the options that a start fixes, each with
+	 *                                   its value
 	 * @throws IOException               if the nested session records no launch, or its record is malformed
 	 */
 	public static String[] resumedArguments(JsonMapper json, String harness, String[] args) throws IOException
@@ -182,19 +187,27 @@ public final class NestedSessionLaunch
 	 * @param json      the mapper
 	 * @param directory the nested session's directory
 	 * @return the fixed options and their values
-	 * @throws IOException if the nested session records no launch, or its record is malformed
+	 * @throws SessionRefusedException if the record is not a regular file, such as a symbolic link, or holds anything
+	 *                                 but the options that a start fixes, each with its value
+	 * @throws IOException             if the nested session records no launch, or its record is malformed
 	 */
 	static List<String> read(JsonMapper json, Path directory) throws IOException
 	{
 		assert json != null;
 		assert directory != null;
 		Path file = directory.resolve(FILE_NAME);
-		if (Files.notExists(file))
+		if (Files.notExists(file, NOFOLLOW_LINKS))
 			throw new IOException("The nested session records no launch: " + file + " does not exist");
-		JsonNode launch;
-		try
+		if (!Files.isRegularFile(file, NOFOLLOW_LINKS))
 		{
-			launch = json.readTree(Files.readString(file, UTF_8));
+			throw new SessionRefusedException("CAT does not resume the nested session, because " + file +
+				" is not a regular file. Start a new session.");
+		}
+		JsonNode launch;
+		try (InputStream input = Files.newInputStream(file, NOFOLLOW_LINKS))
+		{
+			// The record holds the options of one launch, so it is read whole
+			launch = json.readTree(input.readAllBytes());
 		}
 		catch (JacksonException e)
 		{
@@ -218,7 +231,35 @@ public final class NestedSessionLaunch
 				throw new IOException("Malformed " + file + ": arguments must be an array of strings");
 			arguments.add(value.stringValue());
 		}
+		requireStartRecords(file, arguments);
 		return List.copyOf(arguments);
+	}
+
+	/**
+	 * Requires a record to hold only what a start records: the options that the start fixes, each with its value.
+	 *
+	 * @param file      the record
+	 * @param arguments the arguments that the record holds
+	 * @throws SessionRefusedException if an argument is not one that a start records, such as an option that no start
+	 *                                 fixes, a fixed option without its value, or a value that is the name of an option
+	 *                                 that no start fixes
+	 */
+	private static void requireStartRecords(Path file, List<String> arguments) throws SessionRefusedException
+	{
+		List<String> fixed = fixedArguments(arguments.toArray(String[]::new));
+		for (int index = 0; index < arguments.size(); ++index)
+		{
+			String argument = arguments.get(index);
+			boolean isLeftOut = index >= fixed.size() || !fixed.get(index).equals(argument);
+			// A value that is another option's name would put that option on the runner's command line
+			boolean namesUnfixedOption = argument.startsWith("--") &&
+				!(FIXED_VALUE_OPTIONS.contains(argument) || FIXED_FLAG_OPTIONS.contains(argument));
+			if (isLeftOut || namesUnfixedOption)
+			{
+				throw new SessionRefusedException("CAT does not resume the nested session, because " + file + " records " +
+					argument + ", which no start records there. Start a new session.");
+			}
+		}
 	}
 
 	/**
@@ -227,15 +268,13 @@ public final class NestedSessionLaunch
 	 * @param json the mapper
 	 * @param directory the nested session's directory
 	 * @return the selected project directory's name, or empty when the recorded launch selected none
-	 * @throws IOException if the recorded name or launch options are malformed
+	 * @throws IOException if the recorded name or launch options are malformed, or the record is refused, as
+	 *                     {@link #read} decides
 	 */
 	static Optional<Path> resultProjectLinks(JsonMapper json, Path directory) throws IOException
 	{
-		Path launch = directory.resolve(FILE_NAME);
-		if (Files.notExists(launch, LinkOption.NOFOLLOW_LINKS))
+		if (Files.notExists(directory.resolve(FILE_NAME), NOFOLLOW_LINKS))
 			return Optional.empty();
-		if (!Files.isRegularFile(launch, LinkOption.NOFOLLOW_LINKS))
-			throw new IOException("The recorded launch is not a regular file: " + launch);
 		List<String> arguments = read(json, directory);
 		for (int index = 0; index < arguments.size(); ++index)
 		{
@@ -243,8 +282,6 @@ public final class NestedSessionLaunch
 			if (!FIXED_VALUE_OPTIONS.contains(option))
 				continue;
 			++index;
-			if (index == arguments.size())
-				throw new IOException("The recorded launch option has no value: " + option);
 			if (option.equals(RunnerArguments.RESULT_PROJECT_LINKS_OPTION))
 			{
 				String name = arguments.get(index);

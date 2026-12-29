@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.secrets.NestedSessionManagerAccess;
 import com.holdmyspot.cat.common.secrets.NestedSessionManagerSecrets;
 
@@ -460,8 +461,10 @@ public final class NestedSessionManager
 	 *
 	 * @param nestedSession the nested session
 	 * @return the fixed options and their values, in the order its launch named them
-	 * @throws NullPointerException if {@code nestedSession} is null
-	 * @throws IOException          if the nested session records no launch, or its record is malformed
+	 * @throws NullPointerException    if {@code nestedSession} is null
+	 * @throws SessionRefusedException if the launch record is not a regular file, such as a symbolic link, or holds
+	 *                                 anything but the options that a start fixes, each with its value
+	 * @throws IOException             if the nested session records no launch, or its record is malformed
 	 */
 	public List<String> launchArguments(NestedSession nestedSession) throws IOException
 	{
