@@ -80,12 +80,16 @@ final class SourceCommandCheck
 	 * read against the folder that the command runs in. A word that the command also uses to name a program or a script
 	 * file is not read as a relative path.
 	 *
-	 * @param command the command, whose home folder {@code ~/} names and whose working folder, or else that home folder,
-	 *                a relative path starts at
+	 * @param command     the command, whose home folder {@code ~/} names and whose working folder, or else that home
+	 *                    folder, a relative path starts at
+	 * @param environment the runner's environment, whose {@code PATH} leads to a program that the command names without a
+	 *                    folder
+	 * @param platform    the platform that the runner runs on
 	 * @return the files, each once
-	 * @throws IOException if the metadata of a program cannot be read
+	 * @throws IOException if the metadata of a program cannot be read, or a symbolic link
 	 */
-	static List<Path> findCommandSources(CodexLoginPlan.Command command) throws IOException
+	static List<Path> findCommandSources(CodexLoginPlan.Command command, Map<String, String> environment,
+		Platform platform) throws IOException
 	{
 		Set<Path> publicPrograms = new HashSet<>();
 		for (ShellCommand.ProgramWord word : programWords(command))
@@ -102,7 +106,7 @@ final class SourceCommandCheck
 			if (Files.isRegularFile(file) && !publicPrograms.contains(file.normalize()))
 				files.add(file.normalize());
 		}
-		files.addAll(findRelativeFiles(command));
+		files.addAll(findRelativeFiles(command, environment, platform));
 		return List.copyOf(files);
 	}
 
@@ -112,10 +116,14 @@ final class SourceCommandCheck
 	 * of an argument that starts with {@code ~} is not read as a relative path:
 	 * {@link ShellCommand#fileNameCandidates(List)} returns a path under {@code ~/} as one under {@code ./~/} too.
 	 *
-	 * @param command the command
+	 * @param command     the command
+	 * @param environment the runner's environment
+	 * @param platform    the platform that the runner runs on
 	 * @return the files, normalized, in the order of the arguments
+	 * @throws IOException if the file of the command's program cannot be read
 	 */
-	private static List<Path> findRelativeFiles(CodexLoginPlan.Command command)
+	private static List<Path> findRelativeFiles(CodexLoginPlan.Command command, Map<String, String> environment,
+		Platform platform) throws IOException
 	{
 		Set<String> programNames = new HashSet<>();
 		for (ShellCommand.ProgramWord word : programWords(command))
@@ -123,7 +131,7 @@ final class SourceCommandCheck
 
 		Path folder = command.directory().orElse(command.home());
 		List<Path> files = new ArrayList<>();
-		for (String name : ShellCommand.fileNameCandidates(line(command)))
+		for (String name : findArgumentFileNames(command, environment, platform))
 		{
 			if (name.startsWith("~") || programNames.contains(name))
 				continue;
@@ -143,6 +151,25 @@ final class SourceCommandCheck
 			}
 		}
 		return files;
+	}
+
+	/**
+	 * Returns the parts of a command that may name a file: the parts that
+	 * {@link ShellCommand#fileNameCandidates(List)} reads, narrowed as {@link ApprovedKeyHelperPrograms#findFileNames}
+	 * decides.
+	 *
+	 * @param command     the command
+	 * @param environment the runner's environment
+	 * @param platform    the platform that the runner runs on
+	 * @return the parts
+	 * @throws IOException if the file of the command's program cannot be read
+	 */
+	private static List<String> findArgumentFileNames(CodexLoginPlan.Command command, Map<String, String> environment,
+		Platform platform) throws IOException
+	{
+		return ApprovedKeyHelperPrograms.findFileNames(platform, line(command),
+			findProgramFile(command, environment, platform).orElse(null),
+			ShellCommand.fileNameCandidates(line(command)));
 	}
 
 	/**
@@ -180,7 +207,8 @@ final class SourceCommandCheck
 		ApprovedKeyHelperPrograms approved = new ApprovedKeyHelperPrograms(json, environment, platform);
 		try
 		{
-			approved.requireApproved(line(command), findProgramFile().orElse(null), readings, SCRIPT_RECOVERY);
+			approved.requireApproved(line(command), findProgramFile(command, environment, platform).orElse(null), readings,
+				SCRIPT_RECOVERY);
 		}
 		catch (PolicyRefusal e)
 		{
@@ -194,9 +222,13 @@ final class SourceCommandCheck
 	 * Finds the file of the command's program: the one that the command names by an absolute path or a path under
 	 * {@code ~/}, or the one that {@code PATH} leads to from a name without a folder.
 	 *
+	 * @param command     the command
+	 * @param environment the runner's environment
+	 * @param platform    the platform that the runner runs on
 	 * @return the file's absolute path, or empty if the program leads to none in one of these ways
 	 */
-	private Optional<Path> findProgramFile()
+	private static Optional<Path> findProgramFile(CodexLoginPlan.Command command, Map<String, String> environment,
+		Platform platform)
 	{
 		Optional<Path> named = findNamedFile(command.program(), command.home());
 		if (named.isPresent())
@@ -465,7 +497,7 @@ final class SourceCommandCheck
 	 */
 	private void requireUnchangeableArguments(UnsandboxedCommandCheck check) throws IOException, PolicyRefusal
 	{
-		List<String> candidates = ShellCommand.fileNameCandidates(line(command));
+		List<String> candidates = findArgumentFileNames(command, environment, platform);
 		check.requireNamedDrives(candidates, platform);
 		Path folder = command.directory().orElse(command.home());
 		check.requireUnchangeableArguments(candidates, List.of(folder), name -> findNamedFile(name, command.home()),

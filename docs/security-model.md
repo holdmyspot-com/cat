@@ -452,22 +452,31 @@ link, whose mode grants its group and other users nothing, such as after `chmod 
 the runner must also be allowed to read each file that the runner reads in the source home, so that a launch never uses
 a credential that its requester could not read. The commands and file tools of the session, and of every session that
 it requests, cannot read these two files, the session's key file, the source folder's `.credentials.json`, which holds
-your own `/login` login, or a file that the `apiKeyHelper` command names by an absolute path or a `~/` path, also
-after `=` or attached to a short option, as in `-F/keys/api` or `-F~/keys/api`. Your sessions can still read two kinds
-of file that the command names. The first is a program that the command runs and whose mode grants its group or other
-users access, such as `/usr/bin/cat`, which they can also run. The second, on Linux and macOS, is a file that another
-user owns and every user can read, such as a certificate file that `root` owns with mode `0644`, which your commands
-may need, for example to check a server's certificate. Every user can read a file when its mode grants other users read
-access and every folder above it lets other users enter it. Keep a key in a file that only you can read, not in a file
-of either kind. Every other file that the command names by such a path, such as the key file of `cat ~/keys/api`, must
-pass the same mode check as CAT's credential file. A program or script that the command runs need not. On Linux and
-macOS, a file that another user owns passes this check whatever its mode grants: who may read it is that user's choice.
-Unless every user can read it, your sessions cannot, and a symbolic link is still refused. On Windows the check reads a
-file's access list, whoever owns the file. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to the
-shell, but some programs, such as `ssh`, read it as your home folder themselves. CAT cannot tell whether a program does,
-so it applies the mode check and the read denial to `~/keys/api` in your home folder. It applies neither to a relative
-path, and so not to the file that a program such as `cat` reads here: `~/keys/api` in the folder that the helper runs
-in.
+your own `/login` login, or a file that the `apiKeyHelper` command names by an absolute path, a `~/` path or the
+relative path of an existing file, also after `=` or attached to a short option, as in `-F/keys/api` or `-F~/keys/api`.
+Your sessions can still read two kinds of file that the command names. The first is a program that the command runs and
+whose mode grants its group or other users access, such as `/usr/bin/cat`, which they can also run. The second, on Linux
+and macOS, is a file that another user owns and every user can read, such as a certificate file that `root` owns with
+mode `0644`, which your commands may need, for example to check a server's certificate. Every user can read a file when
+its mode grants other users read access and every folder above it lets other users enter it. Keep a key in a file that
+only you can read, not in a file of either kind. Every other file that the command names by such a path, such as the key
+file of `cat ~/keys/api`, must pass the same mode check as CAT's credential file. A program or script that the command
+runs need not. On Linux and macOS, a file that another user owns passes this check whatever its mode grants: who may
+read it is that user's choice. Unless every user can read it, your sessions cannot, and a symbolic link is still
+refused. On Windows the check reads a file's access list, whoever owns the file. A quoted `~`, as in
+`cat "~/keys/api"`, is not your home folder to the shell, but some programs, such as `ssh`, read it as your home folder
+themselves. CAT cannot tell whether a program does, so it applies the mode check and the read denial to `~/keys/api` in
+your home folder. It also applies both to an existing file that the command names by a relative path, such as
+`keys/api.key` or `./~/keys/api`, read in the folder that the helper runs in, the new session's project, and checked in
+`--project` and `--workspace`. A quoted `"~/keys/api"` is therefore checked in both places. A relative word that names
+no file adds nothing.
+
+A command by which `security`, `secret-tool` or `op` reads a value holds words that name what to read, not a file: in
+`security find-generic-password -s claude -w`, `claude` names a keychain item, even when the project holds a file
+`claude`. Where such a command has one of the forms that the list below allows and no construct of the shell, CAT reads
+a word of it as a file, for the mode check, the read denial and the refusals below, only when the word holds `/` (or on
+Windows `\`) or starts with `~`, is the value of `op --config`, or is a keychain that `security` searches. Of `cat`, a
+script file and every other program, any argument may name a file.
 
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.
@@ -648,16 +657,18 @@ requests, directly or through a session of the other harness, uses the same sour
 The secret files of a Codex source are the `auth.json` that the session's login uses and a `config.toml` that holds an
 inline secret, and they pass the same mode check as CAT's credential file. The commands and file tools of the session,
 and of every session that it requests, cannot read them, the session's key file, the folder of the login service's
-socket, or a file that an argument of a token command or a `credential_export` command names by an absolute path or a
-`~/` path, also after `=` or attached to a short option, as in `-F/keys/api` or `-F~/keys/api`. The sessions can still
-read a program that the command runs and whose mode grants its group or other users access, such as `/usr/bin/cat`,
-and, on Linux and macOS, a named file that another user owns and every user can read, such as a certificate file that
-`root` owns with mode `0644`. Every user can read a file when its mode grants other users read access and every folder
-above it lets other users enter it. Every file that such an argument names must pass the same mode check, unless the
-command runs it as a program or script. On Linux and macOS, a named file that another user owns passes this check
-whatever its mode grants; unless every user can read it, the sessions cannot, and a symbolic link is still refused. On
-Windows the check reads a file's access list, whoever owns
-the file.
+socket, or a file that an argument of a token command or a `credential_export` command names by an absolute path, a `~/`
+path or the relative path of an existing file, also after `=` or attached to a short option, as in `-F/keys/api`,
+`-F~/keys/api` or `-Fkeys/api`. A relative path is read in the folder that the command runs in: its `cwd`, or else the
+source home. An argument `~/key` also covers an existing file `key` in a folder named `~` there. Which words of a
+command by which `security`, `secret-tool` or `op` reads a value name a file is as for the `apiKeyHelper` command above.
+The sessions can still read a program that the command runs and whose mode grants its group or other users access, such
+as `/usr/bin/cat`, and, on Linux and macOS, a named file that another user owns and every user can read, such as a
+certificate file that `root` owns with mode `0644`. Every user can read a file when its mode grants other users read
+access and every folder above it lets other users enter it. Every file that such an argument names must pass the same
+mode check, unless the command runs it as a program or script. On Linux and macOS, a named file that another user owns
+passes this check whatever its mode grants; unless every user can read it, the sessions cannot, and a symbolic link is
+still refused. On Windows the check reads a file's access list, whoever owns the file.
 Codex's `unelevated` Windows sandbox cannot deny reads, as Codex says, so CAT gives its sessions no denied reads there
 (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 

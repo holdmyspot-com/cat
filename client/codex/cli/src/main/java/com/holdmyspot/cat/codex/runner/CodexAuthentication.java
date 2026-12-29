@@ -331,7 +331,7 @@ public final class CodexAuthentication
 		if (!builtin)
 			provider = (ObjectNode) table;
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
-		ReadState state = new ReadState(source, folder, configuration, providerId, environment);
+		ReadState state = new ReadState(source, folder, configuration, providerId, environment, platform);
 		Route route;
 		boolean openaiLogin = false;
 		if (provider == null)
@@ -527,6 +527,10 @@ public final class CodexAuthentication
 		private final String settingPrefix;
 		private final Map<String, String> environment;
 		/**
+		 * The platform that the runner runs on.
+		 */
+		private final Platform platform;
+		/**
 		 * The files that hold a secret and that the runner or the login service reads for the session's credential.
 		 */
 		private final Set<Path> loginFiles = new LinkedHashSet<>();
@@ -558,9 +562,10 @@ public final class CodexAuthentication
 		 * @param configuration the source's {@code config.toml}
 		 * @param providerId    the identifier of the selected provider
 		 * @param environment   the runner's environment
+		 * @param platform      the platform that the runner runs on
 		 */
 		ReadState(SourceHome source, Path folder, Path configuration, String providerId,
-			Map<String, String> environment)
+			Map<String, String> environment, Platform platform)
 		{
 			this.source = source;
 			this.folder = folder;
@@ -568,6 +573,7 @@ public final class CodexAuthentication
 			this.providerId = providerId;
 			this.settingPrefix = "model_providers." + providerId + ".";
 			this.environment = environment;
+			this.platform = platform;
 		}
 
 		/**
@@ -692,7 +698,7 @@ public final class CodexAuthentication
 				timeout = DEFAULT_COMMAND_TIMEOUT_MS;
 			CodexLoginPlan.Command command = new CodexLoginPlan.Command(setting, program, arguments, directory, timeout,
 				refreshInterval, source.directory());
-			commandFiles.addAll(SourceCommandCheck.findCommandSources(command));
+			commandFiles.addAll(SourceCommandCheck.findCommandSources(command, environment, platform));
 			runFiles.addAll(SourceCommandCheck.findRunFiles(command));
 			return command;
 		}

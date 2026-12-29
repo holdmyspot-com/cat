@@ -460,6 +460,157 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
+	 * Returns helper commands that read a value from a password store, each with a word by which the command names what
+	 * it reads.
+	 *
+	 * @return the commands and the words
+	 */
+	@DataProvider
+	public static Object[][] keyStoreItems()
+	{
+		return new Object[][]
+		{
+			{"security find-generic-password -s claude -w", "claude"},
+			// A value written together with its option
+			{"security find-generic-password -sclaude -w", "claude"},
+			{"security find-internet-password -a me -s claude -w", "claude"},
+			{"secret-tool lookup service client", "client"},
+			{"op item get anthropic", "anthropic"},
+			{"op read --account team op://vault/key", "team"}
+		};
+	}
+
+	/**
+	 * Verifies that a word by which a password store's command names what it reads is not read as a relative path, so
+	 * that a file of the project with that name is neither checked nor kept from the session.
+	 *
+	 * @param command the helper's command
+	 * @param item    the word
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "keyStoreItems")
+	public void ignoresItemNameOfKeyStore(String command, String item) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "store");
+			Path project = Files.createDirectories(root.resolve("project"));
+			SourceHomes.readableByOthers(SourceHomes.secret(project.resolve(item)));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(command)));
+
+			requireThat(trusted(root, source, project).secretFiles(), "secretFiles").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed requesting session may write the project that holds a file named as what a password
+	 * store's command reads, because the command does not read that file.
+	 *
+	 * @param command the helper's command
+	 * @param item    the word
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "keyStoreItems")
+	public void acceptsItemNameInWritableProject(String command, String item) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "store");
+			Path project = Files.createDirectories(root.resolve("project"));
+			SourceHomes.secret(project.resolve(item));
+			Path programs = helperPrograms(root.resolve("programs"));
+			// The zero byte makes the file read as a native program rather than a script that starts another one
+			Path program = Files.writeString(program(programs, command.substring(0, command.indexOf(' '))), "native\0");
+			requireThat(program.toFile().setExecutable(true), "executable").isTrue();
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(command)));
+			ParentPolicy requester = new ParentWrites(List.of(project), List.of(), List.of(), Set.of()).asParentPolicy();
+
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
+				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
+				withTrustedHelper(JSON, List.of(requester), List.of(project));
+
+			requireThat(authentication.secretFiles(), "secretFiles").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns password store commands that also name a file by a relative path, each with the file's path below the
+	 * folder that the helper runs in.
+	 *
+	 * @return the commands and the files
+	 */
+	@DataProvider
+	public static Object[][] keyStoreFileArguments()
+	{
+		return new Object[][]
+		{
+			// The configuration that op reads, as a word of its own and after =
+			{"op item get anthropic --config settings", "settings"},
+			{"op read --config=settings op://vault/key", "settings"},
+			// A keychain that security searches, which it takes after its options
+			{"security find-generic-password -s claude -w login.keychain", "login.keychain"},
+			{"security find-generic-password -gw -- login.keychain", "login.keychain"},
+			// A word with a folder separator
+			{"secret-tool lookup service ./client", "client"}
+		};
+	}
+
+	/**
+	 * Verifies that a file that a password store's command names by an option that takes a file, or by a path, is kept
+	 * from the session.
+	 *
+	 * @param command the helper's command
+	 * @param file    the file's path below the project
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "keyStoreFileArguments")
+	public void checksFileThatKeyStoreCommandNames(String command, String file) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "store");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path key = SourceHomes.secret(project.resolve(file));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(command)));
+
+			requireThat(trusted(root, source, project).secretFiles(), "secretFiles").contains(key);
+		}
+	}
+
+	/**
+	 * Verifies that a script file under a password store's name, which holds the user's own logic, may read a file that
+	 * any of its arguments names, so that the file is kept from the session.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void checksArgumentsOfKeyStoreScript() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "store");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path script = Files.writeString(Files.createDirectories(root.resolve("tools")).resolve("op"), "#!/bin/sh\n");
+			Path key = SourceHomes.secret(project.resolve("anthropic"));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString("'" + script + "' item get anthropic")));
+
+			requireThat(trusted(root, source, project).secretFiles(), "secretFiles").contains(key);
+		}
+	}
+
+	/**
 	 * Returns Windows helpers that name a file by a path that starts with {@code /} and names no drive.
 	 *
 	 * @return the helpers

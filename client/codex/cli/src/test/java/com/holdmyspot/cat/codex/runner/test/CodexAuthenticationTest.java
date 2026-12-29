@@ -695,6 +695,172 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Returns token commands that read a value from a password store, each with a word by which the command names what it
+	 * reads.
+	 *
+	 * @return the commands, without quotes, and the words
+	 */
+	@DataProvider
+	public static Object[][] keyStoreItems()
+	{
+		return new Object[][]
+		{
+			{"security find-generic-password -s claude -w", "claude"},
+			// A value written together with its option
+			{"security find-generic-password -sclaude -w", "claude"},
+			{"security find-internet-password -a me -s claude -w", "claude"},
+			{"secret-tool lookup service client", "client"},
+			{"op item get anthropic", "anthropic"},
+			{"op read --account team op://vault/key", "team"}
+		};
+	}
+
+	/**
+	 * Verifies that a word by which a password store's command names what it reads is not read as a relative path, so
+	 * that a file of that name in the folder that the command runs in is neither checked nor kept from the session.
+	 *
+	 * @param command the token command, without quotes
+	 * @param item    the word
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "keyStoreItems")
+	public void ignoresItemNameOfKeyStore(String command, String item) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(source.resolve(item)));
+			useTokenCommandLine(source, command);
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").doesNotContain(source.resolve(item));
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed requesting session may write the folder that holds a file named as what a password
+	 * store's command reads, because the command does not read that file.
+	 *
+	 * @param command the token command, without quotes
+	 * @param item    the word
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "keyStoreItems")
+	public void acceptsItemNameInWritableFolder(String command, String item) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path run = Files.createDirectories(root.resolve("run"));
+			CodexSourceHomes.secret(run.resolve(item));
+			List<String> words = List.of(command.split(" "));
+			JsonMapper json = JsonMapper.builder().build();
+			CodexSourceHomes.configuration(source.resolve(".codex"), """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				[model_providers.gateway.auth]
+				command = %s
+				args = %s
+				cwd = %s
+				""".formatted(json.writeValueAsString(words.getFirst()),
+				json.writeValueAsString(words.subList(1, words.size())), json.writeValueAsString(run.toString())));
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			String program = words.getFirst();
+			if (Platform.current().isWindows())
+				program += ".exe";
+			// The zero byte makes the file read as a native program rather than a script that starts another one
+			requireThat(Files.writeString(programs.resolve(program), "native\0").toFile().setExecutable(true),
+				"executable").isTrue();
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.current().homeVariable(),
+				root.resolve("runner").toString());
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), environment, Platform.current());
+			ParentPolicy requester = new ParentPolicy(true, List.of(run), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			CodexAuthentication trusted = authentication.withTrustedCommand(json, List.of(requester), environment);
+
+			requireThat(trusted.secretFiles(), "secretFiles").doesNotContain(run.resolve(item));
+		}
+	}
+
+	/**
+	 * Returns password store commands that also name a file by a relative path, each with the file's path below the
+	 * folder that the command runs in.
+	 *
+	 * @return the commands, without quotes, and the files
+	 */
+	@DataProvider
+	public static Object[][] keyStoreFileArguments()
+	{
+		return new Object[][]
+		{
+			// The configuration that op reads, as a word of its own and after =
+			{"op item get anthropic --config settings", "settings"},
+			{"op read --config=settings op://vault/key", "settings"},
+			// A keychain that security searches, which it takes after its options
+			{"security find-generic-password -s claude -w login.keychain", "login.keychain"},
+			{"security find-generic-password -gw -- login.keychain", "login.keychain"},
+			// A word with a folder separator
+			{"secret-tool lookup service ./client", "client"}
+		};
+	}
+
+	/**
+	 * Verifies that a file that a password store's command names by an option that takes a file, or by a path, is kept
+	 * from the session.
+	 *
+	 * @param command the token command, without quotes
+	 * @param file    the file's path below the folder that the command runs in
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "keyStoreFileArguments")
+	public void checksFileThatKeyStoreCommandNames(String command, String file) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path key = CodexSourceHomes.secret(source.resolve(file));
+			useTokenCommandLine(source, command);
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").contains(key);
+		}
+	}
+
+	/**
+	 * Verifies that a script file under a password store's name, which holds the user's own logic, may read a file that
+	 * any of its arguments names, so that the file is kept from the session.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void checksArgumentsOfKeyStoreScript() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path script = Files.writeString(Files.createDirectories(root.resolve("tools")).resolve("op"), "#!/bin/sh\n");
+			Path key = CodexSourceHomes.secret(source.resolve("anthropic"));
+			useTokenCommand(source, script.toString(), "item", "get", "anthropic");
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").contains(key);
+		}
+	}
+
+	/**
 	 * Verifies that a word of shell code that names a program is not read as a relative path, even when a file of that
 	 * name lies in the folder that the command runs in.
 	 *
@@ -843,6 +1009,19 @@ public final class CodexAuthenticationTest
 			command = %s
 			args = %s
 			""".formatted(json.writeValueAsString(program), json.writeValueAsString(arguments)));
+	}
+
+	/**
+	 * Writes a source home's {@code config.toml} whose provider has a token command that is given as one line.
+	 *
+	 * @param source  the source home
+	 * @param command the program followed by its arguments, separated by spaces, without quotes
+	 * @throws IOException if the configuration cannot be written
+	 */
+	private static void useTokenCommandLine(Path source, String command) throws IOException
+	{
+		List<String> words = List.of(command.split(" "));
+		useTokenCommand(source, words.getFirst(), words.subList(1, words.size()).toArray(String[]::new));
 	}
 
 	/**

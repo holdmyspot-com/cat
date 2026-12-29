@@ -1070,7 +1070,7 @@ public final class ClaudeAuthentication
 			for (ShellCommand.ProgramWord word : words)
 				requireTrustedProgram(word, check);
 			requireUnchangeableNamedFiles(check);
-			List<String> arguments = ShellCommand.argumentCandidates(helper);
+			List<String> arguments = findArgumentFileNames();
 			check.requireNamedDrives(arguments, programs.platform());
 			check.requireUnchangeableArguments(arguments, projectFolders,
 				word -> findNamedFile(word, source, programs.platform()), SCRIPT_RECOVERY + ", then start a new session");
@@ -1148,11 +1148,12 @@ public final class ClaudeAuthentication
 	 *
 	 * @param folder the absolute folder
 	 * @return the files, normalized
+	 * @throws IOException if the file of the helper's program cannot be read
 	 */
-	private List<Path> findRelativeFiles(Path folder)
+	private List<Path> findRelativeFiles(Path folder) throws IOException
 	{
 		List<Path> files = new ArrayList<>();
-		for (String name : ShellCommand.argumentCandidates(helper))
+		for (String name : findArgumentFileNames())
 		{
 			if (name.startsWith("~"))
 				continue;
@@ -1172,6 +1173,25 @@ public final class ClaudeAuthentication
 			}
 		}
 		return files;
+	}
+
+	/**
+	 * Returns the parts of the helper's arguments that may name a file: the parts that
+	 * {@link ShellCommand#argumentCandidates(String)} reads, narrowed for a helper that is one program followed by its
+	 * arguments as {@link ApprovedKeyHelperPrograms#findFileNames} decides.
+	 *
+	 * @return the parts
+	 * @throws IOException if the file of the helper's program cannot be read
+	 */
+	private List<String> findArgumentFileNames() throws IOException
+	{
+		List<String> candidates = ShellCommand.argumentCandidates(helper);
+		// Only in a helper without a construct of the shell are all the words those of one program
+		if (ShellCommand.findShellConstruct(helper).isPresent())
+			return candidates;
+		List<String> words = ShellCommand.wordTexts(helper);
+		return ApprovedKeyHelperPrograms.findFileNames(programs.platform(), words,
+			findProgramFile(words.getFirst()).orElse(null), candidates);
 	}
 
 	/**

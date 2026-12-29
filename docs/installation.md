@@ -307,35 +307,36 @@ credential:
   `settings.json` of your Claude folder, the one that `CLAUDE_CONFIG_DIR` names when it is set, or else `.claude` in
   your home folder; or else the token in CAT's credential file, `.cat/claude/.credentials.json` in your home folder,
   which you save with `claude-credential set`. Sessions do not use your `/login` login. With a subscription and no
-  gateway, run `claude setup-token` and save the token that it prints with `claude-credential set`, or save a token
-  that your Claude account issued for sessions (it starts with `sk-ant-usr`) the same way. To bill another
-  credential, such as an API key, have the agent name another home folder with `--home <dir>`, whose
-  `.claude/settings.json` holds, for example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that
-  holds a token must be readable by you alone, such as after `chmod go= <file>`. The session's commands cannot read
-  those files, or a key file that the `apiKeyHelper` command names by an absolute path or a `~/` path. Such a
-  key file must be readable by you alone too. A program or script that the command runs need not be, and on Linux and
-  macOS neither need a file that another user owns, such as a certificate file that `root` owns. The session's commands
-  can read such a file only when every user can, as with a system's certificate file. The runner refuses to start a
-  session without such a credential. "Login" in the [security model](security-model.md#login) gives the details.
-- A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the
-  one that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in
-  its `auth.json` or in the operating system's keyring, or the credential of the model provider that its
-  `config.toml` selects, such as an `env_key` variable set in the environment that the agent runs in, an inline
+  gateway, run `claude setup-token` and save the token that it prints with `claude-credential set`, or save a token that
+  your Claude account issued for sessions (it starts with `sk-ant-usr`) the same way. To bill another credential, such
+  as an API key, have the agent name another home folder with `--home <dir>`, whose `.claude/settings.json` holds, for
+  example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that holds a token must be readable by
+  you alone, such as after `chmod go= <file>`. The session's commands cannot read those files, or a key file that the
+  `apiKeyHelper` command names by an absolute path, a `~/` path or the relative path of an existing file, such as
+  `keys/api.key` in your project. Such a key file must be readable by you alone too. A program or script that the
+  command runs need not be, and on Linux and macOS neither need a file that another user owns, such as a certificate
+  file that `root` owns. The session's commands can read such a file only when every user can, as with a system's
+  certificate file. The runner refuses to start a session without such a credential. "Login" in the [security
+  model](security-model.md#login) gives the details.
+- A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the one
+  that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in its
+  `auth.json` or in the operating system's keyring, or the credential of the model provider that its `config.toml`
+  selects, such as an `env_key` variable set in the environment that the agent runs in, an inline
   `experimental_bearer_token`, a token command, a `gateway_oauth` provider's `credential_export` command or header
   secrets. No session holds your login: a key goes into a key file that the session's commands cannot read, and every
-  other login is served by the request server of your top-level session, which reads your sign-in without refreshing
-  or changing it, so your own Codex keeps working on it. A login in the keyring is used only when your top-level
-  session can reach the keyring itself; otherwise set `cli_auth_credentials_store = "file"` in your Codex
-  `config.toml` and sign in again. To bill another credential, have the agent name another home folder with
-  `--home <dir>`, and when the provider's `base_url` or `openai_base_url` names a gateway, tell the agent the kind of
-  login that it bills, as for Claude. The `auth.json` that the login uses, and a `config.toml` that holds a secret,
-  must be readable by you alone. The session's commands cannot read those files, or a key file that an argument of a
-  token command names by an absolute path or a `~/` path. Name a key file by its absolute path: Codex starts the
+  other login is served by the request server of your top-level session, which reads your sign-in without refreshing or
+  changing it, so your own Codex keeps working on it. A login in the keyring is used only when your top-level session
+  can reach the keyring itself; otherwise set `cli_auth_credentials_store = "file"` in your Codex `config.toml` and sign
+  in again. To bill another credential, have the agent name another home folder with `--home <dir>`, and when the
+  provider's `base_url` or `openai_base_url` names a gateway, tell the agent the kind of login that it bills, as for
+  Claude. The `auth.json` that the login uses, and a `config.toml` that holds a secret, must be readable by you alone.
+  The session's commands cannot read those files, or a key file that an argument of a token command names by an absolute
+  path, a `~/` path or the relative path of an existing file. Name a key file by its absolute path: Codex starts the
   command without a shell, so a program such as `cat` reads an argument `~/key` from a folder named `~`, not from your
-  home folder. Such a key file must be readable by you alone too. A
-  program or script that the command runs need not be, and on Linux and macOS neither need a file that another user
-  owns, such as a certificate file that `root` owns. The session's commands can read such a file only when every user
-  can, as with a system's certificate file. "Login" in the [security model](security-model.md#login) gives the details.
+  home folder. Such a key file must be readable by you alone too. A program or script that the command runs need not be,
+  and on Linux and macOS neither need a file that another user owns, such as a certificate file that `root` owns. The
+  session's commands can read such a file only when every user can, as with a system's certificate file. "Login" in the
+  [security model](security-model.md#login) gives the details.
 - A Codex session that a runner starts reaches its model, so Codex's sandbox needs network access on. On Linux,
   `codex-runner` also needs bubblewrap (`bwrap`) on your `PATH`.
 

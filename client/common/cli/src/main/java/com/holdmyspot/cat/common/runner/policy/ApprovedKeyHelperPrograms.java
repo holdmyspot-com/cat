@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,6 +46,9 @@ import java.util.regex.Pattern;
  * options that write a file: {@code -o}, {@code --out-file}, {@code --file-mode}, {@code -f} and {@code --force}. Any
  * other form passes only for a name that the user added.
  * <p>
+ * Which arguments of a helper name files depends on the same programs and forms, so {@link #findFileNames} decides that
+ * too.
+ * <p>
  * The file of added programs is JSON, such as {@code {"format_version": 1, "programs": ["git"]}}, whose names hold no
  * folder. CAT reads it only for a program that does not pass without it, and only if the commands of no requesting
  * session may write it or move another file into its place. A missing or empty file adds no program.
@@ -70,6 +74,16 @@ public final class ApprovedKeyHelperPrograms
 	private static final Pattern OP_FILE_OPTION = Pattern.compile("--(out-file|file-mode|force)(=.*)?|-[^-=]*[of].*",
 		Pattern.DOTALL);
 	/**
+	 * The programs that read a value from a key store. A command of theirs that reads one names what it reads by bare
+	 * words, which name no file.
+	 */
+	private static final Set<String> KEY_STORE_NAMES = Set.of("security", "secret-tool", "op");
+	/**
+	 * The one-letter options of {@code security find-generic-password} and {@code security find-internet-password} that
+	 * take no value. Each other one takes a value: the rest of its word, or else the next word.
+	 */
+	private static final String SECURITY_FLAGS = "gw";
+	/**
 	 * The version of the format of the file of added programs.
 	 */
 	private static final int FORMAT_VERSION = 1;
@@ -93,6 +107,48 @@ public final class ApprovedKeyHelperPrograms
 	{
 		requireThat(userHome, "userHome").isNotNull();
 		return userHome.resolve(".cat/key_helper_programs.json");
+	}
+
+	/**
+	 * Returns the candidates of a key helper that may name a file, out of the names that the helper's words hold. A
+	 * command by which {@code security}, {@code secret-tool} or {@code op} reads a value, in a form that this class
+	 * accepts, names what it reads by bare words, such as {@code claude} in
+	 * {@code security find-generic-password -s claude -w}. So of such a command only these candidates may name a file:
+	 * one with a folder separator, one that starts with {@code ~}, the value of the {@code --config} option of
+	 * {@code op}, and the keychains that {@code security} takes after its options. Of every other command, including a
+	 * script file under one of these names, every candidate may name a file.
+	 *
+	 * @param platform    the platform that the runner runs on
+	 * @param helperWords the key helper's words without their quotes: the word that names the program, followed by its
+	 *                    arguments
+	 * @param programFile the file that the first word leads to, as an absolute path, or {@code null} if it leads to none
+	 * @param candidates  the names that the helper's words hold
+	 * @return the candidates that may name a file, in their order
+	 * @throws NullPointerException     if {@code platform}, {@code helperWords} or {@code candidates} are null
+	 * @throws IllegalArgumentException if {@code helperWords} is empty
+	 * @throws IOException              if the program's file or a symbolic link cannot be read
+	 */
+	public static List<String> findFileNames(Platform platform, List<String> helperWords, Path programFile,
+		List<String> candidates) throws IOException
+	{
+		requireThat(platform, "platform").isNotNull();
+		requireThat(helperWords, "helperWords").isNotEmpty();
+		requireThat(candidates, "candidates").isNotNull();
+
+		String program = helperWords.getFirst();
+		Set<String> names = toNames(platform, program, findRenamedTarget(platform, program, programFile).orElse(null));
+		List<String> arguments = helperWords.subList(1, helperWords.size());
+		boolean readsKeyStore = KEY_STORE_NAMES.containsAll(names) &&
+			names.stream().allMatch(name -> acceptsArguments(name, arguments)) &&
+			!isScriptNamedByPath(platform, program, programFile, names);
+		if (!readsKeyStore)
+			return List.copyOf(candidates);
+		Set<String> fileNames = new HashSet<>();
+		for (String word : findFileWords(toName(platform, program), arguments))
+			fileNames.addAll(ShellCommand.namesIn(word));
+		return candidates.stream().
+			filter(name -> isPath(platform, name) || name.startsWith("~") || fileNames.contains(name)).
+			toList();
 	}
 
 	private final JsonMapper json;
@@ -143,18 +199,15 @@ public final class ApprovedKeyHelperPrograms
 		requireThat(recovery, "recovery").isNotBlank();
 
 		String program = helperWords.getFirst();
-		Path target = findRenamedTarget(program, programFile).orElse(null);
-		Set<String> names = new LinkedHashSet<>();
-		names.add(toName(program));
-		if (target != null)
-			names.add(toName(target.toString()));
+		Path target = findRenamedTarget(platform, program, programFile).orElse(null);
+		Set<String> names = toNames(platform, program, target);
 		List<String> arguments = helperWords.subList(1, helperWords.size());
 		List<String> refusedForms = names.stream().
 			filter(name -> !acceptsArguments(name, arguments)).
 			toList();
 		boolean passesAsBuiltIn = refusedForms.isEmpty() && BUILT_IN_NAMES.containsAll(names);
 		// A script file holds the user's own logic, so its name does not limit its arguments
-		if (passesAsBuiltIn || isScriptNamedByPath(program, programFile, names))
+		if (passesAsBuiltIn || isScriptNamedByPath(platform, program, programFile, names))
 			return;
 
 		Path additions = findAdditionsFile().orElse(null);
@@ -175,6 +228,87 @@ public final class ApprovedKeyHelperPrograms
 		if (!forms.isEmpty())
 			throw formRefusal(program, target, forms, unapproved, additions, recovery);
 		throw unapprovedRefusal(program, target, unapproved, additions, recovery);
+	}
+
+	/**
+	 * Returns the words of a key store's command that name a file or folder by their position or option.
+	 *
+	 * @param name      the program's name, one of {@link #KEY_STORE_NAMES}
+	 * @param arguments the program's arguments, in a form that {@link #acceptsArguments} accepts
+	 * @return the words, each of which may hold the file's name after {@code =}
+	 */
+	private static List<String> findFileWords(String name, List<String> arguments)
+	{
+		return switch (name)
+		{
+			case "op" -> findOpConfiguration(arguments);
+			// The first argument is the subcommand
+			case "security" -> findKeychains(arguments.subList(1, arguments.size()));
+			case "secret-tool" -> List.of();
+			default -> throw new AssertionError("Not a key store's program: " + name);
+		};
+	}
+
+	/**
+	 * Returns the words by which an {@code op} command names the folder of its configuration.
+	 *
+	 * @param arguments the arguments of {@code op}
+	 * @return each value of {@code --config}, either as its own word or in one word with the option and {@code =}
+	 */
+	private static List<String> findOpConfiguration(List<String> arguments)
+	{
+		List<String> words = new ArrayList<>();
+		for (int i = 0; i < arguments.size(); ++i)
+		{
+			String argument = arguments.get(i);
+			if (argument.startsWith("--config="))
+				words.add(argument);
+			else if (argument.equals("--config") && i < arguments.size() - 1)
+				words.add(arguments.get(i + 1));
+		}
+		return words;
+	}
+
+	/**
+	 * Returns the keychains that a {@code security} command that reads a password searches: the words after its options,
+	 * which {@code --} or the first word that is no option ends.
+	 *
+	 * @param arguments the arguments after the subcommand
+	 * @return the keychains
+	 */
+	private static List<String> findKeychains(List<String> arguments)
+	{
+		int next = 0;
+		while (next < arguments.size())
+		{
+			String word = arguments.get(next);
+			if (word.equals("--"))
+				return arguments.subList(next + 1, arguments.size());
+			boolean isOption = word.length() > 1 && word.startsWith("-");
+			if (!isOption)
+				return arguments.subList(next, arguments.size());
+			if (takesValueFromNextWord(word))
+				next += 2;
+			else
+				++next;
+		}
+		return List.of();
+	}
+
+	/**
+	 * Indicates whether a word of one-letter options of {@code security} takes the next word as a value.
+	 *
+	 * @param options the word, which starts with {@code -}
+	 * @return {@code true} if its last letter is the first one that takes a value
+	 */
+	private static boolean takesValueFromNextWord(String options)
+	{
+		for (int i = 1; i < options.length(); ++i)
+		{
+			if (SECURITY_FLAGS.indexOf(options.charAt(i)) == -1)
+				return i == options.length() - 1;
+		}
+		return false;
 	}
 
 	/**
@@ -235,26 +369,47 @@ public final class ApprovedKeyHelperPrograms
 	/**
 	 * Returns the final target of a program's symbolic links, if it has another name than the program.
 	 *
+	 * @param platform    the platform that the runner runs on
 	 * @param program     the word that names the program
 	 * @param programFile the program's file, or {@code null}
 	 * @return the target, or empty if there is no such file or its target has the program's name
 	 * @throws IOException if a symbolic link cannot be read
 	 */
-	private Optional<Path> findRenamedTarget(String program, Path programFile) throws IOException
+	private static Optional<Path> findRenamedTarget(Platform platform, String program, Path programFile)
+		throws IOException
 	{
 		if (programFile == null || !Files.exists(programFile))
 			return Optional.empty();
-		String name = toName(program);
-		return Optional.of(programFile.toRealPath()).filter(target -> !toName(target.toString()).equals(name));
+		String name = toName(platform, program);
+		return Optional.of(programFile.toRealPath()).
+			filter(target -> !toName(platform, target.toString()).equals(name));
+	}
+
+	/**
+	 * Returns the names under which a program must be approved.
+	 *
+	 * @param platform the platform that the runner runs on
+	 * @param program  the word that names the program
+	 * @param target   the target of the program's links, if it has another name than the program, or else {@code null}
+	 * @return the program's name, followed by the target's
+	 */
+	private static Set<String> toNames(Platform platform, String program, Path target)
+	{
+		Set<String> names = new LinkedHashSet<>();
+		names.add(toName(platform, program));
+		if (target != null)
+			names.add(toName(platform, target.toString()));
+		return names;
 	}
 
 	/**
 	 * Returns the name under which a program is approved.
 	 *
-	 * @param program a bare name or a path of the program
+	 * @param platform the platform that the runner runs on
+	 * @param program  a bare name or a path of the program
 	 * @return the file's name, which on Windows is in lower case and without a program's extension
 	 */
-	private String toName(String program)
+	private static String toName(Platform platform, String program)
 	{
 		int separator = program.lastIndexOf('/');
 		if (platform.isWindows())
@@ -268,16 +423,17 @@ public final class ApprovedKeyHelperPrograms
 	/**
 	 * Indicates whether a program is a script file that the key helper names by its path and that passes as one.
 	 *
+	 * @param platform    the platform that the runner runs on
 	 * @param program     the word that names the program
 	 * @param programFile the program's file, or {@code null}
 	 * @param names       the names of the program and of the target of its links
 	 * @return {@code true} for such a script file
 	 * @throws IOException if the file cannot be read
 	 */
-	private boolean isScriptNamedByPath(String program, Path programFile, Set<String> names) throws IOException
+	private static boolean isScriptNamedByPath(Platform platform, String program, Path programFile, Set<String> names)
+		throws IOException
 	{
-		boolean isPath = program.contains("/") || (platform.isWindows() && program.contains("\\"));
-		if (!isPath || programFile == null || !Files.isRegularFile(programFile) ||
+		if (!isPath(platform, program) || programFile == null || !Files.isRegularFile(programFile) ||
 			names.stream().anyMatch(CodeRunningPrograms::includes))
 		{
 			return false;
@@ -292,6 +448,18 @@ public final class ApprovedKeyHelperPrograms
 		{
 			return new String(input.readNBytes(2), US_ASCII).equals("#!");
 		}
+	}
+
+	/**
+	 * Indicates whether a word holds a folder separator.
+	 *
+	 * @param platform the platform that the runner runs on
+	 * @param word     the word
+	 * @return {@code true} if the word holds {@code /}, or on Windows a backslash
+	 */
+	private static boolean isPath(Platform platform, String word)
+	{
+		return word.contains("/") || (platform.isWindows() && word.contains("\\"));
 	}
 
 	/**
@@ -386,7 +554,7 @@ public final class ApprovedKeyHelperPrograms
 				!entry.stringValue().contains("\\");
 			if (!isName)
 				throw unusableAdditionsRefusal(additions, program, recovery);
-			names.add(toName(entry.stringValue()));
+			names.add(toName(platform, entry.stringValue()));
 		}
 		return names;
 	}
@@ -404,7 +572,7 @@ public final class ApprovedKeyHelperPrograms
 	{
 		return new PolicyRefusal("runs " + program + ", and CAT cannot tell whether you added it, because " + additions +
 			" is not a list of programs", recovery + ", or correct that file so that it reads as " +
-			toFileContents("\"" + toName(program) + "\""));
+			toFileContents("\"" + toName(platform, program) + "\""));
 	}
 
 	/**
