@@ -673,7 +673,9 @@ public final class DistributionMain
 			new Launcher("prompt-optimizer", "com.holdmyspot.cat.claude.cli",
 				"com.holdmyspot.cat.claude.optimizer.ClaudePromptOptimizer"),
 			new Launcher("wait-until", "com.holdmyspot.cat.claude.cli",
-				"com.holdmyspot.cat.claude.ClaudeWaitUntil")));
+				"com.holdmyspot.cat.claude.ClaudeWaitUntil"),
+			new Launcher("repoint-cat-paths", "com.holdmyspot.cat.claude.cli",
+				"com.holdmyspot.cat.claude.ClaudeRepointCatPaths")));
 	}
 
 	/**
@@ -713,7 +715,9 @@ public final class DistributionMain
 			new Launcher("prompt-optimizer", "com.holdmyspot.cat.codex.cli",
 				"com.holdmyspot.cat.codex.optimizer.CodexPromptOptimizer"),
 			new Launcher("wait-until", "com.holdmyspot.cat.codex.cli",
-				"com.holdmyspot.cat.codex.CodexWaitUntil")));
+				"com.holdmyspot.cat.codex.CodexWaitUntil"),
+			new Launcher("repoint-cat-paths", "com.holdmyspot.cat.codex.cli",
+				"com.holdmyspot.cat.codex.CodexRepointCatPaths")));
 	}
 
 	/**

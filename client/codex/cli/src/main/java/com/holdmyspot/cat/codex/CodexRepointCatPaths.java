@@ -1,0 +1,79 @@
+package com.holdmyspot.cat.codex;
+
+import com.holdmyspot.cat.codex.installer.CodexActivation;
+import com.holdmyspot.cat.codex.layout.CodexInstallation;
+import com.holdmyspot.cat.common.CommandLineArguments;
+import com.holdmyspot.cat.common.FileReplacer;
+import com.holdmyspot.cat.common.Pause;
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.installation.CatPathRepointer;
+import com.holdmyspot.cat.common.runner.PluginDirectory;
+
+import java.io.PrintStream;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The {@code repoint-cat-paths} command of the Codex plugin, which repairs the paths in a project's scripts that lead
+ * into a replaced CAT version folder. {@link CatPathRepointer} states what the command changes and prints.
+ */
+public final class CodexRepointCatPaths
+{
+	/**
+	 * The environment variable that names Codex's configuration directory.
+	 */
+	private static final String HOME_VARIABLE = "CODEX_HOME";
+
+	/**
+	 * Runs the command of the plugin that holds this code and exits with its status: 1 if no plugin holds this code.
+	 *
+	 * @param args the command-line arguments
+	 * @throws NullPointerException if {@code args} is null
+	 */
+	public static void main(String[] args)
+	{
+		List<String> arguments = List.of(CommandLineArguments.recover(args));
+		Path plugin;
+		try
+		{
+			plugin = PluginDirectory.of(CodexRepointCatPaths.class);
+		}
+		catch (IllegalStateException e)
+		{
+			System.err.println(e.getMessage());
+			System.exit(1);
+			return;
+		}
+		System.exit(run(plugin, Platform.current().environment(System.getenv()), arguments,
+			FileReplacer.retrying(Pause::sleeping), System.out, System.err));
+	}
+
+	/**
+	 * Runs the command of one installed plugin.
+	 *
+	 * @param plugin      the plugin's version folder, which determines the installation
+	 * @param environment the environment variables
+	 * @param args        the command-line arguments
+	 * @param replacer    replaces each changed file
+	 * @param out         the standard output
+	 * @param err         the standard error
+	 * @return the exit status
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static int run(Path plugin, Map<String, String> environment, List<String> args, FileReplacer replacer,
+		PrintStream out, PrintStream err)
+	{
+		CatPathRepointer repointer = new CatPathRepointer(plugin, CodexInstallation::new,
+			home -> new CodexActivation().installed(home).version(), HOME_VARIABLE, environment, Platform.current(),
+			replacer, out, err);
+		return repointer.run(args);
+	}
+
+	/**
+	 * Prevents instantiation.
+	 */
+	private CodexRepointCatPaths()
+	{
+	}
+}

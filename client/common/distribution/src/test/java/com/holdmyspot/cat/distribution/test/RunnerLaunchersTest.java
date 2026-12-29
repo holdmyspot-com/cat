@@ -169,6 +169,23 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
+	 * Verifies that each plugin's {@code bin/} holds {@code repoint-cat-paths}, which repairs the paths in a project's
+	 * scripts that lead into a replaced CAT version folder.
+	 */
+	@Test
+	public void bothPluginsHoldRepointCatPaths()
+	{
+		// Requirement: R-I279
+		DistributionMainAccess access = DistributionMainSecrets.getDistributionMainAccess();
+		requireThat(access.claudeLaunchers(), "claudeLaunchers").
+			contains(new Launcher("repoint-cat-paths", CLAUDE_MODULE,
+				"com.holdmyspot.cat.claude.ClaudeRepointCatPaths"));
+		requireThat(access.codexLaunchers(), "codexLaunchers").
+			contains(new Launcher("repoint-cat-paths", CODEX_MODULE,
+				"com.holdmyspot.cat.codex.CodexRepointCatPaths"));
+	}
+
+	/**
 	 * Supplies each plugin's harness with the launchers that the plugin holds in {@code bin/}.
 	 *
 	 * @return the harness's name and its plugin's launchers
