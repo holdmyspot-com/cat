@@ -32,7 +32,8 @@ import java.util.regex.Pattern;
  * folder holds them or any configuration, the system's and the user's included, defines them. Filter programs that the
  * system's configuration, the user's configuration or the command's own environment names still run. An {@code init} in
  * a folder whose {@code .git} holds no {@code HEAD} does not turn off a hook that the configuration in that
- * {@code .git} defines.
+ * {@code .git} defines. A hook that another process configures after the command lists the configured hooks is not
+ * covered.
  * <p>
  * The programs that a submodule's configuration names do not run either, because {@code status}, {@code diff} and
  * {@code add} are kept out of submodules. {@code status} and {@code diff} report a changed submodule commit, but not
