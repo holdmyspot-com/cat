@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.claude.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
 import com.holdmyspot.cat.claude.runner.ClaudeRunner;
@@ -12,6 +13,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
@@ -43,6 +45,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -912,6 +915,119 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a key file of the project or workspace that the {@code apiKeyHelper} command names by an absolute or
+	 * a {@code ~/} path stays in the session's project, where the helper runs, while neither the commands nor the file
+	 * tools of a sandboxed session can read the copy, no commit holds it, and the copy that the session's file changes
+	 * are compared with is denied as a whole.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void deniesCopiesOfKeyFiles() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			Path workspace = launch.root.resolve("workspace");
+			useKeyFiles(launch, scope, workspace, "");
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				Path project = session.nestedSession().directory().resolve("project");
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				JsonNode filesystem = settings.path("sandbox").path("filesystem");
+				Path initialProject = project.resolveSibling("initial-project");
+				requireThat(strings(filesystem.path("denyRead")), "denyRead").contains(initialProject.toString());
+				for (String key : List.of("keys/absolute.key", "agent-home/keys/home.key", "keys/workspace.key"))
+				{
+					Path copy = requireHiddenCopy(project, key, settings);
+					requireThat(strings(filesystem.path("denyRead")), "denyRead").contains(copy.toString());
+					// The comparison copy keeps the file, inside the folder that the session cannot read
+					requireThat(Files.exists(initialProject.resolve(key)), "initialCopyExists").isTrue();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a key file of the project that the {@code apiKeyHelper} command names by a relative path stays in
+	 * the project of a session whose commands are unconfined, where the helper runs, while the file tools cannot read
+	 * the copy and no commit holds it. A sandboxed session with such a helper does not start.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void deniesCopyOfRelativeKeyFile() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			useKeyFiles(launch, scope, workspace, "keys/relative.key");
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				Path project = session.nestedSession().directory().resolve("project");
+				requireHiddenCopy(project, "keys/relative.key", scope.json().readTree(launch.settings(session)));
+			}
+		}
+	}
+
+	/**
+	 * Creates key files in the project, in a source home inside the project and in a workspace, and gives the sessions
+	 * of a launch the authentication of that home, whose helper names them by their absolute paths and by a {@code ~/}
+	 * path.
+	 *
+	 * @param launch        the launch
+	 * @param scope         the scope whose JSON mapper reads the home
+	 * @param workspace     the workspace to create
+	 * @param relativeWords the words with which the helper also names files by relative paths, possibly none
+	 * @throws IOException if a file cannot be created
+	 */
+	private static void useKeyFiles(Launch launch, TestHarnessRunnerScope scope, Path workspace, String relativeWords)
+		throws IOException
+	{
+		SourceHomes.secret(launch.project.resolve("keys/relative.key"));
+		Path absoluteKey = SourceHomes.secret(launch.project.resolve("keys/absolute.key"));
+		// A source home inside the project, so that a ~/ path of the helper leads into the project
+		Path sourceHome = SourceHomes.create(launch.project, "agent-home");
+		SourceHomes.secret(sourceHome.resolve("keys/home.key"));
+		Path workspaceKey = SourceHomes.secret(workspace.resolve("keys/workspace.key"));
+		SourceHomes.settings(sourceHome, """
+			{"apiKeyHelper": "cat %s %s ~/keys/home.key %s"}
+			""".formatted(relativeWords, absoluteKey, workspaceKey));
+		launch.isolatedHome = true;
+		launch.sourceAuthentication = ClaudeAuthentication.read(scope.json(),
+			new AuthenticationOptions(Optional.of(sourceHome), false), Map.of("PATH", System.getenv("PATH")),
+			Platform.current(), SourceHomes.PLUGIN);
+	}
+
+	/**
+	 * Requires that a key file is in the session's project, that the session's file tools cannot read it there and that
+	 * no commit of the project holds it.
+	 *
+	 * @param project  the session's project
+	 * @param key      the key file, relative to the project
+	 * @param settings the session's settings
+	 * @return the copy of the key file
+	 * @throws IOException          if the copy cannot be read
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static Path requireHiddenCopy(Path project, String key, JsonNode settings)
+		throws IOException, InterruptedException
+	{
+		Path copy = project.resolve(key);
+		requireThat(Files.readString(copy), "copy").isEqualTo(SourceHomes.SECRET);
+		requireThat(strings(settings.path("permissions").path("deny")), "deny").contains("Read(/" + copy + ")");
+		Git git = new Git(project);
+		expectThrows(IOException.class, () -> git.run("show", "HEAD:" + key));
+		return copy;
+	}
+
+	/**
 	 * Requires that the settings of a session deny its commands, through the sandbox, and its file tools, through
 	 * permission rules, both reading and writing a folder.
 	 *
@@ -1021,6 +1137,11 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * {@code true} to give the sessions that start an isolated home instead of the harness home.
 		 */
 		private boolean isolatedHome;
+		/**
+		 * The authentication of the sessions that start with an isolated home, or {@code null} for that of a source home
+		 * whose helper names no existing file.
+		 */
+		private ClaudeAuthentication sourceAuthentication;
 		/**
 		 * A directory of programs that the caller's command search path names first, or {@code null} for none.
 		 */
@@ -1140,7 +1261,11 @@ public final class ClaudeHarnessHomeLaunchTest
 			ClaudeAuthentication authentication;
 			Path harnessHome = null;
 			if (isolatedHome)
-				authentication = SourceHomes.keyHelper(root);
+			{
+				authentication = sourceAuthentication;
+				if (authentication == null)
+					authentication = SourceHomes.keyHelper(root);
+			}
 			else
 			{
 				harnessHome = home;

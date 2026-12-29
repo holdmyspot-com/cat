@@ -50,6 +50,7 @@ public final class CodexSessionLogin implements AutoCloseable
 	private final String modelHost;
 	private final Set<String> modelHosts;
 	private final AuthenticationEvidence evidence;
+	private final List<Path> secretFiles;
 	/**
 	 * The check of the source's token command that the login service runs, or {@code null} if it runs none.
 	 */
@@ -68,12 +69,13 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * @param commandTimeout how long Codex waits for the token command, in milliseconds
 	 * @param modelHosts     the hosts of the session's model requests, which are not empty
 	 * @param evidence       the record of the session's authentication
+	 * @param secretFiles    the files that hold a secret of the login
 	 * @param commandCheck   the check of the source's token command, or {@code null} if the service runs none
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexSessionLogin(String providerId, ObjectNode provider, String webSearch, String key, Path socket,
 		String credential, long commandTimeout, Set<String> modelHosts, AuthenticationEvidence evidence,
-		SourceCommandCheck commandCheck)
+		List<Path> secretFiles, SourceCommandCheck commandCheck)
 	{
 		this.providerId = providerId;
 		this.provider = provider;
@@ -85,25 +87,28 @@ public final class CodexSessionLogin implements AutoCloseable
 		this.modelHosts = Set.copyOf(modelHosts);
 		this.modelHost = this.modelHosts.stream().sorted().findFirst().orElseThrow();
 		this.evidence = evidence;
+		this.secretFiles = List.copyOf(secretFiles);
 		this.commandCheck = commandCheck;
 	}
 
 	/**
 	 * Returns the login of a key that cannot change, which the session's key file holds.
 	 *
-	 * @param providerId the identifier of the session's provider
-	 * @param provider   the table of the session's provider, without its token command
-	 * @param webSearch  the session's {@code web_search} value
-	 * @param key        the key
-	 * @param modelHost  the host of the session's model requests
-	 * @param evidence   the record of the session's authentication
+	 * @param providerId  the identifier of the session's provider
+	 * @param provider    the table of the session's provider, without its token command
+	 * @param webSearch   the session's {@code web_search} value
+	 * @param key         the key
+	 * @param modelHost   the host of the session's model requests
+	 * @param evidence    the record of the session's authentication
+	 * @param secretFiles the files that hold a secret of the login
 	 * @return the login
 	 */
+	@SuppressWarnings("checkstyle:ParameterNumber")
 	static CodexSessionLogin ofKey(String providerId, ObjectNode provider, String webSearch, String key,
-		String modelHost, AuthenticationEvidence evidence)
+		String modelHost, AuthenticationEvidence evidence, List<Path> secretFiles)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, key, null, null, TOKEN_COMMAND_TIMEOUT_MS,
-			Set.of(modelHost), evidence, null);
+			Set.of(modelHost), evidence, secretFiles, null);
 	}
 
 	/**
@@ -117,16 +122,17 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * @param commandTimeout how long Codex waits for the token command, in milliseconds
 	 * @param modelHost      the host of the session's model requests
 	 * @param evidence       the record of the session's authentication
+	 * @param secretFiles    the files that hold a secret of the login
 	 * @param commandCheck   the check of the source's token command, or {@code null} if the service runs none
 	 * @return the login
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	static CodexSessionLogin ofService(String providerId, ObjectNode provider, String webSearch, Path socket,
 		String credential, long commandTimeout, String modelHost, AuthenticationEvidence evidence,
-		SourceCommandCheck commandCheck)
+		List<Path> secretFiles, SourceCommandCheck commandCheck)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, null, socket, credential, commandTimeout,
-			Set.of(modelHost), evidence, commandCheck);
+			Set.of(modelHost), evidence, secretFiles, commandCheck);
 	}
 
 	/**
@@ -142,7 +148,7 @@ public final class CodexSessionLogin implements AutoCloseable
 	static CodexSessionLogin ofHarnessHome(Set<String> modelHosts, AuthenticationEvidence evidence)
 	{
 		return new CodexSessionLogin(null, null, null, null, null, null, TOKEN_COMMAND_TIMEOUT_MS, modelHosts,
-			evidence, null);
+			evidence, List.of(), null);
 	}
 
 	/**
@@ -203,6 +209,17 @@ public final class CodexSessionLogin implements AutoCloseable
 	public AuthenticationEvidence evidence()
 	{
 		return evidence;
+	}
+
+	/**
+	 * Returns the files that hold a secret of the login, which the session must not read, nor any copy of them that it
+	 * receives.
+	 *
+	 * @return the files
+	 */
+	List<Path> secretFiles()
+	{
+		return secretFiles;
 	}
 
 	/**

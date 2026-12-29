@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.StubDirectory;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
@@ -15,11 +16,14 @@ import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SortedSet;
 import java.util.StringJoiner;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -60,15 +64,21 @@ public final class HarnessProjectRepository
 	}
 
 	/**
-	 * Makes a copied project a clean repository whose baseline is the copied fixture, apart from its stub directory, and
-	 * that never starts background maintenance. Its baseline and later commits use the source project's Git user name
-	 * and email, resolved with the parent environment. If either value is missing, both use
+	 * Makes a copied project a clean repository whose baseline is the copied fixture, apart from its stub directory and
+	 * its hidden files, and that never starts background maintenance. Its baseline and later commits use the source
+	 * project's Git user name and email, resolved with the parent environment. If either value is missing, both use
 	 * {@code CAT fixture <cat-fixture@example.invalid>}. It starts the Git program that {@link Git#program()} returns,
 	 * and runs no program that the copied project names, as {@link Git} describes.
 	 * <p>
 	 * The stub programs stay in the project, but the baseline leaves their directory out, with any link that leads to
 	 * it, and the repository ignores them, so that Git neither tracks their files nor reports them as untracked: an agent
 	 * that asks Git what the project holds must not be told of the programs that stand in for the real ones.
+	 * <p>
+	 * A hidden file, such as one that holds a key that the session must not read, stays in the project too, but no commit
+	 * and no object of the repository holds its content, so that an agent cannot read it through Git. The repository's
+	 * own exclude file names it, so that Git does not list it as untracked unless the project's ignore rules re-include
+	 * it. A path of {@code hiddenFiles} that leads to nothing, or to anything that does not lie in the project, hides
+	 * nothing.
 	 * <p>
 	 * The repository also ignores the CAT session directories through its own exclude file, so that CAT, when it opens a
 	 * session directory in the project, does not add them to the project's {@code .gitignore}: a change to that file in
@@ -86,13 +96,14 @@ public final class HarnessProjectRepository
 	 * @param stubDirectory     the directory of {@code project} that holds stub programs, relative to the project,
 	 *                          written with {@code /} and valid as {@link StubDirectory#problem(String)} decides, or
 	 *                          {@code null} if the project has none
+	 * @param hiddenFiles       the files and directories that the repository must not hold
 	 * @throws NullPointerException if any of the arguments other than {@code stubDirectory} are null
 	 * @throws IOException         if {@code project} already holds a {@code .git} entry, Git cannot resolve the identity
 	 *                             or create the independent baseline, or {@code stubDirectory} is not a directory of
 	 *                             {@code project}
 	 */
 	public static void initialize(Path sourceProject, Path project, Path sessionFolder,
-		Map<String, String> parentEnvironment, ExecutableFiles executables, String stubDirectory)
+		Map<String, String> parentEnvironment, ExecutableFiles executables, String stubDirectory, List<Path> hiddenFiles)
 		throws IOException
 	{
 		requireThat(sourceProject, "sourceProject").isNotNull();
@@ -100,6 +111,7 @@ public final class HarnessProjectRepository
 		requireThat(sessionFolder, "sessionFolder").isNotNull();
 		requireThat(parentEnvironment, "parentEnvironment").isNotNull();
 		requireThat(executables, "executables").isNotNull();
+		requireThat(hiddenFiles, "hiddenFiles").isNotNull();
 
 		Optional<Path> gitEntry = findGitEntry(project);
 		if (gitEntry.isPresent())
@@ -112,6 +124,8 @@ public final class HarnessProjectRepository
 		String hostName = readIdentity(sourceProject, parentEnvironment, executables, "user.name");
 		String hostEmail = readIdentity(sourceProject, parentEnvironment, executables, "user.email");
 		Identity identity = identity(hostName, hostEmail);
+		Path root = project.toRealPath();
+		List<Path> hidden = findContained(root, hiddenFiles);
 		Path gitHome = sessionFolder.resolve("git-home");
 		Files.createDirectories(gitHome);
 		Map<String, String> environment = environment(parentEnvironment, gitHome);
@@ -126,8 +140,21 @@ public final class HarnessProjectRepository
 		// Before any file is added, so that the baseline commit cannot hold the directory
 		if (stubDirectory != null)
 			ignore(project, stubDirectory);
-		for (List<String> arguments : commands(identity.name(), identity.email()))
-			git.run(arguments.toArray(String[]::new));
+		StringBuilder hiddenLines = new StringBuilder();
+		for (Path file : hidden)
+			hiddenLines.append(excludePattern(root.relativize(file))).append('\n');
+		exclude(project, hiddenLines.toString());
+		// The project's own ignore rules can re-include an excluded file, so Git takes the baseline while none is there
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path aside = cleanup.add(Files.createTempDirectory(sessionFolder, "hidden-files-"));
+			for (int i = 0; i < hidden.size(); ++i)
+				Files.move(hidden.get(i), aside.resolve(Integer.toString(i)));
+			for (List<String> arguments : commands(identity.name(), identity.email()))
+				git.run(arguments.toArray(String[]::new));
+			for (int i = 0; i < hidden.size(); ++i)
+				Files.move(aside.resolve(Integer.toString(i)), hidden.get(i));
+		}
 		// After the baseline commit, so that it holds the fixture's own files below the CAT session directories
 		exclude(project, SessionIgnore.ENTRY + "\n");
 	}
@@ -147,6 +174,38 @@ public final class HarnessProjectRepository
 		{
 			return entries.filter(entry -> entry.getFileName().toString().equalsIgnoreCase(".git")).findAny();
 		}
+	}
+
+	/**
+	 * Finds the files and directories of a project that a list of paths leads to. A path that leads to nothing, or to
+	 * anything that does not lie in the project, adds nothing, and neither does one that leads into a directory that
+	 * another path leads to.
+	 *
+	 * @param project the real path of the project directory
+	 * @param paths   the paths
+	 * @return the real paths
+	 * @throws IOException if a path cannot be resolved
+	 */
+	private static List<Path> findContained(Path project, List<Path> paths) throws IOException
+	{
+		SortedSet<Path> targets = new TreeSet<>();
+		for (Path path : paths)
+		{
+			if (!Files.exists(path))
+				continue;
+			Path target = path.toRealPath();
+			boolean liesInProject = target.startsWith(project) && !target.equals(project);
+			if (liesInProject)
+				targets.add(target);
+		}
+		List<Path> contained = new ArrayList<>();
+		// A directory sorts before what it holds
+		for (Path target : targets)
+		{
+			if (contained.stream().noneMatch(target::startsWith))
+				contained.add(target);
+		}
+		return contained;
 	}
 
 	/**

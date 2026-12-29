@@ -75,6 +75,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -552,8 +553,18 @@ public final class ClaudeRunner
 					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks);
 				}
 				manager.snapshotProject(nestedSession);
-				HarnessProjectRepository.initialize(project, nestedSession.directory().resolve("project"),
-					nestedSession.directory(), environment, executables, stubDirectory);
+			}
+			Path worktree = nestedSession.directory().resolve("project");
+			// The project and the workspace can hold files with the session's secrets, and the session must read no copy of
+			// one
+			List<Path> secretCopies = manager.findProjectCopies(nestedSession,
+				Stream.of(project, workspace).filter(Objects::nonNull).toList(), authentication.deniedFiles());
+			if (!resumes)
+			{
+				List<Path> hidden = new ArrayList<>(secretCopies);
+				hidden.addAll(authentication.findRelativeSecrets(worktree));
+				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
+					stubDirectory, hidden);
 			}
 			// After everything that writes into the session's project folder, and before Claude Code reads it
 			if (requesterFiles != null)
@@ -565,14 +576,16 @@ public final class ClaudeRunner
 			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
 			Path stubPath = null;
 			String program = executable;
-			List<Path> unreadable = deniedReads;
+			List<Path> unreadable = new ArrayList<>(deniedReads);
+			unreadable.addAll(secretCopies);
+			// A check of the helper can find key files that the launch's denied reads do not name yet
+			unreadable.addAll(authentication.deniedFiles());
 			List<String> stubbedCommands = List.of();
 			if (stubDirectory != null)
 			{
 				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
 				// Found before the stubs come first on the search path, so that no stub of Claude Code runs the session
 				program = Platform.current().findProgram(executable, environment);
-				unreadable = new ArrayList<>(deniedReads);
 				// The names come from the workspace, because a resumed session may have changed its copy
 				Path workspaceStubs = stubDirectory(workspace, stubDirectory);
 				unreadable.addAll(StubbedPrograms.find(workspaceStubs, HARNESS_ID, program, false, Platform.current(),
@@ -611,7 +624,6 @@ public final class ClaudeRunner
 			Map<String, String> isolatedEnvironment = processEnvironment(scope, environment, caches,
 				hostConfiguration.resolve("settings.json"), isolatedProcessHome, configurationDirectory, requestAccess,
 				authentication, stubPath);
-			Path worktree = nestedSession.directory().resolve("project");
 			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 				hostConfiguration.resolve("settings.json"), settingsFile,
 				claudeTemporaryDirectory, isolatedProcessHome, caches.directories(), nestedSession.directory(),

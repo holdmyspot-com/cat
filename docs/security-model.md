@@ -478,6 +478,13 @@ a word of it as a file, for the mode check, the read denial and the refusals bel
 Windows `\`) or starts with `~`, is the value of `op --config`, or is a keychain that `security` searches. Of `cat`, a
 script file and every other program, any argument may name a file.
 
+One of the files that your sessions cannot read can lie in `--project` or `--workspace`, such as a key file
+`keys/api.key` that the helper reads. The new session's project holds a copy of it, so that the helper can read it there
+by a relative path, but the session's commands and file tools can read neither that copy nor the original. The first
+commit of the Git repository that CAT creates for that project leaves the file out, so `git show HEAD:keys/api.key`
+fails there. The copy of the project as the session received it, which CAT keeps with the session's results, holds the
+file, and the session cannot read it.
+
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.
 
@@ -661,14 +668,15 @@ socket, or a file that an argument of a token command or a `credential_export` c
 path or the relative path of an existing file, also after `=` or attached to a short option, as in `-F/keys/api`,
 `-F~/keys/api` or `-Fkeys/api`. A relative path is read in the folder that the command runs in: its `cwd`, or else the
 source home. An argument `~/key` also covers an existing file `key` in a folder named `~` there. Which words of a
-command by which `security`, `secret-tool` or `op` reads a value name a file is as for the `apiKeyHelper` command above.
-The sessions can still read a program that the command runs and whose mode grants its group or other users access, such
-as `/usr/bin/cat`, and, on Linux and macOS, a named file that another user owns and every user can read, such as a
-certificate file that `root` owns with mode `0644`. Every user can read a file when its mode grants other users read
-access and every folder above it lets other users enter it. Every file that such an argument names must pass the same
-mode check, unless the command runs it as a program or script. On Linux and macOS, a named file that another user owns
-passes this check whatever its mode grants; unless every user can read it, the sessions cannot, and a symbolic link is
-still refused. On Windows the check reads a file's access list, whoever owns the file.
+command by which `security`, `secret-tool` or `op` reads a value name a file is as for the `apiKeyHelper` command above,
+and so is what the sessions can read of such a file that lies in `--project` or `--workspace`. The sessions can still
+read a program that the command runs and whose mode grants its group or other users access, such as `/usr/bin/cat`, and,
+on Linux and macOS, a named file that another user owns and every user can read, such as a certificate file that `root`
+owns with mode `0644`. Every user can read a file when its mode grants other users read access and every folder above it
+lets other users enter it. Every file that such an argument names must pass the same mode check, unless the command runs
+it as a program or script. On Linux and macOS, a named file that another user owns passes this check whatever its mode
+grants; unless every user can read it, the sessions cannot, and a symbolic link is still refused. On Windows the check
+reads a file's access list, whoever owns the file.
 Codex's `unelevated` Windows sandbox cannot deny reads, as Codex says, so CAT gives its sessions no denied reads there
 (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 

@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
@@ -23,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
@@ -30,9 +32,11 @@ import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
@@ -55,6 +59,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -368,6 +373,70 @@ public final class CodexHarnessHomeLaunchTest
 				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
 				requireThat(Files.readString(child.resolve("queues/alpha.md")), "childCopy").isEqualTo("alpha queue\n");
 				requireThat(Files.exists(child.resolve("scratch.log")), "ignoredInChild").isFalse();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that each key file that the source's token command names, by a relative path, an absolute path or a path
+	 * under {@code ~/}, in the project or in a workspace, is in the session's project, where the session's commands
+	 * cannot read it and no commit holds it. The copy that the session's file changes are compared with keeps the files,
+	 * in a folder that the session's commands cannot read.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void deniesCopiesOfKeyFiles() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.sandboxed = true;
+			launch.loginService = service;
+			Path workspace = launch.root.resolve("workspace");
+			// A source home inside the project, so that a ~/ path of the command leads into the project
+			launch.sourceHome = CodexSourceHomes.create(launch.project, "agent-home");
+			CodexSourceHomes.secret(Files.createDirectories(launch.project.resolve("keys")).resolve("relative.key"));
+			Path absoluteKey = CodexSourceHomes.secret(launch.project.resolve("keys/absolute.key"));
+			CodexSourceHomes.secret(Files.createDirectories(launch.sourceHome.resolve("keys")).resolve("home.key"));
+			Path workspaceKey = CodexSourceHomes.secret(Files.createDirectories(workspace.resolve("keys")).
+				resolve("workspace.key"));
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				[model_providers.gateway.auth]
+				command = "cat"
+				args = ["keys/relative.key", "%s", "~/keys/home.key", "%s"]
+				cwd = "%s"
+				""".formatted(absoluteKey, workspaceKey, launch.project));
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+			{
+				Path sessionDirectory = session.nestedSession().directory();
+				Path project = sessionDirectory.resolve("project");
+				JsonNode configuration = TomlMapper.builder().build().readTree(Files.readString(sessionDirectory.
+					resolve("home/.codex/config.toml")));
+				// The profile that the thread names holds the session's denials
+				String profile = launch.requestedParameters("thread/start").path("permissions").asString("");
+				JsonNode filesystem = configuration.path("permissions").path(profile).path("filesystem");
+				Path initialProject = sessionDirectory.resolve("initial-project");
+				// Either the profile denies the folder that holds the copy, or the app-server's mounts hide the copy
+				boolean initialProjectHidden = isUnderDenial(filesystem, initialProject) ||
+					Files.readString(launch.initialProjectLog).isEmpty();
+				requireThat(initialProjectHidden, "initialProjectHidden").isTrue();
+				for (String key : List.of("keys/relative.key", "keys/absolute.key", "agent-home/keys/home.key",
+					"keys/workspace.key"))
+				{
+					Path copy = project.resolve(key);
+					requireThat(Files.readString(copy), "copy").isEqualTo(CodexSourceHomes.SECRET);
+					// The session may write its project, so only an entry of the copy's own denies reading it
+					requireThat(filesystem.path(copy.toString()).asString(""), "access(" + key + ")").isEqualTo("deny");
+					expectThrows(IOException.class, () -> new Git(project).run("show", "HEAD:" + key));
+					requireThat(Files.exists(initialProject.resolve(key)), "initialCopyExists").isTrue();
+				}
 			}
 		}
 	}
@@ -850,6 +919,23 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Indicates whether a permission profile denies reading a path or a folder above it.
+	 *
+	 * @param filesystem the profile's filesystem entries
+	 * @param path       the absolute path
+	 * @return {@code true} if an entry of the path or of a folder above it denies it
+	 */
+	private static boolean isUnderDenial(JsonNode filesystem, Path path)
+	{
+		for (Path covered = path; covered != null; covered = covered.getParent())
+		{
+			if (filesystem.path(covered.toString()).asString("").equals("deny"))
+				return true;
+		}
+		return false;
+	}
+
+	/**
 	 * Returns the options that the prompt optimizer gives the runner that starts a trial, apart from the artifact, the
 	 * project, the results folder, the model and the effort, which {@link Launch#serve} names for the fixture.
 	 *
@@ -1187,7 +1273,20 @@ public final class CodexHarnessHomeLaunchTest
 		 * version nor a feature query, one to a line, replacing those of an earlier run.
 		 */
 		private final Path arguments;
+		/**
+		 * The file to which the stand-in for the app-server lists the files that it sees in the session's comparison copy
+		 * of the project.
+		 */
+		private final Path initialProjectLog;
 		private CodexSessionLogin login;
+		/**
+		 * The source home whose login the sessions that start receive, or {@code null} for the harness home's.
+		 */
+		private Path sourceHome;
+		/**
+		 * The login service that serves a source home's token command, or {@code null} for none.
+		 */
+		private CodexLoginService loginService;
 
 		/**
 		 * Creates the fixture.
@@ -1210,6 +1309,7 @@ public final class CodexHarnessHomeLaunchTest
 			programLog = root.resolve("codex-programs");
 			homeLog = root.resolve("codex-home");
 			arguments = root.resolve("codex-arguments");
+			initialProjectLog = root.resolve("initial-project-files");
 			Files.writeString(home.resolve("config.toml"), "model = \"mine\"\n");
 			CodexSourceHomes.apiKeyLogin(home);
 			Files.writeString(CodexAuthentication.keyFile(home), KEY_FILE_CONTENT);
@@ -1231,7 +1331,7 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		String fakeCodex(boolean answers) throws IOException
 		{
-			StringBuilder script = new StringBuilder(512).append("#!/bin/sh\n").
+			StringBuilder script = new StringBuilder(768).append("#!/bin/sh\n").
 				append("echo \"$*\" >> '").append(runLog).append("'\n").
 				append("echo \"$0\" >> '").append(programLog).append("'\n").
 				append("case \"$*\" in *'features list'*) echo '").append(networkProxyRow).append("'; exit;; esac\n").
@@ -1241,7 +1341,9 @@ public final class CodexHarnessHomeLaunchTest
 				append("printf '%s\\n' \"$@\" > '").append(arguments).append("'\n");
 			if (answers)
 			{
-				script.append("read line\n").
+				script.append("find \"$CODEX_HOME/../../initial-project\" -type f > '").append(initialProjectLog).
+					append("' 2>/dev/null\n").
+					append("read line\n").
 					append("echo '{\"id\":1,\"result\":{}}'\n").
 					append("read line\n").
 					append("read -r request\n").
@@ -1298,7 +1400,13 @@ public final class CodexHarnessHomeLaunchTest
 			manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(), Yielding.fileReplacer());
 			if (slot != null)
 				manager = manager.withFixedSlotId(slot);
-			login = CodexAuthentication.ofHarnessHome(home).open(environment);
+			if (sourceHome == null)
+				login = CodexAuthentication.ofHarnessHome(home).open(environment);
+			else
+			{
+				login = CodexAuthentication.read(new AuthenticationOptions(Optional.of(sourceHome), false), environment,
+					Platform.current()).open(environment);
+			}
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), login.modelHosts(), false).
 				withParentWrites(parentWrites);
 			boolean usesHarnessHome = sandboxedInHarnessHome;
@@ -1328,9 +1436,22 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		String requestedDirectory(String method) throws IOException
 		{
+			return requestedParameters(method).path("cwd").asString();
+		}
+
+		/**
+		 * Returns the parameters that the stand-in for the app-server received in its last request to start or continue a
+		 * thread.
+		 *
+		 * @param method the method that the request must name
+		 * @return the request's {@code params}
+		 * @throws IOException if no stand-in received such a request
+		 */
+		JsonNode requestedParameters(String method) throws IOException
+		{
 			JsonNode request = jvm.json().readTree(Files.readString(threadRequestLog));
 			requireThat(request.path("method").asString(), "method").isEqualTo(method);
-			return request.path("params").path("cwd").asString();
+			return request.path("params");
 		}
 
 		/**
@@ -1403,6 +1524,8 @@ public final class CodexHarnessHomeLaunchTest
 			environment.put("PATH", path);
 			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
 				toString());
+			if (loginService != null)
+				environment.putAll(loginService.runnerVariables(List.of(ParentPolicy.UNSANDBOXED)));
 			return environment;
 		}
 

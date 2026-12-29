@@ -313,11 +313,11 @@ credential:
   example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that holds a token must be readable by
   you alone, such as after `chmod go= <file>`. The session's commands cannot read those files, or a key file that the
   `apiKeyHelper` command names by an absolute path, a `~/` path or the relative path of an existing file, such as
-  `keys/api.key` in your project. Such a key file must be readable by you alone too. A program or script that the
-  command runs need not be, and on Linux and macOS neither need a file that another user owns, such as a certificate
-  file that `root` owns. The session's commands can read such a file only when every user can, as with a system's
-  certificate file. The runner refuses to start a session without such a credential. "Login" in the [security
-  model](security-model.md#login) gives the details.
+  `keys/api.key` in your project, not even in the copy of your project that a session works in. Such a key file must be
+  readable by you alone too. A program or script that the command runs need not be, and on Linux and macOS neither need
+  a file that another user owns, such as a certificate file that `root` owns. The session's commands can read such a
+  file only when every user can, as with a system's certificate file. The runner refuses to start a session without such
+  a credential. "Login" in the [security model](security-model.md#login) gives the details.
 - A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the one
   that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in its
   `auth.json` or in the operating system's keyring, or the credential of the model provider that its `config.toml`
@@ -331,12 +331,13 @@ credential:
   provider's `base_url` or `openai_base_url` names a gateway, tell the agent the kind of login that it bills, as for
   Claude. The `auth.json` that the login uses, and a `config.toml` that holds a secret, must be readable by you alone.
   The session's commands cannot read those files, or a key file that an argument of a token command names by an absolute
-  path, a `~/` path or the relative path of an existing file. Name a key file by its absolute path: Codex starts the
-  command without a shell, so a program such as `cat` reads an argument `~/key` from a folder named `~`, not from your
-  home folder. Such a key file must be readable by you alone too. A program or script that the command runs need not be,
-  and on Linux and macOS neither need a file that another user owns, such as a certificate file that `root` owns. The
-  session's commands can read such a file only when every user can, as with a system's certificate file. "Login" in the
-  [security model](security-model.md#login) gives the details.
+  path, a `~/` path or the relative path of an existing file, not even in the copy of your project that a session works
+  in. Name a key file by its absolute path: Codex starts the command without a shell, so a program such as `cat` reads
+  an argument `~/key` from a folder named `~`, not from your home folder. Such a key file must be readable by you alone
+  too. A program or script that the command runs need not be, and on Linux and macOS neither need a file that another
+  user owns, such as a certificate file that `root` owns. The session's commands can read such a file only when every
+  user can, as with a system's certificate file. "Login" in the [security model](security-model.md#login) gives the
+  details.
 - A Codex session that a runner starts reaches its model, so Codex's sandbox needs network access on. On Linux,
   `codex-runner` also needs bubblewrap (`bwrap`) on your `PATH`.
 

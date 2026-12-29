@@ -1066,7 +1066,7 @@ public final class CodexAuthentication
 			{
 				requireLoginMethod(false);
 				yield CodexSessionLogin.ofKey(sessionProvider, sessionProvider(false, Optional.empty(),
-					Optional.empty()), webSearch, key.key(), modelHost(false), evidence());
+					Optional.empty()), webSearch, key.key(), modelHost(false), evidence(), secretFiles);
 			}
 			case Served served -> openServed(served.plan(), environment, sessionProvider);
 			case HarnessHome _ -> CodexSessionLogin.ofHarnessHome(modelHosts(), evidence());
@@ -1232,7 +1232,7 @@ public final class CodexAuthentication
 				commandCheck = Optional.of(commandCheck(environment));
 			return CodexSessionLogin.ofService(sessionProvider, sessionProvider(signIn, accountId,
 				opened.forwarder()), webSearch, socket, opened.credential(), commandTimeout(plan), modelHost(signIn),
-				evidence, commandCheck.orElse(null));
+				evidence, secretFiles, commandCheck.orElse(null));
 		}
 		catch (SessionRefusedException e)
 		{

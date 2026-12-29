@@ -107,7 +107,7 @@ public final class HarnessProjectRepositoryTest
 			try (Git.ProgramChoice _ = Git.useProgram(checked))
 			{
 				HarnessProjectRepository.initialize(root, project, root.resolve("session"), Map.of("PATH", ""),
-					executables, null);
+					executables, null, List.of());
 			}
 
 			requireThat(Set.copyOf(programs), "programs").isEqualTo(Set.of(checked.toString()));
@@ -191,7 +191,7 @@ public final class HarnessProjectRepositoryTest
 		Path project = Files.createDirectories(sessionFolder.resolve("project"));
 		Files.writeString(project.resolve("file.txt"), content, UTF_8);
 		HarnessProjectRepository.initialize(sourceProject, project, sessionFolder, parent, Yielding.executableFiles(),
-			null);
+			null, List.of());
 		return new Git(project).lines("rev-parse", "HEAD").getFirst();
 	}
 
@@ -282,7 +282,8 @@ public final class HarnessProjectRepositoryTest
 			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
 
 			IOException refusal = expectThrows(IOException.class, () -> HarnessProjectRepository.initialize(sourceProject,
-				project, sessionFolder, parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null));
+				project, sessionFolder, parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null,
+				List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains(entry.toString());
 			requireThat(names(sessionFolder), "sessionFolder").isEqualTo(List.of("project"));
@@ -352,7 +353,8 @@ public final class HarnessProjectRepositoryTest
 				manager.copyProject(sourceProject, nestedSession);
 				manager.copyWorkspace(workspace, nestedSession);
 				HarnessProjectRepository.initialize(sourceProject, nestedSession.directory().resolve("project"),
-					nestedSession.directory(), parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
+					nestedSession.directory(), parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null,
+					List.of());
 			}
 			catch (IOException e)
 			{
@@ -392,7 +394,7 @@ public final class HarnessProjectRepositoryTest
 			manager.copyProject(sourceProject, nestedSession);
 			manager.copyWorkspace(workspace, nestedSession);
 			HarnessProjectRepository.initialize(sourceProject, project, nestedSession.directory(),
-				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null, List.of());
 
 			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
 				isEqualTo(List.of("file.txt", "sub/kept.txt"));
@@ -447,7 +449,7 @@ public final class HarnessProjectRepositoryTest
 			Files.writeString(project.resolve(recorded), "notes\n", UTF_8);
 			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
 			HarnessProjectRepository.initialize(GitWorkTrees.notIgnoring(root.resolve("source")), project, sessionFolder,
-				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null);
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null, List.of());
 			TrialRecord trial = RecordedTrial.of(List.of(), new SessionEvidence(List.of()), initial, project);
 
 			requireThat(SessionIgnore.ensure(project), "notice").isEmpty();
@@ -456,6 +458,74 @@ public final class HarnessProjectRepositoryTest
 
 			Files.writeString(project.resolve(SessionIgnore.FILE_NAME), SessionIgnore.BLOCK, UTF_8);
 			requireThat(trial.changedPaths(), "changedByAgent").isEqualTo(List.of(SessionIgnore.FILE_NAME));
+		}
+	}
+
+	/**
+	 * Verifies that neither the baseline commit nor the repository's object database holds a hidden file, even where the
+	 * project's own ignore rules re-include every file, while the file stays in the project with its content.
+	 *
+	 * @throws IOException if the fixture cannot be created or initialization fails
+	 */
+	@Test
+	public void leavesHiddenFilesOutOfBaseline() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-hidden-"));
+			Path sessionFolder = root.resolve("session");
+			Path project = Files.createDirectories(sessionFolder.resolve("project"));
+			Path key = Files.createDirectories(project.resolve("keys")).resolve("api.key");
+			Files.writeString(key, "secret\n", UTF_8);
+			Path token = Files.createDirectories(project.resolve("tokens/inner")).resolve("token");
+			Files.writeString(token, "token\n", UTF_8);
+			Files.writeString(project.resolve(".gitignore"), "*\n!*/\n!*\n", UTF_8);
+			Path outside = Files.writeString(root.resolve("outside.key"), "outside\n", UTF_8);
+			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+
+			// A directory, a file that it holds, a path that leads to no file and a file outside the project
+			HarnessProjectRepository.initialize(GitWorkTrees.notIgnoring(root.resolve("source")), project, sessionFolder,
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null,
+				List.of(key, project.resolve("tokens"), token, project.resolve("missing"), outside));
+
+			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of(".gitignore"));
+			Git git = new Git(project);
+			expectThrows(IOException.class, () -> git.run("show", "HEAD:keys/api.key"));
+			List<String> objects = git.lines("cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+			requireThat(objects, "objects").doesNotContain(git.lines("hash-object", "--", key.toString()).getFirst()).
+				doesNotContain(git.lines("hash-object", "--", token.toString()).getFirst());
+			requireThat(Files.readString(key), "key").isEqualTo("secret\n");
+			requireThat(Files.readString(token), "token").isEqualTo("token\n");
+			requireThat(Files.readString(outside), "outside").isEqualTo("outside\n");
+		}
+	}
+
+	/**
+	 * Verifies that Git does not list a hidden file as untracked, although the file stays in the project.
+	 *
+	 * @throws IOException if the fixture cannot be created or initialization fails
+	 */
+	@Test
+	public void ignoresHiddenFiles() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-hidden-"));
+			Path sessionFolder = root.resolve("session");
+			Path project = Files.createDirectories(sessionFolder.resolve("project"));
+			Path key = Files.createDirectories(project.resolve("keys[1]")).resolve("api.key");
+			Files.writeString(key, "secret\n", UTF_8);
+			Files.writeString(Files.createDirectories(project.resolve("keys1")).resolve("api.key"), "public\n", UTF_8);
+			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+
+			HarnessProjectRepository.initialize(GitWorkTrees.notIgnoring(root.resolve("source")), project, sessionFolder,
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null, List.of(key));
+
+			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of("keys1/api.key"));
+			requireThat(GitWorkTrees.status(project), "status").isEmpty();
+			requireThat(Files.isRegularFile(key), "keyExists").isTrue();
 		}
 	}
 
@@ -511,7 +581,7 @@ public final class HarnessProjectRepositoryTest
 			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
 
 			HarnessProjectRepository.initialize(GitWorkTrees.notIgnoring(root.resolve("source")), project, sessionFolder,
-				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), stubDirectory);
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), stubDirectory, List.of());
 
 			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
 				isEqualTo(List.of(lookalike + "/tool"));
@@ -574,7 +644,7 @@ public final class HarnessProjectRepositoryTest
 		}
 		Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
 		HarnessProjectRepository.initialize(sourceProject, project, sessionFolder,
-			parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), stubDirectory);
+			parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), stubDirectory, List.of());
 		return project;
 	}
 

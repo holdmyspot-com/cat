@@ -1140,6 +1140,41 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that the copies that a session's project holds of files of the project and the workspace are found, also
+	 * of a file that is named through a link, and that a file of neither folder, one that the project does not hold and
+	 * a whole source folder have none.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void findsCopiesInSessionProject() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path key = Files.writeString(Files.createDirectories(project.resolve("keys")).resolve("api.key"), "secret");
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Path token = Files.writeString(Files.createDirectories(workspace.resolve("tokens")).resolve("token"), "secret");
+			Path outside = Files.writeString(root.resolve("outside.key"), "secret");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			manager.copyWorkspace(workspace, nestedSession);
+			Path later = Files.writeString(project.resolve("later.key"), "secret");
+			Path link = Files.createSymbolicLink(root.resolve("link"), key);
+
+			List<Path> copies = manager.findProjectCopies(nestedSession, List.of(project, workspace, root.resolve("gone")),
+				List.of(link, key, token, outside, later, project.resolve("missing"), project));
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(copies, "copies").isEqualTo(List.of(copy.resolve("keys/api.key"), copy.resolve("tokens/token")));
+		}
+	}
+
+	/**
 	 * Verifies that a symbolic link among the workspace files is copied as a link with the same target, so that a
 	 * draft's link reaches the project file it names, and that a link whose target lies outside the project is refused.
 	 *

@@ -1084,6 +1084,17 @@ public final class ClaudeAuthentication
 	}
 
 	/**
+	 * Returns every file that the session's commands and file tools must not read: the files of {@link #secretFiles()}
+	 * and the stored login of the source home, if it exists.
+	 *
+	 * @return the files
+	 */
+	List<Path> deniedFiles()
+	{
+		return deniedFiles;
+	}
+
+	/**
 	 * Returns the files that the session must not read because the helper names them by relative paths: those that
 	 * {@link #withTrustedHelper} found in the folders that the session's project is a copy of, and those that the paths
 	 * name in the folder where the helper runs, apart from one that another user owns and every user may read.

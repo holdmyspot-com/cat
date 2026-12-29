@@ -77,6 +77,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -85,6 +86,7 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -508,8 +510,16 @@ public final class CodexRunner
 				if (workspace != null)
 					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks);
 				manager.snapshotProject(nestedSession);
-				HarnessProjectRepository.initialize(project, nestedSession.directory().resolve("project"),
-					nestedSession.directory(), environment, executables, stubDirectory);
+			}
+			Path worktree = nestedSession.directory().resolve("project");
+			// The project and the workspace can hold files with the login's secrets, and the session must read no copy
+			// of one
+			List<Path> secretCopies = manager.findProjectCopies(nestedSession,
+				Stream.of(project, workspace).filter(Objects::nonNull).toList(), login.secretFiles());
+			if (!resumes)
+			{
+				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
+					stubDirectory, secretCopies);
 			}
 			// A nested session that an earlier runner started keeps its Codex files directly in its home
 			if (resumes && harnessHome == null)
@@ -575,18 +585,17 @@ public final class CodexRunner
 			String program = sessionProgram(executable, codex, stubDirectory != null);
 			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
 			Path stubPath = null;
-			List<Path> unreadable = deniedReads;
+			List<Path> unreadable = new ArrayList<>(deniedReads);
+			unreadable.addAll(secretCopies);
 			if (stubDirectory != null)
 			{
 				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
-				unreadable = new ArrayList<>(deniedReads);
 				// The names come from the workspace, because a resumed session may have changed its copy. On Linux Codex
 				// starts each sandboxed command through its own program inside the sandbox
 				unreadable.addAll(StubbedPrograms.find(stubDirectory(workspace, stubDirectory), HARNESS_ID, executable, true,
 					Platform.current(), environment));
 			}
 			List<String> appServer = appServerCommand(program, pluginsInstalled);
-			Path worktree = nestedSession.directory().resolve("project");
 			FileReplacer replacer = FileReplacer.retrying(waiting);
 			// An interrupted resume must leave the installed plugin and trust records available for another attempt.
 			Path stagedConfiguration;
@@ -1968,7 +1977,10 @@ public final class CodexRunner
 		List<Path> hidden = hiddenDirectories(manager, readOnlyEvidence, deniedReads, platform, environment);
 		for (Path directory : deniedDirectories(manager, deniedReads))
 		{
-			if (hidden.stream().anyMatch(directory::startsWith))
+			boolean hiddenByMounts = hidden.stream().anyMatch(directory::startsWith);
+			// The mounts show again what the session reaches, so only the profile can deny a path inside it
+			boolean shownByMounts = accessible.stream().anyMatch(directory::startsWith);
+			if (hiddenByMounts && !shownByMounts)
 				continue;
 			if (platform.isLinux() && NestedSessionManager.containsAny(directory, readOnlyEvidence))
 				result.addAll(NestedSessionManager.deniedReads(directory, accessible));
@@ -1989,9 +2001,11 @@ public final class CodexRunner
 			}
 		}
 		// The Linux sandbox fails to start when it must hide a directory inside one that it already hides, and the
-		// outer directory hides it anyway
+		// outer directory hides it anyway, unless the session reaches a folder between the two
 		Set<Path> named = Set.copyOf(result);
-		result.removeIf(path -> named.stream().anyMatch(other -> !other.equals(path) && path.startsWith(other)));
+		result.removeIf(path -> named.stream().anyMatch(other -> !other.equals(path) && path.startsWith(other) &&
+			accessible.stream().noneMatch(reached -> !reached.equals(other) && reached.startsWith(other) &&
+				path.startsWith(reached))));
 		// The session's events are the same record as the nested session's artifacts, kept by Codex instead of the runner.
 		// A session that may request sessions runs the prompt optimizer's commands, whose run command reads the session's
 		// rollout here to learn that the user interrupted the session's turn

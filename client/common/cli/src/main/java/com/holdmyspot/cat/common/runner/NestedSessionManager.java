@@ -48,6 +48,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1948,6 +1949,53 @@ public final class NestedSessionManager
 				return CONTINUE;
 			}
 		});
+	}
+
+	/**
+	 * Finds the copies that the project of an owned nested session holds of files of the folders that it was copied
+	 * from. A file that lies in one of the folders, whatever path names it, has a copy if the session's project holds an
+	 * entry at the same path relative to the project.
+	 *
+	 * @param nestedSession the owned nested session
+	 * @param sourceFolders the folders that the session's project was copied from, such as its project and workspace; a
+	 *                      folder that no longer exists, as a resumed session's may, has none
+	 * @param files         the files and directories whose copies to find; a path that leads to nothing, and a whole
+	 *                      source folder, have none
+	 * @return the real paths of the copies, each once
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if a folder, a file or a copy cannot be resolved
+	 */
+	public List<Path> findProjectCopies(NestedSession nestedSession, List<Path> sourceFolders, List<Path> files)
+		throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(sourceFolders, "sourceFolders").isNotNull();
+		requireThat(files, "files").isNotNull();
+		Path project = nestedSession.directory().resolve("project");
+		List<Path> roots = new ArrayList<>();
+		for (Path folder : sourceFolders)
+		{
+			if (Files.isDirectory(folder))
+				roots.add(folder.toRealPath());
+		}
+
+		Set<Path> copies = new LinkedHashSet<>();
+		for (Path file : files)
+		{
+			if (!Files.exists(file))
+				continue;
+			Path target = file.toRealPath();
+			for (Path root : roots)
+			{
+				boolean liesInFolder = target.startsWith(root) && !target.equals(root);
+				if (!liesInFolder)
+					continue;
+				Path copy = project.resolve(root.relativize(target));
+				if (Files.exists(copy))
+					copies.add(copy.toRealPath());
+			}
+		}
+		return List.copyOf(copies);
 	}
 
 	/**
