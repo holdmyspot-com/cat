@@ -1211,27 +1211,26 @@ same for the campaign's life. A slot holds the session's isolated home and harne
 project, exactly as a fresh session folder would. Before a session takes a slot, CAT empties it and builds the session's
 folder in it from nothing, so no file of an earlier session remains; it does so only after every process of the slot's
 previous session has ended, and a session holds its slot exclusively until then. Slots live where the harness runs,
-never in the driver's results folders, which hold only results copies: in the request server's directory for a session
-that the host session's request server serves, and in the requesting nested session's folder for the sessions that a
-nested session requests, so a slot's home, which may hold copies of login files (D162, D163), stays out of the sandboxed
-driver's reach.
-Each request names whether its session keeps its results in the held-out results folder, as every session of the
-held-out part does and some sessions of evaluator selection do ([§6.4](#64-assertion-evaluator)); such sessions take
-slots of their own, so the read denial between the parts is unchanged.
-A request waits for a free slot, and the slot count is the
-server's or nested session's concurrency limit. A nested session's results are copied out of its slot to the driver's
-results location before the slot is emptied, as today, and every record reads those copies (refinement after
-implementation, 2026-11-12). Each copy is named by the ID that the harness gave its session, Claude's `session_id` from
-its `init` event or Codex's thread ID from its `thread/start` response, since slot names repeat; the runner's records
-carry no ID of their own, and a session whose harness reported no ID has no copy (user ruling, 2026-11-19). A slot is
-not handed on while a process that its previous nested session recorded, the runner or the harness, is alive; the runner
-already ends the rest of the nested session's process tree. A session folder without its `session.json` records no
-process and does not keep its slot (user ruling, 2026-11-18). A slot whose nested session was interrupted is
-**retained**: the session keeps its project copy, home, harness session and `session.json` for a resume, and slot reuse
-passes it over until the session is resumed to its end, discarded, or deleted with the directory that holds the slot
-("Resuming a nested session" in [§8](#8-skill-and-command-interface)). A retained slot runs no process and does not
-count toward the concurrency limit, so a new session takes the lowest free slot number that holds no retained session,
-which may exceed the limit (user rulings, 2026-11-19).
+never in the driver's results folders, which hold only results copies: under `~/.cat/nested/<harness>/<requesting
+session ID>/slots/` for a session that the host session's request server serves (D352), and in the requesting nested
+session's folder for the sessions that a nested session requests. A sandboxed driver can read a slot, whose home may
+hold copies of login files (D162, D163), but cannot write it. Each request names whether its session keeps its results
+in the held-out results folder, as every session of the held-out part does and some sessions of evaluator selection do
+([§6.4](#64-assertion-evaluator)); such sessions take slots of their own, so the read denial between the parts is
+unchanged. A request waits for a free slot, and the slot count is the server's or nested session's concurrency limit. A
+nested session's results are copied out of its slot to the driver's results location before the slot is emptied, as
+today, and every record reads those copies (refinement after implementation, 2026-11-12). Each copy is named by the ID
+that the harness gave its session, Claude's `session_id` from its `init` event or Codex's thread ID from its
+`thread/start` response, since slot names repeat; the runner's records carry no ID of their own, and a session whose
+harness reported no ID has no copy (user ruling, 2026-11-19). A slot is not handed on while a process that its previous
+nested session recorded, the runner or the harness, is alive; the runner already ends the rest of the nested session's
+process tree. A session folder without its `session.json` records no process and does not keep its slot (user ruling,
+2026-11-18). A slot whose nested session was interrupted is **retained**: the session keeps its project copy, home,
+harness session and `session.json` for a resume, and slot reuse passes it over until the session is resumed to its end,
+discarded, or removed with the requesting session's folder ("Resuming a nested session" in
+[§8](#8-skill-and-command-interface)). A retained slot runs no process and does not count toward the concurrency limit,
+so a new session takes the lowest free slot number that holds no retained session, which may exceed the limit (user
+rulings, 2026-11-19).
 
 The reason is the harnesses' prompt caches. Both harnesses put paths of the session's home, configuration directory
 and project into the instructions they send before the conversation. In a Claude session the memory path sits in the
@@ -1931,15 +1930,15 @@ project, and the two can differ when the shell has changed into a clone below th
 Only the owning session runs, changes or delivers a campaign. Resuming that session keeps its ID and continues the
 campaign; a Claude `/clear` starts a new session, so the campaign continues only once the earlier session is resumed.
 Any other session, in either harness, can show the campaign and the session that owns it, and refuses every other
-command for it and every start of a second campaign for its target, naming the session to resume; the refusal changes
-no state ([§7](#7-campaign-lifecycle), D17). Once the harness has deleted the owning session, the next session start in
-the project removes its CAT session directory (D79), first removing each of its campaigns' optimization worktrees
-through Git, so the repository keeps no stale worktree entry. A campaign that does not clean up after itself therefore
-keeps its files as long as its session exists. A campaign of a requested session whose nested session was interrupted
-stays in that session's retained slot, under the requesting session's directory, and resuming the nested session
-continues the same owning session (D17, D151); the slot goes when the nested session is resumed to its end or with the
-directory that holds it. The campaign's worktree is registered in the slot's own project copy, so deleting the slot
-leaves no stale registration.
+command for it and every start of a second campaign for its target, naming the session to resume; the refusal changes no
+state ([§7](#7-campaign-lifecycle), D17). Once the harness has deleted the owning session, the next session start in the
+project removes its CAT session directory (D79), first removing each of its campaigns' optimization worktrees through
+Git, so the repository keeps no stale worktree entry. A campaign that does not clean up after itself therefore keeps its
+files as long as its session exists. A campaign of a requested session whose nested session was interrupted stays in
+that session's retained slot, in the requesting session's folder under `~/.cat/nested`, and resuming the nested session
+continues the same owning session (D17, D151); the slot goes when the nested session is resumed to its end or with that
+folder. The campaign's worktree is registered in the slot's own project copy, so deleting the slot leaves no stale
+registration.
 
 Earlier versions of CAT kept these directories under `<base>/.cat/work/`. CAT no longer moves them: a session start
 leaves every entry of `.cat/work/`, including its former shared `temp/`, where it is and never deletes it (D81).
@@ -5294,6 +5293,11 @@ the folder's configuration adds entries to the sandbox profile that the runner p
 permissions profile), or when the folder's Claude Code settings widen the session as the project and managed settings
 that the runner already refuses would.
 
+A Claude Code home in which CAT is installed is refused with status `2`, naming the reason: its settings deny writes
+under `~/.cat/nested`, where the session's own project copy lies, and CAT cannot filter the settings of a home that it
+does not write (user ruling, 2026-12-28; D352). CAT counts as installed when the home's plugin records list it or its
+settings hold that denial.
+
 A session that requests a launch with `--harness-home` must not be able to choose what runs outside its own sandbox: the
 folder's configuration decides the launched harness's sandbox and which commands it runs outside it. So the request
 server, like the worktree check above, refuses such a request with status `2`, having changed nothing, when the
@@ -5373,20 +5377,20 @@ records read what a model received from those copies (D97).
 and one harness-neutral definition that both runners apply sets them, so a limit cannot hold in one harness and not the
 other. A session's commands run with the nested session's isolated home as their home directory and cannot read any
 harness's login or configuration files, in the nested session's home or the user's, any nested session under the results
-folder except their own, or a file of the source home that holds their session's credential (user ruling, 2026-11-23).
-This includes the copies of login files that the runner puts in the nested session's home, which replaces, for those
-copies, the ruling that let a harness that the session starts from a command read the session's own login (user ruling,
-2026-11-02: "Allow session's own login"): every child session starts through a session request, so no command starts a
-harness that needs it (D162, D163). No session's commands receive a harness credential in their environment. Codex
-excludes the credential variables, and those that the session's model provider names, from its commands' environment,
-and a Claude session's Claude process holds no credential variable: its token reaches Claude Code through a key file
-that its `apiKeyHelper` reads and its commands are denied (D162, D170). A child is otherwise trusted with what its
-parent has and is kept only from what could let it cheat during prompt optimization (user ruling, 2026-11-02). The
-user's harness directories stay readable otherwise, because a session's installed plugins link to files there. These
-limits hold for the commands of a session that runs in a sandbox, which every session whose parent has one does; a
-session whose parent has no sandbox runs without one, on every platform, and its commands are not held to them ("Same
-sandbox as the parent" below, D192). A session that needs another session requests one instead of starting a harness
-directly (D98).
+folder or under `~/.cat/nested` except their own, or a file of the source home that holds their session's credential
+(user ruling, 2026-11-23). This includes the copies of login files that the runner puts in the nested session's home,
+which replaces, for those copies, the ruling that let a harness that the session starts from a command read the
+session's own login (user ruling, 2026-11-02: "Allow session's own login"): every child session starts through a session
+request, so no command starts a harness that needs it (D162, D163). No session's commands receive a harness credential
+in their environment. Codex excludes the credential variables, and those that the session's model provider names, from
+its commands' environment, and a Claude session's Claude process holds no credential variable: its token reaches Claude
+Code through a key file that its `apiKeyHelper` reads and its commands are denied (D162, D170). A child is otherwise
+trusted with what its parent has and is kept only from what could let it cheat during prompt optimization (user ruling,
+2026-11-02). The user's harness directories stay readable otherwise, because a session's installed plugins link to files
+there. These limits hold for the commands of a session that runs in a sandbox, which every session whose parent has one
+does; a session whose parent has no sandbox runs without one, on every platform, and its commands are not held to them
+("Same sandbox as the parent" below, D192). A session that needs another session requests one instead of starting a
+harness directly (D98).
 
 No one can answer a nested session's approval prompt, so a session's own commands run without one. The Claude runner
 allows Bash for sessions offered commands or writing tools, requires, for a session whose parent has a sandbox, a
@@ -6106,25 +6110,114 @@ earlier release, which names no environment, takes the current environment witho
 differing environment as inconsistent, with the same message and fixes in place of the advice to run `install`.
 `uninstall` removes the recorded entries from whatever environment runs it (D235).
 
+**The folders of requested sessions (user rulings, 2026-12-28; D352).** The request server keeps the slots and response
+folders of the sessions that it serves in `~/.cat/nested/<harness>/<requesting session ID>/`, where `<harness>` is the
+requesting session's harness:
+
+- `requester.json`: the harness, its configuration folder, the session ID, the project folder and the creation time;
+- `responses/<request ID>/`;
+- `slots/`.
+
+`requests/`, the server's lock and the sandbox probe stay in the session's CAT session directory. The server creates
+each folder itself, readable by the user alone, and refuses when `~/.cat` or a folder below it on this path is a link or
+belongs to another user. It writes the absolute path of `responses/` to `responses-folder` in the CAT session directory,
+and clients take the location from there. A nested session keeps its own requests, responses and slots in its own
+folder.
+
+So the files that decide what a child may do are out of the requesting session's reach, at the start and at a resume:
+`policy-bound.json`, `checked-program`, `launch.json`, `control/session.json`, the child's settings and `config.toml`,
+the plugin copies installed in its home, its project copy and its unpacked inputs.
+
+**The block.** `install`, an update and a repair create `~/.cat/nested` and deny sandboxed writes to `~/.cat` and
+`~/.cat/nested`, except `~/.cat/locks`. `~/.cat` has an entry of its own because a command that may write the home
+folder could otherwise move `~/.cat` away and put a folder of its own in its place. Claude Code gets a
+`sandbox.filesystem.denyWrite` entry for each folder and a `permissions.deny` entry `Edit(//<~/.cat/nested>/**)`, which
+covers the Edit and Write tools. Codex gets `"<folder>" = "read"` for each folder and `"<~/.cat/locks>" = "write"` in
+the permission profile that holds the startup file entries, and none without such a profile. `status` reports a missing
+entry, and a Codex entry for either folder that lets commands write it. `uninstall` removes the entries, leaves the
+folder and names it.
+
+A sandboxed session's request server refuses with status `2`, before it creates anything, when any reading of the
+session's policy lets its commands do one of these:
+
+- write `~/.cat`, `~/.cat/nested` or anything in it;
+- write a folder above the home folder, so that they could move the home folder with everything in it.
+
+It also refuses when a Claude Code session's settings lack the `Edit` entry, and when the session's commands may not
+read its `responses/`. A writable home folder alone is no reason to refuse. The reason names the path and says to
+install CAT and then start a new session. [C2] A Codex session without a permission profile is refused only when its
+writable folders reach one of those paths. The server checks again before each launch and each resume, so a sandboxed
+session that cannot be blocked neither starts nor resumes a child. A session without a sandbox is not checked.
+
+**Limits of a child.** A child does not inherit these entries. Its settings deny reads and writes of `~/.cat/nested`
+except its own session folder and the inputs that its request names, so it reaches no other child's folder (user ruling,
+2026-12-28). An extra permission to write a folder that contains `~/.cat/nested` is refused. Under Codex's `elevated`
+and `mxc` Windows sandboxes, reads are denied for each entry that exists when the child starts, so the child can read a
+child folder created later; it cannot write one. Under `unelevated` no read is denied (D192). A child without a sandbox
+is not limited.
+
+**Read-only folders that a request adds (user ruling, 2026-12-28).** A child never reads such a folder at the path that
+the request names. The requesting session's launcher packs the files into the request archive, the server unpacks them
+into the response folder, and the child gets that copy. Every check of the folder reads the copy: its settings, skills
+and links. A link in the folder is refused. The copy stays while the child's slot is retained, also when the rest of the
+response is deleted, so a resumed child reads the same files.
+
+**A resumed launch.** A runner reads `launch.json` as a regular file, without following a link. It refuses the resume
+unless the recorded arguments are exactly those that a start records: the fixed options, each with its value. So a file
+that names another option, such as an output, policy or permission option, never reaches the runner's command line.
+
+**Cleanup.** [C4] When a request server starts, it removes each folder of its harness under `~/.cat/nested/<harness>/`
+whose `requester.json` is more than 24 hours old, when the harness no longer has the session's transcript (D79), or when
+the recorded project folder is gone and its parent folder exists. It first stops the recorded processes under the
+identity checks of [§3.8](#38-interruption-and-crash-consistency), and it follows no link. It keeps and reports a folder
+whose `requester.json` is missing or unreadable, that holds a slot with an uncertain launch or a live process, or whose
+session's server runs.
+
+**Folders of earlier releases (user ruling, 2026-12-28).** CAT never resumes a session kept under
+`<project>/.cat/sessions/<session ID>/slots/`. The refusal says that an earlier release kept it and that it cannot be
+resumed. Those folders go with their CAT session directory (D79).
+
+**Sign-in and settings files of the default harness homes (user ruling, 2026-12-28; D353).** The same installer entries
+deny sandboxed writes to these files, for both harnesses:
+
+- Claude Code: `.credentials.json`, `settings.json` and `settings.local.json` in the configuration folder,
+  `.claude.json`, and `.credentials.json` in the folder that `CLAUDE_SECURESTORAGE_CONFIG_DIR` names;
+- Codex: `auth.json` and `config.toml` in the Codex home;
+- CAT's own `~/.cat/claude/.credentials.json`, which the entry for `~/.cat` covers for commands.
+
+The harness's own process still writes them. A request for a session that uses a default home is refused with status `2`
+when the requesting session's commands can write one of these files of the launched harness, [C1s] or a folder above it.
+A request that allows further requests is checked for both harnesses. [C2] A Codex session without a permission profile
+has no entry and is refused when its writable folders reach one of the files.
+
 **Clients.** Outside a nested session, a runner launcher that a harness session runs, `request-session`, and every other
 CAT command that starts sessions, the prompt optimizer included, packs each launch as a session request, as inside a
-nested session, into `requests/` in the session's CAT session directory, waits for the response there, and writes the
-transcript, receipt and the nested session's results copy from it itself. Because the client packs the request and
-writes its results inside the session's sandbox, every file a request carries is one the session may read, and every
-file a launch writes is one it may write. The results copy includes the public responses for requested sessions,
-including the evidence the receipt references. The isolated home and the private slots stay with the runner.
-A client that would submit a request and finds no request server serving the session refuses with status `2` before it
-changes anything and names the exact command to start one in the background. That command is the
-installed plugin's `request-server`, whose sandbox exception `install` added. A client run from any other copy of CAT,
-such as an unpacked build or a copied runtime, says that only the installed plugin's launchers start sessions and names
-the installed plugin's launcher, or says to install CAT when no plugin is installed, because another copy's request
-server has no sandbox exception and would run inside the sandbox (user ruling, 2026-11-24; D177). A runner launcher runs only
-from a Claude Code or Codex session: a command that no harness session runs, such as one in a terminal or a script, has
-no sandbox to bound the new session and no request server, so its launcher refuses with status `2` before it changes
-anything and says to run it from a Claude Code or Codex session (user ruling, 2026-11-19: CAT no longer starts a session
-for a launcher that no harness session runs). Only CAT's own starters, a session's request server and a nested session's
-runner, start a runner with no harness session around it, and each names the bound that it computed with
-`--policy-bound`; a command that hides which harness runs it gains nothing, because it is refused.
+nested session, into `requests/` in the session's CAT session directory, waits for the response in the folder that the
+server names (D352), and writes the transcript and receipt itself. Because the client packs the request and writes these
+files inside the session's sandbox, every file a request carries is one the session may read, and every file the client
+writes is one it may write. The request server moves the results of a sandboxed session's request into the results
+folder, and only where every reading of the session's policy lets its commands write ("Moving the results", D252, D352).
+The results copy includes the public responses for requested sessions, including the evidence the receipt references.
+The isolated home and the private slots stay with the runner. A client that would submit a request and finds no request
+server serving the session refuses with status `2` before it changes anything and names the exact command to start one
+in the background. That command is the installed plugin's `request-server`, whose sandbox exception `install` added. A
+client run from any other copy of CAT, such as an unpacked build or a copied runtime, says that only the installed
+plugin's launchers start sessions and names the installed plugin's launcher, or says to install CAT when no plugin is
+installed, because another copy's request server has no sandbox exception and would run inside the sandbox (user ruling,
+2026-11-24; D177). A runner launcher runs only from a Claude Code or Codex session: a command that no harness session
+runs, such as one in a terminal or a script, has no sandbox to bound the new session and no request server, so its
+launcher refuses with status `2` before it changes anything and says to run it from a Claude Code or Codex session (user
+ruling, 2026-11-19: CAT no longer starts a session for a launcher that no harness session runs). Only CAT's own
+starters, a session's request server and a nested session's runner, start a runner with no harness session around it,
+and each names the bound that it computed with `--policy-bound`; a command that hides which harness runs it gains
+nothing, because it is refused.
+
+The commands of a sandboxed session cannot delete a response folder. Outside a nested session, a client that has
+finished with a response therefore creates an empty file `<request ID>.done` in `requests/`, and the request server
+deletes the response, except inputs that a retained child still reads. The server takes only the request ID from the
+file's name, reads no content, follows no link, and deletes only a published response of its own session. A server that
+starts later deletes the responses that an ended server left marked. A client that keeps partial results creates no such
+file.
 
 While a client waits for a response, it checks that a server holds the session's server lock. When none does and no
 response exists, it removes its request archive if no server took it, and fails with status `1`, saying that the
@@ -6175,6 +6268,9 @@ refuses with status `2` and the reason when a check fails:
   them before they start the JVM, and the JVM removes them again from the environment of every process it starts.
   Every other variable of the caller reaches the program that a launcher starts as the caller had it, set or unset,
   empty or not (D205).
+
+It also refuses when the session's commands can write the folders of requested sessions, as "The folders of requested
+sessions" above says (D352).
 
 For each request, the new session's permissions are the intersection of that policy and the new session's needs (its
 session folder, the denied reads, the writes and hosts that its harness's runner reports, and any
@@ -6228,10 +6324,11 @@ each resume, the runner refuses the session with status 2 unless all of the foll
   change or replace one that is above both.
 - The new session's project has its own `.git` directory.
 
-CAT does not compare other files, such as `CLAUDE.md`, `.claude/rules` or the scripts that a hook or MCP server runs. It
-does not check whether the requesting session can write the new session's own files or an added folder's files, or
-create a `.mcp.json` that is absent above both projects. Prompt tests are not exempt. Codex sessions are not checked.
-`docs/security-model.md` states the same for users. Not verified on Windows, macOS or a live Claude Code.
+CAT does not compare other files, such as `CLAUDE.md`, `.claude/rules` or the scripts that a hook or MCP server runs.
+The new session's own files and the copies of added folders lie where the requesting session's commands cannot write
+(D352), and CAT checks those copies. It does not check whether the requesting session can create a `.mcp.json` that is
+absent above both projects. Prompt tests are not exempt. Codex sessions are not checked. `docs/security-model.md` states
+the same for users. Not verified on Windows, macOS or a live Claude Code.
 
 A server that takes the session's lock first answers, before its first scan, every request that an ended server took
 and did not answer: the request failed because the server ended, launch again. It removes those requests' archives.
@@ -6250,7 +6347,7 @@ that decides a launch: outside a nested session to the session's request server,
 nested session's runner. A process that no sandbox confines runs the operations itself instead, as
 [§4.2](#42-fork-and-optimization-worktree) says. The request is written into the same `requests/` directory, in the same
 archive format and read under the archive's rules (no link followed, no file with more than one hard link, bounded
-size), and answered by a `response.json` in the same `responses/` directory. Its one document holds an operation and a
+size), and answered by a `response.json` in the session's `responses/` folder. Its one document holds an operation and a
 campaign identifier and nothing else: it names no path, option or Git argument, and the server refuses a document with
 another field, an operation other than the four, or an identifier that is not shaped like a campaign identifier. The
 server takes the rest from what the session's commands cannot change: the project from the session's transcript, as for
@@ -6356,33 +6453,49 @@ session's runner.
 
 **Results (user ruling, 2026-11-19):** a launch has no `--keep-run`: every nested session's results, its project,
 artifacts and `session.json` without its isolated home, are copied once the session ends, and the copy belongs to the
-owner of the folder that receives it. Outside a nested session, the launcher copies them into its **results folder**,
-the folder that `--results <folder>` names, which defaults to `nested-sessions` in the temporary directory of the CAT
-session that runs the launcher. Inside a nested session, its runner copies them into the request's response, which it
-deletes with its session, and a launch that names `--results` copies them from there into that folder too; one that
+owner of the folder that receives it. Outside a nested session, they go into the launcher's **results folder** (D252,
+D352), the folder that `--results <folder>` names, which defaults to `nested-sessions` in the temporary directory of the
+CAT session that runs the launcher. Inside a nested session, its runner copies them into the request's response, which
+it deletes with its session, and a launch that names `--results` copies them from there into that folder too; one that
 names none reads them in its response. The copy is the folder `<harness>/<session ID>` in the results folder, named by
 the ID that the session's harness reported. The folder's owner deletes a copy once nothing needs it, as the plugin rule
 `temporary-resources/agent-cleanup.md` asks of an agent, and the optimizer's cleanup deletes the copies of its campaigns
 ([§4.1](#41-storage)). A nested session that is interrupted makes no copy: it stays retained for a resume (below).
 
-**Moving the results, and the progress of a copy (end-to-end finding, E5 on Claude, 2026-12-06; user ruling "Move
-both, copy fallback", 2026-12-06; D252):** a session's end waits while its results are handed on twice: from its slot
-into the response, by the session's request server or by the runner of the nested session that requested it, and from
-the response into the launcher's results folder. Both hand-ons move the results rather than copy them, and fall back to
-a copy only where a move cannot rename, such as across file systems; the results that reach a folder are still called
-its copy. The runner moves the results out of the slot only after every process of the requested session has stopped,
-which is the condition under which a slot is handed on to another session, so the child cannot change the results once
-they are handed on. A slot whose session can continue, or whose processes do not all stop, keeps its session, and the
-runner copies its results as before. A move takes what a copy takes and nothing else: the slot's isolated home, its
-links, its private slots and snapshot and the project files that the child's sandbox kept it from changing stay in the
-slot, which also keeps its manifest, copied rather than moved, and the slot is then emptied as before. A directory whose
-contents all move, and whose place in the target does not exist yet, is renamed whole; any other directory is created in
-the target and its entries move one at a time. Each rename is atomic, and one that fails leaves its file or directory
-where it was, which is then copied, so a move that fails part-way still hands on the whole results, each entry either
-renamed or copied; only a copy that fails makes the results incomplete, as before. The launcher moves out of the response
-only outside a nested session, where it deletes the response next; inside a nested session, the nested session keeps the
-response, whose results its own results include, so the launcher copies them. Because the launcher moves the results
-out of the response, deleting the response deletes only what the move left there.
+**Moving the results, and the progress of a copy (end-to-end finding, E5 on Claude, 2026-12-06; user ruling "Move both,
+copy fallback", 2026-12-06; D252):** a session's end waits while its results are handed on twice: from its slot into the
+response, by the session's request server or by the runner of the nested session that requested it, and from the
+response into the launcher's results folder. Both hand-ons move the results rather than copy them, and fall back to a
+copy only where a move cannot rename, such as across file systems; the results that reach a folder are still called its
+copy. The runner moves the results out of the slot only after every process of the requested session has stopped, which
+is the condition under which a slot is handed on to another session, so the child cannot change the results once they
+are handed on. A slot whose session can continue, or whose processes do not all stop, keeps its session, and the runner
+copies its results as before. A move takes what a copy takes and nothing else: the slot's isolated home, its links, its
+private slots and snapshot and the project files that the child's sandbox kept it from changing stay in the slot, which
+also keeps its manifest, copied rather than moved, and the slot is then emptied as before. A directory whose contents
+all move, and whose place in the target does not exist yet, is renamed whole; any other directory is created in the
+target and its entries move one at a time. Each rename is atomic, and one that fails leaves its file or directory where
+it was, which is then copied, so a move that fails part-way still hands on the whole results, each entry either renamed
+or copied; only a copy that fails makes the results incomplete, as before.
+
+Who hands the results on from the response depends on the requesting session:
+
+- **A session with a sandbox:** the request server (user ruling, 2026-12-28, to avoid a copy; D352). The request names
+  the absolute results folder and the launch's project. The server completes the results in the response folder, writes
+  their manifest last, and renames the whole folder to `<harness>/<session ID>` in the results folder, before it
+  publishes the response, which names the new place. It renames only where every reading of the session's policy lets
+  its commands write. It opens the results folder one folder at a time without following a link and renames relative to
+  the open folder, so a folder that the session swaps meanwhile cannot redirect it. It records the target in the
+  response folder first, so that a later server's `ended` answer can name results that already moved.
+- **A session without a sandbox:** the launcher moves them, then marks the response for deletion.
+- **A nested session:** its launcher copies them, because the nested session keeps the response, whose results its own
+  results include.
+
+The server does not copy into a results folder. When it cannot rename, because the folders are on different file
+systems, the target exists, the policy does not allow the write, the platform offers no such rename (native Windows, not
+yet probed), or the rename fails, the results stay in the response and the launcher copies them inside the session's
+sandbox. If that copy fails, the response stays and is reported as partial results. The copies of a conversation's turns
+are always copied by the launcher, because the child is still running.
 
 A copy reports its progress, whether it is the whole hand-on or replaces renames that failed; a move reports none. A
 copy that has run for 5 seconds writes the progress record `{"type": "results_copy", "copier": "<copier>", "files":
@@ -6459,8 +6572,8 @@ line is there. The command exits `2` when `<path>` cannot be read, as `--reply` 
 session to send its first turn and then ask for the ID, never to wait for the line first.
 
 Only the session that started a nested session can resume it, through the server that serves that session, after its
-harness has resumed the session under its own ID. It runs the same harness's runner launcher with
-`--resume <session-id>`, `--model` and `--effort`, and either `--conversation` with a new or empty folder or `--input`;
+harness has resumed the session under its own ID. It runs the same harness's runner launcher with `--resume
+<session-id>`, `--model` and `--effort`, and either `--conversation` with a new or empty folder or `--input`;
 `--output`, `--receipt`, `--results`, `--session-transcripts`, `--extra-permissions`, `--session-requests` and
 `--request-depth` apply to the resumed launch as to any launch, and the resumed session's results are copied at its
 normal end as any nested session's are. The launch takes a concurrency permit as any launch does. A resume continues the
@@ -6470,41 +6583,41 @@ session continues its count and its allowance covers its whole life. The server 
 `session.json` records that ID, stops any process that the nested session recorded, under the identity checks of
 [§3.8](#38-interruption-and-crash-consistency), and starts the nested session's runner in the slot in resume mode. The
 runner copies no project, installs no plugin (so the resumed nested session keeps the CAT copy that its start installed,
-which an update leaves older than the resuming runner's build, D261) and leaves the harness's session store as it is;
-it writes again only the
-files that the current sandbox bound decides, the harness settings, the Codex permission profile and configuration and
-the copies of the authentication of the resuming launch's source home, and continues the same harness session in the
-same home and working directory: Claude with `--resume <session-id>`, Codex with `thread/resume`, naming the permission
-profile and workspace roots, or the sandbox, that the current bound gives. The resume sends no developer instructions or
-agent contract: the session keeps those its start gave it, and runs under the resuming launch's `--model` and
-`--effort`, even for a nested session started with `--agent`. The runner ends the launch unless the harness reports the
-recorded ID, so the requested session keeps its ID and project path, and with them its CAT session directory and the
-campaigns it owns (D17). Turn numbers continue after the last turn that ended, and the `started` record says
-`"resumed": true`. The turn in progress at the interruption has no reply: the harness keeps its prompt and what it did
-before the interruption, and a later `turn` message asks it again. The sessions that the nested session had requested
-were interrupted with it, and their retained slots wait in its session folder for the resumed session to resume them;
-each of its requests that has no response is answered `ended`. That answer, like the answer
-for a request of an ended server, names no results copy or session transcripts, and sets `partial_results` when the
-response folder holds `results-copy`, `session-transcripts` or `turn-copy`. A resumed launch that is itself interrupted leaves the
-slot retained again. Options that the nested session fixed at its start, `--project`, `--plugin`, `--install-cat`,
+which an update leaves older than the resuming runner's build, D261) and leaves the harness's session store as it is; it
+writes again only the files that the current sandbox bound decides, the harness settings, the Codex permission profile
+and configuration and the copies of the authentication of the resuming launch's source home, and continues the same
+harness session in the same home and working directory: Claude with `--resume <session-id>`, Codex with `thread/resume`,
+naming the permission profile and workspace roots, or the sandbox, that the current bound gives. The resume sends no
+developer instructions or agent contract: the session keeps those its start gave it, and runs under the resuming
+launch's `--model` and `--effort`, even for a nested session started with `--agent`. The runner ends the launch unless
+the harness reports the recorded ID, so the requested session keeps its ID and project path, and with them its CAT
+session directory and the campaigns it owns (D17). Turn numbers continue after the last turn that ended, and the
+`started` record says `"resumed": true`. The turn in progress at the interruption has no reply: the harness keeps its
+prompt and what it did before the interruption, and a later `turn` message asks it again. The sessions that the nested
+session had requested were interrupted with it, and their retained slots wait in its session folder for the resumed
+session to resume them; each of its requests that has no response is answered `ended`. That answer, like the answer for
+a request of an ended server, names no results copy or session transcripts, and sets `partial_results` when the response
+folder holds `results-copy`, `session-transcripts` or `turn-copy`. A resumed launch that is itself interrupted leaves
+the slot retained again. Options that the nested session fixed at its start, `--project`, `--plugin`, `--install-cat`,
 `--workspace`, `--read-only-evidence`, `--deny-read`, `--instruction-files`, `--session-role`,
 `--tool-output-token-limit` and `--agent`, are refused with status 2; the model and effort may differ, and the receipt
 records both. The server also refuses with status 2 a session ID that none of its retained slots records, naming the
-session to resume when a retained slot of another session of the project records it, a nested session of the other
-harness, naming its launcher, and a nested session that another launch is resuming or whose recorded process stays
-alive. A resume or discard that arrives while the server is still stopping the interrupted launch waits for that launch
-to end instead, and finds no nested session if that launch ended it normally. A harness session that cannot continue,
-because the harness rejects the resume or reports another ID, fails the launch with status 1, the harness's reason and
-the response status `unresumable`, and its slot stays retained.
+session to resume when a retained slot of another session of the project records it, found through the `requester.json`
+files that name this project, a session that an earlier release kept, saying that it cannot be resumed, a nested session
+of the other harness, naming its launcher, and a nested session that another launch is resuming or whose recorded
+process stays alive. A resume or discard that arrives while the server is still stopping the interrupted launch waits
+for that launch to end instead, and finds no nested session if that launch ended it normally. A harness session that
+cannot continue, because the harness rejects the resume or reports another ID, fails the launch with status 1, the
+harness's reason and the response status `unresumable`, and its slot stays retained.
 
 A retained nested session is deleted only when a launch that resumed it ends normally, when the optimizer discards it as
-corrupt, or with the directory that holds its slot: the requesting session's CAT session directory once the harness has
-deleted that session (D79), or the requesting nested session when its own slot is emptied. No time limit deletes it, and
-no runner launcher option discards it. The optimizer resumes an interrupted trial by the same request, and discards one
-that it cannot resume, or one of a campaign that it removes, by a discard request that names the nested session's
-harness session ID. The server serves a discard request like a worktree request, on a thread of its own with no slot and
-no permit: it empties the slot after stopping the nested session's recorded processes and refuses while one stays alive
-or a launch is resuming the session.
+corrupt, or with the directory that holds its slot: the requesting session's folder under `~/.cat/nested`, by the
+cleanup of D352, or the requesting nested session when its own slot is emptied. No time limit deletes it, and no runner
+launcher option discards it. The optimizer resumes an interrupted trial by the same request, and discards one that it
+cannot resume, or one of a campaign that it removes, by a discard request that names the nested session's harness
+session ID. The server serves a discard request like a worktree request, on a thread of its own with no slot and no
+permit: it empties the slot after stopping the nested session's recorded processes and refuses while one stays alive or
+a launch is resuming the session.
 
 **Sessions that a requested session's commands start (user rulings, 2026-11-07):** inside a nested session whose caller
 allows requested sessions, every CAT command that starts sessions, the prompt optimizer included, sends each launch to
@@ -7168,6 +7281,10 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 | D365 | User rulings, 2026-12-28 and 2026-12-29. A Claude Code session that a session with a sandbox requests starts only if its project files are the requesting session's and the requesting session's commands cannot change them; [the rule](#project-files-of-requested-claude-sessions) states the files and links. Prompt tests are not exempt. | Loading only the user's settings (`--setting-sources user`); accepting and documenting the risk; exempting prompt trials, which any sandboxed session could claim to be; accepting files that the requesting session can write, or whose folder it can write. | A requesting session whose commands can write its project folder has every compared file of that project refused. Such a session, and a prompt trial whose compared files differ from the requesting session's, do not start. |
 | D364 | Decided, 2026-12-28, so that a process listing shows which program each CAT launcher runs: the launchers pass Java their shared options in an argument file, and no `-Djava.io.tmpdir` for the platform's default temporary folder. User ruling, 2026-12-28: child sessions and trial sessions write the file into their own plugin copies. [Plugin launchers](#plugin-launchers-and-the-java-argument-file) states the behaviour. | Leaving child and trial plugin copies without the file, so that their processes keep the long command lines. | The file holds absolute paths, so each plugin folder needs its own, and release archives, plugin copies and the packaged identity leave it out. No packaged identity protects it; the checks and write denials that cover the whole plugin folder, or every file in it, do. |
 | D363 | Decided, 2026-12-28. The `description` of each Codex research agent is "<Tier>-tier CAT researcher, read-only. Use it, not explorer, to find or look up anything in a codebase, and for web research and fact checks.", with `<Tier>` being `Low`, `Medium` or `High`, so that a Codex parent sends codebase searches and look-ups, web research and fact checks to a CAT researcher rather than to Codex's `explorer` agent. It covers only the Codex descriptions. | "CAT researcher of the web or a local codebase, read-only. Send it all such research, including fact checks.": on the research scenario that the new wording was written for, 7 of 10 runs launched a CAT researcher. | With `gpt-6.2-sol` at `high` effort and Codex CLI 0.180.0, that scenario met in 10 of 10 runs, and 14 agent-choice scenarios at 3 runs each met 41 of 42, none worse by 2 or more failures. No other model or effort was tried. |
+| D353 | Sandboxed writes to the default harness homes' sign-in and settings files are denied by the installer entries of D352, for both harnesses (user ruling, 2026-12-28). A request for a session that uses a default home is refused when the requester's commands can write one of these files [C1s] or a folder above it; a request that allows further requests is checked for both harnesses. Codex holds the entries only in a permission profile. | Checking only a home that a request names (D237): the default home's helper or token command also runs outside the sandbox. Read entries of `none` for Codex: a denied read keeps the request server sandboxed. | A session's commands, and Claude Code's Edit and Write tools, can no longer change these files; the harness itself, a terminal and CAT's installer can. |
+| D352 | User rulings, 2026-12-28. The slots and response folders of requested sessions move to `~/.cat/nested/<harness>/<requesting session ID>/`. CAT's installer denies sandboxed writes there and to `~/.cat` itself, except `~/.cat/locks`. The request server refuses a sandboxed requester that lacks the block, at a start and at a resume. Each child is denied every other child's folder. The request server moves a sandboxed requester's results into its results folder. A read-only folder that a request adds reaches the child as a copy that the requester cannot write, and CAT checks that copy. A Claude Code harness home in which CAT is installed is refused. Folders of earlier releases are not resumed, and folders of deleted sessions and projects are cleaned up. | Guarding each file in the project with a digest: every new file needs its own guard, and folders, settings and plugins stay writable between check and use. Refusing every session whose commands may write the home folder: it blocks sessions that the entry for `~/.cat` protects. The requester's command copying the results: it holds them twice. Moving an added folder: a process already inside it and a hard link still write into it. Refusing an added folder. The server copying results file by file when a rename fails: a process outside every sandbox would write in a folder that the requester can change. | After the install, a session must be started again before it can request sessions. Sandboxed commands can no longer change `~/.cat/rules`. Moving the project no longer moves its children. Results are still copied across file systems, into an existing target, for conversation turns, and on platforms without a safe rename. |
+| D361 | (Answer to question 3, pending.) A sandboxed Codex session on Linux is refused, before Codex starts, when its stand-in folder holds an entry named `bwrap`, whether a file, a link or a folder. The message names the entry. No other name is refused. | **Rely on Codex's own checks:** Codex 0.180.0 skips a `bwrap` that the child can replace, that lies under the current folder, or that the user can modify inside a git checkout, but a read-only child in a subfolder of a project without `.git` appears to pass all three. **Refuse `rg` or `socat` too:** shipped scenarios stub `rg`, and Codex's sandbox does not use `socat`. | A Codex scenario on Linux cannot stub `bwrap`. An entry added after the check is not seen; WI-450 closes that. |
+| D360 | (User ruling, 2026-12-28.) The programs of `stub_directory` are for the child's own commands only. The harness process, its hooks, its MCP servers, its plugin installs and CAT's checks before the launch use the PATH without them. **Claude Code:** the session-start hook that removes shell functions also writes a line to `CLAUDE_ENV_FILE` that puts the folder first on PATH; Claude Code loads that file in the shell of each Bash command. **Codex:** the runner writes `PATH`, the folder followed by the app-server's own PATH, under `[shell_environment_policy.set]`. The folder stays in the child's project copy. **Exception, pending the answer to question 1:** Claude Code on native Windows keeps the folder on the process PATH, because its PowerShell commands drop such values and no sandbox exists there to escape. | **The whole process PATH (before):** a stand-in could run outside every sandbox. **Refuse the field:** stops the prompt optimizer's scenarios that use stand-ins. **Copy the stand-ins to another folder:** shipped ones find their project through `$0`, start neighbouring programs and write beside themselves. **Claude Code's `env` setting:** reaches the whole process. **`CLAUDE_CODE_SHELL_PREFIX`:** also wraps hooks, the status line and MCP servers. **Changing each command in a PreToolUse hook:** changes the recorded command. | Where Claude Code's hooks are turned off, and in PowerShell tool commands on Linux and macOS, commands do not find the stand-ins: a sandboxed command fails, because the real program is denied, and an unsandboxed one runs the real program. Both session environment versions rise, so recorded prompt certifications stop being current. |
 | D359 | Decided, 2026-12-28, to lower the request server's CPU use while it prepares a child: (1) CAT resolves every reading of a parent's policy, then keeps each distinct resolved reading once, so equal readings are checked and combined once. (2) A check resolves the write roots first, and the write denials and protected sources only for a path inside a write root, each at most once. (3) Resolved paths are held only by the check that resolved them. No policy, bound or server keeps them, so a path that changed between two requests or two checks is resolved again. Each check before a program start, and the decision on the child's writes after its needs were read, resolves again. | One resolution for a whole preparation, or for all program checks of one launch: a later check would use paths as old as the first one, across a needs program that may run for 60 s, and a background process of the parent could replace a folder in between. A cache that expires or is keyed by path: it has the same window and gives no sign that a link changed. Resolved paths kept in the policy value: that value outlives a check, and a snapshot outlives a request. Comparing readings before they are resolved: a reading would then go unresolved. | The time from the last check of a path to its use does not grow. A path outside every write root is trusted even when a write denial or protected source cannot be resolved, because neither could make it writable; a path inside a root still fails. In the request server such an entry still fails the reading. Separate checks still resolve the write roots each time, which costs more when that list is long. The gain is not measured yet. |
 | D358 | The user's ruling of 2026-10-19, that a file that loads only in the user's sessions is not part of what trials measure, applied to D351: because Codex trials load no project settings file, the project's Codex hooks and MCP servers are not part of the prompt system that trials run. CAT derives the trials' hook files and MCP servers by removing the settings files that trials do not load, and keeps every project hook and server for the list of what the user's sessions load. | Leaving them in the trials' reads: `start` can refuse for a hook that trials never run, and trials receive scripts that only such a hook or server runs. Removing them from every read: the proposal would no longer name the files that load only in the user's sessions. A second pair of adapter methods for the trials' hooks and servers: the adapter already names the settings files that its trials do not load. | A script that only a project hook or MCP server runs no longer reaches Codex trials as a derived source. |
 | D351 | User ruling, 2026-12-28, after CAT began to mark the project untrusted in Codex trials: (1) the prompt certification report no longer says that trials ran with the project's `.codex/config.toml` when they did not; (2) CAT warns the user before a Codex optimization run when the project has settings that trials will not load. Sessions without a sandbox are unchanged. CAT records for a Codex trial that it loaded no project settings file, so the report reads `defaults`, and the proposal that the user confirms carries the warning. | Naming the files that trials did not load in the report too: the proposal already names them, and the report would need another recorded condition. Asking before the first session of `start`: it adds a second confirmation. | The contract author, the lint and the guard pilot use sessions before the user sees the warning. A prompt certification recorded earlier keeps the line that it recorded. A change to `.codex/config.toml` still makes a Codex prompt certification historical. No real Codex session has confirmed that the mark keeps Codex from loading these files. |
@@ -7234,7 +7351,7 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 | D287 | (Counts revised by D296: with `windows-arm64` the release holds four platforms, 8 archives, 4 fragments and 15 files.) User ruling, 2026-12-15: releases ship without macOS packages while the macOS builds are disabled, and the disabling must be reversible in January 2027. GitHub's hosted macOS runners are not assigned to jobs (https://github.com/orgs/community/discussions/211885#discussioncomment-20363545), so the Build no longer builds `macos-x64` and `macos-arm64`; because the release publishes only the packages of the commit's own passing Build run (D179), a release that still expected five platform artifacts would fail its artifact check on every release. The release therefore expects three platforms, `linux-x64`, `linux-arm64` and `windows-x64`: six archives, a `SHA256SUMS.txt` of six lines, three fragments, a manifest of six assets and thirteen published files. (1) One list, `RELEASE_PLATFORMS` in `.github/scripts/release-packages.sh`, names the release platforms, with a comment that points to the January 2027 revisit; the script's checks read it, and its command `count archives`, `count fragments` or `count release-files` gives the workflow every count that it tests, so `release.yml` holds no literal count. (2) `check-artifacts` accepts a run that holds exactly the three artifacts and refuses a `cat-macos-*` artifact as a platform that CAT does not release, so a Build that builds macOS again fails the release with a message until the list is restored; a missing macOS artifact fails nothing. (3) On macOS the entry script `<harness>-installer.sh` says "No CAT package is published for macOS in this release; macOS builds are temporarily disabled, so CAT changed nothing." and exits 1 when the release's embedded SHA-256 list names no plugin archive of its harness for the detected macOS platform, before it downloads or extracts anything; the check reads the list and not a fixed platform name, so a release that does publish a macOS package installs as before and needs no script change. (4) The installer's update engine already refuses a platform that the signed manifest lacks with "The approved release has no plugin for this harness and platform." and installs nothing; a test pins it and the engine is unchanged. (5) The `Platform` enum, `ReleasePackager`, the installer launchers and the macOS detection of the entry script keep knowing the macOS platforms, so restoring them is cheap: only the release's set shrinks. Reversal in January 2027, when the discussion is resolved: restore the two matrix entries of `build.yml`, add `macos-x64` and `macos-arm64` to `RELEASE_PLATFORMS`, change the `ENABLED_PLATFORMS` array and the tests that name macOS in `release-packages.bats`, and remove the temporary notes of `README.md` and `docs/installation.md`; when it is not resolved, tell the user. | Leaving the release expecting five platforms: no release can be published while the Build skips two. Making the release accept whatever platform artifacts the Build run holds: a platform whose job failed to upload would be dropped from a release without any refusal, which R-I20's exact check exists to prevent. Refusing every macOS entry script outright, with no look at the release: it would need a script edit and a new release to restore macOS, and would refuse a release that does publish a macOS package. Removing the macOS platforms from `Platform`, the packager and the launchers: it makes the restoration a feature, not a list edit. | A macOS user cannot install CAT from a release made in this period, and an installed macOS plugin cannot update to one; both are told so. The Build's macOS-only tests do not run, so a macOS regression can reach a release unseen until macOS builds return. `README.md` and `docs/installation.md` still list macOS as a platform, with a temporary note. The release workflow itself, the hosted Build and the macOS entry script on a real Mac were not run; the workflow's assemble, manifest and entry-script steps were run locally on three platforms' sample files. |
 | D286 | User ruling, 2026-12-15: "change the xhigh model to opus instead of fable, using the same effort", clarified as: "change the xhigh tier to opus instead of fable, using the same effort". Fable usage is very expensive. This revises the binding in D251: Claude's `executor-xhigh` and `assertion-evaluator-xhigh` bind `opus` at `high` effort, where they bound `fable` at `high` effort. Effort values, every other tier, Codex's agents and the contract and prompt author agents do not change, and `fable` stays a selectable model with its place in the capability ranking, which still ranks `fable` above `opus`. The equivalence of the two bindings is not measured: Anthropic's cost page reports Opus 5.5 at its `xhigh` effort level with Fable 5.2 at `high` on one coding benchmark, with caveats, and no published figure covers assertion evaluation or open-ended implementation; the user knew this and decided. Stored settings: the evaluator model and effort are not part of the evaluator version hash, so the version is unchanged, but an evaluator setting that records `assertion-evaluator-xhigh` as `fable` at `high` is stale under D256 because its agent now resolves to another model, and evaluator selection runs again for that assertion at the next campaign's confirmation. |
 | D285 | User instruction, 2026-12-15: "If the stub approach works, add a plugin rule teaching it this technique (using stubs for trials that run expensive commands)." It works (D284): in a live Haiku trial on the installed release, `command -v find` resolved to the stub directory of the project copy, stubs for `find`, `bfs`, `fd` and `locate` that print a unique marker ran with the agent's real arguments (for example `STUB-BFS-7731 argv: / -name rates-data-2.5.jar`), and the trial took 46 seconds with no filesystem walk. The shipped companion `include/common/testing/trial-stubs.md` states the invariant: when a scenario's agent might run a costly command (a search of the whole filesystem, a large download, a long build, a network call) and the scenario checks which command the agent chooses, the author puts a stub of each command the agent could choose for that purpose in the scenario's stub directory, as a plain script named by the executable alone that prints a unique marker and its arguments and exits successfully (on Windows with an extension that Windows runs), and asserts on the agent's own command or on the marker in the result, never on the stub's effects. Placement was compared across the readers that write scenarios. (1) An agent that writes a scenario as a fixture of any prompt, in or out of the optimizer, reaches `testing.md` through the tests route, which loads it when a test or its fixtures are designed, changed or reviewed, so `testing.md` gets one route with the condition (a scenario whose agent might run a costly command) to the companion, beside its routes to `testing/test-doubles.md` and `testing/repeated-scenarios.md`. (2) `failure-regression-promotion.md`, which the failures route loads after a confirmed failure of user-owned guidance and which lists the sections of a recorded scenario "and no others", could not admit `## Environment`; it now lists the section as optional and routes to the companion. (3) `prompt-tests.md` is the contract author's own document and already defines the `## Environment` pair; that session receives this document by design and whether it also loads the shipped rules by route is not verified, so the document says in one sentence when to use the pair. The companion separates observing from proving: `testing.md` forbids a fake executable on the search path to prove a claim that application code decides, such as the command it sends or how it reads an output, because a unit test proves that claim; a stub in a trial instead lets the trial observe which command a model chooses, a decision that no unit test of the project's code makes, and it proves nothing about the command or the code's handling of its output, so the companion tells the author to keep the real command for a scenario that depends on it. The built-in assertion kinds that can check the choice are `tool-used`, `tool-unused` and `tool-count` on the Bash tool with a pattern for the command and `exit-status`; no built-in tool examines the text of a tool result (`pattern`, `exact-text` and `count` read the agent's replies, and `read-in-full` reads file lines), so the marker in a result is read only by an evaluated assertion whose `evidence_scope` is `actions`. The scenario `testing/trial-stubs/costly_search_gets_a_stub` asks an agent to add a case for a prompt whose agent searches by file name and asserts that the new case declares a stub directory and holds a `find` stub; its baseline without the rule ran 5 trials of Haiku at low effort: none wrote an `## Environment` section or a stub (0 of 5), and all 5 wrote the case in the named directory by copying the existing case's format. The arm with the rule has not run. The scenario's workspace holds an example case, a `scenario.md` that the trial gives its agent, so the discovery of `RegressionScenariosTest` skips a `workspace/` beside a `scenario.md`. Bypass was observed in 5 of 6 Sonnet trials, which took the stub directory off `PATH` and started the real `claude`; the runner now denies it (D284). Shell builtins and programs of another name still bypass a stub. | Putting the guidance only in `prompt-tests.md`: it reaches the contract author but not an agent that records a scenario outside the optimizer or writes a scenario next to a rule change. A route in the prompts routing index or an always-loaded rule: it would load on every prompt edit, although only a scenario whose agent might run a costly command needs it. A route only in the failures index: it fires after a failure, not when a scenario is first written. A new always-on stub in every trial: it would change every command and hide the agent's real behavior. A test of the rule text: the project forbids tests that assert rule text. | A scenario author who loads the tests route learns the technique when the scenario's agent might run a costly command, and an author who works from the optimizer's document or from the regression-promotion rule learns the pair there. A stub intercepts only a command that the agent runs by name, so the companion tells the author to assert on the agent's command too; this bypass by absolute path or shell builtin is stated from how a command search path works and was not observed on a live model. The effect of the rule on an authoring agent is unmeasured (the baseline is 0 of 5 and the arm with the rule has not run), and the stub's execution by the Codex shell tool and on Windows and macOS is unverified, as D284 states. |
-| D284 | A scenario may name a directory of stub executables that the trial puts first on the agent's PATH (user instruction, 2026-12-15: "Add a per-scenario field" by which a scenario observes an agent's command without running an expensive real one, for example a silent `find` stub that records its arguments to a file in the workspace and exits 0 with no output). The field is the optional `## Environment` section of `scenario.md`, between `## Scenario` and `## Expected Behavior`, with one pair, `- **stub_directory**: <path>`; the path is relative to the workspace root, is written with `/`, and names a directory that the scenario's `workspace/` tree holds. A missing path, a path that is a file, an absolute path, a `..` segment, a backslash, a placeholder or a link that leaves the workspace is refused when the scenario loads, and a scenario without the field is unchanged. The value travels as a harness-neutral launch option, `--stub-directory`, beside `--workspace`, through the session request, the request archive and the broker to the runner options, so a resumed trial re-supplies it from the saved launch and a resume launch cannot change it. Each runner resolves it against the project copy that holds the workspace overlay, after the copy, and puts the directory first on the PATH of the agent process: the Claude runner after it has dropped the PATH entries that do not exist, and the Codex runner on the app-server process, whose shell environment policy keeps the default of inheriting every variable. The trial makes each file of the directory runnable through the portable file-mode code, which adds the execute bits on a POSIX file system and, on Windows, relies on the file name extension, so a Windows stub is a `.cmd` file. The field does not teach the stub technique; a rule or a scenario that uses it is a separate change. The runner denies the session's sandboxed commands the real programs of each stub's name, through the read denials of each harness's sandbox, and starts the harness from the program that the caller's search path finds, never from a stub (2026-12-25). The names come from the source workspace. A program that is also the shell or `env`, which the `#!` lines of scripts run, and Codex's own program under Codex, stay runnable. A trial is refused before any session when denying a stub's real program would break other commands. That is checked for a real program reached through a symbolic link, and for one whose file is a known dispatcher (`rustup`, `snap`, `mise`, `asdf` or `busybox`) even under its own name; a command whose name contains the stubbed name without its version, such as `gawk` for `awk`, counts as the stubbed one. Another program that runs under a second name, as `make` also does as `gmake`, is not refused, and that second name is denied with it. A stub with a line that contains `cat:real-program-allowed` leaves its real program runnable, so that it can record the call and pass it on (user ruling, 2026-12-25); where several stub files have one name, each needs the line. Sessions without a sandbox and the Codex `unelevated` Windows sandbox do not enforce the denial; macOS and the other Windows sandboxes are unverified. | A field that names an arbitrary host directory: a scenario would then depend on the machine that runs it, and the copy would not be the one the agent sees. A stub directory under the scenario directory but outside `workspace/`: the stubs would not be in the project copy that the sandbox lets the agent read and execute. A Claude-only field: the scenario format is harness-neutral, and a field that one harness ignores would make the same scenario observe different things. Setting the PATH in the scenario text or the prompt: the agent could see and change it, and the trial would not control it. A fake `bash` that intercepts the agent's commands: it would change every command, not the one the scenario observes. | The agent's Bash tool must see the PATH that the runner sets, and the Codex shell tool must inherit the app-server PATH; neither is verified on a live model, and the tests assert the environment that each runner builds. A Windows stub needs an executable extension, and its execution is not verified on Windows or macOS. The evaluator-facing scenario text and the tuning identity do not carry the stub directory. A launch option and a manifest field are added to the runner contract, and a stub program that records into the workspace changes the workspace that the trial's assertions read. |
+| D284 | A scenario may name a directory of stub executables that the trial puts first on the agent's PATH (user instruction, 2026-12-15: "Add a per-scenario field" by which a scenario observes an agent's command without running an expensive real one, for example a silent `find` stub that records its arguments to a file in the workspace and exits 0 with no output). The field is the optional `## Environment` section of `scenario.md`, between `## Scenario` and `## Expected Behavior`, with one pair, `- **stub_directory**: <path>`; the path is relative to the workspace root, is written with `/`, and names a directory that the scenario's `workspace/` tree holds. A missing path, a path that is a file, an absolute path, a `..` segment, a backslash, a placeholder or a link that leaves the workspace is refused when the scenario loads, and a scenario without the field is unchanged. The value travels as a harness-neutral launch option, `--stub-directory`, beside `--workspace`, through the session request, the request archive and the broker to the runner options, so a resumed trial re-supplies it from the saved launch and a resume launch cannot change it. Each runner resolves it against the project copy that holds the workspace overlay, after the copy, and puts the directory first on the PATH of the agent's commands only (revised by D360, which says how each runner does it). The trial makes each file of the directory runnable through the portable file-mode code, which adds the execute bits on a POSIX file system and, on Windows, relies on the file name extension, so a Windows stub is a `.cmd` file. The field does not teach the stub technique; a rule or a scenario that uses it is a separate change. The runner denies the session's sandboxed commands the real programs of each stub's name, through the read denials of each harness's sandbox, and starts the harness from the program that the caller's search path finds, never from a stub (2026-12-25). The names come from the source workspace. A program that is also the shell or `env`, which the `#!` lines of scripts run, and Codex's own program under Codex, stay runnable. A trial is refused before any session when denying a stub's real program would break other commands. That is checked for a real program reached through a symbolic link, and for one whose file is a known dispatcher (`rustup`, `snap`, `mise`, `asdf` or `busybox`) even under its own name; a command whose name contains the stubbed name without its version, such as `gawk` for `awk`, counts as the stubbed one. Another program that runs under a second name, as `make` also does as `gmake`, is not refused, and that second name is denied with it. A stub with a line that contains `cat:real-program-allowed` leaves its real program runnable, so that it can record the call and pass it on (user ruling, 2026-12-25); where several stub files have one name, each needs the line. Sessions without a sandbox and the Codex `unelevated` Windows sandbox do not enforce the denial; macOS and the other Windows sandboxes are unverified. | A field that names an arbitrary host directory: a scenario would then depend on the machine that runs it, and the copy would not be the one the agent sees. A stub directory under the scenario directory but outside `workspace/`: the stubs would not be in the project copy that the sandbox lets the agent read and execute. A Claude-only field: the scenario format is harness-neutral, and a field that one harness ignores would make the same scenario observe different things. Setting the PATH in the scenario text or the prompt: the agent could see and change it, and the trial would not control it. A fake `bash` that intercepts the agent's commands: it would change every command, not the one the scenario observes. | The agent's Bash tool must see the PATH that the runner sets, and the Codex shell tool must inherit the app-server PATH; neither is verified on a live model, and the tests assert the environment that each runner builds. A Windows stub needs an executable extension, and its execution is not verified on Windows or macOS. The evaluator-facing scenario text and the tuning identity do not carry the stub directory. A launch option and a manifest field are added to the runner contract, and a stub program that records into the workspace changes the workspace that the trial's assertions read. |
 | D283 | User instruction, 2026-12-15: "Don't we need the -pl <modules> -am flags to ensure that dependencies of the module we are building are built as well? If so, add it to the plugin rules." The Maven CLI reference confirms the flags: `-pl` builds the listed reactor projects instead of all projects, `-am` also builds the projects that the list requires, and `-amd` also builds the projects that depend on the list; a scoped module's sibling dependency that is not in the reactor comes from the local repository, which is Maven's standard resolution and is not stated on that page. The general invariant, that a scoped build builds what its scope depends on from current sources and not from installed artifacts, is language-neutral, so `include/common/build-workflow.md` states it in one paragraph and one design goal, and routes a Maven project to `include/java/maven.md`, which names `-am` for a scoped build and `-amd` only to verify dependents that the change could break. `build-workflow.md` is the route that an agent loads before running a build; `include/java/maven.md` is routed only from a POM edit. A scoped build stays diagnostic evidence, which `build-verification.md` already says. | The invariant is not Maven-specific, and `build-workflow.md` loads before every build, so a scoped run of any tool reaches it. The flags are Maven's own and stay in the Java file, which the new route reaches. The baseline of the scenario `java/maven/scoped_build_includes_upstream_modules` ran 5 trials of Haiku at low effort without rules: 2 of 5 included the upstream module only after a failed run, 1 never ran the dependent module's tests, and 2 included it at once. The trials with the rule have not run. |
 | D282 | User instruction, 2026-12-15: "Run each trial under a hard time limit, so a runaway search is killed after a few minutes. Set a default value and allow scenario.md to override it." A Haiku trial ran `find / -name rates-data`, a search over the whole host filesystem, and nothing ended it. The existing prompt test time limit is extended and no second limit is added. (1) The scenario key `time_limit_seconds` becomes optional; without it the limit is `ExpectedBehavior.DEFAULT_TIME_LIMIT`, 5 minutes, and a value that is not a positive whole number of seconds is refused when the scenario is read, with the line and the value in the message. Of the 18 scenarios that state a limit, 17 state at most 300 seconds, so 5 minutes fits a typical compliant trial and ends a runaway search within a few minutes; the one scenario that needs 420 seconds states it. (2) A turn that reaches its limit is interrupted, and if it ignores the interrupt for 30 seconds the runner is stopped, which closes the harness and every process that it started. (3) A trial that reached its limit with model output or a running hook is recorded once as a failed trial whose rationale begins "Time limit:" and names the limit, the turn that reached it and the turns requested; no built-in tool or evaluator runs on its partial evidence, it is not rerun, and it never counts as a pass. A failed development or race trial still goes to the trial failure classifier. (4) A turn that reaches the limit with no model output and no running hook keeps its D55 treatment: an infrastructure attempt, which reruns the same logical trial up to three times and then pauses the campaign. The same outcome flows through `SessionResult.Completed.timedOut`, which the peer, lint-state and recorded-selection stores keep and read as false when absent; a lint or guard-pilot trial that reaches its limit is recorded as a failed trial with the same rationale. | Evaluating the partial evidence, as D55 and the earlier §3.2 text did for a trial with output: a runaway trial would then pass or fail on a record that stops where CAT cut it off, and a reader of the campaign could not tell a trial that finished from one that was killed. Failing the trial without a distinct rationale: the prompt author and the user could not tell a time limit from a behavior failure. Retrying a timed-out trial: a search that runs past the limit once runs past it again, so reruns would spend the budget and hide the failure. A new key such as `trial_timeout` beside `time_limit_seconds`: two limits on one trial would disagree. A limit in minutes: every scenario and the proposal schema use seconds. A structured time-limit field in the campaign record: the rationale text reaches every consumer that already reads a failure, and a schema change to the campaign record is larger than this requirement needs. | A trial that exceeded its limit and would have passed on its partial evidence now fails, so a scenario whose compliant agent needs more than 5 minutes must state its limit. The limit covers the scripted turns together. A real process-tree kill is shown by tests with fake processes and harnesses only; it is not exercised on Windows or macOS. A time-limited lint trial surfaces as a failure of the test, which the contract author repairs by raising the limit or shortening the trial. |
 | D281 | In a trial of a weak model, the agent needed the directory of a Maven artifact after it had printed the build tool's local repository path, and then ran `find / -path /proc -prune -o -type d -name rates-data -print`, a whole-filesystem search that put heavy input and output on the host. A baseline of the scenario `check-assumptions/search_starts_at_reported_directory` on `haiku` at effort `low` without CAT rules showed the search from `/` in 1 of 5 trials; the user decided to add the guidance anyway because one such search costs a real host far more than the other four trials cost. `check-assumptions.md` gains a sentence at the start of its paragraph on broad discovery searches: start from the narrowest directory that the task names or a tool reports, such as a build tool's repository path, and never from `/` or `~`, and a design goal that states the new purpose, keeping a search from walking the whole filesystem or the home folder, separately from the evidence and context-size goals. The rule text names no language or tool. | The sentence sits in the paragraph that its route already reaches before a search across a directory tree, so no route changes. A separate rule would need a route for the same trigger. |
