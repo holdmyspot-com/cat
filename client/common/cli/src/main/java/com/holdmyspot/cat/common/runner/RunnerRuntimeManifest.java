@@ -30,7 +30,8 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
  * the execution identity, so a changed runtime also starts a new evaluation environment.
  * The installation also writes the plugin's {@link StartupCache startup cache}, which only speeds up the start of the
  * same programs, and its {@link LauncherArgumentFile argument file}, which holds the packaged launchers' options with
- * the folder of this installation, so neither identity includes them.
+ * the folder of this installation, so neither identity includes them. Because Java takes its options from the argument
+ * file, verification rejects one that a launcher could pass to Java unless it is the one that an installation writes.
  */
 public final class RunnerRuntimeManifest
 {
@@ -74,8 +75,9 @@ public final class RunnerRuntimeManifest
 	 * @return the SHA-256 identity of every verified packaged entry and, for an absolute binding, the bound runtime's
 	 *   manifest
 	 *
-	 * @throws IOException if a runtime input is missing, changed, omitted, or malformed, the plugin has no valid
-	 *   runtime binding, or the bound runtime does not match its manifest. The message names the file at fault.
+	 * @throws IOException if a runtime input is missing, changed, omitted, or malformed, a launcher could pass Java an
+	 *   argument file that no installation writes for the plugin's folder, the plugin has no valid runtime binding, or
+	 *   the bound runtime does not match its manifest. The message names the file at fault.
 	 */
 	public static String fingerprint(Path artifact) throws IOException
 	{
@@ -101,7 +103,8 @@ public final class RunnerRuntimeManifest
 	 *
 	 * @return the SHA-256 identity of every verified packaged entry
 	 *
-	 * @throws IOException if a runtime input is missing, changed, omitted, or malformed
+	 * @throws IOException if a runtime input is missing, changed, omitted, or malformed, or a launcher could pass Java an
+	 *   argument file that no installation writes for the plugin's folder
 	 */
 	public static String packagedFingerprint(Path artifact) throws IOException
 	{
@@ -115,7 +118,8 @@ public final class RunnerRuntimeManifest
 	 *
 	 * @return the verified manifest entries
 	 *
-	 * @throws IOException if a runtime input is missing, changed, omitted, or malformed
+	 * @throws IOException if a runtime input is missing, changed, omitted, or malformed, or a launcher could pass Java an
+	 *   argument file that no installation writes for the plugin's folder
 	 */
 	private static List<Entry> verifiedEntries(Path root) throws IOException
 	{
@@ -134,6 +138,7 @@ public final class RunnerRuntimeManifest
 			throw new IOException("Runner runtime manifest does not match the packaged runtime, hooks, and harness " +
 				"registration: " + manifest);
 		}
+		LauncherArgumentFile.requireGenuine(root);
 		return declared;
 	}
 

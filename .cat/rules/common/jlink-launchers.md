@@ -88,10 +88,13 @@ when an installation has the plugin's folder, runtime and startup cache in place
 Java expands no variable in it and resolves a relative path against the current folder, so its first line names the
 `bin` folder that it was written for. A launcher uses the file only when that line names the launcher's own `bin`
 folder, and otherwise passes Java every option itself. Leave the file out of whatever moves a plugin's files to another
-folder or identifies the packaged files, such as a release archive or a copy of a plugin directory. Keep an option that
-differs between runs, such as `-Djava.io.tmpdir`, on the command line before the file, and keep the program and its
-arguments at the end. `LauncherArgumentFile` documents how the file's paths are escaped and for which folders no file is
-written.
+folder or identifies the packaged files, such as a release archive or a copy of a plugin directory. Because no packaged
+identity covers the file and Java takes options such as `-javaagent` from it, keep verification of a plugin directory
+rejecting a file that a launcher could use unless it is the one that an installation writes; widen what verification
+treats as usable whenever a launcher starts to accept more first lines. Keep an option that differs between runs, such as
+`-Djava.io.tmpdir`, on the command line before the file, and keep the program and its arguments at the end.
+`LauncherArgumentFile` documents how the file's paths are escaped, for which folders no file is written and which files
+verification rejects.
 
 ## Launchers That Agents Run
 

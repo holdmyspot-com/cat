@@ -2,11 +2,19 @@ package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.Platform;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Describes the installation-written Java argument file of a CAT plugin directory.
@@ -18,7 +26,8 @@ import java.util.Optional;
  * line is a comment that names that folder, and a launcher passes Java the file only when that line names the
  * launcher's own folder. The installation that places a plugin directory writes the file from the release's
  * {@link #TEMPLATE}; release archives, copies of a plugin directory and the plugin's packaged identity leave the file
- * out.
+ * out. Verification of a plugin directory rejects a file that a launcher of the plugin could pass to Java, unless it is
+ * the one that an installation writes for that folder.
  */
 public final class LauncherArgumentFile
 {
@@ -41,6 +50,22 @@ public final class LauncherArgumentFile
 	 * The path from a plugin's {@code bin/} folder to its {@link StartupCache startup cache}.
 	 */
 	private static final Path CACHE_FROM_BIN = PluginDirectory.BIN.relativize(StartupCache.FILE);
+	/**
+	 * The start of the argument file's first line, which the folder that the file was written for completes. The
+	 * release's {@link #TEMPLATE} and both forms of launcher hold the same text.
+	 */
+	private static final String HEADER = "# CAT launcher options for ";
+	/**
+	 * The size in bytes of the largest argument file that verification reads. The file that an installation writes is a
+	 * few lines, each of which names the folder at most once, and so is far smaller even for the longest path that an
+	 * operating system accepts.
+	 */
+	private static final int MAXIMUM_SIZE = 1 << 20;
+	/**
+	 * A character that ends a line for at least one reader of the argument file: a line feed, a carriage return, a NUL,
+	 * or the Ctrl-Z that Windows programs read as the end of a file.
+	 */
+	private static final Pattern LINE_END = Pattern.compile("[\\r\\n\\x00\\x1A]");
 
 	/**
 	 * Returns the content of the argument file of a plugin's {@code bin/} folder. The file cannot name a folder whose
@@ -102,5 +127,116 @@ public final class LauncherArgumentFile
 	private static String escape(String path)
 	{
 		return path.replace("\\", "\\\\").replace("\"", "\\\"");
+	}
+
+	/**
+	 * Checks that a plugin directory holds no argument file that a launcher of the plugin could pass to Java, other than
+	 * the one that an installation writes for the plugin's folder.
+	 * <p>
+	 * A launcher passes Java the file when the file's first line names the launcher's folder, and the two forms of
+	 * launcher do not read the same text as that line. The file therefore counts as one that a launcher could pass when
+	 * any of its lines holds the first line's text followed by a path to the plugin's {@code bin/} folder. Such a file
+	 * must equal the content that an installation writes from the plugin's {@link #TEMPLATE}, with or without the
+	 * startup cache. Any other regular file passes, because the launchers ignore it.
+	 *
+	 * @param plugin the plugin directory, whose packaged files, the template among them, are already verified
+	 * @throws IOException if the argument file is not a regular file, such as a symbolic link, is larger than
+	 *                     {@value #MAXIMUM_SIZE} bytes, names the plugin's {@code bin/} folder but differs from the
+	 *                     content that an installation writes, or cannot be read
+	 */
+	static void requireGenuine(Path plugin) throws IOException
+	{
+		Path file = plugin.resolve(PATH);
+		if (Files.notExists(file, NOFOLLOW_LINKS))
+			return;
+		if (!Files.isRegularFile(file, NOFOLLOW_LINKS))
+			throw new IOException("Plugin argument file is not a regular file; delete it: " + file);
+		if (Files.size(file) > MAXIMUM_SIZE)
+		{
+			throw new IOException("Plugin argument file is larger than " + MAXIMUM_SIZE + " bytes, unlike any that an " +
+				"installation writes; delete it: " + file);
+		}
+
+		byte[] content = Files.readAllBytes(file);
+		Path bin = plugin.resolve(PluginDirectory.BIN).toRealPath();
+		if (mayName(new String(content, UTF_8), bin) && !isWritten(plugin, bin, content))
+		{
+			throw new IOException("Plugin argument file names this plugin's folder but differs from the one that an " +
+				"installation writes; delete it, after which each launcher passes Java its own options: " + file);
+		}
+	}
+
+	/**
+	 * Indicates whether a launcher could read a folder as the one that an argument file's content names.
+	 *
+	 * @param content the file's content
+	 * @param folder  the folder, with its symbolic links resolved
+	 * @return {@code true} if any line holds the first line's text followed by a path to the folder
+	 * @throws IOException if a named folder cannot be compared with {@code folder}
+	 */
+	private static boolean mayName(String content, Path folder) throws IOException
+	{
+		// A POSIX shell drops the NUL bytes of the line that it reads, while another reader may end the line at one
+		for (String text : List.of(content, content.replace("\0", "")))
+		{
+			for (String line : LINE_END.split(text))
+			{
+				for (int start = line.indexOf(HEADER); start >= 0; start = line.indexOf(HEADER, start + 1))
+				{
+					if (isPathTo(line.substring(start + HEADER.length()), folder))
+						return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Indicates whether a launcher could be started from a folder under a name.
+	 *
+	 * @param name   the name that the argument file holds
+	 * @param folder the folder, with its symbolic links resolved
+	 * @return {@code true} if the name is an absolute path to the folder, such as one through a symbolic link, or, on
+	 *         Windows, a name whose reading by {@code cmd.exe} Java cannot tell
+	 * @throws IOException if the named folder cannot be compared with {@code folder}
+	 */
+	private static boolean isPathTo(String name, Path folder) throws IOException
+	{
+		boolean isWindows = Platform.current().isWindows();
+		// cmd.exe reads the file in the console's code page, in which other bytes can spell the folder's name
+		if (isWindows && !US_ASCII.newEncoder().canEncode(name))
+			return true;
+		Path named;
+		try
+		{
+			named = Path.of(name);
+		}
+		catch (InvalidPathException _)
+		{
+			// Java rejects some forms of a folder that cmd.exe accepts, such as //?/C:/folder
+			return isWindows;
+		}
+		return named.isAbsolute() && Files.isDirectory(named) && Files.isSameFile(named, folder);
+	}
+
+	/**
+	 * Indicates whether an argument file's content is what an installation writes for a plugin.
+	 *
+	 * @param plugin  the plugin directory
+	 * @param bin     the plugin's {@code bin/} folder, with its symbolic links resolved
+	 * @param content the argument file's content
+	 * @return {@code true} if the plugin holds its {@link #TEMPLATE} and the content is what the template yields for the
+	 *         folder, with or without the startup cache
+	 * @throws IOException if the template cannot be read
+	 */
+	private static boolean isWritten(Path plugin, Path bin, byte[] content) throws IOException
+	{
+		Path template = plugin.resolve(TEMPLATE);
+		if (!Files.isRegularFile(template, NOFOLLOW_LINKS))
+			return false;
+		String packaged = Files.readString(template);
+		return Stream.of(false, true).
+			flatMap(hasStartupCache -> content(packaged, bin, hasStartupCache, Platform.current()).stream()).
+			anyMatch(written -> Arrays.equals(written.getBytes(UTF_8), content));
 	}
 }

@@ -4,6 +4,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
+import com.holdmyspot.cat.common.runner.RunnerRuntimeManifest;
 import com.holdmyspot.cat.distribution.bundle.Launcher;
 import com.holdmyspot.cat.distribution.bundle.PluginLaunchers;
 import java.io.IOException;
@@ -283,6 +285,30 @@ public final class PluginLaunchersTest
 				contains("\"%JAVA%\" \"@%BIN%\\launcher.args\" -m app/example.Main %*\r\n");
 			for (Path wrapper : List.of(linux.resolve("java"), windows.resolve("java"), windows.resolve("java.cmd")))
 				requireThat(Files.readString(wrapper), wrapper.toString()).doesNotContain("launcher.args");
+		}
+	}
+
+	/**
+	 * Verifies that the plugin's verification recognizes the first line of the argument file that the template yields,
+	 * which the launchers compare, so that it rejects such a file once an option is added to it.
+	 *
+	 * @throws IOException if the launchers cannot be written or the plugin cannot be read
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*launcher\\.args.*")
+	public void verificationChecksTheTemplatesFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("plugin-launchers-"));
+			Path bin = plugin.resolve("bin");
+			PluginLaunchers.write(List.of(READ_PART), Platform.LINUX_X64, true, bin);
+			RunnerRuntimeManifest.write(plugin);
+			String written = LauncherArgumentFile.content(Files.readString(bin.resolve("launcher.args.template")),
+				bin.toRealPath(), false, Platform.current()).orElseThrow();
+
+			Files.writeString(bin.resolve("launcher.args"), written + "-Dadded\n");
+
+			RunnerRuntimeManifest.packagedFingerprint(plugin);
 		}
 	}
 

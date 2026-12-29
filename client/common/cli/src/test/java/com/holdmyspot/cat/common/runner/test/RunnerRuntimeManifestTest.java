@@ -4,13 +4,18 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.RunnerRuntimeManifest;
 import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.test.RootedPaths;
+import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -21,6 +26,18 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  */
 public final class RunnerRuntimeManifestTest
 {
+	/**
+	 * A release's template of the argument file.
+	 */
+	private static final String TEMPLATE = """
+		# CAT launcher options for {bin}
+		--module-path "{bin}/runtime/modules"
+		""";
+	/**
+	 * An option that makes Java run an agent's code before the program.
+	 */
+	private static final String ADDED_OPTION = "-javaagent:/elsewhere/agent.jar\n";
+
 	/**
 	 * Creates a test instance.
 	 */
@@ -226,6 +243,218 @@ public final class RunnerRuntimeManifestTest
 	}
 
 	/**
+	 * Rejects an argument file that names this plugin's folder and passes Java an option that the release's template
+	 * does not.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*launcher\\.args.*")
+	public void rejectsAddedArgumentFileOption() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+
+			write(artifact, "bin/launcher.args", argumentFile(artifact, false) + ADDED_OPTION);
+
+			RunnerRuntimeManifest.packagedFingerprint(artifact);
+		}
+	}
+
+	/**
+	 * Verifies that both argument files that an installation writes for this plugin's folder, the one without a startup
+	 * cache and the one with it, pass verification.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void acceptsWrittenArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+			RuntimeBinding.write(artifact, runtime(root.resolve("runtime"), "runtime one\n"));
+			String packaged = RunnerRuntimeManifest.packagedFingerprint(artifact);
+
+			write(artifact, "bin/launcher.args", argumentFile(artifact, false));
+			requireThat(RunnerRuntimeManifest.packagedFingerprint(artifact), "withoutCache").isEqualTo(packaged);
+
+			write(artifact, "bin/launcher.args", argumentFile(artifact, true));
+			requireThat(RunnerRuntimeManifest.packagedFingerprint(artifact), "withCache").isEqualTo(packaged);
+		}
+	}
+
+	/**
+	 * Verifies that an argument file that names another folder, which no launcher of this plugin passes to Java, passes
+	 * verification whatever options it holds.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void acceptsArgumentFileOfAnotherFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+			String packaged = RunnerRuntimeManifest.packagedFingerprint(artifact);
+			Path other = templatedArtifact(root.resolve("other"));
+
+			write(artifact, "bin/launcher.args", argumentFile(other, false) + ADDED_OPTION);
+
+			requireThat(RunnerRuntimeManifest.packagedFingerprint(artifact), "packaged").isEqualTo(packaged);
+		}
+	}
+
+	/**
+	 * Rejects an argument file that is a symbolic link, even to the content that an installation writes, because its
+	 * content can change without the plugin changing.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*regular file.*")
+	public void rejectsLinkedArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+			Path target = write(root, "launcher.args", argumentFile(artifact, false));
+
+			Files.createSymbolicLink(artifact.resolve("bin/launcher.args"), target);
+
+			RunnerRuntimeManifest.packagedFingerprint(artifact);
+		}
+	}
+
+	/**
+	 * Rejects a folder where the argument file belongs.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*regular file.*")
+	public void rejectsArgumentFileFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+
+			Files.createDirectory(artifact.resolve("bin/launcher.args"));
+
+			RunnerRuntimeManifest.packagedFingerprint(artifact);
+		}
+	}
+
+	/**
+	 * Changes to the argument file that an installation writes, after which a launcher may still pass the file to Java.
+	 *
+	 * @return the changes
+	 */
+	@DataProvider
+	public Object[][] changesThatALauncherOverlooks()
+	{
+		// The batch launcher takes its first line from "for /f", which skips empty lines and lines that start with ;
+		List<UnaryOperator<String>> skippedByBatch = List.of(
+			content -> "\n" + content,
+			content -> ";comment\n" + content);
+		// A POSIX shell drops NUL bytes from the line that it reads
+		List<UnaryOperator<String>> droppedByShell = List.of(content -> content.replace("options", "op\0tions"));
+
+		return Stream.concat(skippedByBatch.stream(), droppedByShell.stream()).
+			map(change -> new Object[]{change}).
+			toArray(Object[][]::new);
+	}
+
+	/**
+	 * Rejects an argument file with an added option whose first line differs from the one that an installation writes
+	 * only in what a launcher overlooks.
+	 *
+	 * @param change changes the content that an installation writes
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "changesThatALauncherOverlooks", expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*launcher\\.args.*")
+	public void rejectsFileThatALauncherMayUse(UnaryOperator<String> change) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+
+			write(artifact, "bin/launcher.args", change.apply(argumentFile(artifact, false)) + ADDED_OPTION);
+
+			RunnerRuntimeManifest.packagedFingerprint(artifact);
+		}
+	}
+
+	/**
+	 * Rejects an argument file with an added option that names this plugin's folder by another path to it, as a launcher
+	 * can that is started through that path.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*launcher\\.args.*")
+	public void rejectsFileNamingFolderByAlias() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+			Path alias = Files.createSymbolicLink(root.resolve("alias"), artifact);
+
+			write(artifact, "bin/launcher.args", "# CAT launcher options for " +
+				alias.resolve("bin").toString().replace('\\', '/') + "\n" + ADDED_OPTION);
+
+			RunnerRuntimeManifest.packagedFingerprint(artifact);
+		}
+	}
+
+	/**
+	 * Rejects a Windows plugin's argument file that names a folder that is not ASCII, because the batch launcher reads
+	 * the name in the console's code page, in which it can be this plugin's folder.
+	 *
+	 * @throws IOException   if fixture I/O fails
+	 * @throws SkipException if the platform is not Windows
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*launcher\\.args.*")
+	public void rejectsNonAsciiNameOnWindows() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only a Windows launcher reads the folder's name in a console's code page");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+
+			write(artifact, "bin/launcher.args", "# CAT launcher options for C:/plug\u00efns/bin\n" + ADDED_OPTION);
+
+			RunnerRuntimeManifest.packagedFingerprint(artifact);
+		}
+	}
+
+	/**
+	 * Rejects an argument file that is larger than any that an installation writes, without reading it.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*larger.*")
+	public void rejectsOversizedArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+
+			write(artifact, "bin/launcher.args", "#".repeat((1 << 20) + 1));
+
+			RunnerRuntimeManifest.packagedFingerprint(artifact);
+		}
+	}
+
+	/**
 	 * Verifies that replacing the Java runtime that a plugin is bound to changes its execution identity, so that
 	 * results recorded with one runtime are not reused with another, while its packaged identity stays unchanged.
 	 *
@@ -312,6 +541,36 @@ public final class RunnerRuntimeManifestTest
 		write(artifact, "hooks/session-start.sh", "hook v1\n");
 		write(artifact, ".codex-plugin/plugin.json", "{}\n");
 		return artifact;
+	}
+
+	/**
+	 * Creates the packaged portion of a plugin fixture whose release holds the argument file's template, with its
+	 * manifest.
+	 *
+	 * @param artifact the artifact root
+	 * @return {@code artifact}
+	 * @throws IOException if fixture I/O fails
+	 */
+	private static Path templatedArtifact(Path artifact) throws IOException
+	{
+		packagedArtifact(artifact, "application one\n");
+		write(artifact, "bin/launcher.args.template", TEMPLATE);
+		RunnerRuntimeManifest.write(artifact);
+		return artifact;
+	}
+
+	/**
+	 * Returns the argument file that an installation writes for a plugin fixture's folder.
+	 *
+	 * @param artifact        the artifact root
+	 * @param hasStartupCache indicates whether the file passes Java the startup cache
+	 * @return the file's content
+	 * @throws IOException if the folder cannot be resolved
+	 */
+	private static String argumentFile(Path artifact, boolean hasStartupCache) throws IOException
+	{
+		return LauncherArgumentFile.content(TEMPLATE, artifact.resolve("bin").toRealPath(), hasStartupCache,
+			Platform.current()).orElseThrow();
 	}
 
 	/**
