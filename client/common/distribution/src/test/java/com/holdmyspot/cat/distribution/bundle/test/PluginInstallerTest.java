@@ -21,7 +21,7 @@ import org.testng.annotations.Test;
 
 /**
  * Tests the default policy that {@link PluginInstaller} writes into a plugin's {@code bin} folder, read through the
- * installer's policy reader, and which platforms' POSIX installer launchers pass {@code TMPDIR} to Java.
+ * installer's policy reader, and the {@code TMPDIR} lines of each platform's POSIX installer launcher.
  */
 public final class PluginInstallerTest
 {
@@ -78,16 +78,16 @@ public final class PluginInstallerTest
 	}
 
 	/**
-	 * Verifies that the POSIX installer launcher of a Windows plugin passes no {@code java.io.tmpdir}, while that of a
-	 * Linux plugin passes {@code TMPDIR} as {@code java.io.tmpdir}. The plugin's Java on Windows follows {@code TEMP} and
+	 * Verifies which {@code TMPDIR} lines the POSIX installer launcher of a plugin holds on each platform: that of a
+	 * Linux plugin compares {@code TMPDIR} with {@code /tmp}, that of a macOS plugin with the folder that {@code getconf}
+	 * names, and that of a Windows plugin passes nothing. The plugin's Java on Windows follows {@code TEMP} and
 	 * {@code TMP}, and cannot use the {@code /c/...} path that Git Bash gives {@code TMPDIR}.
-	 * {@code installer-launcher.bats} runs the Linux launcher template against a stub in place of Java with
-	 * {@code TMPDIR} set, empty and unset.
+	 * {@code installer-launcher.bats} runs the Linux and macOS launcher templates against a stub in place of Java.
 	 *
 	 * @throws IOException if the launchers cannot be written or read
 	 */
 	@Test
-	public void onlyWindowsInstallerIgnoresTmpdir() throws IOException
+	public void installerHoldsItsPlatformsTmpdirLines() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			TestJvmScope scope = new TestJvmScope())
@@ -95,14 +95,18 @@ public final class PluginInstallerTest
 			Path directory = cleanup.add(Files.createTempDirectory("plugin-installer-"));
 			Path windows = directory.resolve("windows");
 			Path linux = directory.resolve("linux");
+			Path macos = directory.resolve("macos");
 			PluginInstaller installer = new PluginInstaller(scope, "2.3.4", "");
 			installer.write(windows, Platform.WINDOWS_X64, true);
 			installer.write(linux, Platform.LINUX_X64, true);
+			installer.write(macos, Platform.MACOS_ARM64, true);
 
 			requireThat(Files.readString(windows.resolve("installer")), "windowsInstaller").
 				doesNotContain("-Djava.io.tmpdir");
-			requireThat(Files.readString(linux.resolve("installer")), "linuxInstaller").
-				contains("tmpdir=-Djava.io.tmpdir=$TMPDIR\n");
+			requireThat(Files.readString(linux.resolve("installer")), "linuxInstaller").contains("'' | /tmp | /tmp/)").
+				doesNotContain("getconf");
+			requireThat(Files.readString(macos.resolve("installer")), "macosInstaller").
+				contains("$(getconf DARWIN_USER_TEMP_DIR");
 		}
 	}
 }

@@ -89,7 +89,8 @@ fill_argument_file_fragment()
 # Arguments:
 #   $1 - The launcher to write.
 #   $2 - The program that the launcher starts, a module and its main class as module/class; the java wrapper when
-#     absent.
+#     absent or empty.
+#   $3 - The plugin's platform, linux or macos, whose lines pass Java TMPDIR; linux when absent.
 #
 # Side effects:
 #   Writes the executable launcher.
@@ -98,8 +99,8 @@ fill_argument_file_fragment()
 #   Returns 1 when the template has a token without a value, and writes no launcher.
 write_plugin_launcher()
 {
-	local program="${2:-}" arguments="" cache_log="" log_options vm_options status cache modules runtime tmpdir text
-	local argument_file_start=""
+	local program="${2:-}" platform="${3:-linux}" arguments="" cache_log="" argument_file_start=""
+	local log_options vm_options status cache modules runtime tmpdir text
 	if [ -n "${program}" ]; then
 		arguments="--add-modules org.slf4j.nop -m ${program} "
 		argument_file_start="$(fill_argument_file_fragment launcher-argument-file.sh.fragment "${program}" \
@@ -115,7 +116,7 @@ write_plugin_launcher()
 	cache="$(launcher_value CACHE)" || return 1
 	modules="$(launcher_value MODULES)" || return 1
 	runtime="$(launcher_value RUNTIME)" || return 1
-	tmpdir="$(cat -- "${LAUNCHER_TEMPLATES}/launcher-tmpdir.sh.fragment")"
+	tmpdir="$(cat -- "${LAUNCHER_TEMPLATES}/launcher-tmpdir-${platform}.sh.fragment")" || return 1
 	# The marker keeps the substitution from removing the launcher's last line ending
 	text="$(fill_launcher_template launcher.sh.template "PROGRAM=${program}" JAVA=java "STATUS=${status}" \
 		"LOG_OPTIONS=${log_options}" "CACHE_LOG=${cache_log}" "VM_OPTIONS=${vm_options}" "ARGUMENTS=${arguments}" \
@@ -168,6 +169,7 @@ write_batch_launcher()
 #
 # Arguments:
 #   $1 - The launcher to write.
+#   $2 - The plugin's platform, linux or macos, whose lines pass Java TMPDIR; linux when absent.
 #
 # Side effects:
 #   Writes the executable launcher.
@@ -176,10 +178,10 @@ write_batch_launcher()
 #   Returns 1 when the template has a token without a value, and writes no launcher.
 write_installer_launcher()
 {
-	local runtime modules tmpdir text
+	local platform="${2:-linux}" runtime modules tmpdir text
 	runtime="$(launcher_value RUNTIME)" || return 1
 	modules="$(launcher_value MODULES)" || return 1
-	tmpdir="$(cat -- "${LAUNCHER_TEMPLATES}/installer-tmpdir.sh.fragment")"
+	tmpdir="$(cat -- "${LAUNCHER_TEMPLATES}/installer-tmpdir-${platform}.sh.fragment")" || return 1
 	text="$(fill_launcher_template installer.sh.template "RUNTIME=${runtime}" "MODULES=${modules}" \
 		"TMPDIR=${tmpdir}" && printf x)" || return 1
 	printf '%s' "${text%x}" > "$1"
@@ -204,4 +206,144 @@ write_powershell_installer_launcher()
 	text="$(fill_launcher_template installer.ps1.template "RUNTIME=${runtime}" "MODULES=${modules//\//\\}" &&
 		printf x)" || return 1
 	printf '%s' "${text%x}" > "$1"
+}
+
+# Writes a stub in place of getconf that reports the per-user temporary folder of macOS.
+#
+# Arguments:
+#   $1 - The folder that receives the stub, which a test puts first on PATH.
+#   $2 - The folder that the stub reports, or empty for a getconf that fails.
+#
+# Side effects:
+#   Writes the executable stub, which appends its arguments to the file runs beside it each time it runs.
+write_stub_getconf()
+{
+	mkdir -p "$1"
+	printf '%s' "$2" > "$1/reported-folder"
+	cat > "$1/getconf" <<'SCRIPT'
+#!/bin/sh
+printf '%s\n' "$*" >> "${0%/*}/runs"
+folder=$(cat "${0%/*}/reported-folder")
+[ "$*" = DARWIN_USER_TEMP_DIR ] && [ -n "$folder" ] || exit 1
+printf '%s\n' "$folder"
+SCRIPT
+	chmod +x "$1/getconf"
+}
+
+# Asserts that the last run's launcher started java with the given temporary folder, or with Java's default.
+#
+# Arguments:
+#   $1 - The folder that java received as java.io.tmpdir, or empty when java received no such option.
+#
+# Environment:
+#   status - the last run's exit status
+#   output - the last run's output, which holds each argument that java received as one [argument] line
+#
+# Exit status:
+#   Returns a nonzero status when the launcher failed, java did not start, or java received another temporary folder.
+assert_java_temporary_folder()
+{
+	local expected=""
+	[ -z "$1" ] || expected="[-Djava.io.tmpdir=$1]"
+	[ "${status}" -eq 0 ]
+	printf '%s\n' "${output}" | grep -Fxq '[--module-path]'
+	[ "$(printf '%s\n' "${output}" | grep 'java\.io\.tmpdir')" = "${expected}" ]
+}
+
+# Runs a launcher of a Linux plugin with each kind of TMPDIR, and asserts which temporary folder java receives.
+#
+# Arguments:
+#   $1... - The launcher and its arguments. The stub java that it starts prints each argument as one [argument] line.
+#
+# Environment:
+#   TEST_ROOT - the test's folder
+#
+# Output:
+#   Writes each TMPDIR before its run, so that a failure shows it.
+#
+# Exit status:
+#   Returns a nonzero status when java receives another temporary folder than the expected one.
+assert_linux_temporary_folder_choice()
+{
+	# Folders other than /tmp, Java's default on Linux, among them one inside it and one whose name starts like it
+	local other_folders=("${TEST_ROOT}/session temp" /tmp/session /tmpfs /var/tmp)
+	# Spellings of Java's default, and an empty value, which names no folder
+	local default_folders=('' /tmp /tmp/)
+	local folder
+
+	for folder in "${other_folders[@]}"; do
+		printf 'TMPDIR=%s\n' "${folder}"
+		run env TMPDIR="${folder}" "$@"
+		assert_java_temporary_folder "${folder}"
+	done
+
+	for folder in "${default_folders[@]}"; do
+		printf 'TMPDIR=%s\n' "${folder}"
+		run env TMPDIR="${folder}" "$@"
+		assert_java_temporary_folder ""
+	done
+
+	printf 'TMPDIR is unset\n'
+	run env -u TMPDIR "$@"
+	assert_java_temporary_folder ""
+}
+
+# Runs a launcher of a macOS plugin with each kind of TMPDIR, against a stub getconf, and asserts which temporary
+# folder java receives and when getconf runs.
+#
+# Arguments:
+#   $1... - The launcher and its arguments. The stub java that it starts prints each argument as one [argument] line.
+#
+# Environment:
+#   TEST_ROOT - the test's folder
+#
+# Output:
+#   Writes each TMPDIR before its run, so that a failure shows it.
+#
+# Side effects:
+#   Writes a stub getconf in a folder of TEST_ROOT.
+#
+# Exit status:
+#   Returns a nonzero status when java receives another temporary folder than the expected one, or getconf runs without
+#   a TMPDIR value.
+assert_macos_temporary_folder_choice()
+{
+	# The per-user temporary folder, in the form that macOS reports without its trailing slash
+	local user_folder=/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T
+	# Folders other than the per-user one, among them /tmp, which is not Java's default on macOS, one inside the
+	# per-user folder and one whose name starts like it
+	local other_folders=(/tmp /tmp/ "${TEST_ROOT}/session temp" "${user_folder}/session" "${user_folder}emp")
+	local tools="${TEST_ROOT}/tools" folder reported
+
+	# Java's default, as TMPDIR and as getconf's report, each with and without a trailing slash
+	for reported in "${user_folder}/" "${user_folder}"; do
+		write_stub_getconf "${tools}" "${reported}"
+		for folder in "${user_folder}/" "${user_folder}"; do
+			printf 'getconf reports %s, TMPDIR=%s\n' "${reported}" "${folder}"
+			run env PATH="${tools}:${PATH}" TMPDIR="${folder}" "$@"
+			assert_java_temporary_folder ""
+		done
+	done
+
+	for folder in "${other_folders[@]}"; do
+		printf 'TMPDIR=%s\n' "${folder}"
+		run env PATH="${tools}:${PATH}" TMPDIR="${folder}" "$@"
+		assert_java_temporary_folder "${folder}"
+	done
+
+	# Without a TMPDIR value there is nothing to compare, so getconf does not run
+	rm -f "${tools}/runs"
+	printf 'TMPDIR is empty\n'
+	run env PATH="${tools}:${PATH}" TMPDIR= "$@"
+	assert_java_temporary_folder ""
+	printf 'TMPDIR is unset\n'
+	run env -u TMPDIR PATH="${tools}:${PATH}" "$@"
+	assert_java_temporary_folder ""
+	[ ! -e "${tools}/runs" ]
+
+	# A getconf that fails leaves Java's default unknown, so the launcher passes TMPDIR
+	write_stub_getconf "${tools}" ""
+	printf 'getconf fails, TMPDIR=%s/\n' "${user_folder}"
+	run env PATH="${tools}:${PATH}" TMPDIR="${user_folder}/" "$@"
+	assert_java_temporary_folder "${user_folder}/"
 }

@@ -20,14 +20,16 @@ setup()
 
 # Writes the installer launcher that the build generates into a plugin directory whose path holds spaces, beside a fake
 # Java runtime in its bin/runtime folder.
-# Arguments: the body of the fake java script.
+# Arguments:
+#   $1 - The body of the fake java script.
+#   $2 - The plugin's platform, linux or macos; linux when absent.
 # Outputs:
 #   PLUGIN - the plugin directory, holding bin/installer and bin/runtime/bin/java
 create_plugin_installer()
 {
 	PLUGIN="${TEST_ROOT}/plugin with spaces"
 	mkdir -p "${PLUGIN}/bin/runtime/bin" "${PLUGIN}/bin/runtime/modules"
-	write_installer_launcher "${PLUGIN}/bin/installer"
+	write_installer_launcher "${PLUGIN}/bin/installer" "${2:-linux}"
 	printf '%s\n' '#!/bin/sh' "$1" > "${PLUGIN}/bin/runtime/bin/java"
 	chmod +x "${PLUGIN}/bin/runtime/bin/java"
 }
@@ -81,28 +83,16 @@ printf "[%s]\n" "$@"'
 	[ "$(java_options | grep -c -- '--illegal-native-access')" -eq 0 ]
 }
 
-@test "the plugin's installer launcher sets Java's temporary folder to a set, non-empty TMPDIR and otherwise leaves it" {
-	create_plugin_installer 'printf "[%s]\n" "$@"'
-	local temporary="${TEST_ROOT}/session temp"
-	mkdir -p "${temporary}"
+@test "a Linux plugin's installer launcher sets Java's temporary folder to TMPDIR unless TMPDIR is unset, empty or /tmp" {
+	create_plugin_installer 'printf "[%s]\n" "$@"' linux
 
-	run env TMPDIR="${temporary}" "${PLUGIN}/bin/installer" status
+	assert_linux_temporary_folder_choice "${PLUGIN}/bin/installer" status
+}
 
-	[ "${status}" -eq 0 ]
-	[ "$(java_options | grep -c 'java\.io\.tmpdir')" -eq 1 ]
-	java_options | grep -Fqx "[-Djava.io.tmpdir=${temporary}]"
+@test "a macOS plugin's installer launcher sets Java's temporary folder to TMPDIR unless TMPDIR is unset, empty or the per-user folder" {
+	create_plugin_installer 'printf "[%s]\n" "$@"' macos
 
-	run env TMPDIR= "${PLUGIN}/bin/installer" status
-
-	[ "${status}" -eq 0 ]
-	printf '%s\n' "${output}" | grep -Fxq '[-m]'
-	[[ "${output}" != *java.io.tmpdir* ]]
-
-	run env -u TMPDIR "${PLUGIN}/bin/installer" status
-
-	[ "${status}" -eq 0 ]
-	printf '%s\n' "${output}" | grep -Fxq '[-m]'
-	[[ "${output}" != *java.io.tmpdir* ]]
+	assert_macos_temporary_folder_choice "${PLUGIN}/bin/installer" status
 }
 
 @test "the plugin's installer launcher started through a symbolic link runs the runtime of its real plugin" {

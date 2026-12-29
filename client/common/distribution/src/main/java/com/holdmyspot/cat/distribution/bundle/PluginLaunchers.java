@@ -44,11 +44,16 @@ import java.util.Set;
  * that the plugin was copied from, or cannot be read. The {@value #JAVA_WRAPPER} wrapper never reads the file. The
  * installation writes it from the template {@code bin/launcher.args.template}.
  * <p>
- * On Linux, Java ignores {@code TMPDIR} and keeps its temporary files in {@code /tmp}, which a sandboxed session
- * cannot write to. When {@code TMPDIR} is set and not empty, a POSIX launcher therefore passes it to Java as
- * {@code -Djava.io.tmpdir}; it passes nothing when {@code TMPDIR} is unset or empty. On Windows, Java already follows
- * {@code TEMP} and {@code TMP}, and Git Bash gives the POSIX launcher a {@code TMPDIR} such as {@code /c/Users/...}
- * that Java does not understand, so no launcher of a Windows plugin passes it.
+ * Java does not read {@code TMPDIR}. By default it keeps its temporary files in {@code /tmp} on Linux, and on macOS
+ * in the per-user folder that {@code getconf DARWIN_USER_TEMP_DIR} prints. A sandboxed session can give its programs
+ * another folder in {@code TMPDIR} and refuse them writes to the default. When {@code TMPDIR} names another folder
+ * than the default, a POSIX launcher therefore passes it to Java as {@code -Djava.io.tmpdir}. It passes nothing when
+ * {@code TMPDIR} is unset or empty, or names the default: {@code /tmp} or {@code /tmp/} on Linux, and the per-user
+ * folder, with or without a trailing {@code /}, on macOS. A macOS launcher runs {@code getconf}, which it finds
+ * through the caller's {@code PATH}, only when {@code TMPDIR} is not empty, and passes {@code TMPDIR} when
+ * {@code getconf} fails. On Windows, Java already follows {@code TEMP} and {@code TMP}, and Git Bash gives the POSIX
+ * launcher a {@code TMPDIR} such as {@code /c/Users/...} that Java does not understand, so no launcher of a Windows
+ * plugin passes it.
  * <p>
  * Java names files and decodes its arguments in the character set of {@code LC_CTYPE}, which in the C locale cannot
  * name a file whose name is not ASCII. When the caller's {@code LC_CTYPE} is not UTF-8, a POSIX launcher therefore runs
@@ -129,9 +134,14 @@ public final class PluginLaunchers
 	private static final String RUNTIME_FROM_BIN = LauncherTemplates.value("RUNTIME");
 	/**
 	 * The resource that holds the lines of the POSIX launcher that pass {@code TMPDIR} to Java, in the launcher of a
-	 * plugin on a platform other than Windows.
+	 * plugin on Linux.
 	 */
-	private static final String PASS_TMPDIR = "launcher-tmpdir.sh.fragment";
+	private static final String PASS_LINUX_TMPDIR = "launcher-tmpdir-linux.sh.fragment";
+	/**
+	 * The resource that holds the lines of the POSIX launcher that pass {@code TMPDIR} to Java, in the launcher of a
+	 * plugin on macOS.
+	 */
+	private static final String PASS_MACOS_TMPDIR = "launcher-tmpdir-macos.sh.fragment";
 	/**
 	 * The line that stands in the POSIX launcher of a Windows plugin for the lines that pass {@code TMPDIR}.
 	 */
@@ -321,22 +331,34 @@ public final class PluginLaunchers
 		String argumentFileLines) throws IOException
 	{
 		String javaName = "java";
-		// The fragment is a text file, so it ends with the line ending that its token's line in the template has
-		String tmpdirLines = LauncherTemplates.fill(PASS_TMPDIR, Map.of()).stripTrailing();
 		if (platform.isWindows())
-		{
 			javaName = "java.exe";
-			tmpdirLines = IGNORE_TMPDIR;
-		}
 		Files.writeString(path, LauncherTemplates.fill(POSIX_TEMPLATE, Map.ofEntries(Map.entry("PROGRAM", program),
 			Map.entry("JAVA", javaName), Map.entry("STATUS", String.valueOf(UNUSABLE_RUNTIME_STATUS)),
 			Map.entry("LOG_OPTIONS", LOG_OPTIONS), Map.entry("CACHE_LOG", cacheLog), Map.entry("VM_OPTIONS", VM_OPTIONS),
 			Map.entry("ARGUMENTS", arguments), Map.entry("CACHE", CACHE_FROM_BIN.replace('\\', '/')),
-			Map.entry("MODULES", MODULES_FROM_BIN.replace('\\', '/')), Map.entry("TMPDIR", tmpdirLines),
+			Map.entry("MODULES", MODULES_FROM_BIN.replace('\\', '/')), Map.entry("TMPDIR", tmpdirLines(platform)),
 			Map.entry("RUNTIME", RUNTIME_FROM_BIN), Map.entry("ARGUMENT_FILE_START", argumentFileLines))), UTF_8);
 		PosixFileAttributeView attributes = Files.getFileAttributeView(path, PosixFileAttributeView.class);
 		if (attributes != null)
 			attributes.setPermissions(LAUNCHER_PERMISSIONS);
+	}
+
+	/**
+	 * Returns the lines that stand in a platform's POSIX launcher for its {@code TMPDIR} token.
+	 *
+	 * @param platform the platform that the plugin runs on
+	 * @return the lines, without a trailing line ending
+	 */
+	private static String tmpdirLines(Platform platform)
+	{
+		if (platform.isWindows())
+			return IGNORE_TMPDIR;
+		String fragment = PASS_LINUX_TMPDIR;
+		if (platform.isMacos())
+			fragment = PASS_MACOS_TMPDIR;
+		// The fragment is a text file, so it ends with the line ending that its token's line in the template has
+		return LauncherTemplates.fill(fragment, Map.of()).stripTrailing();
 	}
 
 	/**

@@ -1,0 +1,8 @@
+# Java's default temporary folder on macOS is not /tmp but the per-user folder that getconf names. TMPDIR needs the
+# option unless it names that folder, and also when getconf fails, because the folder is then unknown
+if [ -n "${TMPDIR:-}" ]; then
+	cat_launcher_default_tmpdir=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || cat_launcher_default_tmpdir=
+	if [ -z "$cat_launcher_default_tmpdir" ] || [ "${TMPDIR%/}" != "${cat_launcher_default_tmpdir%/}" ]; then
+		cat_launcher_tmpdir=-Djava.io.tmpdir=$TMPDIR
+	fi
+fi

@@ -5,10 +5,10 @@
 # symbolic link, and runs Java in a UTF-8 locale when the caller's is not. A launcher always runs the Java of its own
 # plugin's bin/runtime folder. It passes the caller's arguments, standard input and environment to the program
 # unchanged, apart from the JVM options and loader variables that it discards, and passes the program's output and exit
-# status through. It sets Java's temporary folder to a set, non-empty TMPDIR, and refuses a runtime without an
-# executable java with one line naming the runtime and exit status 3. A launcher passes Java the plugin's startup
-# cache when the cache exists, and only the java wrapper turns that cache's log on. What Java does with the cache, and
-# the programs' own behavior, are tested in Java.
+# status through. It sets Java's temporary folder to TMPDIR unless TMPDIR names no folder or Java's default on the
+# plugin's platform, and refuses a runtime without an executable java with one line naming the runtime and exit status
+# 3. A launcher passes Java the plugin's startup cache when the cache exists, and only the java wrapper turns that
+# cache's log on. What Java does with the cache, and the programs' own behavior, are tested in Java.
 
 bats_require_minimum_version 1.5.0
 
@@ -52,6 +52,9 @@ SCRIPT
 # Creates a plugin with the launcher of a program and the java wrapper, in a folder whose path holds spaces, with a
 # runtime whose java prints the environment's JVM options and its arguments, one per line.
 #
+# Arguments:
+#   $1 - The plugin's platform, linux or macos; linux when absent.
+#
 # Outputs:
 #   PLUGIN - the plugin
 #   RUNTIME - the plugin's runtime
@@ -59,8 +62,8 @@ create_echo_runtime_plugin()
 {
 	PLUGIN="${TEST_ROOT}/copied plugin"
 	mkdir -p "${PLUGIN}/bin"
-	write_plugin_launcher "${PLUGIN}/bin/plugin-info" app/example.Main
-	write_plugin_launcher "${PLUGIN}/bin/java"
+	write_plugin_launcher "${PLUGIN}/bin/plugin-info" app/example.Main "${1:-linux}"
+	write_plugin_launcher "${PLUGIN}/bin/java" "" "${1:-linux}"
 	RUNTIME="${PLUGIN}/bin/runtime"
 	write_stub_java "${RUNTIME}" <<'SCRIPT'
 for name in LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH; do
@@ -226,28 +229,16 @@ SCRIPT
 	[ "$(printf '%s\n' "${output}" | grep -c '=info')" -eq 0 ]
 }
 
-@test "a launcher sets Java's temporary folder to a set, non-empty TMPDIR and leaves Java's own for an empty one" {
-	create_echo_runtime_plugin
-	temporary="${TEST_ROOT}/session temp"
-	mkdir -p "${temporary}"
+@test "a launcher of a Linux plugin sets Java's temporary folder to TMPDIR unless TMPDIR is unset, empty or /tmp" {
+	create_echo_runtime_plugin linux
 
-	run env TMPDIR="${temporary}" "${PLUGIN}/bin/java"
+	assert_linux_temporary_folder_choice "${PLUGIN}/bin/java"
+}
 
-	[ "${status}" -eq 0 ]
-	[ "$(printf '%s\n' "${output}" | grep -c 'java\.io\.tmpdir')" -eq 1 ]
-	printf '%s\n' "${output}" | grep -Fxq "[-Djava.io.tmpdir=${temporary}]"
+@test "a launcher of a macOS plugin sets Java's temporary folder to TMPDIR unless TMPDIR is unset, empty or the per-user folder" {
+	create_echo_runtime_plugin macos
 
-	run env TMPDIR= "${PLUGIN}/bin/java"
-
-	[ "${status}" -eq 0 ]
-	printf '%s\n' "${output}" | grep -Fxq '[--module-path]'
-	[[ "${output}" != *java.io.tmpdir* ]]
-
-	run env -u TMPDIR "${PLUGIN}/bin/java"
-
-	[ "${status}" -eq 0 ]
-	printf '%s\n' "${output}" | grep -Fxq '[--module-path]'
-	[[ "${output}" != *java.io.tmpdir* ]]
+	assert_macos_temporary_folder_choice "${PLUGIN}/bin/java"
 }
 
 # Requirement: R-I65

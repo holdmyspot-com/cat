@@ -1,0 +1,5 @@
+# /tmp is Java's default temporary folder on Linux, so only another TMPDIR needs the option
+case ${TMPDIR:-} in
+	'' | /tmp | /tmp/) ;;
+	*) cat_launcher_tmpdir=-Djava.io.tmpdir=$TMPDIR ;;
+esac

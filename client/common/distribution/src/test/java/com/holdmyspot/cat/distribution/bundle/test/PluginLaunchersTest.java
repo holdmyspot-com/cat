@@ -189,28 +189,33 @@ public final class PluginLaunchersTest
 	}
 
 	/**
-	 * Verifies that the POSIX launchers of a Windows plugin pass no {@code java.io.tmpdir}, while those of a Linux plugin
-	 * pass {@code TMPDIR} as {@code java.io.tmpdir}. The plugin's Java on Windows follows {@code TEMP} and {@code TMP},
-	 * and cannot use the {@code /c/...} path that Git Bash gives {@code TMPDIR}. {@code jlink-launchers.bats} runs the
-	 * Linux launcher template against a stub in place of Java with {@code TMPDIR} set, empty and unset.
+	 * Verifies which {@code TMPDIR} lines the POSIX launchers of a plugin hold on each platform: those of a Linux plugin
+	 * compare {@code TMPDIR} with {@code /tmp}, those of a macOS plugin with the folder that {@code getconf} names, and
+	 * those of a Windows plugin pass nothing. The plugin's Java on Windows follows {@code TEMP} and {@code TMP}, and
+	 * cannot use the {@code /c/...} path that Git Bash gives {@code TMPDIR}. {@code jlink-launchers.bats} runs the Linux
+	 * and macOS launcher templates against a stub in place of Java.
 	 *
 	 * @throws IOException if the launchers cannot be written or read
 	 */
 	@Test
-	public void onlyWindowsLaunchersIgnoreTmpdir() throws IOException
+	public void launchersHoldTheirPlatformsTmpdirLines() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("plugin-launchers-"));
 			Path windows = directory.resolve("windows");
 			Path linux = directory.resolve("linux");
+			Path macos = directory.resolve("macos");
 			PluginLaunchers.write(List.of(READ_PART), Platform.WINDOWS_X64, true, windows);
 			PluginLaunchers.write(List.of(READ_PART), Platform.LINUX_X64, true, linux);
+			PluginLaunchers.write(List.of(READ_PART), Platform.MACOS_ARM64, true, macos);
 
 			for (String name : List.of("read-part", PluginLaunchers.JAVA_WRAPPER))
 			{
 				requireThat(Files.readString(windows.resolve(name)), name).doesNotContain("-Djava.io.tmpdir");
-				requireThat(Files.readString(linux.resolve(name)), name).contains("tmpdir=-Djava.io.tmpdir=$TMPDIR\n");
+				requireThat(Files.readString(linux.resolve(name)), name).contains("'' | /tmp | /tmp/)").
+					doesNotContain("getconf");
+				requireThat(Files.readString(macos.resolve(name)), name).contains("$(getconf DARWIN_USER_TEMP_DIR");
 			}
 		}
 	}

@@ -18,16 +18,17 @@ import java.util.Set;
  * Writes the launchers in a plugin's {@code bin} folder that run the plugin's installer on the Java runtime in the
  * plugin's {@code bin/runtime} folder, with the plugin's modules and fixed JVM options. The launchers discard the JVM
  * options that the environment supplies, and exit with status 3, writing one line that names the missing file, when
- * the plugin's runtime has no {@code java}. The POSIX launcher of a plugin on a platform other than Windows passes a
- * set, non-empty {@code TMPDIR} to Java as {@code -Djava.io.tmpdir}, because Java on Linux ignores {@code TMPDIR} and a
- * sandboxed session cannot write to {@code /tmp}. Java on Windows follows {@code TEMP} and {@code TMP} and does not
- * understand the {@code /c/Users/...} {@code TMPDIR} that Git Bash gives the POSIX launcher, so a Windows plugin's
- * launcher passes nothing. The installer receives the caller's PATH and working directory, and every other variable
- * of the caller's environment as the caller had it, except the discarded JVM options and the locale variables with
- * the {@code CAT_CALLER_} variables that hold the caller's locale. The POSIX launcher keeps its working values in
- * variables named {@code cat_launcher_*} and never exports them, so a variable that the caller exported under any
- * other name keeps its value; the prefix is reserved for the launcher, which overwrites a caller's variable that
- * starts with it. The PowerShell launcher's variables are PowerShell variables, which are not environment variables.
+ * the plugin's runtime has no {@code java}. The POSIX launcher of a plugin on a platform other than Windows passes
+ * {@code TMPDIR} to Java as {@code -Djava.io.tmpdir} when it names a folder other than Java's default temporary
+ * folder on that platform, on the conditions that {@link PluginLaunchers} states for a program's POSIX launcher. Java
+ * on Windows follows {@code TEMP} and {@code TMP} and does not understand the {@code /c/Users/...} {@code TMPDIR} that
+ * Git Bash gives the POSIX launcher, so a Windows plugin's launcher passes nothing. The installer receives the
+ * caller's PATH and working directory, and every other variable of the caller's environment as the caller had it,
+ * except the discarded JVM options and the locale variables with the {@code CAT_CALLER_} variables that hold the
+ * caller's locale. The POSIX launcher keeps its working values in variables named {@code cat_launcher_*} and never
+ * exports them, so a variable that the caller exported under any other name keeps its value; the prefix is reserved
+ * for the launcher, which overwrites a caller's variable that starts with it. The PowerShell launcher's variables are
+ * PowerShell variables, which are not environment variables.
  */
 final class InstallerLaunchers
 {
@@ -41,9 +42,14 @@ final class InstallerLaunchers
 	private static final String MODULES_FROM_BIN = LauncherTemplates.value("MODULES");
 	/**
 	 * The resource that holds the lines of the POSIX launcher that pass {@code TMPDIR} to Java, in the launcher of a
-	 * plugin on a platform other than Windows.
+	 * plugin on Linux.
 	 */
-	private static final String PASS_TMPDIR = "installer-tmpdir.sh.fragment";
+	private static final String PASS_LINUX_TMPDIR = "installer-tmpdir-linux.sh.fragment";
+	/**
+	 * The resource that holds the lines of the POSIX launcher that pass {@code TMPDIR} to Java, in the launcher of a
+	 * plugin on macOS.
+	 */
+	private static final String PASS_MACOS_TMPDIR = "installer-tmpdir-macos.sh.fragment";
 	/**
 	 * The line that stands in the POSIX launcher of a Windows plugin for the lines that pass {@code TMPDIR}.
 	 */
@@ -89,11 +95,7 @@ final class InstallerLaunchers
 		Files.createDirectories(bin);
 		if (posix)
 		{
-			// The fragment is a text file, so it ends with the line ending that its token's line in the template has
-			String tmpdirLines = LauncherTemplates.fill(PASS_TMPDIR, Map.of()).stripTrailing();
-			if (platform.isWindows())
-				tmpdirLines = IGNORE_TMPDIR;
-			Files.writeString(launcher, fill(POSIX_TEMPLATE, '/', tmpdirLines), UTF_8);
+			Files.writeString(launcher, fill(POSIX_TEMPLATE, '/', tmpdirLines(platform)), UTF_8);
 			PosixFileAttributeView attributes = Files.getFileAttributeView(launcher, PosixFileAttributeView.class);
 			if (attributes != null)
 				attributes.setPermissions(LAUNCHER_PERMISSIONS);
@@ -103,6 +105,23 @@ final class InstallerLaunchers
 			Path powerShell = launcher.resolveSibling(launcher.getFileName() + ".ps1");
 			Files.writeString(powerShell, fill(POWERSHELL_TEMPLATE, '\\', ""), UTF_8);
 		}
+	}
+
+	/**
+	 * Returns the lines that stand in a platform's POSIX launcher for its {@code TMPDIR} token.
+	 *
+	 * @param platform the platform that the plugin runs on
+	 * @return the lines, without a trailing line ending
+	 */
+	private static String tmpdirLines(Platform platform)
+	{
+		if (platform.isWindows())
+			return IGNORE_TMPDIR;
+		String fragment = PASS_LINUX_TMPDIR;
+		if (platform.isMacos())
+			fragment = PASS_MACOS_TMPDIR;
+		// The fragment is a text file, so it ends with the line ending that its token's line in the template has
+		return LauncherTemplates.fill(fragment, Map.of()).stripTrailing();
 	}
 
 	/**
