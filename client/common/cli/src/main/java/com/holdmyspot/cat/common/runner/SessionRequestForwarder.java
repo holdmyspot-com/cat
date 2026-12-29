@@ -1150,7 +1150,7 @@ public final class SessionRequestForwarder
 	 */
 	private static Path responses(Path requests, String id)
 	{
-		return requests.toAbsolutePath().getParent().resolve("responses").resolve(id);
+		return SessionRequestAccess.responsesDirectory(requests).resolve(id);
 	}
 
 	/**

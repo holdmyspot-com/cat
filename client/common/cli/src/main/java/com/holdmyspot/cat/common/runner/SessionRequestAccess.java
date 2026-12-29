@@ -286,7 +286,7 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	 */
 	private static Optional<JsonNode> readLimits(Path requests) throws IOException
 	{
-		Path file = requests.toAbsolutePath().getParent().resolve("responses").resolve(LIMITS_FILE);
+		Path file = responsesDirectory(requests).resolve(LIMITS_FILE);
 		JsonNode limits;
 		try
 		{
@@ -370,7 +370,20 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	public static Path responsesDirectory(NestedSession nestedSession)
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
-		return nestedSession.directory().resolve("responses");
+		return responsesDirectory(requestsDirectory(nestedSession));
+	}
+
+	/**
+	 * Returns the directory in which the request server puts the responses to the requests of a requests directory, one
+	 * directory for each request.
+	 *
+	 * @param requests the requests directory
+	 * @return the absolute path of the {@code responses} directory beside it
+	 */
+	static Path responsesDirectory(Path requests)
+	{
+		assert requests != null;
+		return requests.toAbsolutePath().resolveSibling(RequestServer.RESPONSES);
 	}
 
 	/**

@@ -59,7 +59,7 @@ public final class SandboxStatusClient
 		{
 			Path requests = channel.requests().toAbsolutePath();
 			String id = SandboxStatusRequest.publish(json, requests);
-			Path directory = requests.getParent().resolve("responses").resolve(id);
+			Path directory = SessionRequestAccess.responsesDirectory(requests).resolve(id);
 			response = await(channel, directory);
 			if (channel.removesResponses())
 				TemporaryDirectories.deleteRecursively(directory);

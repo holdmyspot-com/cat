@@ -114,7 +114,7 @@ public final class WorktreeRequestClient implements WorktreeRegistrar
 			WorktreeRequest request = new WorktreeRequest(operation, name.toString());
 			Path requests = channel.requests().toAbsolutePath();
 			String id = request.publish(json, requests);
-			Path directory = requests.getParent().resolve("responses").resolve(id);
+			Path directory = SessionRequestAccess.responsesDirectory(requests).resolve(id);
 			response = await(channel, directory);
 			if (channel.removesResponses())
 				TemporaryDirectories.deleteRecursively(directory);

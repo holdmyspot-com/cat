@@ -57,7 +57,7 @@ public final class SandboxCheckClient
 		{
 			Path requests = channel.requests().toAbsolutePath();
 			String id = SandboxCheckRequest.publish(json, requests);
-			Path directory = requests.getParent().resolve("responses").resolve(id);
+			Path directory = SessionRequestAccess.responsesDirectory(requests).resolve(id);
 			response = await(channel, directory);
 			if (channel.removesResponses())
 				TemporaryDirectories.deleteRecursively(directory);

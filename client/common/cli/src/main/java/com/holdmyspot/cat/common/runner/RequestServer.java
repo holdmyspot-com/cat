@@ -87,7 +87,7 @@ public final class RequestServer
 	/**
 	 * The directory, in the session's CAT session directory, in which the server answers requests.
 	 */
-	private static final String RESPONSES = "responses";
+	static final String RESPONSES = "responses";
 	/**
 	 * The directory, in the session's CAT session directory, that holds the slots in which the sessions that the
 	 * server starts run, each from its start until the server has answered its request. The name is short because

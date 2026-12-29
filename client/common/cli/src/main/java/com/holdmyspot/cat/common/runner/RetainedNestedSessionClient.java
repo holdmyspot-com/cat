@@ -67,7 +67,7 @@ public final class RetainedNestedSessionClient
 		{
 			Path requests = channel.requests().toAbsolutePath();
 			String id = request.publish(json, requests);
-			Path directory = requests.getParent().resolve("responses").resolve(id);
+			Path directory = SessionRequestAccess.responsesDirectory(requests).resolve(id);
 			response = await(channel, directory, "discard request", () -> WorktreeResponse.read(json, directory));
 			if (channel.removesResponses())
 				TemporaryDirectories.deleteRecursively(directory);
@@ -100,7 +100,7 @@ public final class RetainedNestedSessionClient
 		{
 			Path requests = channel.requests().toAbsolutePath();
 			String id = request.publish(json, requests);
-			Path directory = requests.getParent().resolve("responses").resolve(id);
+			Path directory = SessionRequestAccess.responsesDirectory(requests).resolve(id);
 			RetainedTrialResponse response = await(channel, directory, "retained trial request",
 				() -> RetainedTrialResponse.read(json, directory, request));
 			if (channel.removesResponses())
@@ -134,7 +134,7 @@ public final class RetainedNestedSessionClient
 		{
 			Path requests = channel.requests().toAbsolutePath();
 			String id = request.publish(json, requests);
-			Path directory = requests.getParent().resolve("responses").resolve(id);
+			Path directory = SessionRequestAccess.responsesDirectory(requests).resolve(id);
 			RetainedTrialResponse response = await(channel, directory, "retained correction export",
 				() -> RetainedTrialResponse.read(json, directory, request));
 			try

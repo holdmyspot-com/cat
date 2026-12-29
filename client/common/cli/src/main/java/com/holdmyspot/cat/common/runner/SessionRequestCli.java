@@ -718,7 +718,7 @@ public final class SessionRequestCli
 	 */
 	private static Path responseFile(Path requests, String id)
 	{
-		return requests.toAbsolutePath().getParent().resolve("responses").resolve(id).resolve("response.json");
+		return SessionRequestAccess.responsesDirectory(requests).resolve(id).resolve("response.json");
 	}
 
 	/**

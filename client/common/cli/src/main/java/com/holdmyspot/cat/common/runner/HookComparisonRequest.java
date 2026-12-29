@@ -93,7 +93,7 @@ public record HookComparisonRequest(Path workspace, List<TrialPluginInput> plugi
 	{
 		Path requests = channel.requests().toAbsolutePath();
 		String id = publish(json, requests);
-		Path directory = requests.resolveSibling("responses").resolve(id);
+		Path directory = SessionRequestAccess.responsesDirectory(requests).resolve(id);
 		try
 		{
 			while (true)
