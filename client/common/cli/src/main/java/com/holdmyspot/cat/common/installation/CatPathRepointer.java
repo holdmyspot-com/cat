@@ -44,6 +44,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
@@ -58,8 +59,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  * It changes a path that leads into another version folder of this command's own installation only when the resulting
  * path exists. It changes only the folder's name, in its {@code +} or {@code -} form, and only in a script, an
  * executable or a configuration file: a file with a {@code #!} first line or a permission to execute it, a build file,
- * or a file with the extension of a script, of a program that Windows runs or of a configuration file. {@code --help}
- * lists those names and extensions. It never changes a binary file, or a log, report or result.
+ * a file with the extension of a script or of a configuration file, or, on Windows, a file with the extension of a
+ * program that Windows runs. {@code --help} lists those names and extensions. It never changes a binary file, or a
+ * log, report or result.
  * <p>
  * It leaves without a word paths into the active version and existing paths into another installation. It lists on
  * standard output every other path that it leaves, with the reason: in a file that it does not change, without a
@@ -84,14 +86,16 @@ public final class CatPathRepointer
 {
 	private static final String NAME = "repoint-cat-paths";
 	/**
-	 * The extensions, in lower case, of the scripts that a shell, an interpreter or a build tool reads, other than
-	 * those in {@code WINDOWS_PROGRAM_EXTENSIONS}.
+	 * The extensions, in lower case, of the scripts that a shell, an interpreter or a build tool reads. A file with one
+	 * of them may change on every platform.
 	 */
 	private static final List<String> SCRIPT_EXTENSIONS = List.of("sh", "bash", "zsh", "ksh", "fish", "ps1", "psm1",
-		"py", "mjs", "cjs", "ts", "rb", "pl", "php", "lua", "awk", "bats", "mk", "cmake", "gradle", "kts", "just");
+		"bat", "cmd", "js", "py", "mjs", "cjs", "ts", "rb", "pl", "php", "lua", "awk", "bats", "mk", "cmake", "gradle",
+		"kts", "just");
 	/**
 	 * The extensions, in lower case, of the programs that Windows runs by name: the default entries of its
-	 * {@code PATHEXT} variable. A project for Windows may be edited on another platform, so they count on every one.
+	 * {@code PATHEXT} variable. They make a file a program only on Windows: on other platforms, permission to execute it
+	 * does, so only those that are also in {@code SCRIPT_EXTENSIONS} count there.
 	 */
 	private static final List<String> WINDOWS_PROGRAM_EXTENSIONS = List.of("com", "exe", "bat", "cmd", "vbs", "vbe",
 		"js", "jse", "wsf", "wsh", "msc");
@@ -123,6 +127,7 @@ public final class CatPathRepointer
 		and a file with one of these extensions, in any letter case:
 		  scripts:              %s
 		  Windows programs:     %s
+		                        (on Windows only, unless also listed as scripts)
 		  configuration files:  %s
 		It changes no file that holds a NUL character, no *.log file, nothing below a folder named
 		%s and nothing in a harness's configuration folder.
@@ -681,20 +686,20 @@ public final class CatPathRepointer
 		}
 
 		/**
-		 * Indicates whether a file's name ends in the extension of a script, of a program that Windows runs or of a
-		 * configuration file.
+		 * Indicates whether a file's name ends in the extension of a script or of a configuration file, or, on Windows, of
+		 * a program that Windows runs.
 		 *
 		 * @param name the file's name
 		 * @return {@code true} if it does, in any letter case
 		 */
-		private static boolean hasRepairableExtension(String name)
+		private boolean hasRepairableExtension(String name)
 		{
 			int dot = name.lastIndexOf('.');
 			if (dot == -1)
 				return false;
 			String extension = name.substring(dot + 1).toLowerCase(Locale.ROOT);
-			return SCRIPT_EXTENSIONS.contains(extension) || WINDOWS_PROGRAM_EXTENSIONS.contains(extension) ||
-				CONFIGURATION_EXTENSIONS.contains(extension);
+			boolean windowsProgram = platform.isWindows() && WINDOWS_PROGRAM_EXTENSIONS.contains(extension);
+			return SCRIPT_EXTENSIONS.contains(extension) || CONFIGURATION_EXTENSIONS.contains(extension) || windowsProgram;
 		}
 
 		/**
@@ -899,7 +904,8 @@ public final class CatPathRepointer
 		/**
 		 * The extensions of the files that a program's path without an extension can stand for on Windows.
 		 */
-		private static final List<String> IMPLIED_EXTENSIONS = List.of(".cmd", ".bat", ".ps1");
+		private static final List<String> IMPLIED_EXTENSIONS = Stream.concat(WINDOWS_PROGRAM_EXTENSIONS.stream(),
+			Stream.of("ps1")).map(extension -> "." + extension).toList();
 		private static final List<String> VARIABLE_GROUPS = List.of("braced", "plain", "percent", "environment");
 		private final List<Path> folders;
 		private final PluginVersion own;
@@ -1293,7 +1299,9 @@ public final class CatPathRepointer
 
 		/**
 		 * Indicates whether a path into this version exists. On Windows, a program named without its extension counts
-		 * as existing when its {@code .cmd}, {@code .bat} or {@code .ps1} file does.
+		 * as existing when its file with a standard executable extension ({@code .com}, {@code .exe}, {@code .bat},
+		 * {@code .cmd}, {@code .vbs}, {@code .vbe}, {@code .js}, {@code .jse}, {@code .wsf}, {@code .wsh} or
+		 * {@code .msc}) or its {@code .ps1} file does.
 		 *
 		 * @param versionFolder the version folder
 		 * @param names         the names below it

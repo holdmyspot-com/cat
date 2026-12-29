@@ -161,8 +161,8 @@ public final class CatPathRepointerTest
 	}
 
 	/**
-	 * Verifies that on Windows a program that a path names without its extension counts as present when its batch or
-	 * PowerShell file is, and that elsewhere it does not.
+	 * Verifies that on Windows a program that a path names without its extension counts as present when its file with an
+	 * extension that Windows runs, or its PowerShell file, is, and that elsewhere it does not.
 	 *
 	 * @param platform  the platform
 	 * @param extension the extension of the program's file
@@ -202,9 +202,13 @@ public final class CatPathRepointerTest
 	@DataProvider
 	public Object[][] programExtensions()
 	{
-		return new Object[][]{{Platform.WINDOWS_X64, ".cmd", true}, {Platform.WINDOWS_X64, ".bat", true},
-			{Platform.WINDOWS_X64, ".ps1", true}, {Platform.WINDOWS_X64, ".exe1", false},
-			{Platform.LINUX_X64, ".cmd", false}};
+		return new Object[][]{{Platform.WINDOWS_X64, ".com", true}, {Platform.WINDOWS_X64, ".exe", true},
+			{Platform.WINDOWS_X64, ".bat", true}, {Platform.WINDOWS_X64, ".cmd", true},
+			{Platform.WINDOWS_X64, ".vbs", true}, {Platform.WINDOWS_X64, ".vbe", true},
+			{Platform.WINDOWS_X64, ".js", true}, {Platform.WINDOWS_X64, ".jse", true},
+			{Platform.WINDOWS_X64, ".wsf", true}, {Platform.WINDOWS_X64, ".wsh", true},
+			{Platform.WINDOWS_X64, ".msc", true}, {Platform.WINDOWS_X64, ".ps1", true},
+			{Platform.WINDOWS_X64, ".exe1", false}, {Platform.LINUX_X64, ".cmd", false}};
 	}
 
 	/**
@@ -805,8 +809,9 @@ public final class CatPathRepointerTest
 	}
 
 	/**
-	 * Verifies that the command changes a path in a text file with each extension that Windows runs as a program, in any
-	 * letter case and on any platform.
+	 * Verifies that on Windows the command changes a path in a text file with each extension that Windows runs as a
+	 * program, in any letter case, and that on Linux it changes only those files without permission to execute them whose
+	 * extension is a script's on every platform, and reports the others as left.
 	 *
 	 * @param platform the platform
 	 * @throws IOException if the fixture cannot be used
@@ -823,14 +828,30 @@ public final class CatPathRepointerTest
 			List<Path> files = new ArrayList<>();
 			for (String name : names)
 				files.add(fixture.write(name, "run " + fixture.oldTool() + "\n"));
+			List<String> changed = names;
+			if (platform == Platform.LINUX_X64)
+				changed = List.of("a.bat", "a.cmd", "a.js", "a.ps1");
 
-			fixture.repoint(platform, fixture.environment(), Optional.of(OWN), List.of(fixture.project().toString()));
+			Result result = fixture.repoint(platform, fixture.environment(), Optional.of(OWN),
+				List.of(fixture.project().toString()));
 
-			for (Path file : files)
+			for (int i = 0; i < names.size(); ++i)
 			{
-				requireThat(Files.readString(file, UTF_8), file.getFileName().toString()).
-					isEqualTo("run " + fixture.ownTool() + "\n");
+				String name = names.get(i);
+				String expectedTool = fixture.oldTool();
+				if (changed.contains(name))
+					expectedTool = fixture.ownTool();
+				requireThat(Files.readString(files.get(i), UTF_8), name).isEqualTo("run " + expectedTool + "\n");
 			}
+			List<String> reported = new ArrayList<>();
+			for (String name : names.stream().sorted().toList())
+			{
+				String line = "left " + name + ": 1, in a file that is not a script, executable or configuration file\n";
+				if (changed.contains(name))
+					line = "changed " + name + ": 1\n";
+				reported.add(line);
+			}
+			requireThat(result.out(), "out").isEqualTo(String.join("", reported));
 		}
 	}
 
