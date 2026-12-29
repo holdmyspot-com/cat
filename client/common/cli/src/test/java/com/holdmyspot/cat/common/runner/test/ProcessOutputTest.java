@@ -10,27 +10,41 @@ import com.holdmyspot.cat.common.runner.ProcessOutput;
 import com.holdmyspot.cat.common.runner.fakes.test.EscapedWriter;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeNanoTime;
+import com.holdmyspot.cat.common.test.ChildJvm;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import jdk.management.VirtualThreadSchedulerMXBean;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
- * Tests when {@link ProcessOutput} ends. {@link FakeHarnessCli} stands in for a process whose pipe stays open after it
- * exits or while it runs; two tests start a real process, to check the same on a real pipe.
+ * Tests when {@link ProcessOutput} ends, and what closing it occupies. {@link FakeHarnessCli} stands in for a process
+ * whose pipe stays open after it exits or while it runs; some tests start real processes, to check a real pipe.
  */
 public final class ProcessOutputTest
 {
 	private static final Duration READ_LIMIT = Duration.ofSeconds(5);
+
+	/**
+	 * The longest wait for the first output of a new JVM, which may start beside other JVMs on a loaded machine.
+	 */
+	private static final Duration JVM_OUTPUT_LIMIT = Duration.ofSeconds(30);
 
 	/**
 	 * Verifies that the stream delivers what the process wrote before it exited, and then ends although the pipe still
@@ -257,6 +271,41 @@ public final class ProcessOutputTest
 				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "read").isEqualTo(-1);
 				reader.join();
 			}
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, where the close of a pipe waits for a read of it that is in progress, closing more such
+	 * streams than the virtual thread scheduler has carrier threads leaves a carrier that runs another virtual thread.
+	 *
+	 * @throws IOException          if a process cannot be started, or a stream or process cannot be closed
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if a read or a close fails
+	 * @throws TimeoutException     if a read or a close does not end
+	 */
+	@Test(timeOut = 60_000)
+	public void closingReadPipesSparesCarriersOnWindows()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows makes the close of a pipe wait for a read of it");
+		int carriers = ManagementFactory.getPlatformMXBean(VirtualThreadSchedulerMXBean.class).getParallelism();
+		// One more than the carriers, so that closes that keep a carrier each keep all of them
+		int streamCount = carriers + 1;
+		Thread unrelated = Thread.ofVirtual().unstarted(() ->
+		{
+		});
+		try (StreamsInRead streams = new StreamsInRead())
+		{
+			streams.start(streamCount);
+			streams.closeAtOnce();
+			unrelated.start();
+
+			requireThat(unrelated.join(READ_LIMIT), "unrelatedVirtualThreadRan").
+				withContext(READ_LIMIT, "waitedFor").
+				withContext(streamCount, "streamsClosedDuringRead").
+				withContext(carriers, "carrierThreads").
+				isTrue();
 		}
 	}
 
@@ -728,6 +777,214 @@ public final class ProcessOutputTest
 			{
 				process.releasePipes();
 			}
+		}
+	}
+
+	/**
+	 * Streams of the output of processes, each with a thread of its own inside a read of the output.
+	 */
+	private static final class StreamsInRead implements AutoCloseable
+	{
+		/**
+		 * The processes that run {@link SilentProcess}, one for each stream.
+		 */
+		private final List<Process> processes = new ArrayList<>();
+		/**
+		 * The streams of the output of {@link #processes}.
+		 */
+		private final List<StreamInRead> streams = new ArrayList<>();
+
+		/**
+		 * Starts processes, and returns once a thread of each process's stream is inside a read of the process's output.
+		 *
+		 * @param count the number of processes to start
+		 * @throws IOException          if a process cannot be started
+		 * @throws InterruptedException if the wait for a process's output is interrupted
+		 * @throws ExecutionException   if a read of a process's output fails
+		 * @throws TimeoutException     if a process writes nothing
+		 */
+		private void start(int count)
+			throws IOException, InterruptedException, ExecutionException, TimeoutException
+		{
+			// The JVMs all start before the first read, so that they start at the same time
+			for (int i = 0; i < count; ++i)
+			{
+				processes.add(new ProcessBuilder(ChildJvm.command(List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC"),
+					SilentProcess.class)).start());
+			}
+			processes.forEach(process -> streams.add(new StreamInRead(process)));
+			for (StreamInRead stream : streams)
+				stream.awaitRead();
+		}
+
+		/**
+		 * Closes every stream, all at the same time, and waits for each close to return.
+		 *
+		 * @throws InterruptedException if the wait is interrupted
+		 * @throws ExecutionException   if a close fails
+		 * @throws TimeoutException     if a close does not return
+		 */
+		private void closeAtOnce() throws InterruptedException, ExecutionException, TimeoutException
+		{
+			// In turn, each close would add the second that close() waits for a pipe that does not close
+			List<FutureTask<Void>> closes = new ArrayList<>();
+			for (StreamInRead stream : streams)
+			{
+				FutureTask<Void> close = new FutureTask<>(() ->
+				{
+					stream.output.close();
+					return null;
+				});
+				closes.add(close);
+				Thread.ofPlatform().daemon().start(close);
+			}
+			for (FutureTask<Void> close : closes)
+				close.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS);
+		}
+
+		@Override
+		public void close() throws IOException
+		{
+			// Ending the processes ends the reads, so that every close of a pipe returns
+			processes.forEach(Process::destroyForcibly);
+			while (!processes.isEmpty())
+				processes.removeLast().close();
+			for (StreamInRead stream : streams)
+				stream.output.close();
+		}
+	}
+
+	/**
+	 * The stream of one process's output.
+	 */
+	private static final class StreamInRead
+	{
+		/**
+		 * The process's output, which notes the thread that reads it.
+		 */
+		private final ReaderRecordingStream pipe;
+		/**
+		 * The stream under test, which reads {@link #pipe}.
+		 */
+		private final ProcessOutput output;
+
+		/**
+		 * Creates a stream that ends with the process's output.
+		 *
+		 * @param process a process that runs {@link SilentProcess}
+		 */
+		private StreamInRead(Process process)
+		{
+			this.pipe = new ReaderRecordingStream(process.getInputStream());
+			this.output = ProcessOutput.endingWithPipe(process, pipe);
+		}
+
+		/**
+		 * Reads what the process writes, and returns once the stream's thread is inside its next read of the process's
+		 * output, where it stays until the process ends.
+		 *
+		 * @throws InterruptedException if the wait for the output is interrupted
+		 * @throws ExecutionException   if the read fails
+		 * @throws TimeoutException     if the process writes nothing
+		 */
+		private void awaitRead() throws InterruptedException, ExecutionException, TimeoutException
+		{
+			// The first read starts the stream's thread. It runs on a thread of its own because it ignores interrupts, so
+			// the wait for it cannot end it.
+			FutureTask<byte[]> read = new FutureTask<>(() -> output.readNBytes(SilentProcess.OUTPUT.length()));
+			Thread.ofPlatform().daemon().start(read);
+			requireThat(new String(read.get(JVM_OUTPUT_LIMIT.toMillis(), TimeUnit.MILLISECONDS), UTF_8), "firstOutput").
+				isEqualTo(SilentProcess.OUTPUT);
+
+			pipe.awaitRead();
+		}
+	}
+
+	/**
+	 * Passes every call on to a process's pipe, and notes which thread reads it.
+	 */
+	private static final class ReaderRecordingStream extends FilterInputStream
+	{
+		/**
+		 * The thread that last started to read the pipe, or {@code null} before the first read.
+		 */
+		private volatile Thread reader;
+
+		/**
+		 * Creates a stream.
+		 *
+		 * @param pipe the process's output
+		 */
+		private ReaderRecordingStream(InputStream pipe)
+		{
+			super(pipe);
+		}
+
+		@Override
+		public int read(byte[] target, int offset, int length) throws IOException
+		{
+			reader = Thread.currentThread();
+			return super.read(target, offset, length);
+		}
+
+		/**
+		 * Waits until the thread that last started to read is inside the operating system's read of the pipe. A read must
+		 * have started.
+		 */
+		private void awaitRead()
+		{
+			long startedAt = System.nanoTime();
+			StackTraceElement[] stack = reader.getStackTrace();
+			while (!isNativeRead(stack) && System.nanoTime() - startedAt < READ_LIMIT.toNanos())
+			{
+				Thread.yield();
+				stack = reader.getStackTrace();
+			}
+			requireThat(isNativeRead(stack), "pipeThreadIsInRead").
+				withContext(Arrays.toString(stack), "stack").
+				isTrue();
+		}
+
+		/**
+		 * Indicates whether a thread is inside a native method that reads.
+		 *
+		 * @param stack the thread's stack, the innermost call first
+		 * @return {@code true} if it is
+		 */
+		private static boolean isNativeRead(StackTraceElement[] stack)
+		{
+			return stack.length > 0 && stack[0].isNativeMethod() && stack[0].getMethodName().startsWith("read");
+		}
+	}
+
+	/**
+	 * A program that writes {@link #OUTPUT} and then nothing more, while it keeps its output open until its input ends.
+	 */
+	public static final class SilentProcess
+	{
+		/**
+		 * What the program writes to its standard output, which tells its reader that it runs.
+		 */
+		static final String OUTPUT = "written";
+
+		/**
+		 * Prevents instantiation.
+		 */
+		private SilentProcess()
+		{
+		}
+
+		/**
+		 * Runs the program.
+		 *
+		 * @param args ignored
+		 * @throws IOException if the input cannot be read
+		 */
+		public static void main(String[] args) throws IOException
+		{
+			System.out.print(OUTPUT);
+			System.out.flush();
+			System.in.transferTo(OutputStream.nullOutputStream());
 		}
 	}
 }
