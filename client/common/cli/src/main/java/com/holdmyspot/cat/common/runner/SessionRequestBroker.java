@@ -3498,6 +3498,13 @@ public final class SessionRequestBroker implements Closeable
 					arguments.addAll(List.of("--request-depth", String.valueOf(childDepth)));
 			}
 			arguments.addAll(options.authentication().inheritedArguments());
+			// A requester whose runner states no policy for its commands counts as one with a sandbox
+			boolean requesterSandboxed = ownerPolicy == null || ownerPolicy.sandboxed();
+			if (requesterSandboxed)
+			{
+				arguments.addAll(List.of(RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION,
+					nestedSession.directory().resolve("project").toString()));
+			}
 			return (base, directory) ->
 			{
 				List<String> child = new ArrayList<>(base);

@@ -1440,6 +1440,12 @@ public final class RequestServer
 					if (codexCheckNeeded)
 						codexRequestsRefusal(launchRunners, policies, checkedProgram).ifPresent(codexRefusal::set);
 				});
+			// The request chooses the new session's project folder, so a requester with a sandbox restricts its files
+			if (child.sandboxed())
+			{
+				options.addAll(List.of(RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION,
+					session.projectRoot().toString()));
+			}
 			String withheldReason = null;
 			if (codexRefusal.get() == null)
 			{

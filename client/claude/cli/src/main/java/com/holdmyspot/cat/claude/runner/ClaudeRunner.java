@@ -111,6 +111,11 @@ public final class ClaudeRunner
 	private final Waiting waiting;
 	private final ArtifactCheck artifactCheck;
 	private final PrintWriter notices;
+	/**
+	 * The check of a session's project files against those of the session that requested it, or {@code null} when no
+	 * session with a sandbox requested it, so that its project files are not restricted.
+	 */
+	private final RequesterProjectFiles requesterFiles;
 
 	/**
 	 * Resolves the launch configuration Bubblewrap inspects beside one nested session's Claude temporary directory.
@@ -157,6 +162,45 @@ public final class ClaudeRunner
 		this.waiting = waiting;
 		this.artifactCheck = artifactCheck;
 		this.notices = notices;
+		this.requesterFiles = null;
+	}
+
+	/**
+	 * Creates a runner that restricts the project files of the sessions that it starts.
+	 *
+	 * @param waiting        how each nested session waits between the attempts of a retried operation
+	 * @param artifactCheck  checks the artifact that a launch names
+	 * @param notices        receives what a launch tells the person who started it about a session that starts
+	 * @param requesterFiles the check of each session's project files
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	private ClaudeRunner(Waiting waiting, ArtifactCheck artifactCheck, PrintWriter notices,
+		RequesterProjectFiles requesterFiles)
+	{
+		requireThat(waiting, "waiting").isNotNull();
+		requireThat(artifactCheck, "artifactCheck").isNotNull();
+		requireThat(notices, "notices").isNotNull();
+		requireThat(requesterFiles, "requesterFiles").isNotNull();
+		this.waiting = waiting;
+		this.artifactCheck = artifactCheck;
+		this.notices = notices;
+		this.requesterFiles = requesterFiles;
+	}
+
+	/**
+	 * Returns a runner for the sessions that a session with a sandbox requests. It starts or resumes a session only when
+	 * the Claude Code configuration files that the session reads for its project are those of the requesting session's
+	 * project, as {@link RequesterProjectFiles} describes; otherwise {@code start} fails with a
+	 * {@link SessionRefusedException} before Claude Code runs.
+	 *
+	 * @param requesterProject the requesting session's project folder
+	 * @return the runner, which otherwise behaves as this one does
+	 * @throws NullPointerException     if {@code requesterProject} is null
+	 * @throws IllegalArgumentException if {@code requesterProject} is not absolute
+	 */
+	public ClaudeRunner withRequesterProject(Path requesterProject)
+	{
+		return new ClaudeRunner(waiting, artifactCheck, notices, new RequesterProjectFiles(requesterProject));
 	}
 
 	/**
@@ -495,6 +539,12 @@ public final class ClaudeRunner
 				manager.snapshotProject(nestedSession);
 				HarnessProjectRepository.initialize(project, nestedSession.directory().resolve("project"),
 					nestedSession.directory(), environment, executables, stubDirectory);
+			}
+			// After everything that writes into the session's project folder, and before Claude Code reads it
+			if (requesterFiles != null)
+			{
+				requesterFiles.requireIdentical(nestedSession.directory().resolve("project"),
+					evidenceDirectories(readOnlyEvidence));
 			}
 			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
 			Path stubPath = null;

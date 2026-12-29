@@ -1019,6 +1019,45 @@ public final class RequestServerTest
 		}
 	}
 
+	/**
+	 * Verifies that the server tells the runner of a session that a sandboxed session requests which folder is the
+	 * requesting session's project, so that the runner can compare the project files of the two.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void namesSandboxedRequester() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			StartedRunner started = fixture.launch(fixture.manifest());
+
+			requireThat(option(started.arguments(), RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION),
+				"requesterProject").isEqualTo(fixture.project.toString());
+		}
+	}
+
+	/**
+	 * Verifies that the server names no requesting project to the runner of a session that a session without a command
+	 * sandbox requests, so that the runner does not restrict that session's project files.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void namesNoUnsandboxedRequester() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.policy.allow(ParentPolicy.UNSANDBOXED);
+
+			StartedRunner started = fixture.launch(fixture.manifest());
+
+			requireThat(started.arguments(), "arguments").
+				doesNotContain(RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION);
+		}
+	}
 
 	/**
 	 * Verifies that a session of the server's own harness that may request sessions receives the checked {@code codex}

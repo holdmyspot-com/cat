@@ -385,6 +385,91 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that the broker tells the runner of a session that a nested session requests which folder is the nested
+	 * session's project, so that the runner can compare the project files of the two, when the nested session's commands
+	 * run in a sandbox or when its runner states no policy that shows they do not.
+	 *
+	 * @param statesPolicy {@code true} if the nested session's runner states a sandbox policy, {@code false} if it
+	 *                     states none
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(dataProvider = "statedOrUnstatedSandbox", timeOut = 30_000)
+	public void namesSandboxedRequester(boolean statesPolicy) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			ParentPolicy owner = null;
+			if (statesPolicy)
+			{
+				owner = new ChildPolicy(List.of(fixture.root), List.of(), List.of(), List.of(), Set.of(), false).
+					asParentPolicy();
+			}
+
+			List<String> arguments = runnerArguments(fixture, owner);
+
+			requireThat(option(arguments, RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION), "requesterProject").
+				isEqualTo(fixture.nestedSession.directory().resolve("project").toString());
+		}
+	}
+
+	/**
+	 * Returns the owner policies under which a nested session's commands count as sandboxed.
+	 *
+	 * @return for each case, whether the nested session's runner states a sandbox policy
+	 */
+	@DataProvider
+	public Object[][] statedOrUnstatedSandbox()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that the broker names no requesting project to the runner of a session that a nested session without a
+	 * command sandbox requests, so that the runner does not restrict that session's project files.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void namesNoUnsandboxedRequester() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			List<String> arguments = runnerArguments(fixture, ParentPolicy.UNSANDBOXED);
+
+			requireThat(arguments, "arguments").doesNotContain(RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION);
+		}
+	}
+
+	/**
+	 * Has a broker start one requested session, which completes.
+	 *
+	 * @param fixture     the requesting nested session
+	 * @param ownerPolicy the policy that the nested session's sandbox applies to its commands, or {@code null} if its
+	 *                    runner states none
+	 * @return the options that the broker gave the requested session's runner
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	private static List<String> runnerArguments(Fixture fixture, ParentPolicy ownerPolicy) throws IOException
+	{
+		AtomicReference<List<String>> arguments = new AtomicReference<>();
+		AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+		try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+			fixture.options, null, ownerPolicy, (_, options, _) ->
+			{
+				arguments.set(options);
+				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), 1);
+				child.set(process);
+				return process;
+			}))
+		{
+			fixture.request("first");
+			broker.scan();
+			fixture.await("first");
+		}
+		return arguments.get();
+	}
+
+	/**
 	 * Verifies that the runner states the nested session's limits in the responses directory when its broker starts and
 	 * again whenever it accepts a request, so that a command can tell before it changes anything whether the nested
 	 * session allows a further session, and that a reader of the file gets the reason with which the runner would refuse

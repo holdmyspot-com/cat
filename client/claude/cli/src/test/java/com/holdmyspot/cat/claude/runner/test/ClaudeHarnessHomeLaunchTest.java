@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -58,7 +59,8 @@ import tools.jackson.databind.json.JsonMapper;
  * the project that such a launch prepares commits the workspace's files in its baseline commit, apart from those of a
  * stub directory, and what the settings of a session with a stub directory add, in a harness home and in an isolated
  * one. It shows too what a session is denied of the folder of the Codex login service's socket that its runner
- * receives.
+ * receives, and that a session that a sandboxed session requests starts only with that session's project files that
+ * can make Claude Code run programs.
  */
 public final class ClaudeHarnessHomeLaunchTest
 {
@@ -297,6 +299,114 @@ public final class ClaudeHarnessHomeLaunchTest
 
 			launch.resume("unwritable", List.of(elsewhere), launch.issuePermit(manifest));
 			requireThat(Files.exists(launch.configurationLog), "claudeStartedForUnwritableHome").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a launch for a sandboxed requester is refused before Claude Code starts when the workspace gives the
+	 * session a command that the requester's project lacks, and that the same launch starts for no sandboxed requester.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesProjectFilesOfRequester() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.requesterProject = launch.project;
+			Path workspace = launch.root.resolve("workspace");
+			Files.writeString(Files.createDirectories(workspace.resolve(".claude/commands")).resolve("deploy.md"),
+				"deploy");
+
+			try (LiveNestedSession _ = launch.start(launch.fakeClaude(), workspace))
+			{
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains(Path.of(".claude/commands/deploy.md").toString());
+			}
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForSandboxedRequester").isFalse();
+
+			launch.requesterProject = null;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				requireThat(session.processIsAlive(), "alive").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed session that a sandboxed requester asks for starts when its project files are the
+	 * requester's: the files that the runner itself writes around the session's project do not refuse it.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void startsWithRequestersProjectFiles() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.requesterProject = launch.project;
+			Files.writeString(Files.createDirectories(launch.project.resolve(".claude/commands")).resolve("deploy.md"),
+				"deploy");
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				requireThat(session.processIsAlive(), "alive").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch for a sandboxed requester that continues a nested session is refused before Claude Code
+	 * starts when the session's kept project no longer has the requester's project files, and that it continues when
+	 * the project has them again.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesResumeWithChangedProjectFiles() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.requesterProject = launch.project;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.programs = Files.createDirectories(launch.root.resolve("programs"));
+			Files.createSymbolicLink(launch.programs.resolve("claude"), Path.of(launch.fakeClaude()));
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Files.writeString(sessionDirectory.resolve("launch.json"), """
+				{"schema_version": 1, "arguments": ["--project", "%s", "--harness-home", "%s"]}
+				""".formatted(launch.project, launch.home));
+			ParentWrites elsewhere = new ParentWrites(List.of(launch.project), List.of(), List.of(), Set.of());
+			JsonNode manifest = launch.jvm.json().readTree(Files.readString(
+				NestedSessionManager.manifestFile(sessionDirectory)));
+			Launch.endOwner(sessionDirectory);
+			Files.delete(launch.configurationLog);
+			Path added = Files.writeString(Files.createDirectories(sessionDirectory.resolve("project/.claude")).
+				resolve("settings.local.json"), "{}");
+
+			try
+			{
+				launch.resume("changed", List.of(elsewhere), launch.issuePermit(manifest));
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains(Path.of(".claude/settings.local.json").toString());
+			}
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForChangedFiles").isFalse();
+
+			Files.delete(added);
+			Launch.endOwner(sessionDirectory);
+			launch.resume("unchanged", List.of(elsewhere), launch.issuePermit(manifest));
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForUnchangedFiles").isTrue();
 		}
 	}
 
@@ -825,6 +935,11 @@ public final class ClaudeHarnessHomeLaunchTest
 		private final Path results;
 		private final Path pathLog;
 		/**
+		 * The project folder of the sandboxed session that requests the sessions that start, or {@code null} if no
+		 * sandboxed session requests them.
+		 */
+		private Path requesterProject;
+		/**
 		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
 		 */
 		private String stubDirectory;
@@ -953,11 +1068,14 @@ public final class ClaudeHarnessHomeLaunchTest
 					authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home, Platform.current());
 				}
 			}
-			return new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
-				new PrintWriter(Writer.nullWriter())).start(root.resolve("artifact"), project,
-				workspace, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(),
-				List.of(), "", false, 0, bound, _ -> policyReported = true, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL,
-				resumedSession, authentication, false, harnessHome, stubDirectory);
+			ClaudeRunner runner = new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
+				new PrintWriter(Writer.nullWriter()));
+			if (requesterProject != null)
+				runner = runner.withRequesterProject(requesterProject);
+			return runner.start(root.resolve("artifact"), project, workspace, List.of(), manager, executable, environment,
+				"sonnet", "low", null, false, List.of(), List.of(), "", false, 0, bound, _ -> policyReported = true,
+				ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, harnessHome,
+				stubDirectory);
 		}
 
 		/**
@@ -1040,6 +1158,11 @@ public final class ClaudeHarnessHomeLaunchTest
 			{
 				options.addAll(List.of(AuthenticationOptions.HOME_OPTION,
 					SourceHomes.create(root, "key-helper-source").toString()));
+			}
+			if (requesterProject != null)
+			{
+				options.addAll(List.of(RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION,
+					requesterProject.toString()));
 			}
 			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve(boundFolder), bound);
 

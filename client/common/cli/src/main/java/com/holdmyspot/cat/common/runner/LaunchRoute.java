@@ -37,7 +37,8 @@ public sealed interface LaunchRoute
 		RunnerArguments.CONTINUE_AFTER_FAILED_TURN_OPTION, RunnerArguments.SLOT_ID_OPTION,
 		RunnerArguments.RESUME_SLOT_OPTION, RunnerArguments.STARTUP_PERMIT_OPTION,
 		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.INHERITED_SOURCE_HOME_OPTION,
-		CheckedProgramFile.OPTION, WithheldRequestsReasonFile.OPTION), RunnerInputFile.DIGEST_OPTIONS.stream()).
+		CheckedProgramFile.OPTION, WithheldRequestsReasonFile.OPTION,
+		RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION), RunnerInputFile.DIGEST_OPTIONS.stream()).
 		toList();
 
 	/**

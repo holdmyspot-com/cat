@@ -772,7 +772,11 @@ public final class ClaudeRunnerCli
 			AtomicReference<ChildPolicy> policy = new AtomicReference<>();
 			Path cat = options.catArtifact(ClaudeRunner.MANIFEST);
 			List<Path> trialPlugins = options.trialPlugins(ClaudeRunner.MANIFEST);
-			NestedSessionStarter starter = () -> runner.start(cat, options.project(),
+			ClaudeRunner launching = runner;
+			if (options.sandboxedRequesterProject() != null)
+				launching = runner.withRequesterProject(options.sandboxedRequesterProject());
+			ClaudeRunner selected = launching;
+			NestedSessionStarter starter = () -> selected.start(cat, options.project(),
 				options.workspace(), trialPlugins, manager, claude, environment, options.model(), options.effort(),
 				agent, options.installCat(), readOnlyEvidence, options.deniedReads(), instructionFilesMode,
 				options.sessionTranscripts(), options.sessionRequests(), bound, policy::set,

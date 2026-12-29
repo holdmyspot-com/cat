@@ -76,6 +76,13 @@ public final class RunnerArguments
 	 */
 	public static final String ANSWER_SCHEMA_OPTION = "--answer-schema";
 	/**
+	 * The launch option with which a request server, or a nested session's runner, names the project folder of a
+	 * requesting session whose commands run in a sandbox, by its absolute path. A runner that restricts the project
+	 * files of such a requester's sessions then refuses a session whose project files that can make its harness run
+	 * programs differ from those of that folder.
+	 */
+	public static final String SANDBOXED_REQUESTER_PROJECT_OPTION = "--sandboxed-requester-project";
+	/**
 	 * The launch option that selects one project directory whose link declarations are returned as result data.
 	 */
 	public static final String RESULT_PROJECT_LINKS_OPTION = "--result-project-links";

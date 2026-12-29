@@ -14,6 +14,18 @@ import java.nio.file.Path;
 public final class ClaudeMarketplace
 {
 	/**
+	 * The MCP configuration that names no server, the content of each {@code .mcp.json} that CAT creates so that Claude
+	 * Code's sandbox finds one.
+	 */
+	static final String EMPTY_MCP_CONFIGURATION = """
+		{
+		\t"mcpServers":
+		\t{
+		\t}
+		}
+		""";
+
+	/**
 	 * Prevents construction of utility class instances.
 	 */
 	private ClaudeMarketplace()
@@ -92,13 +104,7 @@ public final class ClaudeMarketplace
 		//WORKAROUND: https://github.com/anthropics/claude-code/issues/84563
 		// Bubblewrap masks .mcp.json in each inspected directory; a read-only mount cannot create an absent target.
 		// This no-server configuration supplies the target without granting the agent write access or adding an MCP server.
-		Files.writeString(directory.resolve(".mcp.json"), """
-			{
-			\t"mcpServers":
-			\t{
-			\t}
-			}
-			""");
+		Files.writeString(directory.resolve(".mcp.json"), EMPTY_MCP_CONFIGURATION);
 	}
 
 	/**
