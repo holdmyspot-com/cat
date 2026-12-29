@@ -13,8 +13,9 @@ permissions:
 jobs:
   # Publishes the packages that the Build workflow built for the tag's commit instead of building them again. The
   # packages are taken only from a Build run of this repository on a push whose head is that commit; a run on a pull
-  # request is never used. When the commit has no such run, or its artifacts have expired, the job fails and says how
-  # to get them: push the commit to a branch and wait for its Build, or re-run that Build, and then re-run this job.
+  # request is never used, nor is a run of a `debug/` branch. When the commit has no such run, or its artifacts have
+  # expired, the job fails and says how to get them: push the commit to a branch and wait for its Build, or re-run that
+  # Build, and then re-run this job.
   publish:
     name: Publish release
     runs-on: ubuntu-26.04
