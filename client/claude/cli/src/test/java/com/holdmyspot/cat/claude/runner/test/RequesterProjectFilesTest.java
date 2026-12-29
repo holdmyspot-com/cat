@@ -63,17 +63,19 @@ public final class RequesterProjectFilesTest
 	}
 
 	/**
-	 * A folder link of a requested session's project that leads outside it, where the requester's commands can change
-	 * what Claude Code finds through the link.
+	 * A link of a folder of a requested session, its project or a folder that it adds, that leads outside that folder,
+	 * where the requester's commands can change what the requested session finds through the link.
 	 */
-	private enum ChangeableFolderLink
+	private enum ChangeableLink
 	{
 		TO_WRITABLE_FOLDER,
 		FROM_SUBFOLDER_TO_WRITABLE_FOLDER,
 		TO_NO_FILE_IN_WRITABLE_FOLDER,
 		TO_PARENT_OF_WRITABLE_FOLDER,
 		TO_FOLDER_WITH_LINK_TO_WRITABLE_FOLDER,
-		THROUGH_WRITABLE_FOLDER
+		THROUGH_WRITABLE_FOLDER,
+		TO_FILE_IN_WRITABLE_FOLDER,
+		TO_WRITABLE_FILE
 	}
 
 	/**
@@ -885,96 +887,163 @@ public final class RequesterProjectFilesTest
 	}
 
 	/**
-	 * Returns every kind of folder link that the requester's commands can change.
+	 * Returns every kind of link that the requester's commands can change.
 	 *
 	 * @return the links
 	 */
 	@DataProvider
-	public Object[][] changeableFolderLinks()
+	public Object[][] changeableLinks()
 	{
-		return Arrays.stream(ChangeableFolderLink.values()).map(kind -> new Object[]{kind}).toArray(Object[][]::new);
+		return Arrays.stream(ChangeableLink.values()).map(kind -> new Object[]{kind}).toArray(Object[][]::new);
 	}
 
 	/**
-	 * Verifies that a folder link of the requested session's project that leads outside it is refused when the
-	 * requester's commands can change what it leads to, although nothing there holds a {@code .claude} folder.
+	 * Verifies that a link of the requested session's project that leads outside it is refused when the requester's
+	 * commands can change what it leads to, although nothing there holds a {@code .claude} folder.
 	 *
 	 * @param kind the link
 	 * @throws IOException if a fixture cannot be created
 	 */
-	@Test(dataProvider = "changeableFolderLinks")
-	public void refusesChangeableFolderLink(ChangeableFolderLink kind) throws IOException
+	@Test(dataProvider = "changeableLinks")
+	public void refusesChangeableLink(ChangeableLink kind) throws IOException
 	{
 		try (Projects projects = new Projects())
 		{
-			Path link = projects.child.resolve("tools");
-			if (kind == ChangeableFolderLink.FROM_SUBFOLDER_TO_WRITABLE_FOLDER)
-				link = Files.createDirectories(projects.child.resolve("source")).resolve("tools");
-			Path writable = Files.createDirectories(projects.requester.resolve("tools"));
-			Path outside = Files.createDirectories(projects.root.resolve("outside"));
-
-			// The path that the refusal must name, because the requester's commands can change it
-			Path changeable = switch (kind)
-			{
-				case TO_WRITABLE_FOLDER, FROM_SUBFOLDER_TO_WRITABLE_FOLDER ->
-				{
-					Files.createSymbolicLink(link, writable);
-					yield writable;
-				}
-				case TO_NO_FILE_IN_WRITABLE_FOLDER ->
-				{
-					Path missing = projects.requester.resolve("later");
-					Files.createSymbolicLink(link, missing);
-					yield missing;
-				}
-				case TO_PARENT_OF_WRITABLE_FOLDER ->
-				{
-					Path cache = Files.createDirectories(outside.resolve("cache"));
-					projects.requesterWritable.add(cache);
-					Files.createSymbolicLink(link, outside);
-					yield cache;
-				}
-				case TO_FOLDER_WITH_LINK_TO_WRITABLE_FOLDER ->
-				{
-					Path library = Files.createDirectories(outside.resolve("library"));
-					Path inner = Files.createSymbolicLink(library.resolve("tools"), writable);
-					Files.createSymbolicLink(link, outside);
-					yield inner;
-				}
-				case THROUGH_WRITABLE_FOLDER ->
-				{
-					Path alias = Files.createSymbolicLink(projects.requester.resolve("alias"), outside);
-					Files.createSymbolicLink(link, alias);
-					yield projects.requester;
-				}
-			};
+			CreatedLink created = createLink(projects, projects.child, kind);
 
 			String message = projects.refusal();
 
-			requireThat(message, "message").contains(link.toString()).contains(changeable.toString()).
-				contains("the requesting session's commands can change");
+			requireThat(message, "message").contains(created.link().toString()).
+				contains(created.changeable().toString()).contains("the requesting session's commands can change");
 		}
 	}
 
 	/**
-	 * Verifies that a folder link of the requested session's project is accepted when it leads to a folder that the
-	 * requester's commands cannot change, or stays inside the project, which they can change here.
+	 * Verifies that a link of an added folder that leads outside it is refused when the requester's commands can change
+	 * what it leads to, although nothing there holds a {@code .claude} folder.
+	 *
+	 * @param kind the link
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "changeableLinks")
+	public void refusesChangeableLinkInAddedFolder(ChangeableLink kind) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path added = Files.createDirectories(projects.root.resolve("added"));
+			CreatedLink created = createLink(projects, added, kind);
+
+			String message = projects.refusal(added);
+
+			requireThat(message, "message").contains(created.link().toString()).
+				contains(created.changeable().toString()).contains("the requesting session's commands can change");
+		}
+	}
+
+	/**
+	 * A link that a test created.
+	 *
+	 * @param link       the link
+	 * @param changeable the path that a refusal of the link must name, because the requester's commands can change it
+	 */
+	private record CreatedLink(Path link, Path changeable)
+	{
+	}
+
+	/**
+	 * Creates a link that leads outside a folder of a requested session.
+	 *
+	 * @param projects the fixture
+	 * @param folder   the folder that holds the link
+	 * @param kind     the link
+	 * @return the link
+	 * @throws IOException if the link or what it leads to cannot be created
+	 */
+	private static CreatedLink createLink(Projects projects, Path folder, ChangeableLink kind) throws IOException
+	{
+		Path link = folder.resolve("tools");
+		if (kind == ChangeableLink.FROM_SUBFOLDER_TO_WRITABLE_FOLDER)
+			link = Files.createDirectories(folder.resolve("source")).resolve("tools");
+		Path writable = Files.createDirectories(projects.requester.resolve("tools"));
+		Path outside = Files.createDirectories(projects.root.resolve("outside"));
+
+		Path changeable = switch (kind)
+		{
+			case TO_WRITABLE_FOLDER, FROM_SUBFOLDER_TO_WRITABLE_FOLDER ->
+			{
+				Files.createSymbolicLink(link, writable);
+				yield writable;
+			}
+			case TO_NO_FILE_IN_WRITABLE_FOLDER ->
+			{
+				Path missing = projects.requester.resolve("later");
+				Files.createSymbolicLink(link, missing);
+				yield missing;
+			}
+			case TO_PARENT_OF_WRITABLE_FOLDER ->
+			{
+				Path cache = Files.createDirectories(outside.resolve("cache"));
+				projects.requesterWritable.add(cache);
+				Files.createSymbolicLink(link, outside);
+				yield cache;
+			}
+			case TO_FOLDER_WITH_LINK_TO_WRITABLE_FOLDER ->
+			{
+				Path library = Files.createDirectories(outside.resolve("library"));
+				Path inner = Files.createSymbolicLink(library.resolve("tools"), writable);
+				Files.createSymbolicLink(link, outside);
+				yield inner;
+			}
+			case THROUGH_WRITABLE_FOLDER ->
+			{
+				Path alias = Files.createSymbolicLink(projects.requester.resolve("alias"), outside);
+				Files.createSymbolicLink(link, alias);
+				yield projects.requester;
+			}
+			case TO_FILE_IN_WRITABLE_FOLDER ->
+			{
+				Path file = Projects.write(projects.requester, "notes.txt", "notes");
+				Files.createSymbolicLink(link, file);
+				yield file;
+			}
+			case TO_WRITABLE_FILE ->
+			{
+				Path file = Projects.write(outside, "notes.txt", "notes");
+				projects.requesterWritable.add(file);
+				Files.createSymbolicLink(link, file);
+				yield file;
+			}
+		};
+		return new CreatedLink(link, changeable);
+	}
+
+	/**
+	 * Verifies that a link of the requested session's project or of an added folder is accepted when it leads to a folder
+	 * or file that the requester's commands cannot change, or stays inside the folder that holds it, which they can
+	 * change here.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
 	@Test
-	public void acceptsUnchangeableFolderLinks() throws IOException
+	public void acceptsUnchangeableLinks() throws IOException
 	{
 		try (Projects projects = new Projects())
 		{
 			Path outside = Files.createDirectories(projects.root.resolve("outside/library"));
-			Files.createSymbolicLink(projects.child.resolve("library"), outside);
-			Files.createDirectories(projects.child.resolve("docs"));
-			Files.createSymbolicLink(projects.child.resolve("manual"), Path.of("docs"));
-			Files.createSymbolicLink(projects.child.resolve("later"), Path.of("docs/later"));
-			projects.requesterWritable.add(projects.child);
+			Path outsideFile = Projects.write(projects.root, "outside/notes.txt", "notes");
+			Path added = Files.createDirectories(projects.root.resolve("added"));
+			for (Path folder : List.of(projects.child, added))
+			{
+				Files.createSymbolicLink(folder.resolve("library"), outside);
+				Files.createSymbolicLink(folder.resolve("notes"), outsideFile);
+				Projects.write(folder, "docs/guide.md", "guide");
+				Files.createSymbolicLink(folder.resolve("manual"), Path.of("docs"));
+				Files.createSymbolicLink(folder.resolve("guide"), Path.of("docs/guide.md"));
+				Files.createSymbolicLink(folder.resolve("later"), Path.of("docs/later"));
+				projects.requesterWritable.add(folder);
+			}
 
-			projects.compare();
+			projects.compare(added);
 		}
 	}
 

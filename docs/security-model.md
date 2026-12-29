@@ -670,10 +670,11 @@ The request server treats every request as the session's and checks it before it
 	- A symbolic link among the compared files is refused, even if the contents match, when the asking session's commands
 		or the new session's can write what it leads to, or a link on the way there, unless it leads to another compared file
 		of the same project. A path that an agent can write can change after CAT compares it.
-	- A link in the new session's project that leads to a folder, or to no file, outside that project is refused when the
-		asking session's commands can write what it leads to, anything below it, a folder above it or a link on the way.
-		This holds even when there is no `.claude` folder there: Claude Code loads skills and commands from the `.claude`
-		folder of a folder that it works in, and the commands could add one after CAT compares.
+	- A link in the new session's project, or in a read-only folder that it adds, that leads outside that project or
+		folder is refused when the asking session's commands can write what it leads to, anything below it, a folder above
+		it or a link on the way. This holds for a link to a file, to a folder or to no file, even when no `.claude` folder is
+		there: Claude Code loads skills and commands from the `.claude` folder of a folder that it works in, and the
+		commands could add such a folder, or put one in place of a file, after CAT compares.
 
 	The comparison does not cover every program that these files can run. A hook or an MCP server that identical settings
 	name can run a script in the project, which CAT does not compare; the asking session's own hooks already run such
