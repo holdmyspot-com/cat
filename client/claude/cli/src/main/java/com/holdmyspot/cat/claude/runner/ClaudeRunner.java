@@ -49,10 +49,13 @@ import com.holdmyspot.cat.common.runner.UserRuleTree;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
@@ -66,6 +69,7 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -108,6 +112,12 @@ public final class ClaudeRunner
 	 * The path of a Claude plugin's manifest, relative to the plugin directory.
 	 */
 	static final Path MANIFEST = Path.of(".claude-plugin/plugin.json");
+	/**
+	 * What a session's commands may write when CAT knows none of it. It counts every path that no harness protects as
+	 * one that the commands may change.
+	 */
+	private static final ParentPolicy UNKNOWN_WRITES = new ParentPolicy(true, List.of(), List.of(), List.of(),
+		List.of(), HostAccess.NONE, false, false, List.of(), Set.of(WriteUncertainty.MAY_WRITE_MORE));
 	private final Waiting waiting;
 	private final ArtifactCheck artifactCheck;
 	private final PrintWriter notices;
@@ -194,13 +204,18 @@ public final class ClaudeRunner
 	 * {@link SessionRefusedException} before Claude Code runs.
 	 *
 	 * @param requesterProject the requesting session's project folder
+	 * @param user             the user that the sessions run as
+	 * @param userHome         the home folder of {@code user}
+	 * @param platform         the platform that the sessions run on
 	 * @return the runner, which otherwise behaves as this one does
-	 * @throws NullPointerException     if {@code requesterProject} is null
-	 * @throws IllegalArgumentException if {@code requesterProject} is not absolute
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code requesterProject} or {@code userHome} are not absolute
 	 */
-	public ClaudeRunner withRequesterProject(Path requesterProject)
+	public ClaudeRunner withRequesterProject(Path requesterProject, UserPrincipal user, Path userHome,
+		Platform platform)
 	{
-		return new ClaudeRunner(waiting, artifactCheck, notices, new RequesterProjectFiles(requesterProject));
+		return new ClaudeRunner(waiting, artifactCheck, notices,
+			new RequesterProjectFiles(requesterProject, user, userHome, platform));
 	}
 
 	/**
@@ -544,7 +559,8 @@ public final class ClaudeRunner
 			if (requesterFiles != null)
 			{
 				requesterFiles.requireIdentical(nestedSession.directory().resolve("project"),
-					evidenceDirectories(readOnlyEvidence));
+					evidenceDirectories(readOnlyEvidence), requesterWrites(bound),
+					childWrites(bound, nestedSession.directory()));
 			}
 			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
 			Path stubPath = null;
@@ -1947,6 +1963,38 @@ public final class ClaudeRunner
 		if (role == null)
 			return "";
 		return role.promptCacheTtl();
+	}
+
+	/**
+	 * Returns what the commands of a session's requester, and of the sandboxed sessions above the requester, may write.
+	 *
+	 * @param bound the policy that bounds the requested session's policy, or {@code null} if nothing bounds it
+	 * @return the writes of each reading of those sessions' policies, or unknown writes if {@code bound} holds none
+	 */
+	private static List<ParentPolicy> requesterWrites(ChildPolicy bound)
+	{
+		if (bound == null || bound.parentWrites().isEmpty())
+			return List.of(UNKNOWN_WRITES);
+		return bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
+	}
+
+	/**
+	 * Returns what a requested session's commands may write.
+	 *
+	 * @param bound         the policy that bounds the session's policy, or {@code null} if nothing bounds it
+	 * @param sessionFolder the folder that holds the session's copy of its project
+	 * @return what {@code bound} lets the commands write, which is unknown if no sandbox bounds them, and the session's
+	 *   folder
+	 */
+	private static List<ParentPolicy> childWrites(ChildPolicy bound, Path sessionFolder)
+	{
+		assert sessionFolder != null;
+		ParentPolicy bounded = UNKNOWN_WRITES;
+		if (bound != null && bound.sandboxed())
+			bounded = bound.asParentPolicy();
+		ParentPolicy ownFolder = new ParentPolicy(true, List.of(sessionFolder), List.of(), List.of(), List.of(),
+			HostAccess.NONE, false, List.of());
+		return List.of(bounded, ownFolder);
 	}
 
 	/**

@@ -3,7 +3,12 @@ package com.holdmyspot.cat.claude.runner;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.claude.installer.LinkedWorkTree;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
@@ -12,9 +17,14 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -26,13 +36,20 @@ import java.util.stream.Stream;
  * comparison it could add, for example, a hook or an MCP server that runs a program outside the sandbox.
  * <p>
  * The compared files are {@code .claude/settings.json}, {@code .claude/settings.local.json}, {@code .mcp.json} and
- * every file under {@code .claude/skills}, {@code .claude/agents}, {@code .claude/commands} and {@code .claude/hooks}.
- * The comparison reads each file once. A process that may write a file can change it afterwards, before Claude Code
- * reads it.
+ * every file under {@code .claude/skills}, {@code .claude/agents}, {@code .claude/commands} and {@code .claude/hooks},
+ * and every file under {@code .claude/skills} and {@code .claude/commands} of each folder below the requested session's
+ * project. The comparison reads each file once. A process that may write a file can change it afterwards, before
+ * Claude Code reads it, so a symbolic link to a place that the commands of either session can write is refused whatever
+ * it holds.
  *
  * @param requesterProject the requesting session's project folder
+ * @param user             the user that the sessions run as, who must own a repository for Claude Code to keep its
+ *                         local settings at its root
+ * @param userHome         the home folder of {@code user}
+ * @param platform         the platform that the sessions run on, which decides where Claude Code keeps a repository's
+ *                         local settings
  */
-public record RequesterProjectFiles(Path requesterProject)
+public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, Path userHome, Platform platform)
 {
 	/**
 	 * The folder of a project that holds Claude Code's settings, skills, agents, commands and hooks.
@@ -42,6 +59,20 @@ public record RequesterProjectFiles(Path requesterProject)
 	 * The file that configures the MCP servers that Claude Code starts for a project.
 	 */
 	private static final Path MCP_CONFIGURATION = Path.of(".mcp.json");
+	/**
+	 * The entry of a folder that makes it the root of a Git repository.
+	 */
+	private static final Path GIT_ENTRY = Path.of(".git");
+	/**
+	 * The file of a project's own settings, which Claude Code reads from the root of the repository that holds the
+	 * project.
+	 */
+	private static final Path LOCAL_SETTINGS = CONFIGURATION_FOLDER.resolve("settings.local.json");
+	/**
+	 * The entries of the {@code .claude} folder of a folder below a project that Claude Code loads when a session works
+	 * in that folder.
+	 */
+	private static final List<String> NESTED_FOLDER_ENTRIES = List.of("skills", "commands");
 	/**
 	 * The entries of a project's {@code .claude} folder that can make Claude Code run programs when the folder is one
 	 * that a session adds with {@code --add-dir}.
@@ -54,24 +85,48 @@ public record RequesterProjectFiles(Path requesterProject)
 	private static final List<String> PROJECT_ENTRIES = Stream.concat(ADDED_FOLDER_ENTRIES.stream(),
 		Stream.of("hooks")).toList();
 	/**
-	 * What a refusal tells the requester to do.
+	 * What every refusal of a compared file tells a requester that resumed a session.
+	 */
+	private static final String RESUMED_SESSION_REMEDY = " A resumed session keeps the project copy of its earlier " +
+		"turns, so request a new session instead of resuming it.";
+	/**
+	 * What the refusal of a file that differs tells the requester to do.
 	 */
 	private static final String REMEDY = " A session whose commands run in a sandbox may start a Claude Code session " +
 		"only with Claude Code project files identical to its own, because those files can make the new session run " +
 		"programs outside the sandbox. Request the session with identical files, or request it from a session whose " +
-		"commands are not sandboxed. A resumed session keeps the project copy of its earlier turns, so request a new " +
-		"session instead of resuming it.";
+		"commands are not sandboxed." + RESUMED_SESSION_REMEDY;
+	/**
+	 * What the refusal of a symbolic link tells the requester to do.
+	 */
+	private static final String LINK_REMEDY = "A link in the Claude Code project files must lead to a place that " +
+		"neither the requesting session's commands nor the requested session's can write, even if the contents match, " +
+		"because they can differ by the time Claude Code reads them. Remove the link or make it lead to such a place, " +
+		"or request the session from a session whose commands are not sandboxed";
+	/**
+	 * What the refusal of local settings that the requester's commands can change tells the requester to do.
+	 */
+	private static final String LOCAL_SETTINGS_REMEDY = "Protect the file from the requesting session's commands, or " +
+		"request the session from a session whose commands are not sandboxed";
 
 	/**
 	 * Creates the comparison with a requesting session's project.
 	 *
 	 * @param requesterProject the requesting session's project folder
-	 * @throws NullPointerException     if {@code requesterProject} is null
-	 * @throws IllegalArgumentException if {@code requesterProject} is not absolute
+	 * @param user             the user that the sessions run as, who must own a repository for Claude Code to keep its
+	 *                         local settings at its root
+	 * @param userHome         the home folder of {@code user}
+	 * @param platform         the platform that the sessions run on, which decides where Claude Code keeps a
+	 *                         repository's local settings
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code requesterProject} or {@code userHome} are not absolute
 	 */
 	public RequesterProjectFiles
 	{
 		requireThat(requesterProject, "requesterProject").isAbsolute();
+		requireThat(user, "user").isNotNull();
+		requireThat(userHome, "userHome").isAbsolute();
+		requireThat(platform, "platform").isNotNull();
 	}
 
 	/**
@@ -81,6 +136,18 @@ public record RequesterProjectFiles(Path requesterProject)
 	 * the requested session that leads outside its folder is accepted only if the requesting session's entry at the
 	 * same path leads to the same place, and one that leads to no file only if both links name the same absolute path.
 	 * An empty file that a sandbox put at a protected name counts as absent.
+	 * <p>
+	 * The requester's {@code .claude/settings.local.json} is the one at the root of the repository that holds its
+	 * project, which is the main checkout for a linked work tree. It is the project's own file when the root holds none,
+	 * on Windows, when the root is the home folder, and when {@code user} does not own the root or its {@code .git} or
+	 * {@code .claude} entry. The session is refused if the requester's commands can change a file read from outside its
+	 * project. In a folder below the requested session's project, every file under {@code .claude/skills} and
+	 * {@code .claude/commands} must be identical to the requester's file at the same path; the requester's project may
+	 * hold more.
+	 * <p>
+	 * A compared path of either session that is reached through a symbolic link is refused, even if the contents match,
+	 * when the commands of either session can change what it leads to, or a link on the way there. A link that stays
+	 * among the compared files of its own folder is accepted, because those are compared and protected where they are.
 	 * <p>
 	 * Claude Code also reads {@code .mcp.json} in every folder above a project. One in a folder above the requested
 	 * session's project that is not also above the requester's must be a file with the content of the requester's, or
@@ -92,28 +159,188 @@ public record RequesterProjectFiles(Path requesterProject)
 	 * @param childProject     the requested session's project folder
 	 * @param addedDirectories the folders that the requested session adds with {@code --add-dir} and that the requesting
 	 *                         session chose
+	 * @param requesterWrites  what the commands of the requesting session, and of the sandboxed sessions above it, may
+	 *                         write
+	 * @param childWrites      what the commands of the requested session may write
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if the requested session is refused
 	 * @throws IOException             if a file or folder cannot be read
 	 */
-	public void requireIdentical(Path childProject, List<Path> addedDirectories) throws IOException
+	public void requireIdentical(Path childProject, List<Path> addedDirectories, List<ParentPolicy> requesterWrites,
+		List<ParentPolicy> childWrites) throws IOException
 	{
 		requireThat(childProject, "childProject").isNotNull();
 		requireThat(addedDirectories, "addedDirectories").isNotNull();
+		requireThat(requesterWrites, "requesterWrites").isNotNull();
+		requireThat(childWrites, "childWrites").isNotNull();
 		Path child = childProject.toRealPath();
 		Path requester = requesterProject.toRealPath();
 
 		requireOwnRepository(child);
 		requireNoOtherServersAbove(child, requester);
 
-		Comparison projects = new Comparison(child, requester, true);
+		Writers writers = new Writers(requesterWrites, childWrites);
+		Path localSettings = findLocalSettings(requester);
+		// The requesting session's sandbox protects the file of its own project, not one of another folder
+		if (!localSettings.equals(requester.resolve(LOCAL_SETTINGS)))
+			writers.requireRequesterCannotChange(localSettings);
+		RequesterFiles requesterFiles = new RequesterFiles(requester, localSettings);
+		List<Path> requesterPlaces = comparedPlaces(requester, true);
+
+		Comparison projects = new Comparison(child, requesterFiles, true, writers, comparedPlaces(child, true),
+			requesterPlaces);
 		projects.requireSame(MCP_CONFIGURATION);
-		projects.requireSameConfigurationFolder(PROJECT_ENTRIES);
+		projects.requireSameConfigurationFolder(CONFIGURATION_FOLDER, PROJECT_ENTRIES);
+		requireSameNestedFiles(child, requesterFiles, writers);
 		for (Path directory : addedDirectories)
 		{
-			Comparison added = new Comparison(directory.toRealPath(), requester, false);
-			added.requireSameConfigurationFolder(ADDED_FOLDER_ENTRIES);
+			Path realDirectory = directory.toRealPath();
+			Comparison added = new Comparison(realDirectory, requesterFiles, false, writers,
+				comparedPlaces(realDirectory, false), requesterPlaces);
+			added.requireSameConfigurationFolder(CONFIGURATION_FOLDER, ADDED_FOLDER_ENTRIES);
 		}
+	}
+
+	/**
+	 * Returns the file that Claude Code reads as the local settings of the requesting session's project.
+	 *
+	 * @param project the real path of the requesting session's project
+	 * @return the file, which need not exist
+	 * @throws IOException if a Git file or the settings file cannot be read
+	 */
+	private Path findLocalSettings(Path project) throws IOException
+	{
+		Path own = project.resolve(LOCAL_SETTINGS);
+		Optional<Path> root = findRepositoryRoot(project);
+		if (root.isEmpty() || !keepsLocalSettingsAtRoot(root.get()))
+			return own;
+		Path atRoot = root.get().resolve(LOCAL_SETTINGS);
+		// Claude Code still reads a file that an earlier version left in the project while the root has none
+		if (Entry.read(atRoot).kind() == Kind.ABSENT)
+			return own;
+		return atRoot;
+	}
+
+	/**
+	 * Indicates whether Claude Code keeps the local settings of a repository at its root. Claude Code documents that it
+	 * keeps them in the project instead on Windows, when the root is the home folder, and when the user does not own the
+	 * root or its {@code .git} or {@code .claude} entry.
+	 *
+	 * @param root the real path of the repository's root
+	 * @return {@code true} if the settings are at the root
+	 * @throws IOException if the owner of one of those entries cannot be read
+	 */
+	private boolean keepsLocalSettingsAtRoot(Path root) throws IOException
+	{
+		boolean rootIsHome = root.equals(RealPaths.resolve(userHome));
+		if (platform.isWindows() || rootIsHome)
+			return false;
+		for (Path entry : List.of(root, root.resolve(GIT_ENTRY), root.resolve(CONFIGURATION_FOLDER)))
+		{
+			boolean ownedByAnotherUser = Files.exists(entry, LinkOption.NOFOLLOW_LINKS) &&
+				!Files.getOwner(entry, LinkOption.NOFOLLOW_LINKS).equals(user);
+			if (ownedByAnotherUser)
+				return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Returns the folder at which Claude Code keeps the local settings of the repository that holds a folder.
+	 *
+	 * @param folder the real path of a folder
+	 * @return the main checkout of a linked work tree that Claude Code recognizes, otherwise the nearest folder that
+	 *   holds {@code .git}, or empty if no repository holds {@code folder}
+	 * @throws IOException if a Git file cannot be read
+	 */
+	private static Optional<Path> findRepositoryRoot(Path folder) throws IOException
+	{
+		Optional<LinkedWorkTree> workTree = LinkedWorkTree.enclosing(folder);
+		if (workTree.isPresent())
+		{
+			LinkedWorkTree tree = workTree.get();
+			boolean hasMainCheckout = tree.claudeCodeRecognizes() &&
+				tree.commonDirectory().orElseThrow().endsWith(GIT_ENTRY);
+			if (hasMainCheckout)
+				return Optional.ofNullable(tree.commonDirectory().orElseThrow().getParent());
+			return Optional.of(tree.root());
+		}
+		for (Path candidate = folder; candidate != null; candidate = candidate.getParent())
+		{
+			if (Files.isDirectory(candidate.resolve(GIT_ENTRY)))
+				return Optional.of(candidate);
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * Compares the skills and commands of the folders below a requested session's project with the requester's.
+	 *
+	 * @param child     the real path of the requested session's project
+	 * @param requester the requesting session's files
+	 * @param writers   what the commands of the two sessions may write
+	 * @throws SessionRefusedException if the requested session is refused
+	 * @throws IOException             if a file or folder cannot be read
+	 */
+	private static void requireSameNestedFiles(Path child, RequesterFiles requester, Writers writers) throws IOException
+	{
+		for (Path folder : findFoldersBelow(child))
+		{
+			Path configuration = child.relativize(folder).resolve(CONFIGURATION_FOLDER);
+			// The requester's project may hold more, so there is nothing to compare where the requested one has none
+			if (Entry.read(child.resolve(configuration)).kind() == Kind.ABSENT)
+				continue;
+			List<Path> childPlaces = new ArrayList<>(comparedPlaces(child, true));
+			List<Path> requesterPlaces = new ArrayList<>(comparedPlaces(requester.project(), true));
+			for (String entry : NESTED_FOLDER_ENTRIES)
+			{
+				childPlaces.add(child.resolve(configuration).resolve(entry));
+				requesterPlaces.add(requester.project().resolve(configuration).resolve(entry));
+			}
+			Comparison nested = new Comparison(child, requester, false, writers, childPlaces, requesterPlaces);
+			nested.requireSameConfigurationFolder(configuration, NESTED_FOLDER_ENTRIES);
+		}
+	}
+
+	/**
+	 * Returns the folders below a project, including those that links lead to. A folder that several paths lead to is
+	 * returned once, under a path without links if it has one below the project.
+	 *
+	 * @param project the real path of a project
+	 * @return the paths of the folders
+	 * @throws IOException if a folder cannot be listed
+	 */
+	private static List<Path> findFoldersBelow(Path project) throws IOException
+	{
+		List<Path> folders = new ArrayList<>();
+		Set<Path> listed = new HashSet<>();
+		Deque<Path> unlinked = new ArrayDeque<>();
+		// Listed after every folder that no link leads to, so that a folder of the project keeps its own path
+		Deque<Path> linked = new ArrayDeque<>();
+		unlinked.add(project);
+		while (!unlinked.isEmpty() || !linked.isEmpty())
+		{
+			Path folder;
+			if (unlinked.isEmpty())
+				folder = linked.remove();
+			else
+				folder = unlinked.remove();
+			if (!listed.add(folder.toRealPath()))
+				continue;
+			if (!folder.equals(project))
+				folders.add(folder);
+			try (Stream<Path> children = Files.list(folder))
+			{
+				for (Path child : children.filter(Files::isDirectory).sorted().toList())
+				{
+					if (Files.isSymbolicLink(child))
+						linked.add(child);
+					else
+						unlinked.add(child);
+				}
+			}
+		}
+		return folders;
 	}
 
 	/**
@@ -125,7 +352,7 @@ public record RequesterProjectFiles(Path requesterProject)
 	 */
 	private static void requireOwnRepository(Path project) throws SessionRefusedException
 	{
-		Path repository = project.resolve(".git");
+		Path repository = project.resolve(GIT_ENTRY);
 		boolean ownRepository = Files.isDirectory(repository, LinkOption.NOFOLLOW_LINKS) &&
 			Files.notExists(repository.resolve("commondir"), LinkOption.NOFOLLOW_LINKS);
 		if (!ownRepository)
@@ -192,6 +419,27 @@ public record RequesterProjectFiles(Path requesterProject)
 			}
 			case BROKEN_LINK, OTHER -> false;
 		};
+	}
+
+	/**
+	 * Returns the places of a folder whose files are compared.
+	 *
+	 * @param folder    the real path of a project or of a folder that a session adds
+	 * @param isProject {@code true} if {@code folder} is a session's own project, {@code false} if it is a folder that a
+	 *                  session adds
+	 * @return the places, which need not exist
+	 */
+	private static List<Path> comparedPlaces(Path folder, boolean isProject)
+	{
+		List<String> entries = ADDED_FOLDER_ENTRIES;
+		if (isProject)
+			entries = PROJECT_ENTRIES;
+		List<Path> places = new ArrayList<>();
+		for (String entry : entries)
+			places.add(folder.resolve(CONFIGURATION_FOLDER).resolve(entry));
+		if (isProject)
+			places.add(folder.resolve(MCP_CONFIGURATION));
+		return places;
 	}
 
 	/**
@@ -298,6 +546,106 @@ public record RequesterProjectFiles(Path requesterProject)
 	}
 
 	/**
+	 * What the commands of the two sessions may write.
+	 *
+	 * @param requester what the commands of the requesting session, and of the sandboxed sessions above it, may write
+	 * @param requested what the commands of the requested session may write
+	 */
+	private record Writers(List<ParentPolicy> requester, List<ParentPolicy> requested)
+	{
+		/**
+		 * Refuses a path that is reached through a symbolic link when the commands of a session can change what it leads
+		 * to, or a link on the way there. A path that no link leads to is accepted.
+		 *
+		 * @param path           a compared path, below the real path of its compared folder
+		 * @param entry          what the path leads to
+		 * @param comparedPlaces the compared places of that folder; a link that stays among them is accepted
+		 * @throws SessionRefusedException if the commands of a session can change what the link leads to
+		 * @throws IOException             if a link cannot be read
+		 */
+		private void requireUnwritableTarget(Path path, Entry entry, List<Path> comparedPlaces) throws IOException
+		{
+			boolean isLink = Files.isSymbolicLink(path);
+			if (!isLink && entry.kind() == Kind.ABSENT)
+				return;
+			Path parent = path.getParent().toRealPath();
+			if (!isLink && parent.equals(path.getParent()))
+				return;
+
+			Path destination = parent.resolve(path.getFileName());
+			if (isLink)
+				destination = parent.resolve(Files.readSymbolicLink(path));
+			Path target = RealPaths.resolve(destination);
+			List<Path> linkFolders = RealPaths.findLinkFolders(destination);
+			boolean staysCompared = RealPaths.isInsideAny(target, comparedPlaces) &&
+				linkFolders.stream().allMatch(folder -> RealPaths.isInsideAny(folder, comparedPlaces));
+			if (staysCompared)
+				return;
+
+			List<Path> changeable = new ArrayList<>();
+			changeable.add(target);
+			changeable.addAll(linkFolders);
+			requireUnwritable(requester, "requesting", path, changeable);
+			requireUnwritable(requested, "requested", path, changeable);
+		}
+
+		/**
+		 * Refuses local settings that the requesting session's commands can change.
+		 *
+		 * @param localSettings the file that Claude Code reads as the requesting session's local settings
+		 * @throws SessionRefusedException if the commands can change the file, a link to it or a folder above either
+		 * @throws IOException             if a link cannot be read
+		 */
+		private void requireRequesterCannotChange(Path localSettings) throws IOException
+		{
+			for (ParentPolicy policy : requester)
+			{
+				try
+				{
+					policy.requireTrustedWithParents(localSettings, LOCAL_SETTINGS_REMEDY);
+				}
+				catch (PolicyRefusal e)
+				{
+					throw new SessionRefusedException("Claude Code reads the requesting session's local settings from " +
+						localSettings + ", which the requesting session's commands can change: " + e.reason() + ". " +
+						LOCAL_SETTINGS_REMEDY + "." + RESUMED_SESSION_REMEDY, e);
+				}
+			}
+		}
+
+		/**
+		 * Refuses a link when one session's commands can change one of the places that decide what it leads to.
+		 *
+		 * @param policies what the session's commands may write
+		 * @param session  which of the two sessions it is, as the refusal names it
+		 * @param path     the compared path that the link leads from
+		 * @param places   the real paths of the link's target and of the folders that hold the links on the way to it
+		 * @throws SessionRefusedException if the session's commands can change one of {@code places}
+		 * @throws IOException             if a link cannot be read
+		 */
+		private static void requireUnwritable(List<ParentPolicy> policies, String session, Path path, List<Path> places)
+			throws IOException
+		{
+			for (ParentPolicy policy : policies)
+			{
+				for (Path place : places)
+				{
+					try
+					{
+						policy.requireTrustedWithParents(place, LINK_REMEDY);
+					}
+					catch (PolicyRefusal e)
+					{
+						throw new SessionRefusedException(path + " leads through a symbolic link to " + places.getFirst() +
+							", which the " + session + " session's commands can change: " + e.reason() + ". " + LINK_REMEDY + "." +
+							RESUMED_SESSION_REMEDY, e);
+					}
+				}
+			}
+		}
+	}
+
+	/**
 	 * The folders that two entries lead to, whose contents are compared once, so that links that form a cycle end.
 	 *
 	 * @param own       the real path of the requested session's folder, or {@code null} if it has none
@@ -308,13 +656,52 @@ public record RequesterProjectFiles(Path requesterProject)
 	}
 
 	/**
+	 * The files of a requesting session that a requested session's are compared with.
+	 *
+	 * @param project       the real path of the requesting session's project
+	 * @param localSettings the file that Claude Code reads as the requesting session's local settings
+	 */
+	private record RequesterFiles(Path project, Path localSettings)
+	{
+		/**
+		 * Returns the requester's file at a path of its project.
+		 *
+		 * @param relative the path relative to a project
+		 * @return the file, which need not exist
+		 */
+		Path resolve(Path relative)
+		{
+			if (relative.equals(LOCAL_SETTINGS))
+				return localSettings;
+			return project.resolve(relative);
+		}
+
+		/**
+		 * Returns how a refusal names the requester's file at a path of its project.
+		 *
+		 * @param relative the path relative to a project
+		 * @return the name
+		 */
+		String describe(Path relative)
+		{
+			Path file = resolve(relative);
+			if (file.equals(project.resolve(relative)))
+				return relative + " in the requesting session's project " + project;
+			return "the local settings file " + file + " that Claude Code reads for the requesting session";
+		}
+	}
+
+	/**
 	 * The comparison of one folder of a requested session with the requesting session's project.
 	 */
 	private static final class Comparison
 	{
 		private final Path folder;
-		private final Path requester;
-		private final boolean isProject;
+		private final RequesterFiles requester;
+		private final boolean requiresAll;
+		private final Writers writers;
+		private final List<Path> ownPlaces;
+		private final List<Path> requesterPlaces;
 		/**
 		 * The folders whose contents this comparison has compared or is comparing, which it does not compare again.
 		 */
@@ -323,36 +710,47 @@ public record RequesterProjectFiles(Path requesterProject)
 		/**
 		 * Creates a comparison.
 		 *
-		 * @param folder    the real path of the requested session's project or of a folder that it adds
-		 * @param requester the real path of the requesting session's project
-		 * @param isProject {@code true} if {@code folder} is the requested session's project, whose files must be all of
-		 *                  the requester's, {@code false} if it is an added folder, which may hold fewer
+		 * @param folder          the real path of the requested session's project or of a folder that it adds
+		 * @param requester       the requesting session's files
+		 * @param requiresAll     {@code true} if {@code folder} must hold every compared file of the requester,
+		 *                        {@code false} if it may hold fewer
+		 * @param writers         what the commands of the two sessions may write
+		 * @param ownPlaces       the compared places of {@code folder}
+		 * @param requesterPlaces the compared places of the requester's project
 		 */
-		Comparison(Path folder, Path requester, boolean isProject)
+		Comparison(Path folder, RequesterFiles requester, boolean requiresAll, Writers writers, List<Path> ownPlaces,
+			List<Path> requesterPlaces)
 		{
 			this.folder = folder;
 			this.requester = requester;
-			this.isProject = isProject;
+			this.requiresAll = requiresAll;
+			this.writers = writers;
+			this.ownPlaces = ownPlaces;
+			this.requesterPlaces = requesterPlaces;
 		}
 
 		/**
 		 * Compares the entries of the {@code .claude} folder that can make Claude Code run programs.
 		 *
-		 * @param entries the names of those entries
+		 * @param configurationFolder the {@code .claude} folder's path relative to each of the two folders
+		 * @param entries             the names of those entries
 		 * @throws SessionRefusedException if the requested session is refused
 		 * @throws IOException             if a file or folder cannot be read
 		 */
-		void requireSameConfigurationFolder(List<String> entries) throws IOException
+		void requireSameConfigurationFolder(Path configurationFolder, List<String> entries) throws IOException
 		{
-			Entry own = Entry.read(folder.resolve(CONFIGURATION_FOLDER));
-			// A link that leads elsewhere can gain any of the entries later, so it is judged as a whole
+			Entry own = Entry.read(folder.resolve(configurationFolder));
+			Entry requesters = Entry.read(requester.resolve(configurationFolder));
+			requireUnwritableTargets(configurationFolder, own, requesters);
+			// A link that leads elsewhere can gain any of the entries later, so it is also judged as a whole
 			if (leavesFolder(own))
 			{
-				requireSameTarget(CONFIGURATION_FOLDER, own, Entry.read(requester.resolve(CONFIGURATION_FOLDER)));
-				return;
+				requireSameTarget(configurationFolder, own, requesters);
+				if (own.kind() == Kind.BROKEN_LINK)
+					return;
 			}
 			for (String entry : entries)
-				requireSame(CONFIGURATION_FOLDER.resolve(entry));
+				requireSame(configurationFolder.resolve(entry));
 		}
 
 		/**
@@ -366,10 +764,13 @@ public record RequesterProjectFiles(Path requesterProject)
 		{
 			Entry own = Entry.read(folder.resolve(relative));
 			Entry requesters = Entry.read(requester.resolve(relative));
+			requireUnwritableTargets(relative, own, requesters);
 			if (leavesFolder(own))
 			{
 				requireSameTarget(relative, own, requesters);
-				return;
+				// The links inside a folder that both sessions lead to are still checked
+				if (own.kind() == Kind.BROKEN_LINK)
+					return;
 			}
 			switch (own.kind())
 			{
@@ -383,13 +784,29 @@ public record RequesterProjectFiles(Path requesterProject)
 				case ABSENT, DIRECTORY ->
 				{
 					boolean requesterHoldsFile = requesters.kind() == Kind.FILE || requesters.kind() == Kind.OTHER;
-					if (isProject && requesterHoldsFile)
+					if (requiresAll && requesterHoldsFile)
 						throw differs(relative);
 					requireSameChildren(relative, own, requesters);
 				}
 				case OTHER -> throw differs(relative);
 				case BROKEN_LINK -> throw new AssertionError("A link to no file leaves every folder: " + relative);
 			}
+		}
+
+		/**
+		 * Refuses a compared path, of either session, when a symbolic link leads from it to a place that the commands of a
+		 * session can write.
+		 *
+		 * @param relative   the path relative to each of the two folders
+		 * @param own        the requested session's entry at {@code relative}
+		 * @param requesters the requesting session's entry at {@code relative}
+		 * @throws SessionRefusedException if the requested session is refused
+		 * @throws IOException             if a link cannot be read
+		 */
+		private void requireUnwritableTargets(Path relative, Entry own, Entry requesters) throws IOException
+		{
+			writers.requireUnwritableTarget(folder.resolve(relative), own, ownPlaces);
+			writers.requireUnwritableTarget(requester.resolve(relative), requesters, requesterPlaces);
 		}
 
 		/**
@@ -406,7 +823,7 @@ public record RequesterProjectFiles(Path requesterProject)
 			if (!compared.add(new FolderPair(own.target(), requesters.target())))
 				return;
 			SortedSet<String> names = new TreeSet<>(own.names());
-			if (isProject)
+			if (requiresAll)
 				names.addAll(requesters.names());
 			for (String name : names)
 				requireSame(relative.resolve(name));
@@ -438,7 +855,7 @@ public record RequesterProjectFiles(Path requesterProject)
 			boolean samePlace = own.equals(requesters) && (own.kind() != Kind.BROKEN_LINK || own.target().isAbsolute());
 			if (samePlace)
 				return;
-			String destination = "outside " + folder;
+			String destination = "to " + own.target() + ", outside " + folder + ",";
 			String linkRemedy = "";
 			if (own.kind() == Kind.BROKEN_LINK)
 			{
@@ -446,8 +863,7 @@ public record RequesterProjectFiles(Path requesterProject)
 				linkRemedy = " Remove the link, or create the file that it names.";
 			}
 			throw new SessionRefusedException(folder.resolve(relative) + " of the requested session leads " + destination +
-				", and " + relative + " of the requesting session's project " + requester +
-				" does not lead to the same place." + linkRemedy + REMEDY);
+				" and " + requester.describe(relative) + " does not lead to the same place." + linkRemedy + REMEDY);
 		}
 
 		/**
@@ -459,7 +875,7 @@ public record RequesterProjectFiles(Path requesterProject)
 		private SessionRefusedException differs(Path relative)
 		{
 			return new SessionRefusedException(folder.resolve(relative) + " of the requested session differs from " +
-				relative + " in the requesting session's project " + requester + "." + REMEDY);
+				requester.describe(relative) + "." + REMEDY);
 		}
 	}
 }

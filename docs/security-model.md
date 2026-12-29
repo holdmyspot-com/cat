@@ -648,6 +648,34 @@ The request server treats every request as the session's and checks it before it
 	such as under the project's `.cat/sessions` folder, and CAT does not check that copy. A session that can write it can
 	change it while the new session runs or before that session is resumed, and so still choose what the hooks run. CAT
 	infers this from where it installs the copy; it has not been tried.
+- It refuses, with status 2, a Claude Code session that a session with a sandbox asks for when the new session's
+	project files are not the asking session's. Claude Code's settings, MCP configuration, skills, agents, commands and
+	hooks can make a session run programs outside its sandbox, and the asking session chooses the new session's project.
+	The refusal names the path that differs and says what to do. A session without a sandbox has no such check.
+	- The new session's `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` and every file under
+		`.claude/skills`, `.claude/agents`, `.claude/commands` and `.claude/hooks` must be identical to the asking session's
+		project's. A file that only one of the two projects holds differs. A new session that you resume keeps the project
+		copy of its earlier turns, so after a refusal request a new session.
+	- CAT compares `.claude/settings.local.json` with the file that Claude Code reads for the asking session: the one in
+		the root folder of the repository that holds its project, which for a linked Git worktree is the main checkout's.
+		CAT compares with the project's own file instead when the repository's root folder holds no such file, and, as
+		Claude Code does, on Windows, when the root folder is your home folder, and when you do not own the root folder or
+		its `.git` or `.claude`. The asking session's commands must not be able to write the repository root's file.
+	- Claude Code also loads the skills and commands of a folder below a project, so each file under a
+		`<folder>/.claude/skills` or `<folder>/.claude/commands` of the new session's project must be identical to the
+		asking session's project's file at the same path. The asking session's project may hold more.
+	- A file under `.claude/skills`, `.claude/agents` or `.claude/commands`, or a `.claude/settings.json` or
+		`.claude/settings.local.json`, of a read-only folder that the new session adds must be identical to the asking
+		session's project's file at the same path.
+	- A symbolic link among the compared files is refused, even if the contents match, when the asking session's commands
+		or the new session's can write what it leads to, or a link on the way there, unless it leads to another compared file
+		of the same project. A path that an agent can write can change after CAT compares it.
+
+	The comparison does not cover every program that these files can run. A hook or an MCP server that identical settings
+	name can run a script in the project, which CAT does not compare; the asking session's own hooks already run such
+	scripts from a project that it can write. It also does not stop the asking session from writing a skill or command
+	below a folder of its own project before it asks: Claude Code does not keep its commands from writing there, and the
+	new session's identical copy of that file passes.
 - When CAT cannot read a session's sandbox policy safely, such as a settings file that cannot be parsed, a settings
 	file that the session's sandbox lets its commands write, or a harness option that CAT does not know, it starts
 	nothing and says what failed and how to fix it. Fix it, then start a new session.

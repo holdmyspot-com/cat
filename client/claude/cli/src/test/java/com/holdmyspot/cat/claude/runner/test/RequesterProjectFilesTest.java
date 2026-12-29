@@ -3,14 +3,18 @@ package com.holdmyspot.cat.claude.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.claude.runner.RequesterProjectFiles;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
 import org.testng.SkipException;
@@ -190,10 +194,8 @@ public final class RequesterProjectFilesTest
 		{
 			Path outside = Projects.write(projects.root, "outside/skills/review/SKILL.md", "review").getParent().
 				getParent();
-			Files.createDirectories(projects.requester.resolve(".claude"));
-			Files.createDirectories(projects.child.resolve(".claude"));
-			Files.createSymbolicLink(projects.requester.resolve(".claude/skills"), outside);
-			Files.createSymbolicLink(projects.child.resolve(".claude/skills"), outside);
+			Projects.linkSkills(projects.requester, outside);
+			Projects.linkSkills(projects.child, outside);
 
 			projects.compare();
 		}
@@ -209,10 +211,10 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
-			Projects.write(projects.requester, "docs/review/SKILL.md", "review");
-			Projects.write(projects.child, "docs/review/SKILL.md", "changed");
-			Projects.linkSkills(projects.requester);
-			Projects.linkSkills(projects.child);
+			Path outside = Projects.write(projects.root, "outside/skills/review/SKILL.md", "review").getParent().
+				getParent();
+			Projects.linkSkills(projects.requester, outside);
+			Projects.write(projects.child, ".claude/skills/review/SKILL.md", "changed");
 
 			String message = projects.refusal();
 
@@ -221,7 +223,7 @@ public final class RequesterProjectFilesTest
 	}
 
 	/**
-	 * Verifies that a link inside a project counts as the content that it leads to.
+	 * Verifies that a link to a place that neither session's commands can write counts as the content that it leads to.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -230,11 +232,145 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
-			Projects.write(projects.requester, ".claude/skills/review/SKILL.md", "review");
-			Projects.write(projects.child, "docs/review/SKILL.md", "review");
-			Projects.linkSkills(projects.child);
+			Path outside = Projects.write(projects.root, "outside/skills/review/SKILL.md", "review").getParent().
+				getParent();
+			Projects.linkSkills(projects.requester, outside);
+			Projects.write(projects.child, ".claude/skills/review/SKILL.md", "review");
 
 			projects.compare();
+		}
+	}
+
+	/**
+	 * Returns each of the two projects, as the one that holds a link.
+	 *
+	 * @return {@code true} for the requested session's project, {@code false} for the requester's
+	 */
+	@DataProvider
+	public Object[][] linkingProjects()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that a link of either project that leads into a folder that its session's commands write is refused,
+	 * although the contents match.
+	 *
+	 * @param childLinks {@code true} if the requested session's project holds the link
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "linkingProjects")
+	public void refusesLinkIntoWritableFolder(boolean childLinks) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path linking = projects.requester;
+			Path other = projects.child;
+			if (childLinks)
+			{
+				linking = projects.child;
+				other = projects.requester;
+			}
+			Projects.write(linking, "docs/review/SKILL.md", "review");
+			Projects.linkSkills(linking, Path.of("../docs"));
+			Projects.write(other, ".claude/skills/review/SKILL.md", "review");
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(linking.resolve(".claude/skills").toString()).
+				contains(linking.resolve("docs").toString()).contains("even if the contents match");
+		}
+	}
+
+	/**
+	 * Verifies that links of both projects to the same folder that the requester's commands write are refused.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesSharedLinkIntoWritableFolder() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path shared = Projects.write(projects.requester, "shared/review/SKILL.md", "review").getParent().getParent();
+			Projects.linkSkills(projects.requester, shared);
+			Projects.linkSkills(projects.child, shared);
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(shared.toString()).contains("even if the contents match");
+		}
+	}
+
+	/**
+	 * Verifies that a link inside a folder that both projects link to, and that no session writes, is refused when it
+	 * leads into a folder that the requester's commands write.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesWritableLinkInSharedFolder() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path writable = Projects.write(projects.requester, "review/SKILL.md", "review").getParent();
+			Path outside = Files.createDirectories(projects.root.resolve("outside/skills"));
+			Files.createSymbolicLink(outside.resolve("review"), writable);
+			Projects.linkSkills(projects.requester, outside);
+			Projects.linkSkills(projects.child, outside);
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(Path.of(".claude/skills/review").toString()).
+				contains(writable.toString()).contains("even if the contents match");
+		}
+	}
+
+	/**
+	 * Verifies that a link to a file that no session writes is refused when a link on the way there lies in a folder
+	 * that the requester's commands write, because they can point it elsewhere.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesLinkThroughWritableFolder() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path outside = Projects.write(projects.root, "outside/settings.json", "settings").getParent();
+			Path alias = Files.createSymbolicLink(projects.requester.resolve("alias"), outside);
+			for (Path project : List.of(projects.requester, projects.child))
+			{
+				Files.createDirectories(project.resolve(".claude"));
+				Files.createSymbolicLink(project.resolve(".claude/settings.json"), alias.resolve("settings.json"));
+			}
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(Path.of(".claude/settings.json").toString()).
+				contains(projects.requester.toString()).contains("even if the contents match");
+		}
+	}
+
+	/**
+	 * Verifies that a {@code .claude} folder that is a link into a folder that the requested session's commands write is
+	 * refused, although the contents match.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesLinkedConfigurationFolder() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Projects.write(projects.requester, ".claude/settings.json", "settings");
+			Path config = Projects.write(projects.child, "config/settings.json", "settings").getParent();
+			Files.createSymbolicLink(projects.child.resolve(".claude"), Path.of("config"));
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(projects.child.resolve(".claude").toString()).
+				contains(config.toString()).contains("even if the contents match");
 		}
 	}
 
@@ -313,12 +449,13 @@ public final class RequesterProjectFilesTest
 			for (Path project : List.of(projects.requester, projects.child))
 			{
 				Files.createDirectories(project.resolve(".claude"));
-				Files.createSymbolicLink(project.resolve(".claude/settings.local.json"), Path.of("../../later.json"));
+				Files.createSymbolicLink(project.resolve(".claude/settings.local.json"), Path.of("../../../later.json"));
 			}
 
 			String message = projects.refusal();
 
-			requireThat(message, "message").contains(Path.of(".claude/settings.local.json").toString());
+			requireThat(message, "message").contains(Path.of(".claude/settings.local.json").toString()).
+				contains("to no file");
 		}
 	}
 
@@ -502,6 +639,237 @@ public final class RequesterProjectFilesTest
 	}
 
 	/**
+	 * Verifies that a requester in a linked work tree is compared by the local settings of the main checkout, which
+	 * Claude Code reads for it.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void acceptsMainCheckoutSettings() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path main = projects.root.resolve("main");
+			projects.linkWorkTree(main);
+			Projects.write(main, ".claude/settings.local.json", "settings");
+			Projects.write(projects.child, ".claude/settings.local.json", "settings");
+
+			projects.compare();
+		}
+	}
+
+	/**
+	 * Returns the content of the local settings that a linked work tree holds itself, which the requested session copies,
+	 * while the main checkout holds other settings.
+	 *
+	 * @return the content, or {@code null} if neither holds the file
+	 */
+	@DataProvider
+	public Object[][] workTreeSettings()
+	{
+		return new Object[][]{{null}, {"replaced"}};
+	}
+
+	/**
+	 * Verifies that a requested session whose local settings are not those of the main checkout is refused, when it has
+	 * none and when it has those that the requester's linked work tree holds itself.
+	 *
+	 * @param content the content of the work tree's own file and of the requested session's, or {@code null} for none
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "workTreeSettings")
+	public void refusesOtherThanMainCheckoutSettings(String content) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path main = projects.root.resolve("main");
+			projects.linkWorkTree(main);
+			Path settings = Projects.write(main, ".claude/settings.local.json", "settings");
+			if (content != null)
+				projects.writeBoth(".claude/settings.local.json", content);
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(settings.toString()).contains("not sandboxed");
+		}
+	}
+
+	/**
+	 * Verifies that a requester in a folder of a repository is compared by the local settings at the repository's root.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesMissingRepositoryRootSettings() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path settings = Projects.write(projects.root, ".claude/settings.local.json", "settings");
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(settings.toString()).contains("not sandboxed");
+		}
+	}
+
+	/**
+	 * Verifies that a repository whose root is the home folder does not replace the requester's own local settings.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void ignoresSettingsOfHomeRepository() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Projects.write(projects.root, ".claude/settings.local.json", "settings");
+			projects.userHome = projects.root;
+
+			projects.compare();
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, where Claude Code keeps the local settings in the project, a file at the repository's
+	 * root does not replace the requester's own local settings.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void ignoresRepositorySettingsOnWindows() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Projects.write(projects.root, ".claude/settings.local.json", "settings");
+			projects.platform = Platform.WINDOWS_X64;
+
+			projects.compare();
+		}
+	}
+
+	/**
+	 * Verifies that a repository that another user owns does not replace the requester's own local settings.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void ignoresSettingsOfForeignRepository() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Projects.write(projects.root, ".claude/settings.local.json", "settings");
+			projects.user = () -> "another user";
+
+			projects.compare();
+		}
+	}
+
+	/**
+	 * Verifies that the local settings of a main checkout that the requester's commands can write are refused, although
+	 * the requested session's are identical, because a linked work tree could be made to name such a folder.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesWritableMainCheckoutSettings() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path main = projects.requester.resolve("main");
+			projects.linkWorkTree(main);
+			Path settings = Projects.write(main, ".claude/settings.local.json", "settings");
+			Projects.write(projects.child, ".claude/settings.local.json", "settings");
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(settings.toString()).contains("commands can change");
+		}
+	}
+
+	/**
+	 * Returns a skill and a command of a folder below a project, each added and changed by the requested session.
+	 *
+	 * @return the file's path relative to a project, and whether the requester's project holds it with other content
+	 */
+	@DataProvider
+	public Object[][] nestedDifferences()
+	{
+		return new Object[][]{
+			{"sub/.claude/skills/review/SKILL.md", false},
+			{"sub/.claude/skills/review/SKILL.md", true},
+			{"sub/deeper/.claude/commands/deploy.md", false},
+			{"sub/deeper/.claude/commands/deploy.md", true}};
+	}
+
+	/**
+	 * Verifies that a skill or command in a folder below the requested session's project is refused unless the
+	 * requester's project holds the same file at the same path, because Claude Code loads it when the session works in
+	 * that folder.
+	 *
+	 * @param file             the file's path relative to a project
+	 * @param requesterHoldsIt {@code true} if the requester's project holds the file with other content
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "nestedDifferences")
+	public void refusesNestedDifference(String file, boolean requesterHoldsIt) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Projects.write(projects.child, file, "content");
+			if (requesterHoldsIt)
+				Projects.write(projects.requester, file, "other");
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(projects.child.resolve(file).toString()).contains("not sandboxed");
+		}
+	}
+
+	/**
+	 * Verifies that identical skills and commands of folders below the two projects are accepted, that the requester's
+	 * project may hold more of them, and that a link to a folder of the requested session's project does not make the
+	 * folder's files count as files below the link.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void acceptsRequestersNestedFiles() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			projects.writeBoth("sub/.claude/skills/review/SKILL.md", "review");
+			Projects.write(projects.requester, "sub/.claude/commands/deploy.md", "deploy");
+			Projects.write(projects.requester, "other/.claude/commands/deploy.md", "deploy");
+			Files.createSymbolicLink(projects.child.resolve("sub/again"), Path.of(".."));
+			// Sorts before the folder that it leads to
+			Files.createSymbolicLink(projects.child.resolve("alias"), Path.of("sub"));
+
+			projects.compare();
+		}
+	}
+
+	/**
+	 * Verifies that a skill in a folder that a link of the requested session's project leads to is refused when the
+	 * requester's project has no such link.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesNestedFileBelowLink() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Projects.write(projects.root, "outside/.claude/skills/review/SKILL.md", "review");
+			Files.createSymbolicLink(projects.child.resolve("docs"), projects.root.resolve("outside"));
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(Path.of("docs/.claude").toString()).
+				contains(projects.root.resolve("outside/.claude").toString());
+		}
+	}
+
+	/**
 	 * The requester's project and the requested session's copy of a project, side by side in a folder of their own.
 	 */
 	private static final class Projects implements AutoCloseable
@@ -511,9 +879,13 @@ public final class RequesterProjectFilesTest
 		private final Path root;
 		private final Path requester;
 		private final Path child;
+		private UserPrincipal user;
+		private Path userHome;
+		private Platform platform = Platform.LINUX_X64;
 
 		/**
-		 * Creates the two projects. The requested session's project is a Git repository, as the runner's copy is.
+		 * Creates the two projects in a folder that is a Git repository, so that no repository around it is found for the
+		 * requester's project. The requested session's project is a repository of its own, as the runner's copy is.
 		 *
 		 * @throws IOException if a folder cannot be created
 		 */
@@ -524,6 +896,23 @@ public final class RequesterProjectFilesTest
 			requester = Files.createDirectories(root.resolve("requester"));
 			child = Files.createDirectories(root.resolve("slot/project"));
 			Files.createDirectories(child.resolve(".git"));
+			Files.createDirectories(root.resolve(".git"));
+			user = Files.getOwner(root);
+			userHome = Files.createDirectories(root.resolve("home"));
+		}
+
+		/**
+		 * Makes the requester's project a linked work tree of a repository, as {@code git worktree add} does.
+		 *
+		 * @param main the repository's main checkout
+		 * @throws IOException if a file cannot be written
+		 */
+		void linkWorkTree(Path main) throws IOException
+		{
+			Path gitDirectory = Files.createDirectories(main.resolve(".git/worktrees/requester"));
+			Files.writeString(gitDirectory.resolve("commondir"), "../..\n");
+			Files.writeString(gitDirectory.resolve("gitdir"), requester.resolve(".git") + "\n");
+			Files.writeString(requester.resolve(".git"), "gitdir: " + gitDirectory + "\n");
 		}
 
 		/**
@@ -543,15 +932,16 @@ public final class RequesterProjectFilesTest
 		}
 
 		/**
-		 * Makes a project's {@code .claude/skills} a link to its {@code docs} folder.
+		 * Makes a project's {@code .claude/skills} a link.
 		 *
 		 * @param project the project
+		 * @param target  what the link names
 		 * @throws IOException if the link cannot be created
 		 */
-		static void linkSkills(Path project) throws IOException
+		static void linkSkills(Path project, Path target) throws IOException
 		{
 			Files.createDirectories(project.resolve(".claude"));
-			Files.createSymbolicLink(project.resolve(".claude/skills"), Path.of("../docs"));
+			Files.createSymbolicLink(project.resolve(".claude/skills"), target);
 		}
 
 		/**
@@ -575,7 +965,20 @@ public final class RequesterProjectFilesTest
 		 */
 		void compare(Path... added) throws IOException
 		{
-			new RequesterProjectFiles(requester).requireIdentical(child, List.of(added));
+			new RequesterProjectFiles(requester, user, userHome, platform).requireIdentical(child, List.of(added),
+				List.of(writes(requester)), List.of(writes(child.getParent())));
+		}
+
+		/**
+		 * Returns what a sandboxed session that writes one folder may write.
+		 *
+		 * @param folder the folder
+		 * @return the session's writes
+		 */
+		private static ParentPolicy writes(Path folder)
+		{
+			return new ParentPolicy(true, List.of(folder), List.of(), List.of(), List.of(), HostAccess.NONE, false,
+				List.of());
 		}
 
 		/**

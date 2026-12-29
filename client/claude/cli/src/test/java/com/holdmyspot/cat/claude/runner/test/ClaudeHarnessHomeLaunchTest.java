@@ -337,6 +337,35 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a launch for a sandboxed requester is refused before Claude Code starts when a read-only folder of
+	 * the session gives it a command that the requester's project lacks.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesReadOnlyFolderCommands() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.requesterProject = launch.project;
+			Path evidence = launch.root.resolve("evidence");
+			Files.writeString(Files.createDirectories(evidence.resolve(".claude/commands")).resolve("deploy.md"),
+				"deploy");
+			launch.readOnlyEvidence = List.of(evidence);
+
+			try (LiveNestedSession _ = launch.start(launch.fakeClaude()))
+			{
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains(evidence.resolve(".claude/commands").toString());
+			}
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForSandboxedRequester").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a sandboxed session that a sandboxed requester asks for starts when its project files are the
 	 * requester's: the files that the runner itself writes around the session's project do not refuse it.
 	 *
@@ -940,6 +969,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		private Path requesterProject;
 		/**
+		 * The evidence folders that the sessions that start read without writing them.
+		 */
+		private List<Path> readOnlyEvidence = List.of();
+		/**
 		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
 		 */
 		private String stubDirectory;
@@ -991,6 +1024,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				toRealPath();
 			home = Files.createDirectories(root.resolve("harness-home"));
 			project = Files.createDirectories(root.resolve("project"));
+			// A repository of the fixture's own, so that no repository around it is found for the project
+			Files.createDirectories(root.resolve(".git"));
 			Files.writeString(project.resolve("README.md"), "project");
 			results = root.resolve("results");
 			pathLog = root.resolve("search-path");
@@ -1071,9 +1106,9 @@ public final class ClaudeHarnessHomeLaunchTest
 			ClaudeRunner runner = new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
 				new PrintWriter(Writer.nullWriter()));
 			if (requesterProject != null)
-				runner = runner.withRequesterProject(requesterProject);
+				runner = runner.withRequesterProject(requesterProject, Files.getOwner(home), home, Platform.current());
 			return runner.start(root.resolve("artifact"), project, workspace, List.of(), manager, executable, environment,
-				"sonnet", "low", null, false, List.of(), List.of(), "", false, 0, bound, _ -> policyReported = true,
+				"sonnet", "low", null, false, readOnlyEvidence, List.of(), "", false, 0, bound, _ -> policyReported = true,
 				ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, harnessHome,
 				stubDirectory);
 		}

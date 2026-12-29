@@ -64,6 +64,7 @@ import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -774,7 +775,11 @@ public final class ClaudeRunnerCli
 			List<Path> trialPlugins = options.trialPlugins(ClaudeRunner.MANIFEST);
 			ClaudeRunner launching = runner;
 			if (options.sandboxedRequesterProject() != null)
-				launching = runner.withRequesterProject(options.sandboxedRequesterProject());
+			{
+				Path userHome = Platform.current().homeDirectory(environment).toAbsolutePath();
+				launching = runner.withRequesterProject(options.sandboxedRequesterProject(), Files.getOwner(userHome),
+					userHome, Platform.current());
+			}
 			ClaudeRunner selected = launching;
 			NestedSessionStarter starter = () -> selected.start(cat, options.project(),
 				options.workspace(), trialPlugins, manager, claude, environment, options.model(), options.effort(),
