@@ -69,7 +69,8 @@ public final class ProcessOutput extends InputStream
 	 */
 	private static final int LOOKS_BEFORE_GIVING_UP = 25;
 	/**
-	 * The longest that {@link #close()} waits for the pipe to close, which waits for the JDK's drain.
+	 * The longest that {@link #close()} waits for the pipe to close, which waits for the JDK's drain and, on Windows, for
+	 * a read of the pipe that is in progress.
 	 */
 	private static final Duration PIPE_LOCK_WAIT = Duration.ofSeconds(1);
 	/**
@@ -388,7 +389,7 @@ public final class ProcessOutput extends InputStream
 	/**
 	 * Ends the stream at once and closes the pipe, discarding what was not read yet. Any thread may call this while
 	 * another reads. It returns without closing the pipe if the pipe does not close within a second, which happens while
-	 * the JDK drains it.
+	 * the JDK drains it and, on Windows, while a read of it is in progress.
 	 *
 	 * @throws IOException if the pipe cannot be closed
 	 */
@@ -440,14 +441,17 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
-	 * Closes the pipe on a thread of its own, because the close waits for the JDK's drain of the pipe.
+	 * Closes the pipe on a thread of its own, because the close waits for the JDK's drain of the pipe and, on Windows,
+	 * for a read of the pipe that is in progress.
 	 *
 	 * @param closeFailure receives the failure to close the pipe
 	 * @return the thread
 	 */
 	private Thread closePipe(AtomicReference<IOException> closeFailure)
 	{
-		return Thread.ofVirtual().start(() ->
+		// On Windows the close waits for the read in a native call, which on a virtual thread would keep one of the few
+		// threads that run virtual threads
+		return Thread.ofPlatform().daemon().start(() ->
 		{
 			try
 			{
