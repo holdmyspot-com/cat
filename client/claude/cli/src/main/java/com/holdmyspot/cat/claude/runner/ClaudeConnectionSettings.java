@@ -691,7 +691,8 @@ public final class ClaudeConnectionSettings
 	 * @param tools                    the only tools that the instance's model is offered, or none if it is offered
 	 *                                 every tool
 	 * @param authentication           the source home's authentication, or {@code null} for an instance that takes its
-	 *                                 login from its own configuration directory
+	 *                                 login from its own configuration directory; the instance must not read the files
+	 *                                 that its helper names by relative paths
 	 * @param readOnlyLinks            {@code true} to make every target of the project's links outside it read-only
 	 * @param inHarnessHome            {@code true} if {@code destination} is passed to Claude Code through
 	 *                                 {@code --settings} and lies outside its configuration directory
@@ -703,7 +704,8 @@ public final class ClaudeConnectionSettings
 	 * @throws SessionRefusedException  as the overload without {@code inHarnessHome} does, and if the instance has a
 	 *                                  sandbox and {@code authentication} holds a helper that names a program or script
 	 *                                  file by a relative path or uses something that the instance's commands may change,
-	 *                                  which would then run outside that sandbox
+	 *                                  which would then run outside that sandbox; or if a path of the helper leads out of
+	 *                                  {@code project} to a file that does not hold its secret safely
 	 * @throws IOException              if settings I/O fails
 	 */
 	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
@@ -755,8 +757,12 @@ public final class ClaudeConnectionSettings
 		implicitWrites.add(claudeTemporaryDirectory);
 		if (project != null)
 			implicitWrites.add(project);
+		// A key file that the helper names by a relative path lies in the project, or in a folder that the project copies
+		List<Path> unreadable = new ArrayList<>(deniedReads);
+		if (authentication != null)
+			unreadable.addAll(authentication.findRelativeSecrets(project));
 		ChildPolicy policy = childPolicy(sandboxBound, sessionFolder, claudeHome, sessionWrites, implicitWrites,
-			deniedReads, extraPermissions, modelHost);
+			unreadable, extraPermissions, modelHost);
 		boolean confined = sandboxed && parentSandboxed;
 		if (confined)
 		{

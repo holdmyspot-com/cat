@@ -184,6 +184,12 @@ public final class ClaudeAuthentication
 	 * The source files that the session and every session that it requests must not read.
 	 */
 	private final List<Path> deniedFiles;
+	/**
+	 * The files that hold a secret which the source's helper names by relative paths in the folders that
+	 * {@link #withTrustedHelper} received. The session's project holds copies of them, which
+	 * {@link #findRelativeSecrets} finds.
+	 */
+	private final List<Path> relativeSecrets;
 
 	/**
 	 * Creates authentication.
@@ -221,6 +227,7 @@ public final class ClaudeAuthentication
 		this.sourceFiles = sourceFiles;
 		this.sourceHomeFiles = sourceHomeFiles;
 		this.deniedFiles = deniedFiles;
+		this.relativeSecrets = List.of();
 	}
 
 	/**
@@ -246,6 +253,48 @@ public final class ClaudeAuthentication
 		this.sourceFiles = authentication.sourceFiles;
 		this.sourceHomeFiles = authentication.sourceHomeFiles;
 		this.deniedFiles = authentication.deniedFiles;
+		this.relativeSecrets = authentication.relativeSecrets;
+	}
+
+	/**
+	 * Creates a copy of an authentication whose launch also reads the files that the helper names by relative paths.
+	 *
+	 * @param authentication  the authentication
+	 * @param relativeFiles   the files
+	 * @param relativeSecrets the files among them that the session must not read
+	 */
+	private ClaudeAuthentication(ClaudeAuthentication authentication, List<Path> relativeFiles,
+		List<Path> relativeSecrets)
+	{
+		this.source = authentication.source;
+		this.settings = authentication.settings;
+		this.baseUrl = authentication.baseUrl;
+		this.selected = authentication.selected;
+		this.token = authentication.token;
+		this.helper = authentication.helper;
+		this.helperLifetime = authentication.helperLifetime;
+		this.programs = authentication.programs;
+		this.helperPath = authentication.helperPath;
+		this.modelHost = authentication.modelHost;
+		this.secretFiles = union(authentication.secretFiles, relativeSecrets);
+		this.sourceFiles = union(authentication.sourceFiles, relativeFiles);
+		this.sourceHomeFiles = authentication.sourceHomeFiles;
+		this.deniedFiles = union(authentication.deniedFiles, relativeSecrets);
+		this.relativeSecrets = relativeSecrets;
+	}
+
+	/**
+	 * Returns two lists of files as one.
+	 *
+	 * @param first  the first list
+	 * @param second the second list
+	 * @return each file of the lists once, those of {@code first} ahead of the others
+	 */
+	private static List<Path> union(List<Path> first, List<Path> second)
+	{
+		Set<Path> files = new LinkedHashSet<>(first);
+		files.addAll(second);
+		return List.copyOf(files);
 	}
 
 	/**
@@ -258,7 +307,8 @@ public final class ClaudeAuthentication
 	 * token, or a file that the {@code apiKeyHelper} command names by an absolute path or a path under {@code ~/}, which
 	 * names the source home. A program that the helper runs and that other users may use is not a source file that holds
 	 * a secret, and neither is a file that another user owns and every user may read, as
-	 * {@link SecretFile#isPublicFileOfAnotherUser(Path)} finds.
+	 * {@link SecretFile#isPublicFileOfAnotherUser(Path)} finds. {@link #withTrustedHelper} adds the files that the
+	 * command names by relative paths.
 	 * <p>
 	 * Each source file that holds a secret must hold it safely, as {@link SecretFile} decides from its metadata, so that
 	 * other users may not read it. A program or script file that the helper runs need not, unless it is CAT's credential
@@ -717,8 +767,10 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns the source files that hold a secret, which the session's commands and file tools, and those of every
-	 * session that it requests, must not read.
+	 * Returns the files that hold a secret, which the session's commands and file tools, and those of every session that
+	 * it requests, must not read: the source files that do and, in the result of {@link #withTrustedHelper}, the files
+	 * of the folders that the session's project is a copy of that the {@code apiKeyHelper} command names by relative
+	 * paths.
 	 *
 	 * @return the files
 	 */
@@ -730,7 +782,9 @@ public final class ClaudeAuthentication
 	/**
 	 * Returns the source files that the runner reads, or that the session's Claude Code or its helper read, for the
 	 * session's credential: the settings file if it exists, each file that holds a secret, and each file that another
-	 * user owns and every user may read that the {@code apiKeyHelper} command names.
+	 * user owns and every user may read that the {@code apiKeyHelper} command names. In the result of
+	 * {@link #withTrustedHelper}, they include the files that the command names by relative paths in the folders that the
+	 * session's project is a copy of.
 	 *
 	 * @return the files
 	 */
@@ -864,7 +918,7 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns a launch's options with the source files that hold a secret, and the source's stored login when it exists,
+	 * Returns a launch's options with the files of {@link #secretFiles}, and the source's stored login when it exists,
 	 * among its denied reads, so that neither the session nor any session that it requests may read them.
 	 *
 	 * @param options the launch's options
@@ -878,10 +932,10 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Refuses a launch whose requesting session's own sandbox denies reading a source file: a session may use only a
-	 * credential that it may read, and a launch never extends its requester's reach. A denial that only the launch
-	 * itself sets, such as the one of the project folder that the optimizer adds to every session, does not refuse the
-	 * launch, because the requester may read the file and the session that is measured never reads it.
+	 * Refuses a launch whose requesting session's own sandbox denies reading a file of {@link #sourceFiles}: a session
+	 * may use only a credential that it may read, and a launch never extends its requester's reach. A denial that only
+	 * the launch itself sets, such as the one of the project folder that the optimizer adds to every session, does not
+	 * refuse the launch, because the requester may read the file and the session that is measured never reads it.
 	 *
 	 * @param bound the policy that bounds the session, which records the denials that the requesting session sets
 	 * @throws NullPointerException    if {@code bound} is null
@@ -920,6 +974,12 @@ public final class ClaudeAuthentication
 	 * {@code PATH}, on which the helpers' programs are found, must name no folder by a relative path or hold an empty
 	 * entry.
 	 * <p>
+	 * For every launch, each existing file that an argument of a source's helper names by a relative path in a folder of
+	 * {@code projectFolders} must hold its secret safely, as {@link SecretFile#problemAllowingOtherOwners(Path)} decides.
+	 * The result's {@link #sourceFiles} hold it, and so do its {@link #secretFiles}, unless another user owns it and
+	 * every user may read it. A path that leads out of its folder, such as {@code ../key}, is not read against it: in the
+	 * folder where the helper runs, it names another file.
+	 * <p>
 	 * Under a requesting session with a sandbox, no word that names a program or script file may hold an expansion, such
 	 * as {@code $PWD} or a {@code ~} prefix other than {@code ~/}, and the session's commands must further be unable to
 	 * change what the helper uses:
@@ -940,7 +1000,8 @@ public final class ClaudeAuthentication
 	 *                       runs
 	 * @return the authentication
 	 * @throws NullPointerException    if any of the arguments are null
-	 * @throws SessionRefusedException if the helper breaks one of the rules above; if a requesting session's commands may
+	 * @throws SessionRefusedException if the helper breaks one of the rules above; if a file that it names by a relative
+	 *                                 path does not hold its secret safely; if a requesting session's commands may
 	 *                                 change what the helper uses; if the {@code PATH} leads to no file of {@code env},
 	 *                                 {@code sh} or {@code cat} by an absolute path under a requesting session with a
 	 *                                 sandbox; or if the helper reads with {@code .} or {@code source} a bare name that
@@ -958,7 +1019,10 @@ public final class ClaudeAuthentication
 		boolean sandboxedRequester = readings.stream().anyMatch(ParentPolicy::sandboxed);
 		if (sandboxedRequester && helper != null)
 			requirePlainHelper(json, readings);
-		return withUnchangeableHelper(readings, projectFolders, sandboxedRequester);
+		ClaudeAuthentication checked = withUnchangeableHelper(readings, projectFolders, sandboxedRequester);
+		if (helper == null)
+			return checked;
+		return checked.withRelativeFiles(projectFolders);
 	}
 
 	/**
@@ -1017,6 +1081,112 @@ public final class ClaudeAuthentication
 				settings + ", which Claude Code runs outside every sandbox: " + e.getMessage(), e);
 		}
 		return new ClaudeAuthentication(this, shellSearchPath());
+	}
+
+	/**
+	 * Returns the files that the session must not read because the helper names them by relative paths: those that
+	 * {@link #withTrustedHelper} found in the folders that the session's project is a copy of, and those that the paths
+	 * name in the folder where the helper runs, apart from one that another user owns and every user may read.
+	 *
+	 * @param runFolder the folder where the helper runs, or {@code null} if the session has no project
+	 * @return the files
+	 * @throws SessionRefusedException if a path leads out of {@code runFolder} to a file that does not hold its secret
+	 *                                 safely
+	 * @throws IOException             if a file cannot be read
+	 */
+	List<Path> findRelativeSecrets(Path runFolder) throws IOException
+	{
+		Set<Path> files = new LinkedHashSet<>(relativeSecrets);
+		if (helper != null && runFolder != null)
+		{
+			Path folder = runFolder.toAbsolutePath().normalize();
+			for (Path file : findRelativeFiles(folder))
+			{
+				// A file in the folder is a copy, whose original withTrustedHelper checked; ../key leads to another file
+				if (!file.startsWith(folder))
+					requireSafeSecret(file);
+				if (!SecretFile.isPublicFileOfAnotherUser(file))
+					files.add(file);
+			}
+		}
+		return List.copyOf(files);
+	}
+
+	/**
+	 * Returns this authentication with the files that the helper names by relative paths in the folders that the
+	 * session's project is a copy of.
+	 *
+	 * @param projectFolders the absolute paths of the folders
+	 * @return the authentication
+	 * @throws SessionRefusedException if one of the files does not hold its secret safely
+	 * @throws IOException             if a file cannot be read
+	 */
+	private ClaudeAuthentication withRelativeFiles(List<Path> projectFolders) throws IOException
+	{
+		Set<Path> files = new LinkedHashSet<>();
+		Set<Path> secrets = new LinkedHashSet<>();
+		for (Path folder : projectFolders)
+		{
+			for (Path file : findRelativeFiles(folder))
+			{
+				// The session's project holds only what lies in these folders, so ../key names another file there
+				if (!file.startsWith(folder.normalize()))
+					continue;
+				requireSafeSecret(file);
+				files.add(file);
+				if (!SecretFile.isPublicFileOfAnotherUser(file))
+					secrets.add(file);
+			}
+		}
+		return new ClaudeAuthentication(this, List.copyOf(files), List.copyOf(secrets));
+	}
+
+	/**
+	 * Finds the existing files that the helper's arguments name by relative paths, read against a folder. A part of an
+	 * argument that starts with {@code ~} is not read as such a path: one whose {@code ~} may also name a folder is among
+	 * the arguments' parts as {@code ./~/} too.
+	 *
+	 * @param folder the absolute folder
+	 * @return the files, normalized
+	 */
+	private List<Path> findRelativeFiles(Path folder)
+	{
+		List<Path> files = new ArrayList<>();
+		for (String name : ShellCommand.argumentCandidates(helper))
+		{
+			if (name.startsWith("~"))
+				continue;
+			try
+			{
+				Path path = Path.of(name);
+				// A path with a root, such as /etc/key, leads to the same file from every folder
+				if (path.getRoot() != null)
+					continue;
+				Path file = folder.resolve(path);
+				if (Files.isRegularFile(file))
+					files.add(file.normalize());
+			}
+			catch (InvalidPathException _)
+			{
+				// A part of a command that the platform cannot read as a path names no file
+			}
+		}
+		return files;
+	}
+
+	/**
+	 * Refuses a file that the helper names by a relative path and that does not hold its secret safely, as
+	 * {@link SecretFile#problemAllowingOtherOwners(Path)} decides.
+	 *
+	 * @param file the file
+	 * @throws SessionRefusedException if the file does not hold its secret safely
+	 * @throws IOException             if the file cannot be read
+	 */
+	private static void requireSafeSecret(Path file) throws IOException
+	{
+		Optional<String> problem = SecretFile.problemAllowingOtherOwners(file);
+		if (problem.isPresent())
+			throw new SessionRefusedException("CAT does not start the session: " + problem.get());
 	}
 
 	/**

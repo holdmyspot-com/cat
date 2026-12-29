@@ -280,9 +280,10 @@ public final class CodexAuthentication
 	 * API key by the types of the file's top-level values and reads only an API key.
 	 * <p>
 	 * A source file holds a secret when it is {@code auth.json}, the keyring's age-encrypted file, a file that the
-	 * selected provider's token or {@code credential_export} command names in its arguments by an absolute path or a
-	 * path under {@code ~/}, unless it is a program that the command runs and that other users may use, or a file that
-	 * another user owns and every user may read, as {@link SecretFile#isPublicFileOfAnotherUser(Path)} finds, or
+	 * selected provider's token or {@code credential_export} command names in its arguments by an absolute path, a path
+	 * under {@code ~/} or a path relative to the command's working folder, unless it is a program that the command runs
+	 * and that other users may use, or a file that another user owns and every user may read, as
+	 * {@link SecretFile#isPublicFileOfAnotherUser(Path)} finds, or
 	 * {@code config.toml} when the selected provider holds {@code experimental_bearer_token} or {@code http_headers}.
 	 * <p>
 	 * Each of these files must hold its secret safely, as {@link SecretFile} decides from its metadata, so that other

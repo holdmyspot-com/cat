@@ -385,6 +385,81 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
+	 * Returns helper commands that name a key file by a relative path, each with the file's path below the folder that
+	 * the helper runs in.
+	 *
+	 * @return the commands and the files
+	 */
+	@DataProvider
+	public static Object[][] relativeKeyFiles()
+	{
+		return new Object[][]
+		{
+			// A path below the folder that the helper runs in
+			{"cat keys/api.key", "keys/api.key"},
+			{"cat ./keys/api.key", "keys/api.key"},
+			// A folder literally named ~, which the shell does not expand after ./ or inside quotes
+			{"cat ./~/key", "~/key"},
+			{"cat \"~/key\"", "~/key"}
+		};
+	}
+
+	/**
+	 * Verifies that a key file of the session's project that the helper names by a relative path is kept from the session
+	 * when its owner alone may read it, and that the launch is refused when its group and other users may.
+	 *
+	 * @param command the helper's command
+	 * @param file    the key file's path below the project
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "relativeKeyFiles")
+	public void checksKeyFileNamedByRelativePath(String command, String file) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "relative");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path key = SourceHomes.secret(project.resolve(file));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(command)));
+
+			requireThat(trusted(root, source, project).secretFiles(), "secretFiles").contains(key);
+
+			SourceHomes.readableByOthers(key);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> trusted(root, source, project));
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).doesNotContain(SourceHomes.SECRET);
+			for (String reason : SourceHomes.readableByOthersReasons())
+				requireThat(refusal.getMessage(), "message").contains(reason);
+		}
+	}
+
+	/**
+	 * Verifies that a relative word of the helper that names no file of the project, or that names a folder, adds no
+	 * file that the session must keep from its commands.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void ignoresRelativeWordThatNamesNoFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "relative");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.createDirectories(project.resolve("keys"));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat keys/missing keys"}
+				""");
+
+			requireThat(trusted(root, source, project).secretFiles(), "secretFiles").isEmpty();
+		}
+	}
+
+	/**
 	 * Returns Windows helpers that name a file by a path that starts with {@code /} and names no drive.
 	 *
 	 * @return the helpers
@@ -623,6 +698,21 @@ public final class ClaudeAuthenticationTest
 		requireThat(refusal.getMessage(), "message").contains(file.toString()).doesNotContain(SourceHomes.SECRET);
 		for (String reason : SourceHomes.readableByOthersReasons())
 			requireThat(refusal.getMessage(), "message").contains(reason);
+	}
+
+	/**
+	 * Reads a source home's authentication and checks its helper for a launch that a session with no sandbox requests.
+	 *
+	 * @param root    the test's folder
+	 * @param source  the source home
+	 * @param project the folder of which the new session's project is a copy
+	 * @return the authentication that the launch uses
+	 * @throws IOException if the source home cannot be read
+	 */
+	private static ClaudeAuthentication trusted(Path root, Path source, Path project) throws IOException
+	{
+		return ClaudeAuthentication.read(JSON, named(source), environment(root), Platform.current(), SourceHomes.PLUGIN).
+			withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of(project));
 	}
 
 	/**

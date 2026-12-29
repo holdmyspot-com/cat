@@ -583,6 +583,143 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Returns token command arguments that name a key file by a relative path, each with the file's path below the folder
+	 * that the command runs in.
+	 *
+	 * @return the arguments and the files
+	 */
+	@DataProvider
+	public static Object[][] relativeKeyArguments()
+	{
+		return new Object[][]
+		{
+			// A path below the folder that the command runs in
+			{"keys/api.key", "keys/api.key"},
+			{"./keys/api.key", "keys/api.key"},
+			// A folder literally named ~, which a command that starts without a shell reads as it stands
+			{"./~/key", "~/key"},
+			{"~/key", "~/key"}
+		};
+	}
+
+	/**
+	 * Verifies that a key file that the token command names by a relative path, in the folder that the command runs in,
+	 * is kept from the session when its owner alone may read it, and that the source home is refused when its group and
+	 * other users may read it.
+	 *
+	 * @param argument the command's argument
+	 * @param file     the key file's path below the source home, which the command runs in
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "relativeKeyArguments")
+	public void checksKeyFileNamedByRelativePath(String argument, String file) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path key = source.resolve(file);
+			Files.createDirectories(key.getParent());
+			CodexSourceHomes.secret(key);
+			useTokenCommand(source, "cat", argument);
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").contains(key);
+
+			CodexSourceHomes.readableByOthers(key);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
+					Platform.current()));
+
+			requireThat(refusal.getMessage(), "refusal").contains(key + " holds a secret").
+				doesNotContain(CodexSourceHomes.SECRET);
+		}
+	}
+
+	/**
+	 * Verifies that a relative path of a token command that declares a {@code cwd} names the file of that folder.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void resolvesRelativeKeyFileInCommandFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path key = root.resolve("run/keys/api.key");
+			Files.createDirectories(key.getParent());
+			CodexSourceHomes.secret(key);
+			CodexSourceHomes.configuration(source.resolve(".codex"), """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				[model_providers.gateway.auth]
+				command = "cat"
+				args = ["keys/api.key"]
+				cwd = %s
+				""".formatted(JsonMapper.builder().build().writeValueAsString(root.resolve("run").toString())));
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").contains(key);
+		}
+	}
+
+	/**
+	 * Verifies that a relative argument of the token command that names no file, or that names a folder, adds no file
+	 * that the session must keep from its commands.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void ignoresRelativeArgumentThatNamesNoFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path folder = Files.createDirectories(source.resolve("keys"));
+			useTokenCommand(source, "cat", "keys/missing", "keys");
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").doesNotContain(folder).
+				doesNotContain(folder.resolve("missing"));
+		}
+	}
+
+	/**
+	 * Verifies that a word of shell code that names a program is not read as a relative path, even when a file of that
+	 * name lies in the folder that the command runs in.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void ignoresFileNamedLikeProgramOfShellCode() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path program = source.resolve("cat");
+			CodexSourceHomes.secret(program);
+			CodexSourceHomes.readableByOthers(program);
+			useTokenCommand(source, "sh", "-c", "cat keys/missing");
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").doesNotContain(program);
+		}
+	}
+
+	/**
 	 * Verifies that a source home is refused when its group and other users may read a key file whose path the token
 	 * command attaches to a short option.
 	 *

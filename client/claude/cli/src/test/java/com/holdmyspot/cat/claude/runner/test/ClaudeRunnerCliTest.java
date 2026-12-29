@@ -2357,6 +2357,40 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
+	 * Verifies that a launch whose bound, which its starter names, denies reading a key file of the project that the
+	 * source home's helper names by a relative path is refused with the refusal status, naming the file, while the same
+	 * launch passed on by a nested session's runner is not refused for it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void refusesRelativeKeyFileThatBoundDenies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-home-")).toRealPath();
+			Path source = SourceHomes.create(root, "source");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat keys/api.key"}
+				""");
+			Path key = SourceHomes.secret(root.resolve("project/keys/api.key"));
+			Map<String, String> environment = Map.of("PATH", SandboxPrograms.path(root),
+				Platform.current().homeVariable(), SourceHomes.create(root, "runner").toString());
+			StringWriter errors = new StringWriter();
+
+			int status = launchWithAuthentication(root, List.of("--home", source.toString()), environment, errors,
+				List.of(key.getParent()));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains(key.toString());
+
+			StringWriter inheritedErrors = new StringWriter();
+			requireLaunchStarts(() -> launchWithAuthentication(root, List.of("--home", source.toString(),
+				"--inherited-source-home"), environment, inheritedErrors, List.of(key.getParent())), inheritedErrors);
+		}
+	}
+
+	/**
 	 * A launch that a test runs in this process.
 	 */
 	@FunctionalInterface

@@ -15,17 +15,20 @@ import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -248,6 +251,70 @@ public final class ClaudeKeyHelperChildCheckTest
 	}
 
 	/**
+	 * Verifies that the rules of a session with no sandbox deny reading a key file that the helper names by a relative
+	 * path, both the file of the folder that the session's project is a copy of and the copy that the helper reads.
+	 *
+	 * @throws IOException if the fixture cannot be written or read
+	 */
+	@Test
+	public void deniesReadingKeyFileNamedByRelativePath() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = Fixture.create(cleanup, jvm);
+			Path project = Files.createDirectories(fixture.root().resolve("project"));
+			Path original = SourceHomes.secret(project.resolve("keys/api.key"));
+			Path copy = SourceHomes.secret(fixture.session().directory().resolve("project/keys/api.key"));
+			Path source = fixture.source("cat keys/api.key");
+			ClaudeAuthentication authentication = fixture.authentication(source, fixture.programs().toString()).
+				withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of(project));
+
+			JsonNode settings = fixture.writeSettings(scope, authentication, false);
+
+			List<String> denials = new ArrayList<>();
+			for (JsonNode rule : settings.path("permissions").path("deny"))
+				denials.add(rule.asString());
+			requireThat(ReadRules.denies(denials, original), "originalDenied").isTrue();
+			requireThat(ReadRules.denies(denials, copy), "copyDenied").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a key file that the helper names by a path that leads out of the session's project is denied to the
+	 * session when its owner alone may read it, and refuses the session when its group and other users may.
+	 *
+	 * @throws IOException if the fixture cannot be written or read
+	 */
+	@Test
+	public void checksKeyFileNamedByPathOutOfProject() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = Fixture.create(cleanup, jvm);
+			Path key = SourceHomes.secret(fixture.session().directory().resolve("shared.key"));
+			Path source = fixture.source("cat ../shared.key");
+			ClaudeAuthentication authentication = fixture.authentication(source, fixture.programs().toString()).
+				withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of(fixture.root().resolve("project")));
+
+			JsonNode settings = fixture.writeSettings(scope, authentication, false);
+
+			List<String> denials = new ArrayList<>();
+			for (JsonNode rule : settings.path("permissions").path("deny"))
+				denials.add(rule.asString());
+			requireThat(ReadRules.denies(denials, key), "denied").isTrue();
+
+			SourceHomes.readableByOthers(key);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> fixture.writeSettings(scope, authentication, false));
+			requireThat(refusal.getMessage(), "message").contains(key.toAbsolutePath().normalize().toString());
+		}
+	}
+
+	/**
 	 * Returns a path as a word of a helper's command, which a POSIX shell reads.
 	 *
 	 * @param path the path
@@ -347,10 +414,37 @@ public final class ClaudeKeyHelperChildCheckTest
 		private String writeSettings(HarnessRunnerScope scope, Path source, boolean sandboxed, String searchPath)
 			throws IOException
 		{
+			return writeSettings(scope, authentication(source, searchPath), sandboxed).path("apiKeyHelper").asString("");
+		}
+
+		/**
+		 * Reads a source home's authentication.
+		 *
+		 * @param source     the source home
+		 * @param searchPath the runner's {@code PATH}
+		 * @return the authentication
+		 * @throws IOException if the source home cannot be read
+		 */
+		private ClaudeAuthentication authentication(Path source, String searchPath) throws IOException
+		{
 			Map<String, String> environment = Map.of("PATH", searchPath, Platform.current().homeVariable(),
 				SourceHomes.create(root, "runner").toString());
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON,
-				new AuthenticationOptions(Optional.of(source), false), environment, Platform.current(), SourceHomes.PLUGIN);
+			return ClaudeAuthentication.read(JSON, new AuthenticationOptions(Optional.of(source), false), environment,
+				Platform.current(), SourceHomes.PLUGIN);
+		}
+
+		/**
+		 * Writes the session's settings.
+		 *
+		 * @param scope          the runner's scope
+		 * @param authentication the session's authentication
+		 * @param sandboxed      whether the session's commands are sandboxed
+		 * @return the settings
+		 * @throws IOException if the settings cannot be written or read
+		 */
+		private JsonNode writeSettings(HarnessRunnerScope scope, ClaudeAuthentication authentication, boolean sandboxed)
+			throws IOException
+		{
 			Path directory = session.directory();
 			List<String> tools = List.of();
 			if (!sandboxed)
@@ -360,7 +454,7 @@ public final class ClaudeKeyHelperChildCheckTest
 				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(), List.of(), "",
 				null, directory.resolve("project"), directory, null, ExtraPermissions.NONE, "api.anthropic.com", "",
 				sandboxed, tools, authentication);
-			return JSON.readTree(Files.readString(settingsFile)).path("apiKeyHelper").asString("");
+			return JSON.readTree(Files.readString(settingsFile));
 		}
 	}
 }

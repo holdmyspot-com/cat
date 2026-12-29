@@ -75,10 +75,13 @@ final class SourceCommandCheck
 
 	/**
 	 * Returns the files that the command's credential can come from: each existing regular file that an argument names by
-	 * an absolute path or a path under {@code ~/}, as {@link ShellCommand#fileNameCandidates(List)} reads the arguments,
-	 * apart from a program that the command runs and that other users may use.
+	 * an absolute path, a path under {@code ~/} or a relative path, as {@link ShellCommand#fileNameCandidates(List)}
+	 * reads the arguments, apart from a program that the command runs and that other users may use. A relative path is
+	 * read against the folder that the command runs in. A word that the command also uses to name a program or a script
+	 * file is not read as a relative path.
 	 *
-	 * @param command the command, whose home folder {@code ~/} names
+	 * @param command the command, whose home folder {@code ~/} names and whose working folder, or else that home folder,
+	 *                a relative path starts at
 	 * @return the files, each once
 	 * @throws IOException if the metadata of a program cannot be read
 	 */
@@ -99,7 +102,47 @@ final class SourceCommandCheck
 			if (Files.isRegularFile(file) && !publicPrograms.contains(file.normalize()))
 				files.add(file.normalize());
 		}
+		files.addAll(findRelativeFiles(command));
 		return List.copyOf(files);
+	}
+
+	/**
+	 * Finds the existing files that the command's arguments name by relative paths, read against the folder that the
+	 * command runs in. A name that is also one of the command's words for a program or a script file is left out. A part
+	 * of an argument that starts with {@code ~} is not read as a relative path:
+	 * {@link ShellCommand#fileNameCandidates(List)} returns a path under {@code ~/} as one under {@code ./~/} too.
+	 *
+	 * @param command the command
+	 * @return the files, normalized, in the order of the arguments
+	 */
+	private static List<Path> findRelativeFiles(CodexLoginPlan.Command command)
+	{
+		Set<String> programNames = new HashSet<>();
+		for (ShellCommand.ProgramWord word : programWords(command))
+			programNames.add(word.text());
+
+		Path folder = command.directory().orElse(command.home());
+		List<Path> files = new ArrayList<>();
+		for (String name : ShellCommand.fileNameCandidates(line(command)))
+		{
+			if (name.startsWith("~") || programNames.contains(name))
+				continue;
+			try
+			{
+				Path path = Path.of(name);
+				// A path with a root, such as /etc/key, leads to the same file from every folder
+				if (path.getRoot() != null)
+					continue;
+				Path file = folder.resolve(path);
+				if (Files.isRegularFile(file))
+					files.add(file.normalize());
+			}
+			catch (InvalidPathException _)
+			{
+				// A part of a command that the platform cannot read as a path names no file
+			}
+		}
+		return files;
 	}
 
 	/**

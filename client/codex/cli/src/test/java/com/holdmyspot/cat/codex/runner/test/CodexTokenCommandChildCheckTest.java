@@ -210,7 +210,8 @@ public final class CodexTokenCommandChildCheckTest
 			arguments.add("notes");
 			TokenCommand command = new TokenCommand(installed.program(), installed.script(), arguments);
 			Path source = command.source(root);
-			Path notes = Files.writeString(source.resolve("notes"), "notes\n");
+			// The command may read a key from a file that it names, so CAT refuses one that other users may read
+			Path notes = CodexSourceHomes.ownerOnly(Files.writeString(source.resolve("notes"), "notes\n"));
 			Map<String, String> environment = command.environment(service, root);
 
 			try (CodexSessionLogin login = CodexAuthentication.read(

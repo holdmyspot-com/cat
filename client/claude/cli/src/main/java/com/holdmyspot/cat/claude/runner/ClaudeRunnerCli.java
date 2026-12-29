@@ -647,10 +647,6 @@ public final class ClaudeRunnerCli
 						bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList());
 				}
 			}
-			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
-			// policy, and so the bound, denies by design
-			if (!authenticationOptions.inherited())
-				authentication.requireReadable(bound);
 			List<ParentPolicy> parentReadings = bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
 			Optional<Path> checkedClaude = resolveClaude(parentReadings, environment);
 			// The helper runs in the session's project, a copy of these folders, so its relative names are ones in them
@@ -659,6 +655,10 @@ public final class ClaudeRunnerCli
 				map(Path::toAbsolutePath).
 				toList();
 			authentication = authentication.withTrustedHelper(scope.json(), parentReadings, projectFolders);
+			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
+			// policy, and so the bound, denies by design
+			if (!authenticationOptions.inherited())
+				authentication.requireReadable(bound);
 			String claude = checkedClaude.map(Path::toString).orElse("claude");
 			ExtraPermissions extraPermissions = HarnessRunnerOptions.readExtraPermissions(scope.json(),
 				options.extraPermissions(), RunnerInputFile.digest(args, ExtraPermissions.OPTION).orElse(null));
