@@ -195,11 +195,15 @@ and a recommendation. An `executor-*` agent that only diagnoses spends a clone a
 check finds sooner.
 
 Run every delegated task on a CAT agent, and use the harness's catch-all agent only when no CAT agent has the tools the
-task needs, naming the missing tool when you do. Launch each CAT agent with no model or effort setting of your own, so
-that the model and reasoning effort its definition sets apply: a setting given at launch replaces them, and the agent
-then runs at a different cost than the one its name states. When a task needs another model or effort, launch the CAT
-agent whose definition sets it. This governs CAT's agents only; the harness's catch-all agent and any other agent are
-launched under the rules that normally govern them.
+task needs, naming the missing tool when you do. Choose a CAT agent by the task's responsibility, not by which tools the
+agent has. Launch each CAT agent with no model or effort setting of your own, so that the model and reasoning effort its
+definition sets apply: a setting given at launch replaces them, and the agent then runs at a different cost than the one
+its name states. When a task needs another model or effort, launch the CAT agent whose definition sets it. This governs
+CAT's agents only; the harness's catch-all agent and any other agent are launched under the rules that normally govern
+them.
+
+Split a job by what each part must touch. Send a part that must stay read-only, such as a review, to a reviewer,
+`planner-*` or `research-*` agent, and a part that writes files or runs commands to an `executor-*` agent.
 
 A job that both reviews and fixes is not a task that no CAT agent can do, and the harness's catch-all agent, such as
 `general-purpose`, is never the answer to it: its write access reaches the review, and an instruction does not make an

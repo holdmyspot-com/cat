@@ -523,10 +523,12 @@ public final class BundledRuleAudienceTest
 	/**
 	 * Verifies an agent that delegates reaches the delegation rule from the workflow index, including before it
 	 * relaunches a stopped CAT agent or continues an agent's work. Also verifies that the delegation rule has the parent
-	 * launch every CAT agent without a model or effort setting and leave other agents to their own rules, choose the
-	 * family and tier again before each launch, record in a note, plan or handoff what a task's contract leaves open and
-	 * not a family or tier, and route each agent type to its own tier rule, and that the delegation rule holds neither
-	 * what each agent family does, which the agents' descriptions state, nor the tiers that the tier rules hold.
+	 * choose a CAT agent by the task's responsibility and not by its tools, send a part that must stay read-only to a
+	 * reviewer, planner or research agent and a part that writes files or runs commands to an executor agent, launch
+	 * every CAT agent without a model or effort setting and leave other agents to their own rules, choose the family and
+	 * tier again before each launch, record in a note, plan or handoff what a task's contract leaves open and not a
+	 * family or tier, and route each agent type to its own tier rule, and that the delegation rule holds neither the
+	 * list of what each agent family does, which the agents' descriptions state, nor the tiers that the tier rules hold.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -542,6 +544,9 @@ public final class BundledRuleAudienceTest
 			Path include = plugin.resolve("rules/include/common");
 			String delegation = oneLine(Files.readString(include.resolve("delegation.md")));
 			requireThat(delegation, "delegation").
+				contains("Choose a CAT agent by the task's responsibility, not by which tools the agent has.").
+				contains("Send a part that must stay read-only, such as a review, to a reviewer, `planner-*` or " +
+					"`research-*` agent, and a part that writes files or runs commands to an `executor-*` agent.").
 				contains("Launch each CAT agent with no model or effort setting of your own, so that the model and " +
 					"reasoning effort its definition sets apply").
 				contains("This governs CAT's agents only; the harness's catch-all agent and any other agent are " +
@@ -555,7 +560,6 @@ public final class BundledRuleAudienceTest
 				doesNotContain("CAT ships these agent families").
 				doesNotContain("- `research-*`: researches").
 				doesNotContain("Send research of the web or a local codebase").
-				doesNotContain("Split a job by what each part must touch").
 				doesNotContain("Before delegating research that needs a repository's source").
 				doesNotContain("Choose the tier of each CAT agent other than").
 				doesNotContain("Move a whole self-contained task to a lower tier").

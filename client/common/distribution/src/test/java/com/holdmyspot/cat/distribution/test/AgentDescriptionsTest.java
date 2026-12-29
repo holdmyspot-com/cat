@@ -155,6 +155,36 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
+	 * Verifies that the requirements reviewers of both harnesses are described, in every tier, by what they check a plan
+	 * or change against, so that a parent choosing a reviewer finds the one that checks it against the request.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void requirementsReviewerSaysWhatItChecks() throws IOException, URISyntaxException
+	{
+		for (String harness : List.of("claude", "codex"))
+		{
+			Map<String, String> agents = agents(harness);
+			for (String tier : List.of("low", "medium", "high"))
+			{
+				String name = "requirements-" + tier;
+				String definition = agents.get(name);
+				requireThat(definition, harness + "-" + name).isNotNull();
+				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
+				String expected = capitalized + "-tier CAT Requirements reviewer, read-only: checks a plan or change " +
+					"against the request, design or plan it implements." + REVIEWS_FIRST;
+				String tierSentence = "";
+				if (harness.equals("claude"))
+					tierSentence = chooseTier("requirements");
+				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
+					isEqualTo(expected + tierSentence);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that each harness describes its assertion evaluator agents, in every tier, as the assertion evaluator of
 	 * one trial against one assertion, and that each wrapper names its tier.
 	 *

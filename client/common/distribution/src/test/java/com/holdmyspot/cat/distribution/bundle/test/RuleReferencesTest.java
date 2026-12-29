@@ -133,14 +133,14 @@ public final class RuleReferencesTest
 	 */
 	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp =
 		"(?s).*name files that it does not hold:\\n" +
-			"rules/include/common/delegation/agent-types\\.md:2: `\\./executor-agents\\.md`.*")
+			"rules/include/common/delegation/agent-choice\\.md:2: `\\./executor-agents\\.md`.*")
 	public void rejectsMissingSiblingReference() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path artifact = cleanup.add(Files.createTempDirectory("cat-rule-references-"));
-			write(artifact, "rules/include/common/delegation/agent-types.md",
-				"# Agent Types\nWhen you choose an `executor-*` agent, lazy load `./executor-agents.md`.\n");
+			write(artifact, "rules/include/common/delegation/agent-choice.md",
+				"# Agent Choice\nWhen you choose an `executor-*` agent, lazy load `./executor-agents.md`.\n");
 			RuleArtifactRouter.route(artifact, scope.yaml());
 
 			RuleReferences.requireResolvable(artifact);
@@ -159,8 +159,8 @@ public final class RuleReferencesTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path artifact = cleanup.add(Files.createTempDirectory("cat-rule-references-"));
-			write(artifact, "rules/include/common/delegation/agent-types.md",
-				"# Agent Types\nWhen you choose an `executor-*` agent, lazy load `./executor-agents.md`.\n");
+			write(artifact, "rules/include/common/delegation/agent-choice.md",
+				"# Agent Choice\nWhen you choose an `executor-*` agent, lazy load `./executor-agents.md`.\n");
 			write(artifact, "rules/include/common/delegation/executor-agents.md", "# Executor Agents\n");
 			RuleArtifactRouter.route(artifact, scope.yaml());
 
