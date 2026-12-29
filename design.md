@@ -6548,8 +6548,10 @@ audiences, and the always-loaded routing index names it. A session that a CAT ru
 gets the primary set, since its trial agent talks to a simulated user (D126).
 
 **CAT agents by responsibility (user rulings, 2026-12-01):** CAT's implementer agents are `executor-<tier>`, and the
-prompt optimizer keeps its own names. The delegation rule picks an agent by the task's responsibility and lists every
-family. Design and plan text is drafted by `planner-*` as proposed text with its location, and the parent applies it
+prompt optimizer keeps its own names. A parent picks an agent by the task's responsibility from the agent
+descriptions, which state which tasks each agent takes; the delegation rule keeps how to split a job between
+read-only and writing agents, and no separate agent-type rule is shipped (user ruling, 2026-12-28, after comparing
+trials). Design and plan text is drafted by `planner-*` as proposed text with its location, and the parent applies it
 (D223, D228).
 
 **Agent descriptions and the plan skill (user ruling, 2026-12-02):** an agent's description, which the harness shows
