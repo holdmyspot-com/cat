@@ -147,7 +147,7 @@ public final class SourceHomes
 
 	/**
 	 * Returns the authentication of a source home, below a folder, whose only credential is an {@code apiKeyHelper} that
-	 * names no file, for a test whose subject is not the credential.
+	 * names no existing file, for a test whose subject is not the credential.
 	 *
 	 * @param parent the folder that receives the source home
 	 * @return the authentication
@@ -157,7 +157,7 @@ public final class SourceHomes
 	{
 		Path home = create(parent, "key-helper-source");
 		settings(home, """
-			{"apiKeyHelper": "printf key"}
+			{"apiKeyHelper": "cat key"}
 			""");
 		return ClaudeAuthentication.read(
 			JsonMapper.builder().build(), new AuthenticationOptions(Optional.of(home), false), Map.of(),

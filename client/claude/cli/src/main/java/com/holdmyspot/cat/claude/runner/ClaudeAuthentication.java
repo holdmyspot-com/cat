@@ -14,8 +14,8 @@ import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.SessionCommandLimits;
 import com.holdmyspot.cat.common.runner.SourceHome;
+import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
-import com.holdmyspot.cat.common.runner.policy.CodeRunningPrograms;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -256,9 +256,12 @@ public final class ClaudeAuthentication
 	 * <p>
 	 * A source file holds a secret when it is CAT's credential file, the settings file when its {@code env} holds a
 	 * token, or a file that the {@code apiKeyHelper} command names by an absolute path or a path under {@code ~/}, which
-	 * names the source home. CAT's credential file and a settings file that holds a token must hold their secrets safely,
-	 * as {@link SecretFile} decides from their metadata. A file that the helper names may let other users read it. A
-	 * program that the helper runs and that other users may use is not a source file that holds a secret.
+	 * names the source home. A program that the helper runs and that other users may use is not a source file that holds
+	 * a secret.
+	 * <p>
+	 * Each source file that holds a secret must hold it safely, as {@link SecretFile} decides from its metadata, so that
+	 * other users may not read it. A program or script file that the helper runs need not, unless it is CAT's credential
+	 * file or a settings file that holds a token.
 	 *
 	 * @param json        reads the source's settings file
 	 * @param options     the launch's choice of source home
@@ -271,9 +274,8 @@ public final class ClaudeAuthentication
 	 *                                 settings select a cloud provider or a profile; if it holds none of the parts, a
 	 *                                 login that Claude Code's login command stores alone included; if CAT's
 	 *                                 credential file is unusable, as {@link ClaudeCredentialFile#read} decides; if its
-	 *                                 base URL names no host; or if
-	 *                                 CAT's credential file or a settings file that holds a token does not hold its
-	 *                                 secret safely. The reason names the files or the setting and never quotes a secret.
+	 *                                 base URL names no host; or if a source file that must hold its secret safely does
+	 *                                 not. The reason names the files or the setting and never quotes a secret.
 	 * @throws IOException             if a source file cannot be read
 	 */
 	public static ClaudeAuthentication read(JsonMapper json, AuthenticationOptions options,
@@ -338,13 +340,17 @@ public final class ClaudeAuthentication
 		if (!tokens.isEmpty())
 			credentialFiles.add(settings);
 		credential.ifPresent(file -> credentialFiles.add(file.file()));
-		for (Path file : credentialFiles)
+		List<Path> secretFiles = secretFiles(source, credentialFiles, helper, platform);
+		Set<Path> runFiles = findRunFiles(source, helper, platform);
+		for (Path file : secretFiles)
 		{
+			boolean mustBePrivate = credentialFiles.contains(file) || !runFiles.contains(file);
+			if (!mustBePrivate)
+				continue;
 			Optional<String> problem = SecretFile.problem(file, SecretFile.read(file));
 			if (problem.isPresent())
 				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
 		}
-		List<Path> secretFiles = secretFiles(source, credentialFiles, helper, platform);
 		Set<Path> sourceFiles = new LinkedHashSet<>();
 		if (Files.exists(settings))
 			sourceFiles.add(settings);
@@ -574,6 +580,29 @@ public final class ClaudeAuthentication
 				files.add(named.get().normalize());
 		}
 		return List.copyOf(files);
+	}
+
+	/**
+	 * Finds the programs and script files that the helper's command runs and names by an absolute path or by a path under
+	 * {@code ~/}.
+	 *
+	 * @param source   the source home, which {@code ~/} names in the command
+	 * @param helper   the source's {@code apiKeyHelper}, or {@code null} if it sets none
+	 * @param platform the platform of the source home
+	 * @return the files, normalized, which need not exist
+	 */
+	private static Set<Path> findRunFiles(SourceHome source, String helper, Platform platform)
+	{
+		Set<Path> files = new HashSet<>();
+		if (helper == null)
+			return files;
+		for (ShellCommand.ProgramWord word : ShellCommand.programWords(helper))
+		{
+			if (word.expands())
+				continue;
+			findNamedFile(word.text(), source, platform).ifPresent(file -> files.add(file.normalize()));
+		}
+		return files;
 	}
 
 	/**
@@ -874,9 +903,8 @@ public final class ClaudeAuthentication
 	 * outside every sandbox. For a harness home, the result is this authentication.
 	 * <p>
 	 * Under a requesting session with a sandbox, a source's helper must be one program followed by its arguments, without
-	 * any construct of the shell that {@link ShellCommand#findShellConstruct} finds, and the program must not be one that
-	 * runs other code, as {@link CodeRunningPrograms} decides from the name that the helper gives and from the name of
-	 * the final target of the program's symbolic links.
+	 * any construct of the shell that {@link ShellCommand#findShellConstruct} finds, and the program must be one that
+	 * {@link ApprovedKeyHelperPrograms} passes, such as {@code cat} or a script file that the helper names by its path.
 	 * <p>
 	 * For every launch, a source's helper must name no program or script file by a relative path, and the runner's
 	 * {@code PATH}, on which the helpers' programs are found, must name no folder by a relative path or hold an empty
@@ -893,6 +921,7 @@ public final class ClaudeAuthentication
 	 * {@code env} and {@code sh} by their absolute paths, and a source's helper runs with the runner's {@code PATH},
 	 * without its entries that name no folder and without the folders that a launch adds.
 	 *
+	 * @param json           the parser of the file in which the user adds programs that a helper may run
 	 * @param readings       what the commands of each session above the launched one may write
 	 * @param projectFolders the absolute paths of the folders whose files the session's project holds, where the helper
 	 *                       runs
@@ -907,14 +936,15 @@ public final class ClaudeAuthentication
 	 *                                 recover.
 	 * @throws IOException             if a path cannot be read
 	 */
-	public ClaudeAuthentication withTrustedHelper(List<ParentPolicy> readings, List<Path> projectFolders)
+	public ClaudeAuthentication withTrustedHelper(JsonMapper json, List<ParentPolicy> readings, List<Path> projectFolders)
 		throws IOException
 	{
+		requireThat(json, "json").isNotNull();
 		requireThat(readings, "readings").isNotNull();
 		requireThat(projectFolders, "projectFolders").isNotNull();
 		boolean sandboxedRequester = readings.stream().anyMatch(ParentPolicy::sandboxed);
 		if (sandboxedRequester && helper != null)
-			requirePlainHelper();
+			requirePlainHelper(json, readings);
 		return withUnchangeableHelper(readings, projectFolders, sandboxedRequester);
 	}
 
@@ -994,26 +1024,33 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Checks that the source's helper is one program followed by its arguments, and that the program runs no other code.
-	 * CAT cannot tell from the text of any other command which files it runs.
+	 * Checks that the source's helper is one program followed by its arguments, and that the program is approved for a
+	 * key helper. CAT cannot tell from the text of any other command which files it runs.
 	 *
-	 * @throws SessionRefusedException if the helper is neither
-	 * @throws IOException             if a symbolic link of the program cannot be read
+	 * @param json     the parser of the file of added programs
+	 * @param readings what the commands of each session above the launched one may write
+	 * @throws SessionRefusedException if the helper is no such command
+	 * @throws IOException             if the program's file, a symbolic link or the file of added programs cannot be read
 	 */
-	private void requirePlainHelper() throws IOException, SessionRefusedException
+	private void requirePlainHelper(JsonMapper json, List<ParentPolicy> readings)
+		throws IOException, SessionRefusedException
 	{
 		Optional<String> construct = ShellCommand.findShellConstruct(helper);
 		if (construct.isPresent())
 			throw helperRefusal("holds " + construct.get() + ", which CAT does not accept from a sandboxed requester");
 		String program = ShellCommand.findFirstWord(helper).orElseThrow();
-		if (CodeRunningPrograms.includes(program))
-			throw helperRefusal("runs " + program + ", a program that runs other code");
-		Optional<Path> file = findProgramFile(program);
-		if (file.isEmpty())
-			return;
-		Optional<Path> target = CodeRunningPrograms.findLinkedProgram(file.get());
-		if (target.isPresent())
-			throw helperRefusal("runs " + program + ", which links to " + target.get() + ", a program that runs other code");
+		ApprovedKeyHelperPrograms approved = new ApprovedKeyHelperPrograms(json, programs.searchEnvironment(),
+			programs.platform());
+		try
+		{
+			approved.requireApproved(program, findProgramFile(program).orElse(null), readings, SCRIPT_RECOVERY);
+		}
+		catch (PolicyRefusal e)
+		{
+			SessionRefusedException refusal = helperRefusal(e.reason(), e.fix());
+			refusal.initCause(e);
+			throw refusal;
+		}
 	}
 
 	/**
@@ -1051,8 +1088,20 @@ public final class ClaudeAuthentication
 	 */
 	private SessionRefusedException helperRefusal(String problem)
 	{
+		return helperRefusal(problem, SCRIPT_RECOVERY);
+	}
+
+	/**
+	 * Returns the refusal of a helper that CAT does not accept.
+	 *
+	 * @param problem what the helper holds or runs, as the predicate of a sentence whose subject is the helper
+	 * @param fix     what the user does to recover, as one or more sentences without the last one's final period
+	 * @return the refusal, which names the settings file and how to recover
+	 */
+	private SessionRefusedException helperRefusal(String problem, String fix)
+	{
 		return new SessionRefusedException("CAT does not start the session: the " + HELPER + " of " + settings +
-			", which Claude Code runs outside every sandbox, " + problem + ". " + SCRIPT_RECOVERY +
+			", which Claude Code runs outside every sandbox, " + problem + ". " + fix +
 			", then start the session again.");
 	}
 

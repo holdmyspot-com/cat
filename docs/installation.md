@@ -92,11 +92,12 @@ or `CODEX_HOME` for that.
 
 A harness home is installed for one environment at a time: your home folder (`HOME`, or the user profile on Windows)
 and the other harness's home (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`, otherwise the default folder under your home folder).
-The entries that protect your shell startup files and the other harness's CAT folders name those folders, so an install
-from a terminal whose values differ from the sessions that already use the harness home would replace the entries that
-those sessions need. The installer therefore records both values when it installs, updates or repairs, and a later run
-whose values differ changes nothing and says `refused`. Its message names each recorded and current value and gives two
-complete commands:
+The entries that protect your shell startup files, your list of
+[key helper programs](#programs-that-a-key-helper-may-run) and the other harness's CAT folders name those folders, so an
+install from a terminal whose values differ from the sessions that already use the harness home would replace the
+entries that those sessions need. The installer therefore records both values when it installs, updates or repairs, and
+a later run whose values differ changes nothing and says `refused`. Its message names each recorded and current value
+and gives two complete commands:
 
 - To keep the recorded environment, run the same command from it, with the recorded values assigned in front of the
 	launcher (`HOME=/home/u CODEX_HOME=/home/u/.codex ...` on Linux and macOS, `$env:USERPROFILE = '...'; ...`
@@ -123,7 +124,7 @@ on your `config.toml`:
 | --- | --- |
 | Defines the permission profile that Codex uses | Adds `~/.cat/locks` to that profile without asking. Every other project that uses the profile can then write that folder too. |
 | Uses a built-in profile (`:workspace` or `:read-only`) | Asks `Allow this change? [y/N]`. Answer `y`: it creates a CAT profile that extends yours, adds only write access to `~/.cat/locks`, and selects it. Uninstalling removes the profile and restores your selection. If you answer `n`, or it cannot ask, the install refuses. |
-| Sets `sandbox_mode` to `workspace-write` or `read-only`, with no profile | Asks the same question. If you answer `n`, or it cannot ask, it installs anyway, adds `~/.cat/locks` to your writable folders, and leaves your shell startup files writable by sandboxed commands. |
+| Sets `sandbox_mode` to `workspace-write` or `read-only`, with no profile | Asks the same question. If you answer `n`, or it cannot ask, it installs anyway, adds `~/.cat/locks` to your writable folders, and leaves your shell startup files and `~/.cat/key_helper_programs.json` writable by sandboxed commands. |
 
 When your agent ran the install, the refusal names the command that gives the permission: your agent asks you first,
 and your harness then asks you to approve it.
@@ -273,6 +274,9 @@ These go in `settings.json` in the harness home.
 - **Keep sessions from writing your shell startup files, such as `~/.bashrc` and `~/.zshrc` (Linux and macOS).** Your
   shell reads them whenever it starts a command, including CAT's installer and request server, which run outside the
   sandbox. A session that could edit them could plant code that later runs outside the sandbox.
+- **Keep sessions from writing `~/.cat/key_helper_programs.json`.** It lists the
+  [programs that you let a key helper run](#programs-that-a-key-helper-may-run), and a key helper runs outside the
+  sandbox. A session that could edit the file could add a program of its own choice.
 
 ### Codex
 
@@ -283,9 +287,9 @@ These go in `rules/cat-installer.rules` and `config.toml` in the harness home.
   you run in a terminal outside the harness.
 - **Let sandboxed commands write `~/.cat/locks`**, through your permission profile or writable folders. The reason is
   the same as for Claude Code; [step 2](#2-answer-the-codex-prompts-codex-only) shows when the installer asks first.
-- **Keep sandboxed commands from writing your shell startup files**, in the profile that the installer creates or
-  extends. The reason is the same as for Claude Code. Without a profile that CAT can extend, the startup files stay
-  writable.
+- **Keep sandboxed commands from writing your shell startup files and `~/.cat/key_helper_programs.json`**, in the
+  profile that the installer creates or extends. The reasons are the same as for Claude Code. Without a profile that
+  CAT can extend, these files stay writable.
 - **Keep sandboxed commands from writing Claude Code's CAT installation**, in the same profile. The reason is the same
   as for Claude Code. A Codex session whose sandbox can write it cannot start a Claude Code session, and the refusal
   says how to fix it.
@@ -308,8 +312,9 @@ credential:
   credential, such as an API key, have the agent name another home folder with `--home <dir>`, whose
   `.claude/settings.json` holds, for example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that
   holds a token must be readable by you alone, such as after `chmod go= <file>`. The session's commands cannot read
-  those files, or a key file that the `apiKeyHelper` command names by an absolute path or a `~/` path. The runner
-  refuses to start a session without such a credential. "Login" in the [security model](security-model.md#login) gives
+  those files, or a key file that the `apiKeyHelper` command names by an absolute path or a `~/` path. Such a key file
+  must be readable by you alone too; a program or script that the command runs need not be. The runner refuses to start
+  a session without such a credential. "Login" in the [security model](security-model.md#login) gives
   the details.
 - A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the
   one that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in
@@ -324,10 +329,34 @@ credential:
   `--home <dir>`, and when the provider's `base_url` or `openai_base_url` names a gateway, tell the agent the kind of
   login that it bills, as for Claude. The `auth.json` that the login uses, and a `config.toml` that holds a secret,
   must be readable by you alone. The session's commands cannot read those files, or a key file that an argument of a
-  token command names by an absolute path or a `~/` path. "Login" in the [security model](security-model.md#login) gives
-  the details.
+  token command names by an absolute path or a `~/` path. Such a key file must be readable by you alone too; a program
+  or script that the command runs need not be. "Login" in the [security model](security-model.md#login) gives the
+  details.
 - A Codex session that a runner starts reaches its model, so Codex's sandbox needs network access on. On Linux,
   `codex-runner` also needs bubblewrap (`bwrap`) on your `PATH`.
+
+### Programs that a key helper may run
+
+A key helper is a command of yours that CAT's runners run to get a key or token: Claude Code's `apiKeyHelper`, or a
+Codex provider's token command or `credential_export` command. It runs outside every sandbox. When the session that
+starts a runner has sandboxed commands, the runner accepts the key helper only if its program is one of these:
+
+- `cat`, `security`, `secret-tool` or `op`.
+- A script file that the command names by an absolute path (for Claude Code, also by a `~/` path) and that starts with
+  `#!`, or on Windows a `.cmd` or `.bat` file. A script named like a program that runs other code, such as `npx`,
+  `docker` or `python3`, does not count.
+- A program that you added to `~/.cat/key_helper_programs.json`. Create the file if it does not exist. To add `git`:
+
+  ```json
+  {"format_version": 1, "programs": ["git"]}
+  ```
+
+  An added program passes even when it is a shell, an interpreter or a program that runs other commands. It runs outside
+  the sandbox with whatever arguments your command gives it.
+
+When the program is a symbolic link, the name of the file that it leads to must pass too. For example, when `python3`
+links to `python3.12`, add both names. A session without sandboxed commands may use any program. Whatever the program,
+the [security model](security-model.md#login) lists the other ways in which a key helper can be refused.
 
 ### Save a Claude token for sessions
 

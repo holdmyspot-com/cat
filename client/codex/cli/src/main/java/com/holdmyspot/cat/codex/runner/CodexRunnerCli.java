@@ -774,7 +774,7 @@ public final class CodexRunnerCli
 			if (!authenticationOptions.inherited())
 				authentication.requireReadable(bound);
 			// The login service, which opening the login reaches, runs a source's token command outside every sandbox
-			CodexAuthentication checked = authentication.withTrustedCommand(bound.parentWrites().stream().
+			CodexAuthentication checked = authentication.withTrustedCommand(scope.json(), bound.parentWrites().stream().
 				map(ParentWrites::asParentPolicy).toList(), environment);
 			// The login opens before the launch reads a nested session or takes a slot, so that a refused login changes
 			// nothing; the login service checks it and issues the session's credential, which ends with the runner

@@ -369,9 +369,9 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
-	 * Verifies that a file that the command's arguments name is accepted although other users may read it, and is one of
-	 * the files that hold a secret, unless it is a program that the command runs by its path and that other users may
-	 * read, which the session's commands may still run.
+	 * Verifies that a file that the command's arguments name is one of the files that hold a secret, unless it is a
+	 * program that the command runs by its path and that other users may read, which the session's commands may still
+	 * run.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
@@ -385,23 +385,120 @@ public final class CodexAuthenticationTest
 			Path source = CodexSourceHomes.create(root, "source");
 			Path publicProgram = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(root.resolve("public-program")));
 			Path privateProgram = CodexSourceHomes.secret(root.resolve("private-program"));
-			Path key = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(root.resolve("key")));
-			Path homeKey = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(source.resolve("home-key")));
+			Path key = CodexSourceHomes.secret(root.resolve("key"));
+			Path homeKey = CodexSourceHomes.secret(source.resolve("home-key"));
 			String code = "%s %s ~/home-key; %s".formatted(publicProgram, key, privateProgram).replace('\\', '/');
-			CodexSourceHomes.configuration(source.resolve(".codex"), """
-				model_provider = "gateway"
-				[model_providers.gateway]
-				base_url = "https://gateway.example/v1"
-				[model_providers.gateway.auth]
-				command = "sh"
-				args = %s
-				""".formatted(JsonMapper.builder().build().writeValueAsString(List.of("-c", code))));
+			useShellCommand(source, "-c", code);
 
 			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
 				Optional.of(source), false), Map.of(), Platform.current());
 
 			requireThat(authentication.secretFiles(), "secretFiles").isEqualTo(List.of(key, homeKey, privateProgram));
 		}
+	}
+
+	/**
+	 * Returns how an argument of a command can name a key file of the source home.
+	 *
+	 * @return whether the argument names the file under {@code ~/} rather than by its absolute path
+	 */
+	@DataProvider
+	public static Object[][] keyFileNames()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a source home is refused when its group and other users may read a key file that an argument of its
+	 * token command names.
+	 *
+	 * @param underHome whether the argument names the file under {@code ~/}
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "keyFileNames")
+	public void refusesReadableKeyFileThatCommandNames(boolean underHome) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path key = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(source.resolve("home-key")));
+			String word = key.toString().replace('\\', '/');
+			if (underHome)
+				word = "~/home-key";
+			useShellCommand(source, "-c", "cat " + word);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
+					Platform.current()));
+
+			requireThat(refusal.getMessage(), "refusal").contains(key + " holds a secret").
+				doesNotContain(CodexSourceHomes.SECRET);
+		}
+	}
+
+	/**
+	 * Verifies that a source home is refused when its token command names a symbolic link to a key file, because anyone
+	 * who may write the link's folder can change which file holds the key.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesLinkedKeyFileThatCommandNames() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path link = Files.createSymbolicLink(root.resolve("key-link"),
+				CodexSourceHomes.secret(source.resolve("home-key")));
+			useShellCommand(source, "-c", "cat " + link.toString().replace('\\', '/'));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
+					Platform.current()));
+
+			requireThat(refusal.getMessage(), "refusal").contains(link + " is a symbolic link").
+				doesNotContain(CodexSourceHomes.SECRET);
+		}
+	}
+
+	/**
+	 * Verifies that a source home is accepted when other users may read the script file that its token command runs.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void acceptsReadableScriptThatCommandRuns() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path script = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(root.resolve("print-key")));
+			useShellCommand(source, script.toString().replace('\\', '/'));
+
+			CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(), Platform.current());
+		}
+	}
+
+	/**
+	 * Writes a source home's {@code config.toml} whose provider's token command is {@code sh}.
+	 *
+	 * @param source    the source home
+	 * @param arguments the arguments of {@code sh}
+	 * @throws IOException if the configuration cannot be written
+	 */
+	private static void useShellCommand(Path source, String... arguments) throws IOException
+	{
+		CodexSourceHomes.configuration(source.resolve(".codex"), """
+			model_provider = "gateway"
+			[model_providers.gateway]
+			base_url = "https://gateway.example/v1"
+			[model_providers.gateway.auth]
+			command = "sh"
+			args = %s
+			""".formatted(JsonMapper.builder().build().writeValueAsString(arguments)));
 	}
 
 	/**
@@ -448,8 +545,9 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
-	 * Creates a source home whose provider names its token command by the bare name {@code print-key}, and the folder
-	 * that holds that program, which only the runner's {@code PATH} names.
+	 * Creates a source home whose provider names its token command by the bare name {@code print-key}, the folder that
+	 * holds that program, which only the runner's {@code PATH} names, and a runner home in which the user added that name
+	 * to the programs that a key helper may run.
 	 *
 	 * @param root     the test's directory
 	 * @param service  the login service
@@ -489,8 +587,15 @@ public final class CodexAuthenticationTest
 			refresh_interval_ms = 0
 			""".formatted(baseUrl, settings, arguments)));
 
+		// Without this entry, a sandboxed requesting session would be refused the bare name, which is no approved program
+		Path home = Files.createDirectories(root.resolve("runner"));
+		Files.writeString(Files.createDirectory(home.resolve(".cat")).resolve("key_helper_programs.json"), """
+			{"format_version": 1, "programs": ["print-key"]}
+			""");
+
 		Map<String, String> environment = new HashMap<>(CodexLoginServices.runnerEnvironment(service, Map.of()));
 		environment.put("PATH", programs.toString());
+		environment.put(Platform.current().homeVariable(), home.toString());
 		return new Launch(source, environment);
 	}
 
@@ -509,7 +614,7 @@ public final class CodexAuthenticationTest
 			List.of(), HostAccess.NONE, false, List.of());
 		return CodexAuthentication.read(new AuthenticationOptions(Optional.of(launch.home()), false),
 			launch.environment(), Platform.current()).
-			withTrustedCommand(List.of(requester), launch.environment()).
+			withTrustedCommand(JsonMapper.builder().build(), List.of(requester), launch.environment()).
 			open(launch.environment());
 	}
 
@@ -530,8 +635,8 @@ public final class CodexAuthenticationTest
 			CodexAuthentication authentication = CodexAuthentication.read(
 				new AuthenticationOptions(Optional.of(launch.home()), false), launch.environment(), Platform.current());
 
-			CodexAuthentication checked = authentication.withTrustedCommand(List.of(ParentPolicy.UNSANDBOXED),
-				launch.environment());
+			CodexAuthentication checked = authentication.withTrustedCommand(JsonMapper.builder().build(),
+				List.of(ParentPolicy.UNSANDBOXED), launch.environment());
 
 			requireThat(checked, "checked").isReferenceEqualTo(authentication, "authentication");
 		}

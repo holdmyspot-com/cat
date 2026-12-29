@@ -141,6 +141,37 @@ public final class UpdateEntriesTest
 	}
 
 	/**
+	 * Install and update make the files that programs outside the sandbox read for their permissions read-only to the
+	 * harness's sessions: the shell startup files and the file that adds programs to those that a key helper may name.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void updateDeniesWritingKeyHelperPrograms() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-helper-programs-")), OLDER);
+			Path user = fixture.root.resolve("user");
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			List<String> denials = fixture.installed.callsWithSubjects().stream().
+				filter(call -> call.startsWith("installReadOnlyEntries ")).
+				toList();
+			requireThat(denials, "denials").isNotEmpty();
+			for (String denial : denials)
+			{
+				requireThat(denial, "denial").contains(user.resolve(".bashrc").toString()).
+					contains(user.resolve(".cat").resolve("key_helper_programs.json").toString());
+			}
+		}
+	}
+
+	/**
 	 * An update that does not ask for {@code --json} starts the copy without it, so that the copy describes the result
 	 * to the person who ran the update.
 	 *

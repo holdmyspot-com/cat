@@ -270,25 +270,25 @@ public final class UpdateEngine
 	/**
 	 * Reports the active version without writes. The installation is consistent only if the harness's configuration
 	 * holds the entries that install maintains for the installer, the other harnesses' CAT folders, the capacity locks
-	 * and the shell startup files.
+	 * and the read-only files of the home folder.
 	 *
-	 * @param integration  inspects actual permission configuration for this harness
-	 * @param environment  the environment that runs the status, which the harness home must be installed for
-	 * @param others       the CAT installations of the other harnesses
-	 * @param catLocks     the directory of the capacity locks
-	 * @param startupFiles the shell startup files that the harness's sessions may not change
+	 * @param integration   inspects actual permission configuration for this harness
+	 * @param environment   the environment that runs the status, which the harness home must be installed for
+	 * @param others        the CAT installations of the other harnesses
+	 * @param catLocks      the directory of the capacity locks
+	 * @param readOnlyFiles the files of the home folder that the harness's sessions may not change
 	 * @return the status outcome; its version is empty when the harness has no plugin
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if provider state is unreadable
 	 */
 	public UpdateResult status(HarnessIntegration integration, InstallEnvironment environment,
-		List<HarnessInstallation> others, Path catLocks, List<Path> startupFiles) throws IOException
+		List<HarnessInstallation> others, Path catLocks, List<Path> readOnlyFiles) throws IOException
 	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(others, "others").isNotNull();
 		requireThat(catLocks, "catLocks").isNotNull();
-		requireThat(startupFiles, "startupFiles").isNotNull();
-		return status(integration, Optional.of(new HeldEntries(environment, others, catLocks, startupFiles)));
+		requireThat(readOnlyFiles, "readOnlyFiles").isNotNull();
+		return status(integration, Optional.of(new HeldEntries(environment, others, catLocks, readOnlyFiles)));
 	}
 
 	/**
@@ -339,7 +339,7 @@ public final class UpdateEngine
 					PermissionRecord.obsolete(state.permissions(), expected).entrySet().stream().
 						filter(entry -> entry.getKey().endsWith("#")).findAny().isEmpty() &&
 					(held.isEmpty() || integration.missingEntries(home, held.get().others(), held.get().catLocks(),
-						held.get().startupFiles()).isEmpty());
+						held.get().readOnlyFiles()).isEmpty());
 			}
 			catch (IllegalArgumentException _)
 			{
@@ -384,13 +384,13 @@ public final class UpdateEngine
 	 * The entries that a harness's configuration must hold besides the installer's, which name the user's home folder
 	 * or the other harnesses' installations.
 	 *
-	 * @param environment  the environment that the harness home must be installed for
-	 * @param others       the CAT installations of the other harnesses
-	 * @param catLocks     the directory of the capacity locks
-	 * @param startupFiles the shell startup files that the harness's sessions may not change
+	 * @param environment   the environment that the harness home must be installed for
+	 * @param others        the CAT installations of the other harnesses
+	 * @param catLocks      the directory of the capacity locks
+	 * @param readOnlyFiles the files of the home folder that the harness's sessions may not change
 	 */
 	private record HeldEntries(InstallEnvironment environment, List<HarnessInstallation> others, Path catLocks,
-		List<Path> startupFiles)
+		List<Path> readOnlyFiles)
 	{
 	}
 
@@ -855,7 +855,7 @@ public final class UpdateEngine
 				Files.deleteIfExists(state.pendingTraining());
 			}
 			entries = steps.installEntries(environment, home, installer, installation, request.others(),
-				request.catLocks(), request.formerLauncherState(), request.startupFiles(), consented);
+				request.catLocks(), request.formerLauncherState(), request.readOnlyFiles(), consented);
 		}
 		catch (IOException e)
 		{
@@ -1001,7 +1001,7 @@ public final class UpdateEngine
 			Files.deleteIfExists(state.pendingTraining());
 			entries = steps.installEntries(policy.command(integration.harness()).orElseThrow().environment(), home,
 				PluginInstall.installer(versionFolder, windows), installation,
-				request.others(), request.catLocks(), request.formerLauncherState(), request.startupFiles(), consented);
+				request.others(), request.catLocks(), request.formerLauncherState(), request.readOnlyFiles(), consented);
 		}
 		catch (IOException e)
 		{

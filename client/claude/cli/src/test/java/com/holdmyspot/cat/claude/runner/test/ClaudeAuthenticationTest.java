@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -64,14 +65,14 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
-	 * Verifies that a file that the source's {@code apiKeyHelper} names by an absolute path, or by a path under
-	 * {@code ~/}, which names the source home, is accepted although its group may read it, and is one of the files
-	 * that hold a secret.
+	 * Verifies that a source home is refused when its group and other users may read a key file that an argument of the
+	 * source's {@code apiKeyHelper} names by an absolute path, or by a path under {@code ~/}, which names the source
+	 * home.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
-	public void acceptsReadableFilesThatKeyHelperNames() throws IOException
+	public void refusesReadableFilesThatKeyHelperNames() throws IOException
 	{
 		// Requirement: R-I14
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -84,8 +85,7 @@ public final class ClaudeAuthenticationTest
 			SourceHomes.settings(absoluteSource, """
 				{"apiKeyHelper": %s}
 				""".formatted(JSON.writeValueAsString("cat " + absoluteKey.toString().replace('\\', '/'))));
-			requireThat(ClaudeAuthentication.read(JSON, named(absoluteSource), environment(root), Platform.current(),
-				SourceHomes.PLUGIN).secretFiles(), "absoluteFiles").isEqualTo(List.of(absoluteKey));
+			requireRefusal(absoluteSource, absoluteKey);
 
 			Path tildeSource = SourceHomes.create(root, "tilde");
 			Path tildeKey = SourceHomes.secret(tildeSource.resolve("secrets/key"));
@@ -93,8 +93,69 @@ public final class ClaudeAuthenticationTest
 			SourceHomes.settings(tildeSource, """
 				{"apiKeyHelper": "cat ~/secrets/key"}
 				""");
-			requireThat(ClaudeAuthentication.read(JSON, named(tildeSource), environment(root), Platform.current(),
-				SourceHomes.PLUGIN).secretFiles(), "tildeFiles").isEqualTo(List.of(tildeKey));
+			requireRefusal(tildeSource, tildeKey);
+		}
+	}
+
+	/**
+	 * Verifies that a source home is refused when its {@code apiKeyHelper} names a symbolic link to a key file, because
+	 * anyone who may write the link's folder can change which file holds the key.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesLinkedKeyFileThatKeyHelperNames() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "linked");
+			Path link = Files.createSymbolicLink(root.resolve("key-link"), SourceHomes.secret(root.resolve("keys/key")));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString("cat " + link.toString().replace('\\', '/'))));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				ClaudeAuthentication.read(JSON, named(source), environment(root), Platform.current(), SourceHomes.PLUGIN));
+
+			requireThat(refusal.getMessage(), "message").contains(link + " is a symbolic link").
+				doesNotContain(SourceHomes.SECRET);
+		}
+	}
+
+	/**
+	 * Returns helper commands that run a program or a script file: by its path, through an interpreter, or by sourcing
+	 * it.
+	 *
+	 * @return each command, with {@code %s} in place of the file's path
+	 */
+	@DataProvider
+	public static Object[][] helpersThatRunFile()
+	{
+		return new Object[][]{{"%s"}, {"%s --key"}, {"sh %s"}, {"python3 -u %s"}, {". %s"}, {"env LANG=C %s"}};
+	}
+
+	/**
+	 * Verifies that a source home is accepted when other users may read the program or script file that its
+	 * {@code apiKeyHelper} runs.
+	 *
+	 * @param helper the command, with {@code %s} in place of the file's path
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "helpersThatRunFile")
+	public void acceptsReadableFileThatKeyHelperRuns(String helper) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "runs");
+			Path script = SourceHomes.secret(root.resolve("bin/print-key"));
+			SourceHomes.readableByOthers(script);
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(helper.formatted(script.toString().replace('\\', '/')))));
+
+			ClaudeAuthentication.read(JSON, named(source), environment(root), Platform.current(), SourceHomes.PLUGIN);
 		}
 	}
 
@@ -248,7 +309,7 @@ public final class ClaudeAuthenticationTest
 
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
 				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
-				withTrustedHelper(List.of(sandboxedRequester(root)), List.of());
+				withTrustedHelper(JSON, List.of(sandboxedRequester(root)), List.of());
 
 			requireThat(helper(authentication, claudeFolder), "helper").isEqualTo("'" +
 				program(programs, "cat") + "' '" + claudeFolder.resolve("cat-api-key") + "'");
@@ -274,7 +335,7 @@ public final class ClaudeAuthenticationTest
 
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
 				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
-				withTrustedHelper(List.of(), List.of());
+				withTrustedHelper(JSON, List.of(), List.of());
 
 			requireThat(helper(authentication, claudeFolder), "helper").isEqualTo(
 				"cat '" + claudeFolder.resolve("cat-api-key") + "'");
@@ -301,7 +362,7 @@ public final class ClaudeAuthenticationTest
 
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
 				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
-				withTrustedHelper(List.of(), List.of());
+				withTrustedHelper(JSON, List.of(), List.of());
 
 			requireThat(helper(authentication, root.resolve("session/.claude")), "helper").isEqualTo(
 				"env HOME='" + source + "' sh -c 'print-key'");
@@ -324,11 +385,11 @@ public final class ClaudeAuthenticationTest
 			Path programs = helperPrograms(root.resolve("programs"));
 			Path source = SourceHomes.create(root, "source");
 			SourceHomes.settings(source, """
-				{"apiKeyHelper": "print-key"}
+				{"apiKeyHelper": "cat key"}
 				""");
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
 				environment(root, programs), Platform.current(), SourceHomes.PLUGIN).
-				withTrustedHelper(List.of(sandboxedRequester(root)), List.of());
+				withTrustedHelper(JSON, List.of(sandboxedRequester(root)), List.of());
 
 			String searchPath = programs.toString();
 			// The shell of Git for Windows reads a PATH of its own form, such as /c/tools
@@ -336,7 +397,7 @@ public final class ClaudeAuthenticationTest
 				searchPath = "/" + searchPath.charAt(0) + searchPath.substring(2).replace('\\', '/');
 			requireThat(helper(authentication, root.resolve("session/.claude")), "helper").isEqualTo("'" +
 				program(programs, "env") + "' HOME='" + source + "' PATH='" + searchPath + "' '" + program(programs, "sh") +
-				"' -c 'print-key'");
+				"' -c 'cat key'");
 		}
 	}
 

@@ -22,7 +22,7 @@ import com.holdmyspot.cat.common.installer.engine.InstallerState;
 import com.holdmyspot.cat.common.installer.engine.MigrationRunner;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall.InstalledEntries;
-import com.holdmyspot.cat.common.installer.engine.ShellStartupFiles;
+import com.holdmyspot.cat.common.installer.engine.ReadOnlyHomeFiles;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
@@ -243,7 +243,7 @@ public final class Install
 			map(other -> other.installation(environment, userHome)).toList();
 		InstalledEntries entries = steps.installEntries(command.environment(), home, installer, installation,
 			otherInstallations, catLocks,
-			PluginInstall.formerLauncherState(userHome), ShellStartupFiles.in(userHome), consented);
+			PluginInstall.formerLauncherState(userHome), ReadOnlyHomeFiles.in(userHome), consented);
 		EnvironmentRecord.write(InstallerState.of(installation.dataDirectory(), harness).environment(),
 			installEnvironment.folders());
 		if (replaced)

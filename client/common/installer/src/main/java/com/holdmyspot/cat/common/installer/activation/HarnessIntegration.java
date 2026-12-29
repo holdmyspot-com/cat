@@ -391,8 +391,8 @@ public interface HarnessIntegration
 
 	/**
 	 * Returns the question that install must put to the user before it changes a setting that is not CAT's alone,
-	 * because only that change lets sandboxed commands take the capacity locks or keeps them from writing the shell
-	 * startup files. When the user agrees, install calls {@link #installConsentedEntries} before
+	 * because only that change lets sandboxed commands take the capacity locks or keeps them from writing the read-only
+	 * files of the home folder. When the user agrees, install calls {@link #installConsentedEntries} before
 	 * {@link #installSandboxEntries}. When the user withholds permission, install changes nothing if the request is
 	 * {@link ConsentRequest#required() required}, and otherwise goes on without the change.
 	 *
@@ -485,10 +485,10 @@ public interface HarnessIntegration
 	 * Returns the entries that {@link #installSandboxEntries} and {@link #installReadOnlyEntries} maintain and that the
 	 * configuration does not hold, without changing anything.
 	 *
-	 * @param home         the absolute, normalized harness home from the trust policy
-	 * @param others       where each other harness keeps CAT's installation
-	 * @param catLocks     the absolute directory of CAT's capacity locks
-	 * @param startupFiles the absolute shell startup files that the harness's sessions may not change
+	 * @param home          the absolute, normalized harness home from the trust policy
+	 * @param others        where each other harness keeps CAT's installation
+	 * @param catLocks      the absolute directory of CAT's capacity locks
+	 * @param readOnlyFiles the absolute files of the home folder that the harness's sessions may not change
 	 * @return the missing entries keyed as {@link #installPermissions} keys them; empty when the configuration holds
 	 * 	them all
 	 * @throws NullPointerException     if any of the arguments are null
@@ -496,7 +496,7 @@ public interface HarnessIntegration
 	 * @throws IOException              if the configuration cannot be read
 	 */
 	Map<String, List<String>> missingEntries(Path home, List<HarnessInstallation> others, Path catLocks,
-		List<Path> startupFiles) throws IOException;
+		List<Path> readOnlyFiles) throws IOException;
 
 	/**
 	 * Returns the sentences that tell the user what entries that install added change beyond CAT, such as a setting

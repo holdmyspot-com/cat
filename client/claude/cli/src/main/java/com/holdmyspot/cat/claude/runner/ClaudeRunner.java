@@ -1651,7 +1651,7 @@ public final class ClaudeRunner
 	 * Installing CAT also merges into the isolated configuration's {@code settings.json} the entries that CAT's
 	 * installer writes for an installed plugin: the sandbox exclusions and permissions for its installer and request
 	 * server. They name the copy of CAT in the nested session's marketplace, and each copy that Claude Code's install
-	 * records name for CAT. The installer's other entries, which cover the user's shell startup files, the capacity locks
+	 * records name for CAT. The installer's other entries, which cover the user's read-only files, the capacity locks
 	 * and the other harness's installation, are left out: the nested session's own sandbox policy covers its files, and
 	 * the nested session shares neither locks nor an installation with the user's.
 	 *

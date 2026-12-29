@@ -14,9 +14,9 @@ import java.util.stream.Collectors;
 
 /**
  * The environment that runs the installer, as far as it decides the entries that the installer maintains in a harness's
- * configuration: the folders that name the capacity locks, the shell startup files and the other harnesses' CAT
- * folders. Two environments can select the same harness home. Each install replaces the entries of the other, so an
- * install from a different environment than the recorded one is refused with the commands that fix it.
+ * configuration: the folders that name the capacity locks, the read-only files of the home folder and the other
+ * harnesses' CAT folders. Two environments can select the same harness home. Each install replaces the entries of the
+ * other, so an install from a different environment than the recorded one is refused with the commands that fix it.
  *
  * @param homes            the user's home folder and each other harness's home, in the order that messages list them
  * @param rerun            the command that runs the same operation again, without the environment; unused when

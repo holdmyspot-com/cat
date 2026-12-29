@@ -2116,7 +2116,7 @@ public final class CodexRunner
 	 * Installing CAT also writes into the isolated home the entries that CAT's installer writes for the installed
 	 * plugin version: the execution-policy rules for its installer and request server, and the hash of each of its
 	 * hooks in {@code config.toml}, which replaces a copied approval that the version's hooks no longer match. The
-	 * installer's other entries, which cover the user's sandbox mode, shell startup files, capacity locks and the other
+	 * installer's other entries, which cover the user's sandbox mode, read-only files, capacity locks and the other
 	 * harness's installation, are left out: the nested session's own sandbox policy covers its files, and the nested
 	 * session shares neither locks nor an installation with the user's.
 	 * <p>

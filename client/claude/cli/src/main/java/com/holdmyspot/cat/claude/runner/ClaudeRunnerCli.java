@@ -658,7 +658,7 @@ public final class ClaudeRunnerCli
 				filter(Objects::nonNull).
 				map(Path::toAbsolutePath).
 				toList();
-			authentication = authentication.withTrustedHelper(parentReadings, projectFolders);
+			authentication = authentication.withTrustedHelper(scope.json(), parentReadings, projectFolders);
 			String claude = checkedClaude.map(Path::toString).orElse("claude");
 			ExtraPermissions extraPermissions = HarnessRunnerOptions.readExtraPermissions(scope.json(),
 				options.extraPermissions(), RunnerInputFile.digest(args, ExtraPermissions.OPTION).orElse(null));

@@ -3,7 +3,7 @@ package com.holdmyspot.cat.codex.runner;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
-import com.holdmyspot.cat.common.runner.policy.CodeRunningPrograms;
+import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The checks of the source's token command, which the login service runs outside every sandbox: it uses no relative
@@ -91,24 +92,48 @@ final class SourceCommandCheck
 	}
 
 	/**
-	 * Refuses a command whose program runs other code, as {@link CodeRunningPrograms} decides from the name that the
-	 * command gives and from the name of the final target of the program's symbolic links. CAT cannot tell from the
-	 * arguments of such a program which files it runs.
+	 * Finds the programs and script files that a command runs and names by an absolute path or by a path under
+	 * {@code ~/}.
 	 *
-	 * @throws SessionRefusedException if the program runs other code
-	 * @throws IOException             if a symbolic link of the program cannot be read
+	 * @param command the command, whose home folder {@code ~/} names
+	 * @return the files, normalized, which need not exist
 	 */
-	void requireNoCodeRunningProgram() throws IOException, SessionRefusedException
+	static Set<Path> findRunFiles(CodexLoginPlan.Command command)
+	{
+		Set<Path> files = new HashSet<>();
+		for (ShellCommand.ProgramWord word : programWords(command))
+		{
+			if (word.expands())
+				continue;
+			findNamedFile(word.text(), command.home()).ifPresent(file -> files.add(file.normalize()));
+		}
+		return files;
+	}
+
+	/**
+	 * Refuses a command whose program is not approved for a key helper, as {@link ApprovedKeyHelperPrograms} decides.
+	 *
+	 * @param json     the parser of the file of added programs
+	 * @param readings what the commands of each session above the launched one may write
+	 * @throws SessionRefusedException if the platform cannot name the program, or the program is not approved
+	 * @throws IOException             if the program's file, a symbolic link or the file of added programs cannot be read
+	 */
+	void requireApprovedProgram(JsonMapper json, List<ParentPolicy> readings)
+		throws IOException, SessionRefusedException
 	{
 		String program = command.program();
-		if (CodeRunningPrograms.includes(program))
-			throw refusal("runs " + program + ", a program that runs other code");
-		Optional<Path> file = findProgramFile();
-		if (file.isEmpty())
-			return;
-		Optional<Path> target = CodeRunningPrograms.findLinkedProgram(file.get());
-		if (target.isPresent())
-			throw refusal("runs " + program + ", which links to " + target.get() + ", a program that runs other code");
+		parseProgram();
+		ApprovedKeyHelperPrograms approved = new ApprovedKeyHelperPrograms(json, environment, Platform.current());
+		try
+		{
+			approved.requireApproved(program, findProgramFile().orElse(null), readings, SCRIPT_RECOVERY);
+		}
+		catch (PolicyRefusal e)
+		{
+			SessionRefusedException refusal = refusal(e.reason(), e.fix());
+			refusal.initCause(e);
+			throw refusal;
+		}
 	}
 
 	/**
@@ -155,16 +180,7 @@ final class SourceCommandCheck
 	Optional<Path> requireUnchangeable(List<ParentPolicy> readings) throws IOException
 	{
 		String program = command.program();
-		Path path;
-		try
-		{
-			path = Path.of(program);
-		}
-		catch (InvalidPathException e)
-		{
-			throw new SessionRefusedException("CAT does not start the session: " + named + " runs a program that this " +
-				"platform cannot name: " + program + ". Correct the command in that file.", e);
-		}
+		Path path = parseProgram();
 		Path fileName = path.getFileName();
 		boolean bareName = fileName != null && fileName.toString().equals(program);
 		if (!(path.isAbsolute() || bareName))
@@ -202,6 +218,26 @@ final class SourceCommandCheck
 		{
 			throw new SessionRefusedException("CAT does not start the session, because of " + named + ", which CAT " +
 				"runs outside every sandbox: " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Returns the command's program as a path.
+	 *
+	 * @return the path, which for a bare name holds only that name
+	 * @throws SessionRefusedException if the platform cannot name the program
+	 */
+	private Path parseProgram() throws SessionRefusedException
+	{
+		String program = command.program();
+		try
+		{
+			return Path.of(program);
+		}
+		catch (InvalidPathException e)
+		{
+			throw new SessionRefusedException("CAT does not start the session: " + named + " runs a program that this " +
+				"platform cannot name: " + program + ". Correct the command in that file.", e);
 		}
 	}
 
@@ -392,7 +428,19 @@ final class SourceCommandCheck
 	 */
 	private SessionRefusedException refusal(String problem)
 	{
-		return new SessionRefusedException("CAT does not start the session: " + named + " " + problem + ". " +
-			SCRIPT_RECOVERY + ", then start the session again.");
+		return refusal(problem, SCRIPT_RECOVERY);
+	}
+
+	/**
+	 * Returns the refusal of a command that CAT does not accept.
+	 *
+	 * @param problem what the command runs, as the predicate of a sentence whose subject is the command
+	 * @param fix     what the user does to recover, as one or more sentences without the last one's final period
+	 * @return the refusal, which names the setting, its file and how to recover
+	 */
+	private SessionRefusedException refusal(String problem, String fix)
+	{
+		return new SessionRefusedException("CAT does not start the session: " + named + " " + problem + ". " + fix +
+			", then start the session again.");
 	}
 }

@@ -45,6 +45,11 @@ public final class ClaudeKeyHelperCheckTest
 	 */
 	private static final String SCRIPT_RECOVERY = "Move the logic into one script file and name that file by its " +
 		"absolute path";
+	/**
+	 * What a refusal says of a program that CAT does not approve.
+	 */
+	private static final String NOT_APPROVED =
+		", which is neither an approved program nor a script file named by its absolute path";
 
 	/**
 	 * Creates the test.
@@ -82,7 +87,7 @@ public final class ClaudeKeyHelperCheckTest
 			if (token)
 				SourceHomes.catCredential(folders.home(), SourceHomes.SETUP_TOKEN);
 			else
-				useHelper(folders.home(), "printf key");
+				useHelper(folders.home(), "cat key");
 			Path changeable = ClaudeRunnerCliTest.installProgram(folders.written(), name);
 			Path onPath = folders.programs().resolve(changeable.getFileName());
 			Files.delete(onPath);
@@ -161,7 +166,7 @@ public final class ClaudeKeyHelperCheckTest
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Folders folders = Folders.create(cleanup, jvm);
-			useHelper(folders.home(), "printf key");
+			useHelper(folders.home(), "cat key");
 			Path changeable = Files.createDirectories(folders.written().resolve("bin"));
 			Map<String, String> environment = folders.environment();
 			environment.put("PATH", folders.programs() + File.pathSeparator + changeable);
@@ -317,6 +322,7 @@ public final class ClaudeKeyHelperCheckTest
 			if (underHome)
 				writable = Files.createDirectories(folders.home().resolve("bin"));
 			Path missing = writable.resolve("missing");
+			approve(folders.home(), "missing");
 			String word = word(missing);
 			if (underHome)
 				word = "~/bin/missing";
@@ -733,7 +739,8 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
-	 * Returns words that name a wrapper, a builtin of the shell or an interpreter, each of which runs other code.
+	 * Returns words that name a wrapper, a builtin of the shell, an interpreter or a tool that runs the commands that
+	 * its arguments or its configuration give it, each of which runs other code.
 	 *
 	 * @return the words
 	 */
@@ -742,12 +749,13 @@ public final class ClaudeKeyHelperCheckTest
 	{
 		return new Object[][]{{"sh"}, {"bash"}, {"env"}, {"nohup"}, {"timeout"}, {"xargs"}, {"eval"}, {"node"},
 			{"python"}, {"ruby"}, {"perl"}, {"python3.12"}, {"/usr/bin/env"}, {"bash.exe"}, {"exec"}, {"command"},
-			{"source"}, {"."}, {"setarch"}, {"prlimit"}, {"systemd-run"}, {"go"}};
+			{"source"}, {"."}, {"setarch"}, {"prlimit"}, {"systemd-run"}, {"go"}, {"git"}, {"ssh"}, {"docker"}};
 	}
 
 	/**
-	 * Verifies that a launch under a sandboxed requesting session is refused when the program of its helper is a
-	 * wrapper, a builtin of the shell or an interpreter, naming the settings file, the program and how to recover.
+	 * Verifies that a launch under a sandboxed requesting session is refused when the program of its helper runs other
+	 * code and the user did not add it to the approved programs, naming the settings file, the program and how to
+	 * recover.
 	 *
 	 * @param program the word that names the program
 	 * @throws IOException if the fixture cannot be written
@@ -764,7 +772,7 @@ public final class ClaudeKeyHelperCheckTest
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
 
 			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
-				contains(" runs " + program + ", a program that runs other code").contains(SCRIPT_RECOVERY);
+				contains(" runs " + program + NOT_APPROVED).contains(SCRIPT_RECOVERY);
 		}
 	}
 
@@ -804,14 +812,14 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
-	 * Verifies that a launch goes on with a helper whose program and key file other users may read and run, as a
-	 * system's own programs are.
+	 * Verifies that a launch goes on with a helper whose program other users may read and run, as a system's own
+	 * programs are, and whose key file only its owner may read.
 	 *
 	 * @param sandboxed whether the requesting session is sandboxed
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test(dataProvider = "requesterSandboxes")
-	public void startsKeyHelperThatOthersMayRead(boolean sandboxed) throws IOException
+	public void startsKeyHelperWithPublicProgram(boolean sandboxed) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -819,11 +827,63 @@ public final class ClaudeKeyHelperCheckTest
 			Folders folders = Folders.create(cleanup, jvm);
 			Path program = ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
 			PortableFiles.setMode(program, PosixFilePermissions.fromString("rwxr-xr-x"));
-			Path key = SourceHomes.secret(folders.home().resolve("key"));
-			SourceHomes.readableByOthers(key);
+			SourceHomes.secret(folders.home().resolve("key"));
 			useHelper(folders.home(), word(program) + " ~/key");
 
 			requireReachesCapacity(jvm, folders, folders.environment(), folders.writable(sandboxed));
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on with a helper that is a script file that the
+	 * command names by its full path, although the script runs {@code git}.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void startsScriptFileKeyHelper() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path script = Files.writeString(folders.programs().resolve("print-key.sh"), "#!/bin/sh\ngit credential fill\n");
+			PortableFiles.setMode(script, PosixFilePermissions.fromString("rwxr-xr-x"));
+			useHelper(folders.home(), word(script));
+
+			requireReachesCapacity(jvm, folders, folders.environment(), folders.writable(true));
+		}
+	}
+
+	/**
+	 * Returns the tools that run the commands that their arguments or their configuration give them, and whose other
+	 * words name no script.
+	 *
+	 * @return the tools' names
+	 */
+	@DataProvider
+	public static Object[][] commandRunningTools()
+	{
+		return new Object[][]{{"git"}, {"ssh"}, {"docker"}};
+	}
+
+	/**
+	 * Verifies that a launch with no sandboxed requesting session goes on with a helper whose program is such a tool.
+	 *
+	 * @param tool the tool's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "commandRunningTools")
+	public void startsUnsandboxedToolKeyHelper(String tool) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), tool);
+			useHelper(folders.home(), tool + " print-key");
+
+			requireReachesCapacity(jvm, folders, folders.environment(), List.of());
 		}
 	}
 
@@ -841,7 +901,7 @@ public final class ClaudeKeyHelperCheckTest
 		 */
 		FOLDER,
 		/**
-		 * The file's name is a link to a file that they may write.
+		 * The name is a link to a folder that they may write.
 		 */
 		LINK,
 		/**
@@ -892,8 +952,9 @@ public final class ClaudeKeyHelperCheckTest
 				case FOLDER -> SourceHomes.secret(key);
 				case LINK ->
 				{
+					// Every launch refuses a link to a key file, so only a link to a folder reaches this check
 					writable = folders.written();
-					Files.createSymbolicLink(key, SourceHomes.secret(writable.resolve("target")));
+					Files.createSymbolicLink(key, Files.createDirectory(writable.resolve("target")));
 				}
 				case MISSING ->
 				{
@@ -1057,47 +1118,373 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
-	 * Returns how a helper can name a program that is a link to an interpreter.
+	 * Returns how a helper can name a program that is a link to a program that runs other code.
 	 *
-	 * @return each command, with {@code %s} in place of the link's absolute path, and whether the link is below the
-	 *         source home rather than in a folder of {@code PATH}
+	 * @return each command, with {@code %s} in place of the link's absolute path; whether the link is below the source
+	 *         home rather than in a folder of {@code PATH}; and the name of the link's target
 	 */
 	@DataProvider
-	public static Object[][] linkedInterpreters()
+	public static Object[][] linkedPrograms()
 	{
-		return new Object[][]{{"print-key", false}, {"%s", false}, {"~/bin/print-key", true}};
+		return new Object[][]{{"print-key", false, "python3"}, {"%s", false, "python3"},
+			{"~/bin/print-key", true, "python3"}, {"print-key", false, "git"}, {"%s", false, "ssh"},
+			{"~/bin/print-key", true, "docker"}};
 	}
 
 	/**
 	 * Verifies that a launch under a sandboxed requesting session is refused when the program of the helper is a link
-	 * whose final target is an interpreter.
+	 * whose final target runs other code.
 	 *
 	 * @param command   the command, with {@code %s} in place of the link's absolute path
 	 * @param underHome whether the link is below the source home
+	 * @param name      the name of the link's target
 	 * @throws IOException if the fixture cannot be written
 	 */
-	@Test(dataProvider = "linkedInterpreters")
-	public void refusesKeyHelperLinkedToInterpreter(String command, boolean underHome) throws IOException
+	@Test(dataProvider = "linkedPrograms")
+	public void refusesKeyHelperLinkedToCodeRunner(String command, boolean underHome, String name) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Folders folders = Folders.create(cleanup, jvm);
-			Path interpreter = ClaudeRunnerCliTest.installProgram(folders.programs(), "python3");
+			Path target = ClaudeRunnerCliTest.installProgram(folders.programs(), name);
 			Path linkFolder = folders.programs();
 			if (underHome)
 				linkFolder = Files.createDirectories(folders.home().resolve("bin"));
-			// Windows names the link with the program's extension, as it does the interpreter
-			Path link = Files.createSymbolicLink(linkFolder.resolve(interpreter.getFileName().toString().
-				replace("python3", "print-key")), interpreter);
+			// Windows names the link with the program's extension, as it does the target
+			Path link = Files.createSymbolicLink(linkFolder.resolve(target.getFileName().toString().
+				replace(name, "print-key")), target);
 			useHelper(folders.home(), command.formatted(word(link)));
 
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
 
 			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
-				contains(", which links to " + interpreter + ", a program that runs other code").
+				contains(", which links to " + target + ", and " + name + " is not an approved program").
 				contains(SCRIPT_RECOVERY);
 		}
+	}
+
+	/**
+	 * Returns the programs that a sandboxed requester's helper may name without the user adding them.
+	 *
+	 * @return the programs' names
+	 */
+	@DataProvider
+	public static Object[][] builtInPrograms()
+	{
+		return new Object[][]{{"cat"}, {"security"}, {"secret-tool"}, {"op"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on with a helper whose program CAT approves,
+	 * although the user added no program.
+	 *
+	 * @param name the program's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "builtInPrograms")
+	public void startsBuiltInKeyHelper(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Files.delete(additions(folders.home()));
+			if (!name.equals("cat"))
+				ClaudeRunnerCliTest.installProgram(folders.programs(), name);
+			useHelper(folders.home(), name + " --key");
+
+			requireReachesCapacity(jvm, folders, folders.environment(), folders.writable(true));
+		}
+	}
+
+	/**
+	 * Returns helper commands whose program CAT does not approve and which is no script file.
+	 *
+	 * @return each command, with {@code %s} in place of the program's absolute path
+	 */
+	@DataProvider
+	public static Object[][] unapprovedPrograms()
+	{
+		return new Object[][]{{"print-other --key"}, {"%s"}, {"~/bin/print-other"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the program of its helper is neither
+	 * approved nor a script file, naming the program, the file that approves programs and that a program there runs
+	 * outside the sandbox.
+	 *
+	 * @param command the command, with {@code %s} in place of the program's absolute path
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "unapprovedPrograms")
+	public void refusesUnapprovedKeyHelper(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path program = ClaudeRunnerCliTest.installProgram(folders.programs(), "print-other");
+			ClaudeRunnerCliTest.installProgram(Files.createDirectories(folders.home().resolve("bin")), "print-other");
+			String helper = command.formatted(word(program));
+			useHelper(folders.home(), helper);
+			String named = helper.split(" ")[0];
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(" runs " + named + NOT_APPROVED).contains(SCRIPT_RECOVERY).
+				contains("add \"print-other\" to \"programs\" in " + additions(folders.home())).
+				contains("which lets " + named + " run outside every sandbox");
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session treats an empty file of added programs as a missing
+	 * one, because a sandbox that protects a missing path can leave an empty file there while a command runs: the refusal
+	 * says how to add the program and that the program then runs outside the sandbox.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesKeyHelperBesideEmptyFile() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-other");
+			Path file = additions(folders.home());
+			Files.writeString(file, "");
+			useHelper(folders.home(), "print-other");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
+
+			requireThat(refusal.getMessage(), "message").contains(" runs print-other" + NOT_APPROVED).
+				contains("add \"print-other\" to \"programs\" in " + file).
+				contains("which lets print-other run outside every sandbox").
+				contains("{\"format_version\": 1, \"programs\": [\"print-other\"]}");
+		}
+	}
+
+	/**
+	 * Returns programs that CAT approves only when the user adds them, tools and interpreters included.
+	 *
+	 * @return the programs' names
+	 */
+	@DataProvider
+	public static Object[][] addablePrograms()
+	{
+		return new Object[][]{{"git"}, {"ssh"}, {"docker"}, {"python3"}, {"print-other"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on with a helper whose program the user added to
+	 * the approved programs.
+	 *
+	 * @param name the program's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "addablePrograms")
+	public void startsAddedKeyHelper(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), name);
+			approve(folders.home(), name);
+			useHelper(folders.home(), name + " --key");
+
+			requireReachesCapacity(jvm, folders, folders.environment(), folders.writable(true));
+		}
+	}
+
+	/**
+	 * Returns what a requesting session's commands may write that would let them change the file of added programs.
+	 *
+	 * @return the file or folder, relative to the runner's home folder, which the empty path names
+	 */
+	@DataProvider
+	public static Object[][] changeableAdditions()
+	{
+		return new Object[][]{{".cat/key_helper_programs.json"}, {".cat"}, {""}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when only an added program approves the
+	 * helper and the session's commands may change the file that adds it.
+	 *
+	 * @param writable what the commands may write, relative to the runner's home folder
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "changeableAdditions")
+	public void refusesKeyHelperAddedInChangeableFile(String writable) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			useHelper(folders.home(), "print-key");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(),
+				List.of(folders.written(), folders.home().resolve(writable)));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(" runs print-key").contains(additions(folders.home()).toString()).
+				contains("CAT does not read that file");
+		}
+	}
+
+	/**
+	 * Verifies that a launch with no sandboxed requesting session goes on with a helper whose program CAT does not
+	 * approve.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void startsUnsandboxedUnapprovedKeyHelper() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-other");
+			useHelper(folders.home(), "print-other");
+
+			requireReachesCapacity(jvm, folders, folders.environment(), List.of());
+		}
+	}
+
+	/**
+	 * Returns names under which a script file runs other code.
+	 *
+	 * @return the names
+	 */
+	@DataProvider
+	public static Object[][] codeRunningScripts()
+	{
+		return new Object[][]{{"npx"}, {"git"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the helper names by its full path a
+	 * script file under the name of a program that runs other code, such as the script of a package runner.
+	 *
+	 * @param name the script's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "codeRunningScripts")
+	public void refusesKeyHelperScriptOfCodeRunner(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path script = Files.writeString(folders.programs().resolve(name), "#!/bin/sh\n");
+			requireThat(script.toFile().setExecutable(true), "executable").isTrue();
+			useHelper(folders.home(), word(script));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(" runs " + word(script) + NOT_APPROVED).contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the helper's program is a link that
+	 * has an approved name and leads to a program that does not.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesApprovedLinkToUnapprovedProgram() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path bin = Files.createDirectories(folders.home().resolve("bin"));
+			Path target = ClaudeRunnerCliTest.installProgram(bin, "coreutils");
+			// Windows names the link with the program's extension, as it does the target
+			Path link = Files.createSymbolicLink(bin.resolve(target.getFileName().toString().replace("coreutils", "cat")),
+				target);
+			useHelper(folders.home(), word(link));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(", which links to " + target + ", and coreutils is not an approved program");
+		}
+	}
+
+	/**
+	 * Returns contents of the file of added programs that CAT cannot use.
+	 *
+	 * @return the contents
+	 */
+	@DataProvider
+	public static Object[][] unusableAdditions()
+	{
+		return new Object[][]{{"print-key"}, {"[\"print-key\"]"}, {"{\"programs\": [\"print-key\"]}"},
+			{"{\"format_version\": 2, \"programs\": [\"print-key\"]}"},
+			{"{\"format_version\": 1, \"programs\": [\"print-key\"], \"more\": []}"},
+			{"{\"format_version\": 1, \"programs\": \"print-key\"}"},
+			{"{\"format_version\": 1, \"programs\": [1]}"},
+			{"{\"format_version\": 1, \"programs\": [\"bin/print-key\"]}"},
+			{"{\"format_version\": 1, \"programs\": [\"\"]}"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused, naming the file of added programs, when the
+	 * helper needs that file and CAT cannot use its contents.
+	 *
+	 * @param contents the file's contents
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "unusableAdditions")
+	public void refusesUnusableAdditions(String contents) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			Files.writeString(additions(folders.home()), contents);
+			useHelper(folders.home(), "print-key");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(additions(folders.home()) + " is not a list of programs");
+		}
+	}
+
+	/**
+	 * Returns the file in which a user adds approved programs.
+	 *
+	 * @param home the runner's home folder
+	 * @return the file
+	 */
+	private static Path additions(Path home)
+	{
+		return home.resolve(".cat").resolve("key_helper_programs.json");
+	}
+
+	/**
+	 * Adds programs to the approved ones.
+	 *
+	 * @param home     the runner's home folder
+	 * @param programs the programs' names, which replace those that the user added before
+	 * @throws IOException if the file cannot be written
+	 */
+	private static void approve(Path home, String... programs) throws IOException
+	{
+		Path file = additions(home);
+		Files.createDirectories(file.getParent());
+		Files.writeString(file, JSON.writeValueAsString(Map.of("format_version", 1, "programs", List.of(programs))));
 	}
 
 	/**
@@ -1258,8 +1645,9 @@ public final class ClaudeKeyHelperCheckTest
 			Path programs = Files.createDirectories(root.resolve("programs"));
 			for (String name : List.of("claude", "env", "sh", "cat"))
 				ClaudeRunnerCliTest.installProgram(programs, name);
-			return new Folders(root, SourceHomes.create(root, "runner-home"), programs,
-				Files.createDirectories(root.resolve("written")));
+			Path home = SourceHomes.create(root, "runner-home");
+			approve(home, "print-key");
+			return new Folders(root, home, programs, Files.createDirectories(root.resolve("written")));
 		}
 
 		/**

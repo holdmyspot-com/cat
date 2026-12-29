@@ -173,7 +173,7 @@ public final class PluginInstall
 	 * @param others              the CAT installations of the other harnesses
 	 * @param catLocks            the directory of the capacity locks
 	 * @param formerLauncherState the absolute folder that {@link #formerLauncherState(Path)} returns
-	 * @param startupFiles        the shell startup files that the harness's sessions may not change
+	 * @param readOnlyFiles       the files of the home folder that the harness's sessions may not change
 	 * @param consented           true if the user allowed the change that {@link HarnessIntegration#consentRequest}
 	 *                            asks about
 	 * @return the recorded entries, whether this call added an entry that the harness's configuration lacked, and what
@@ -185,7 +185,7 @@ public final class PluginInstall
 	 */
 	public InstalledEntries installEntries(Map<String, String> environment, Path home, Path installer,
 		HarnessInstallation installation,
-		List<HarnessInstallation> others, Path catLocks, Path formerLauncherState, List<Path> startupFiles,
+		List<HarnessInstallation> others, Path catLocks, Path formerLauncherState, List<Path> readOnlyFiles,
 		boolean consented) throws IOException
 	{
 		requireThat(home, "home").isNotNull();
@@ -194,7 +194,7 @@ public final class PluginInstall
 		requireThat(others, "others").isNotNull();
 		requireThat(catLocks, "catLocks").isNotNull();
 		requireThat(formerLauncherState, "formerLauncherState").isAbsolute();
-		requireThat(startupFiles, "startupFiles").isNotNull();
+		requireThat(readOnlyFiles, "readOnlyFiles").isNotNull();
 		Path record = InstallerState.of(installation.dataDirectory(), integration.harness()).permissions();
 		Path pending = InstallerState.of(installation.dataDirectory(), integration.harness()).pendingPermissions();
 		Map<String, List<String>> added = new LinkedHashMap<>(PermissionRecord.read(pending));
@@ -212,14 +212,14 @@ public final class PluginInstall
 		merge(maintained, consentedEntries);
 		for (HarnessInstallation other : others)
 			merge(maintained, integration.sandboxEntries(home, other, catLocks));
-		merge(maintained, integration.readOnlyEntries(home, startupFiles));
+		merge(maintained, integration.readOnlyEntries(home, readOnlyFiles));
 		Path stateParent = LinkSafeDeletion.resolveRoot(formerLauncherState.getParent());
 		LinkSafeDeletion.delete(stateParent.resolve(formerLauncherState.getFileName()), stateParent, waiting);
 		merge(addedByThisCall, integration.installPermissions(environment, home, installer, replacer,
 			entries -> PermissionRecord.add(record, entries)));
 		for (HarnessInstallation other : others)
 			merge(addedByThisCall, integration.installSandboxEntries(home, other, catLocks, replacer));
-		merge(addedByThisCall, integration.installReadOnlyEntries(home, startupFiles, replacer));
+		merge(addedByThisCall, integration.installReadOnlyEntries(home, readOnlyFiles, replacer));
 		merge(added, addedByThisCall);
 		PermissionRecord.add(record, added);
 		if (!integration.permissionsInstalled(environment, home, installer))

@@ -26,6 +26,7 @@ import com.holdmyspot.cat.common.installer.engine.InstallCompletion;
 import com.holdmyspot.cat.common.installer.engine.InstallEnvironment;
 import com.holdmyspot.cat.common.installer.engine.InstallRequest;
 import com.holdmyspot.cat.common.installer.engine.InstallerCopy;
+import com.holdmyspot.cat.common.installer.engine.ReadOnlyHomeFiles;
 import com.holdmyspot.cat.common.installer.engine.UninstallResult;
 import com.holdmyspot.cat.common.installer.engine.Uninstaller;
 import com.holdmyspot.cat.common.installer.engine.UpdateEngine;
@@ -39,7 +40,6 @@ import com.holdmyspot.cat.common.installer.engine.ProcessElevation;
 import com.holdmyspot.cat.common.installer.engine.ProcessMigrationRunner;
 import com.holdmyspot.cat.common.installer.engine.ReleaseConnection;
 import com.holdmyspot.cat.common.installer.engine.ReleaseProbe;
-import com.holdmyspot.cat.common.installer.engine.ShellStartupFiles;
 import com.holdmyspot.cat.common.installer.engine.StagedInstall;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
@@ -488,7 +488,7 @@ public final class Invocation
 					status = engine.status(integration, installEnvironment(own,
 						ConsentCommand.launcher(locations.image(), platform) + " install --harness " + own,
 						ConsentCommand.launcher(locations.image(), platform) + " --switch-environment install --harness " +
-							own), otherInstallations(own), CapacityLocks.root(userHome), ShellStartupFiles.in(userHome));
+							own), otherInstallations(own), CapacityLocks.root(userHome), ReadOnlyHomeFiles.in(userHome));
 				}
 				ObjectNode object = encode(status);
 				if (status.result() == Result.STATUS && status.version().isPresent())
@@ -1580,7 +1580,7 @@ public final class Invocation
 	{
 		List<HarnessInstallation> others = otherInstallations(managed.activation().harness());
 		return new InstallRequest(managed.session(), plugin, others, CapacityLocks.root(userHome),
-			PluginInstall.formerLauncherState(userHome), ShellStartupFiles.in(userHome), consent, installEnvironment,
+			PluginInstall.formerLauncherState(userHome), ReadOnlyHomeFiles.in(userHome), consent, installEnvironment,
 			switchEnvironment);
 	}
 

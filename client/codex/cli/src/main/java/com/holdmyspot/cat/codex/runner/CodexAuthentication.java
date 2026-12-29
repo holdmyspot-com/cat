@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
+import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -25,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -274,9 +276,10 @@ public final class CodexAuthentication
 	 * selected provider's token or {@code credential_export} command names in its arguments by an absolute path or a
 	 * path under {@code ~/}, unless it is a program that the command runs and that other users may use, or
 	 * {@code config.toml} when the selected provider holds {@code experimental_bearer_token} or {@code http_headers}.
-	 * Each of these files that the runner or the login service reads for the credential itself, which is each one that
-	 * the command does not name, must hold its secret safely, as {@link SecretFile} decides from its metadata. A file
-	 * that the command names may be one that other users read.
+	 * <p>
+	 * Each of these files must hold its secret safely, as {@link SecretFile} decides from its metadata, so that other
+	 * users may not read it. A program or script file that the command runs need not, unless the runner or the login
+	 * service reads it for the credential itself.
 	 *
 	 * @param options     the launch's choice of source home
 	 * @param environment the runner's environment, which holds the variable that the selected provider's
@@ -290,8 +293,8 @@ public final class CodexAuthentication
 	 *                                 {@code env_key} or {@code env_http_headers} a variable that {@code environment}
 	 *                                 does not set, or sends header secrets without a base URL or with the OpenAI
 	 *                                 login; if {@code cli_auth_credentials_store} names no store; if the source holds
-	 *                                 no login; if a base URL names no host; or if a file that holds a secret does not
-	 *                                 hold it safely. The reason names the files or the setting and never quotes a
+	 *                                 no login; if a base URL names no host; or if a file that must hold its secret
+	 *                                 safely does not. The reason names the files or the setting and never quotes a
 	 *                                 secret.
 	 * @throws IOException             if a source file cannot be read
 	 */
@@ -357,14 +360,17 @@ public final class CodexAuthentication
 		}
 		if (provider == null && openaiBaseUrl.isPresent())
 			urlHost(configuration, "openai_base_url", openaiBaseUrl.get());
-		for (Path file : state.loginFiles)
+		Set<Path> secretFiles = new LinkedHashSet<>(state.loginFiles);
+		secretFiles.addAll(state.commandFiles);
+		for (Path file : secretFiles)
 		{
+			boolean mustBePrivate = state.loginFiles.contains(file) || !state.runFiles.contains(file);
+			if (!mustBePrivate)
+				continue;
 			Optional<String> problem = SecretFile.problem(file, SecretFile.read(file));
 			if (problem.isPresent())
 				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
 		}
-		Set<Path> secretFiles = new LinkedHashSet<>(state.loginFiles);
-		secretFiles.addAll(state.commandFiles);
 		Set<Path> sourceFiles = new LinkedHashSet<>();
 		if (Files.exists(configuration))
 			sourceFiles.add(configuration);
@@ -514,6 +520,11 @@ public final class CodexAuthentication
 		 * The files that hold a secret that the token or {@code credential_export} command names.
 		 */
 		private final Set<Path> commandFiles = new LinkedHashSet<>();
+		/**
+		 * The programs and script files that the token or {@code credential_export} command runs and names by their paths.
+		 * Other users may read one that holds no credential that the runner or the login service reads.
+		 */
+		private final Set<Path> runFiles = new HashSet<>();
 		private final List<String> loginParts = new ArrayList<>();
 		/**
 		 * The age-encrypted file that the keyring's login is read from, or {@code null} if the login is not in the
@@ -668,6 +679,7 @@ public final class CodexAuthentication
 			CodexLoginPlan.Command command = new CodexLoginPlan.Command(setting, program, arguments, directory, timeout,
 				refreshInterval, source.directory());
 			commandFiles.addAll(SourceCommandCheck.secretFiles(command));
+			runFiles.addAll(SourceCommandCheck.findRunFiles(command));
 			return command;
 		}
 
@@ -1047,16 +1059,18 @@ public final class CodexAuthentication
 	 * For every launch, the command must name its program, and each script file that CAT finds in its words, by an
 	 * absolute path or by a name without a folder, and every folder of the launch's {@code PATH} must be absolute.
 	 * <p>
-	 * When a requesting session has a sandbox, the program must also run no other code, as a shell, a wrapper or an
-	 * interpreter does, and the sessions' commands must be unable to change, replace or create the program, a folder of
-	 * {@code PATH}, or a file that the arguments name by an absolute path or a path under {@code ~/}. {@code PATH} must
-	 * lead a bare name of the program to a file, and no word that names a program or script file may hold an expansion,
-	 * such as {@code $PWD} or a {@code ~} prefix other than {@code ~/}.
+	 * When a requesting session has a sandbox, the program must also be one that {@link ApprovedKeyHelperPrograms}
+	 * passes, such as {@code cat} or a script file that the command names by its path, and the sessions' commands must be
+	 * unable to change, replace or create the program, a folder of {@code PATH}, or a file that the arguments name by an
+	 * absolute path or a path under {@code ~/}. {@code PATH} must lead a bare name of the program to a file, and no word
+	 * that names a program or script file may hold an expansion, such as {@code $PWD} or a {@code ~} prefix other than
+	 * {@code ~/}.
 	 * When a requesting session has a sandbox, the login service starts the program's file that {@code PATH} leads to,
 	 * by its absolute path; otherwise it starts the program as the command names it.
 	 * <p>
 	 * Who may read the files that the command names does not count. A launch whose source runs no command passes.
 	 *
+	 * @param json        the parser of the file in which the user adds programs that a token command may run
 	 * @param readings    what the commands of each session above the launched one may write
 	 * @param environment the runner's environment, whose {@code PATH} leads to a program that the command names without a
 	 *                    folder
@@ -1068,9 +1082,10 @@ public final class CodexAuthentication
 	 *                                 recover.
 	 * @throws IOException             if a path cannot be read
 	 */
-	public CodexAuthentication withTrustedCommand(List<ParentPolicy> readings, Map<String, String> environment)
-		throws IOException
+	public CodexAuthentication withTrustedCommand(JsonMapper json, List<ParentPolicy> readings,
+		Map<String, String> environment) throws IOException
 	{
+		requireThat(json, "json").isNotNull();
 		requireThat(readings, "readings").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		if (sourceCommand == null)
@@ -1078,7 +1093,7 @@ public final class CodexAuthentication
 
 		SourceCommandCheck check = commandCheck(environment);
 		if (readings.stream().anyMatch(ParentPolicy::sandboxed))
-			check.requireNoCodeRunningProgram();
+			check.requireApprovedProgram(json, readings);
 		return check.requireUnchangeable(readings).map(this::withCommandProgram).orElse(this);
 	}
 

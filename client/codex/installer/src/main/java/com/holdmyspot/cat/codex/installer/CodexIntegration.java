@@ -1238,14 +1238,14 @@ public final class CodexIntegration implements HarnessIntegration
 	/**
 	 * Reports the entries that install adds and that {@code config.toml} lacks. When the file selects a permission
 	 * profile that it defines, these are the lock folder's write entry and the read entries of the other harnesses'
-	 * folders and of the shell startup files, each unless the profile has an entry for its path, whatever its access.
+	 * folders and of the read-only files, each unless the profile has an entry for its path, whatever its access.
 	 * Otherwise it is the lock folder in {@code sandbox_workspace_write.writable_roots}, because nothing else that
 	 * install adds can be expressed there.
 	 *
-	 * @param home         the absolute Codex home
-	 * @param others       the other harnesses' CAT installations
-	 * @param catLocks     the capacity lock directory
-	 * @param startupFiles the shell startup files
+	 * @param home          the absolute Codex home
+	 * @param others        the other harnesses' CAT installations
+	 * @param catLocks      the capacity lock directory
+	 * @param readOnlyFiles the read-only files of the home folder
 	 * @return the missing entries, keyed as {@link #sandboxEntries} and {@link #readOnlyEntries} key them
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code home}, {@code catLocks} or a file are relative or not normalized
@@ -1253,12 +1253,12 @@ public final class CodexIntegration implements HarnessIntegration
 	 */
 	@Override
 	public Map<String, List<String>> missingEntries(Path home, List<HarnessInstallation> others, Path catLocks,
-		List<Path> startupFiles) throws IOException
+		List<Path> readOnlyFiles) throws IOException
 	{
 		requireThat(home, "home").isAbsolute().isEqualTo(home.normalize());
 		requireThat(others, "others").isNotNull();
 		requireThat(catLocks, "catLocks").isAbsolute().isEqualTo(catLocks.normalize());
-		requireNormalized(startupFiles);
+		requireNormalized(readOnlyFiles);
 		ObjectNode document = readDocument(new CodexInstallation(home).configuration());
 		Optional<String> profile = PermissionProfile.selected(document);
 		Map<String, List<String>> missing = new LinkedHashMap<>();
@@ -1274,7 +1274,7 @@ public final class CodexIntegration implements HarnessIntegration
 		List<Path> denied = new ArrayList<>();
 		for (HarnessInstallation other : others)
 			denied.addAll(deniedFolders(other));
-		denied.addAll(startupFiles);
+		denied.addAll(readOnlyFiles);
 		for (Path path : denied)
 		{
 			if (!entries.has(path.toString()))

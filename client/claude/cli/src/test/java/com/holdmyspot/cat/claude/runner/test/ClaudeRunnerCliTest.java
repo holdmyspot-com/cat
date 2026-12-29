@@ -2425,7 +2425,7 @@ public final class ClaudeRunnerCliTest
 	{
 		Path home = SourceHomes.create(root, "runner-home");
 		SourceHomes.settings(home, """
-			{"apiKeyHelper": "printf key"}
+			{"apiKeyHelper": "cat key"}
 			""");
 		return Map.of("PATH", "", Platform.current().homeVariable(), home.toString());
 	}

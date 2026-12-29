@@ -83,7 +83,7 @@ public final class ClaudeKeyHelperChildCheckTest
 		{
 			Fixture fixture = Fixture.create(cleanup, jvm);
 			Path program = ClaudeRunnerCliTest.installProgram(fixture.changeable(), "other-key");
-			Path file = Files.writeString(fixture.changeable().resolve("script"), "true\n");
+			Path file = SourceHomes.secret(fixture.changeable().resolve("script"));
 			// The session's commands could create a file under either name ahead of these two on PATH
 			ClaudeRunnerCliTest.installProgram(fixture.programs(), "print-key");
 			Files.writeString(fixture.programs().resolve("env.sh"), "true\n");
@@ -156,7 +156,7 @@ public final class ClaudeKeyHelperChildCheckTest
 			ClaudeRunnerCliTest.installProgram(fixture.programs(), "print-key");
 			ClaudeRunnerCliTest.installProgram(fixture.programs(), "bash");
 			Files.writeString(fixture.programs().resolve("env.sh"), "true\n");
-			Path file = Files.writeString(fixture.root().resolve("key"), "key\n");
+			Path file = SourceHomes.secret(fixture.root().resolve("key"));
 			Path source = fixture.source(command.formatted(word(file)));
 
 			String helper = fixture.writeSettings(scope, source, true, fixture.programs().toString());

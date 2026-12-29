@@ -16,10 +16,9 @@ import java.util.stream.Collectors;
  * runs: the command's program; the program that {@code exec}, {@code command} or a program that starts another one,
  * such as {@code env}, {@code timeout} or {@code xargs}, runs; the file that {@code .} or {@code source} reads; the
  * script file that a shell or an interpreter runs; and what the inline code of a shell runs. It follows only the
- * programs that
- * {@link CodeRunningPrograms} lists. For one whose options it does not read, the first later word that looks like the
- * path or the name of a script counts as its script. It also finds whether a shell or an interpreter reads its code
- * from its input.
+ * programs that {@link CodeRunningPrograms#findScriptRunnerName} finds. For one whose options it does not read, the
+ * first later word that looks like the path or the name of a script counts as its script. It also finds whether a shell
+ * or an interpreter reads its code from its input.
  */
 final class SimpleCommand
 {
@@ -275,7 +274,7 @@ final class SimpleCommand
 				else
 					readSourcedFile(ShellCommand.Lookup.SOURCED_FILE);
 			}
-			default -> CodeRunningPrograms.findName(program.text()).ifPresent(this::readStartedProgram);
+			default -> CodeRunningPrograms.findScriptRunnerName(program.text()).ifPresent(this::readStartedProgram);
 		}
 	}
 
@@ -392,7 +391,7 @@ final class SimpleCommand
 	/**
 	 * Reads the words of a program that runs other code: the program or script file that it runs, or its inline code.
 	 *
-	 * @param name the program's name, as {@link CodeRunningPrograms} lists it
+	 * @param name the program's name, as {@link CodeRunningPrograms#findScriptRunnerName} returns it
 	 */
 	private void readStartedProgram(String name)
 	{

@@ -50,7 +50,7 @@ import tools.jackson.databind.node.ObjectNode;
  * Registers CAT's version folders with Claude Code through its {@code claude} program, lets agents run the trusted
  * installer's install and status, and the request server, outside the sandbox, through entries in Claude Code's user
  * {@code settings.json}, and keeps sandboxed commands from writing the other harness's CAT installation and sessions
- * from changing the shell startup files.
+ * from changing the shell startup files and the file of added key helper programs.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe. Its methods change files that Claude Code also writes; the installer
  * holds its harness lock while calling them, but a running Claude Code session can still rewrite {@code settings.json}.
@@ -727,10 +727,10 @@ public final class Integration implements HarnessIntegration
 	 * Returns the entries of {@link #sandboxEntries} for each other harness and of {@link #readOnlyEntries} that
 	 * {@code settings.json} lacks, reading the file only.
 	 *
-	 * @param home         the absolute Claude Code configuration directory
-	 * @param others       where each other harness keeps CAT's installation
-	 * @param catLocks     the absolute capacity lock directory
-	 * @param startupFiles the absolute shell startup files
+	 * @param home          the absolute Claude Code configuration directory
+	 * @param others        where each other harness keeps CAT's installation
+	 * @param catLocks      the absolute capacity lock directory
+	 * @param readOnlyFiles the absolute read-only files of the home folder
 	 * @return the missing entries, keyed {@code settings.json#<setting>}; empty when the file holds them all
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code home}, {@code catLocks} or a file are relative
@@ -738,13 +738,13 @@ public final class Integration implements HarnessIntegration
 	 */
 	@Override
 	public Map<String, List<String>> missingEntries(Path home, List<HarnessInstallation> others, Path catLocks,
-		List<Path> startupFiles) throws IOException
+		List<Path> readOnlyFiles) throws IOException
 	{
 		requireThat(others, "others").isNotNull();
 		Map<String, List<String>> expected = new LinkedHashMap<>();
 		for (HarnessInstallation other : others)
 			merge(expected, filesystemEntries(home, other, catLocks));
-		merge(expected, readOnly(home, startupFiles));
+		merge(expected, readOnly(home, readOnlyFiles));
 		return keyed(missing(home, expected));
 	}
 

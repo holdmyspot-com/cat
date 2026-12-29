@@ -22,7 +22,8 @@ import tools.jackson.databind.node.ObjectNode;
  * Selects a profile of CAT's in place of the {@code sandbox_mode} that Codex's {@code config.toml} sets when it selects
  * no permission profile, and undoes that change.
  * <p>
- * Only a selected profile can hold the read entries that keep sandboxed commands from writing the shell startup files.
+ * Only a selected profile can hold the read entries that keep sandboxed commands from writing the shell startup files
+ * and the file of added key helper programs.
  * CAT's profile of {@code sandbox_mode = "workspace-write"} is {@code cat-sandbox-workspace-write}, which extends
  * {@code :workspace}, and CAT's profile of {@code sandbox_mode = "read-only"} is {@code cat-sandbox-read-only}, which
  * extends {@code :read-only}. This class creates the profile with only its {@code extends} line, and lists the entries

@@ -168,8 +168,9 @@ An install refuses, before changing anything, a harness configuration that it ca
 `settings.json` or a symbolic link in its place.
 
 An install also refuses, before changing anything, to run from a different environment than the one that the harness
-home was installed for. The entries that deny your shell startup files to sandboxed commands and that name the other
-harness's CAT folders depend on your home folder and on the other harness's home. Two environments that select the same
+home was installed for. The entries that keep sandboxed commands from writing your shell startup files and
+`~/.cat/key_helper_programs.json`, and those that name the other harness's CAT folders, depend on your home folder and
+on the other harness's home. Two environments that select the same
 harness home, such as a terminal and a session with different `HOME` values, would otherwise replace each other's
 entries, and the sessions of the one that did not install last would lose the denial of their own startup files, which
 keeps their commands from running code outside the sandbox through the request server's exception. Install, update and
@@ -237,15 +238,16 @@ selects:
 	it asks your permission to create the profile `cat-workspace` or `cat-read-only`, which extends the built-in profile
 	and adds only write access to the lock folder, and to set `default_permissions` to it.
 - No profile: only a selected profile can hold the `read` entries that keep sandboxed commands from writing the shell
-	startup files, so the installer follows `sandbox_mode`. For `workspace-write` or `read-only` it asks your permission
-	to create the profile `cat-sandbox-workspace-write`, which extends `:workspace`, or `cat-sandbox-read-only`, which
-	extends `:read-only`, and to add `default_permissions` to select it. For `workspace-write` the profile also gets a
-	copy of your `[sandbox_workspace_write]` settings: a `write` entry for each writable folder, `enabled = true` in its
-	network table for `network_access`, and a `read` entry for `:tmpdir` and `:slash_tmp` for `exclude_tmpdir_env_var`
-	and `exclude_slash_tmp`. Codex then uses the profile in place of `sandbox_mode` in every project, unless a project's
+	startup files and `~/.cat/key_helper_programs.json`, so the installer follows `sandbox_mode`. For `workspace-write` or
+	`read-only` it asks your permission to create the profile `cat-sandbox-workspace-write`, which extends `:workspace`,
+	or `cat-sandbox-read-only`, which extends `:read-only`, and to add `default_permissions` to select it. For
+	`workspace-write` the profile also gets a copy of your `[sandbox_workspace_write]` settings: a `write` entry for each
+	writable folder, `enabled = true` in its network table for `network_access`, and a `read` entry for `:tmpdir` and
+	`:slash_tmp` for `exclude_tmpdir_env_var` and `exclude_slash_tmp`. Codex then uses the profile in place of `sandbox_mode` in every project, unless a project's
 	configuration or a command-line option selects another. Without your permission, and with `danger-full-access` or
 	no `sandbox_mode`, which no single profile matches in every project, the installer adds the lock folder to
 	`sandbox_workspace_write.writable_roots` instead, and its result says that the startup files stay writable.
+	`~/.cat/key_helper_programs.json` stays writable too.
 
 The profile that the installer extends or creates also gets a `read` entry for each folder of Claude Code's CAT
 installation: its marketplace folder, version folders and data directory, whether or not Claude Code has CAT installed
@@ -453,7 +455,8 @@ it requests, cannot read these two files, the session's key file, the source fol
 your own `/login` login, or a file that the `apiKeyHelper` command names by an absolute path or a `~/` path. The one
 exception is a program that the command runs and whose mode grants its group or other users access, such as
 `/usr/bin/cat`: your sessions can still read and run it. Keep a key in a file that only you can read, not inside such
-a program.
+a program. Every other file that the command names by such a path, such as the key file of `cat ~/keys/api`, must pass
+the same mode check as CAT's credential file. A program or script that the command runs need not.
 
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.
@@ -468,10 +471,20 @@ refuses to start a session in these cases. Each refusal names the settings file.
   is an absolute path, a `~/` path or a name without a folder. CAT refuses every shell construct: operators,
   redirections, expansions, command substitutions, here-documents, variable assignments, unquoted pattern characters,
   a `~` that does not start a path under `~/`, comments and shell words such as `if`.
-- A sandboxed session requests the launch, and the program is a shell, an interpreter or a program that runs another
-  command, such as `sh`, `bash`, `env`, `nohup`, `timeout`, `xargs`, `setarch`, `prlimit`, `systemd-run`, `eval`,
-  `node`, `python`, `ruby`, `perl` or `go`, or a symbolic link whose final target is one, such as a `print-key` that
-  links to `python3`.
+- A sandboxed session requests the launch, and the program is none of these:
+  - `cat`, `security`, `secret-tool` or `op`.
+  - A script file that the command names by an absolute path or a `~/` path and that starts with `#!`, or on Windows a
+    `.cmd` or `.bat` file. A file named like a shell, an interpreter or a program that runs another command, such as
+    `sh`, `env`, `timeout`, `python3.12`, `npx`, `git`, `ssh` or `docker`, does not count.
+  - A program that you added to `~/.cat/key_helper_programs.json`, such as
+    `{"format_version": 1, "programs": ["git"]}`. An added program passes whatever it runs. A missing or empty file adds
+    no program. CAT reads the file only when no requesting session's commands can write it or move another file into its
+    place. When they can, or when a file that is not empty does not have this form, a program that only the file would
+    approve is refused.
+
+  When the program is a symbolic link, the name of its final target must pass too: a `print-key` that links to
+  `python3` is refused, unless it is a script file that links to another script file. The refusal names the program,
+  the file to add it to and that an added program runs outside every sandbox.
 - The requesting session or the new session is sandboxed, and a word that names a program or script holds an
   expansion, such as `"$PWD/print-key"` or `~+/print-key`, so that CAT cannot know which file runs.
 - The requesting session or the new session is sandboxed, and its commands can change a program, file or folder that
@@ -479,8 +492,8 @@ refuses to start a session in these cases. Each refusal names the settings file.
   writing a folder on the way to it. The command names a file or folder with an argument, with the part of an argument
   after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
   name is read in the folder that the helper runs in, the new session's project, which holds a copy of `--project` and
-  `--workspace`: CAT checks the file or folder of that name in those folders and in the project. Other users may read
-  these files. An unsandboxed session adds no refusal here, because its commands can write everything.
+  `--workspace`: CAT checks the file or folder of that name in those folders and in the project. An unsandboxed session
+  adds no refusal here, because its commands can write everything.
 
 To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
 name that file by its absolute path.
@@ -491,8 +504,8 @@ These checks have limits, which your sandboxed sessions could use to change what
   no file or folder passes, although your sessions may create one there afterwards.
 - CAT does not check the files inside a folder that the command names, and reads no other way of naming a file, such as
   the `@/path` of curl's `-d`.
-- CAT recognizes a program that runs other code by its name and by the name of its link's final target, so a copy or a
-  hard link of an interpreter under another name passes.
+- CAT recognizes a program by its name and by the name of its link's final target, so a copy or a hard link of an
+  interpreter under an approved name, such as `op`, passes. CAT does not check what an approved script runs.
 - CAT does not follow a program that it does not know to run code: it reads the words after such a program as that
   program's arguments, although the program may run one of them.
 
@@ -548,17 +561,15 @@ commands:
     path or has an empty entry. This applies to every launch. CAT finds such a name behind the programs that run code
     as it does for the `apiKeyHelper` command above. As Codex does, CAT reads no `~` in a token command's program as
     your home folder, so it refuses a program such as `~/print-key` as a relative path.
-  - A sandboxed session requests the launch, and the command's program is a shell, an interpreter or a program that
-    runs another command, such as `sh`, `env`, `timeout`, `setarch`, `node`, `python` or `go`, or a symbolic link whose
-    final target is one.
+  - A sandboxed session requests the launch, and the command's program is not one that passes for the `apiKeyHelper`
+    command above, where a script file is named by an absolute path, not a `~/` path.
   - The requesting session or the new session is sandboxed, and a word of the command's inline shell code that names a
     program or script holds an expansion, such as `sh -c '"$PWD/print-key"'`.
   - The requesting session or the new session is sandboxed, and its commands can change the command's program, a file
     or folder that its arguments name, or what a folder of `PATH` holds: by writing it, by writing the target of a
     symbolic link, or by writing a folder on the way to it. An argument names a file or folder as a whole, with its part
     after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
-    name is read in the folder that the command runs in: its `cwd`, or else the source home. Other users may read these
-    files.
+    name is read in the folder that the command runs in: its `cwd`, or else the source home.
   - A sandboxed session requests the launch, and `PATH` leads a bare program name to no file.
 
   To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
@@ -605,7 +616,8 @@ inline secret, and they pass the same mode check as CAT's credential file. The c
 and of every session that it requests, cannot read them, the session's key file, the folder of the login service's
 socket, or a file that an argument of a token command or a `credential_export` command names by an absolute path or a
 `~/` path, except a program that the command runs and whose mode grants its group or other users access, such as
-`/usr/bin/cat`.
+`/usr/bin/cat`. Every file that such an argument names must pass the same mode check, unless the command runs it as a
+program or script.
 The one other exception is Codex's `unelevated` Windows sandbox, which Codex says cannot deny reads, so CAT gives its
 sessions no denied reads there (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
@@ -636,10 +648,12 @@ Because a shell that runs the request server loads the shell startup files first
 commands from writing them in your home folder (`.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.profile`,
 `.zshrc`, `.zshenv`, `.zprofile` and `.zlogin`). A session that could write one could define a function under the name
 of a wrapper word that the harness strips before it matches the request server, such as `nohup`, and the shell that
-runs the next request-server command would load it and run the session's own code outside the sandbox. In Claude Code
-the protection is `sandbox.filesystem.denyWrite` and `permissions.deny` `Edit(//<file>)` entries. In Codex it is
-`read` entries in the permissions profile that `default_permissions` selects, which the installer offers to create when
-your configuration selects none (see Codex permission profile above); Codex without such a profile gets none.
+runs the next request-server command would load it and run the session's own code outside the sandbox. The install
+protects `~/.cat/key_helper_programs.json`, the programs that you added for key helpers (see [Login](#login)), in the
+same way: a session that could write it could add a program of its own choice, which would run outside the sandbox. In
+Claude Code the protection is `sandbox.filesystem.denyWrite` and `permissions.deny` `Edit(//<file>)` entries. In Codex
+it is `read` entries in the permissions profile that `default_permissions` selects, which the installer offers to create
+when your configuration selects none (see Codex permission profile above); Codex without such a profile gets none.
 `uninstall` removes what `install` added.
 
 A runner launcher that a session runs stays inside the session's sandbox. It packs the launch as a request into the

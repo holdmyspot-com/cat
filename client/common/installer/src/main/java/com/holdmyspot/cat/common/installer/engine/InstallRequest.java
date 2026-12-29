@@ -18,14 +18,14 @@ import java.util.List;
  * @param catLocks            the directory of the capacity locks, which the sandbox entries name
  * @param formerLauncherState the folder in which the session launcher of earlier releases kept its state, which
  *                            install deletes
- * @param startupFiles        the shell startup files that the harness's sessions may not change
+ * @param readOnlyFiles       the files of the home folder that the harness's sessions may not change
  * @param consent             decides whether the user allows a change that needs their permission
  * @param environment         the environment that runs the installer, which the harness home is installed for
  * @param switchEnvironment   true if the user asks to install the harness home for {@code environment} although it is
  *                            installed for another environment
  */
 public record InstallRequest(HarnessSession session, Path image, List<HarnessInstallation> others, Path catLocks,
-	Path formerLauncherState, List<Path> startupFiles, Consent consent, InstallEnvironment environment,
+	Path formerLauncherState, List<Path> readOnlyFiles, Consent consent, InstallEnvironment environment,
 	boolean switchEnvironment)
 {
 	/**
@@ -37,7 +37,7 @@ public record InstallRequest(HarnessSession session, Path image, List<HarnessIns
 	 * @param catLocks            the directory of the capacity locks, which the sandbox entries name
 	 * @param formerLauncherState the folder in which the session launcher of earlier releases kept its state, which
 	 *                            install deletes
-	 * @param startupFiles        the shell startup files that the harness's sessions may not change
+	 * @param readOnlyFiles       the files of the home folder that the harness's sessions may not change
 	 * @param consent             decides whether the user allows a change that needs their permission
 	 * @param environment         the environment that runs the installer, which the harness home is installed for
 	 * @param switchEnvironment   true if the user asks to install the harness home for {@code environment} although it
@@ -51,7 +51,7 @@ public record InstallRequest(HarnessSession session, Path image, List<HarnessIns
 		others = List.copyOf(others);
 		requireThat(catLocks, "catLocks").isNotNull();
 		requireThat(formerLauncherState, "formerLauncherState").isNotNull();
-		startupFiles = List.copyOf(startupFiles);
+		readOnlyFiles = List.copyOf(readOnlyFiles);
 		requireThat(consent, "consent").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 	}
