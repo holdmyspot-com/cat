@@ -583,8 +583,9 @@ public final class RequesterProjectFilesTest
 	}
 
 	/**
-	 * Verifies that an added folder is accepted when the files that Claude Code loads from it are the requester's, and
-	 * that the files that it does not load from an added folder are not compared.
+	 * Verifies that an added folder is accepted when the files that Claude Code loads from it are the requester's,
+	 * although the requester's commands can write the added folder, and that the files that Claude Code does not load
+	 * from an added folder are not compared.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -596,6 +597,8 @@ public final class RequesterProjectFilesTest
 			projects.writeBoth(".claude/skills/review/SKILL.md", "review");
 			projects.writeBoth(".claude/agents/reviewer.md", "reviewer");
 			Path added = Files.createDirectories(projects.root.resolve("added"));
+			// The requester's commands write the added folder's files, but not the requester's own copies
+			projects.requesterWritable.add(added);
 			Projects.write(added, ".claude/skills/review/SKILL.md", "review");
 			Projects.write(added, ".mcp.json", "added");
 			Projects.write(added, ".claude/hooks/check.sh", "added");
@@ -970,7 +973,8 @@ public final class RequesterProjectFilesTest
 
 	/**
 	 * Verifies that when CAT cannot tell all that the requester's commands may write, a file that the harness protects is
-	 * refused too, because they may write a folder above it.
+	 * refused too, because they may write a folder above it, and that the refusal offers other sandbox settings rather
+	 * than protecting the file.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -980,14 +984,51 @@ public final class RequesterProjectFilesTest
 		try (Projects projects = new Projects())
 		{
 			Path settings = projects.requester.resolve(".claude/settings.json");
-			projects.requesterPolicy = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(), HostAccess.NONE,
-				false, List.of(settings)).withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+			projects.writeUnknownFolders(settings);
 			projects.writeBoth(".claude/settings.json", "settings");
 
 			String message = projects.refusal();
 
 			requireThat(message, "message").contains("can change or replace " + settings + ":").
-				contains("CAT cannot read all");
+				contains("CAT cannot read all").
+				contains("with sandbox settings and options that CAT knows, remove the file from both sessions' files").
+				doesNotContain("from writing the file");
+		}
+	}
+
+	/**
+	 * Returns a link among the compared files, and one elsewhere in a project.
+	 *
+	 * @return each link's path relative to a project
+	 */
+	@DataProvider
+	public Object[][] linkPlaces()
+	{
+		return new Object[][]{{".claude/skills"}, {"tools"}};
+	}
+
+	/**
+	 * Verifies that when CAT cannot tell all that the requester's commands may write, the refusal of a link offers other
+	 * sandbox settings or removing the link, not a different target, which those commands may write too.
+	 *
+	 * @param relative the link's path relative to the requested session's project
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "linkPlaces")
+	public void refusesLinkUnderUnreadWrites(String relative) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			projects.writeUnknownFolders();
+			Path link = projects.child.resolve(relative);
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, Files.createDirectories(projects.root.resolve("outside")));
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(link.toString()).contains("CAT cannot read all").
+				contains("with sandbox settings and options that CAT knows, remove the link").
+				doesNotContain("make it lead");
 		}
 	}
 
@@ -1393,6 +1434,17 @@ public final class RequesterProjectFilesTest
 			Files.writeString(gitDirectory.resolve("commondir"), "../..\n");
 			Files.writeString(gitDirectory.resolve("gitdir"), requester.resolve(".git") + "\n");
 			Files.writeString(requester.resolve(".git"), "gitdir: " + gitDirectory + "\n");
+		}
+
+		/**
+		 * Makes the requester's commands write no folder that CAT can name, but possibly more than CAT can tell.
+		 *
+		 * @param protectedFiles the files that the requester's harness keeps its commands from writing
+		 */
+		void writeUnknownFolders(Path... protectedFiles)
+		{
+			requesterPolicy = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(), HostAccess.NONE, false,
+				List.of(protectedFiles)).withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
 		}
 
 		/**

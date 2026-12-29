@@ -106,12 +106,17 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 		"those files can make the new session run programs outside the sandbox. Request the session with identical " +
 		"files, or request it from a session whose commands are not sandboxed." + RESUMED_SESSION_REMEDY;
 	/**
-	 * What the refusal of a symbolic link tells the requester to do.
+	 * The rule that a refused symbolic link among the compared files breaks, as its refusal states it.
 	 */
-	private static final String LINK_REMEDY = "A link in the Claude Code project files must lead to a place that " +
+	private static final String LINK_REQUIREMENT = "A link in the Claude Code project files must lead to a place that " +
 		"neither the requesting session's commands nor the requested session's can write, even if the contents match, " +
-		"because they can differ by the time Claude Code reads them. Remove the link or make it lead to such a place, " +
-		"or request the session from a session whose commands are not sandboxed";
+		"because they can differ by the time Claude Code reads them. ";
+	/**
+	 * What the refusal of a symbolic link tells the requester to do when CAT can tell what the commands that can change
+	 * it may write.
+	 */
+	private static final String LINK_REMEDY = "Remove the link or make it lead to such a place, or request the session " +
+		"from a session whose commands are not sandboxed";
 	/**
 	 * What the refusal of a file that only the requester's side holds, and that the requester's commands can change,
 	 * tells the requester to do: its local settings outside its project, or an {@code .mcp.json} above both projects.
@@ -171,7 +176,9 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 	 * <p>
 	 * A compared path of either session that is reached through a symbolic link is refused, even if the contents match,
 	 * when the commands of either session can change what it leads to, or a link on the way there. A link that stays
-	 * among the compared files of its own folder is accepted, because those are compared and protected where they are.
+	 * among the compared files of its own folder is excepted only from this check of what it leads to, because those
+	 * files are compared and protected where they are: a link of the requester's project, and what it leads to, must
+	 * still be beyond the reach of the requester's commands, as the paragraph above states.
 	 * <p>
 	 * A symbolic link anywhere in the requested session's project, or in an added folder, that leads outside that
 	 * project or folder, to a file, a folder or no file, is refused when the requester's commands can change what it
@@ -693,16 +700,47 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 		{
 			for (ParentPolicy policy : requester)
 			{
+				String fix = chooseRemedy(policy, "requesting", "remove the file from both sessions' files", remedy);
 				try
 				{
-					requireUnchangeable(policy, path, remedy);
+					requireUnchangeable(policy, path, fix);
 				}
 				catch (PolicyRefusal e)
 				{
-					throw new SessionRefusedException(claim + ": " + e.reason() + ". " + remedy + "." + RESUMED_SESSION_REMEDY,
-						e);
+					throw new SessionRefusedException(claim + ": " + e.reason() + ". " + fix + "." + RESUMED_SESSION_REMEDY, e);
 				}
 			}
+		}
+
+		/**
+		 * Returns what a refusal tells the requester to do. When CAT cannot tell all that a session's commands may write,
+		 * no folder is known to be out of their reach, so protecting a file or moving a link's target does not help.
+		 *
+		 * @param policy            what the session's commands may write
+		 * @param session           which of the two sessions it is, as the refusal names it
+		 * @param removal           what the requester can remove instead, as part of a sentence
+		 * @param knownWritesRemedy what the refusal says when CAT can tell what the commands may write, without the final
+		 *                          period
+		 * @return the remedy, without the final period
+		 */
+		private static String chooseRemedy(ParentPolicy policy, String session, String removal, String knownWritesRemedy)
+		{
+			if (!writesUnknownPaths(policy))
+				return knownWritesRemedy;
+			return "Start the " + session + " session, and each sandboxed session above it, with sandbox settings and " +
+				"options that CAT knows, " + removal + ", or request the session from a session whose commands are not " +
+				"sandboxed";
+		}
+
+		/**
+		 * Indicates whether CAT cannot tell all that a session's commands may write.
+		 *
+		 * @param policy what the session's commands may write
+		 * @return {@code true} if the commands are sandboxed and may write more than the policy holds
+		 */
+		private static boolean writesUnknownPaths(ParentPolicy policy)
+		{
+			return policy.sandboxed() && policy.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_MORE);
 		}
 
 		/**
@@ -719,9 +757,7 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 		private static void requireUnchangeable(ParentPolicy policy, Path path, String fix)
 			throws IOException, PolicyRefusal
 		{
-			boolean writesUnknownPaths = policy.sandboxed() &&
-				policy.writeUncertainties().contains(WriteUncertainty.MAY_WRITE_MORE);
-			if (writesUnknownPaths)
+			if (writesUnknownPaths(policy))
 			{
 				throw new PolicyRefusal("CAT cannot read all of what the session's sandbox lets its commands write, so " +
 					"they may write any folder above " + path, fix, path);
@@ -760,11 +796,12 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 
 			for (ParentPolicy policy : requester)
 			{
+				String fix = chooseRemedy(policy, "requesting", "remove the link", LINK_REMEDY);
 				try
 				{
-					requireUnchangeable(policy, target, LINK_REMEDY);
+					requireUnchangeable(policy, target, fix);
 					for (Path folder : linkFolders)
-						requireUnchangeable(policy, folder, LINK_REMEDY);
+						requireUnchangeable(policy, folder, fix);
 					policy.requireTrustedTreeDespiteUnreadWrites(target);
 				}
 				catch (PolicyRefusal e)
@@ -773,8 +810,7 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 						"requesting session's commands can change: " + e.reason() + ". The requested session can read what a " +
 						"link leads to, and those commands could change it after CAT compares the files, for example by putting " +
 						"a folder with a .claude skill there, so a link that leads outside " + root + " must lead to a place " +
-						"that they cannot write. Remove the link or make it lead to such a place, or request the session from a " +
-						"session whose commands are not sandboxed." + RESUMED_SESSION_REMEDY, e);
+						"that they cannot write. " + fix + "." + RESUMED_SESSION_REMEDY, e);
 				}
 			}
 		}
@@ -794,17 +830,18 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 		{
 			for (ParentPolicy policy : policies)
 			{
+				String fix = chooseRemedy(policy, session, "remove the link", LINK_REMEDY);
 				for (Path place : places)
 				{
 					try
 					{
-						policy.requireTrustedWithParents(place, LINK_REMEDY);
+						policy.requireTrustedWithParents(place, fix);
 					}
 					catch (PolicyRefusal e)
 					{
 						throw new SessionRefusedException(path + " leads through a symbolic link to " + places.getFirst() +
-							", which the " + session + " session's commands can change: " + e.reason() + ". " + LINK_REMEDY + "." +
-							RESUMED_SESSION_REMEDY, e);
+							", which the " + session + " session's commands can change: " + e.reason() + ". " + LINK_REQUIREMENT +
+							fix + "." + RESUMED_SESSION_REMEDY, e);
 					}
 				}
 			}

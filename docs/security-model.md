@@ -665,9 +665,13 @@ The request server treats every request as the session's and checks it before it
 		session's commands may write, it counts them as able to write every folder. So a sandbox that lets its commands
 		write the project folder has each of these files of that project refused, and protecting a file alone does not
 		change that: from Claude Code 2.1.337, Claude Code's sandbox keeps its commands from writing these files in the
-		project folder, but not the folders above them, and not at all while `sandbox.filesystem.disabled` is set. The
-		refusal names the file and the folder that the commands can write. Keep the commands from writing the file and every
-		folder above it, remove the file from both projects, or request the session from a session without a sandbox.
+		project folder, but not the folders above them, and not at all while `sandbox.filesystem.disabled` is set. When CAT
+		knows a folder that the commands can write, the refusal names the file and that folder: keep the commands from
+		writing the file and every folder above it, remove the file from both projects, or request the session from a
+		session without a sandbox. When CAT cannot tell all that the commands may write, the refusal names no such folder,
+		and protecting one does not help: start the asking session, and each session with a sandbox above it, with sandbox
+		settings and options that CAT knows, remove the file from both projects, or request the session from a session
+		without a sandbox. The refusal of a symbolic link says to remove the link instead of the file.
 	- CAT compares `.claude/settings.local.json` with the file that Claude Code reads for the asking session: the one in
 		the root folder of the repository that holds its project, which for a linked Git worktree is the main checkout's.
 		CAT compares with the project's own file instead when the repository's root folder holds no such file, and, as
@@ -684,8 +688,10 @@ The request server treats every request as the session's and checks it before it
 		`.claude/settings.local.json`, of a read-only folder that the new session adds must be identical to the asking
 		session's project's file at the same path.
 	- A symbolic link among the compared files is refused, even if the contents match, when the asking session's commands
-		or the new session's can write what it leads to, or a link on the way there, unless it leads to another compared file
-		of the same project. A path that an agent can write can change after CAT compares it.
+		or the new session's can write what it leads to, or a link on the way there. A path that an agent can write can
+		change after CAT compares it. A link that leads to another compared file of the same project is excepted only from
+		this check of what it leads to: a link of the asking session's project, and what it leads to, must still be out of
+		reach of the asking session's commands, as above.
 	- A link in the new session's project, or in a read-only folder that it adds, that leads outside that project or
 		folder is refused when the asking session's commands can write what it leads to, anything below it, a folder above
 		it or a link on the way. This holds for a link to a file, to a folder or to no file, even when no `.claude` folder is
