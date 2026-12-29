@@ -13429,5 +13429,9 @@ that time, because the ids drafted earlier may collide with other items.
 	override `hook.<name>.enabled` for hooks defined in Git configuration (Git 2.54 and later) in `RepositoryPrograms`;
 	(3) confirm whether the requester's sandbox can write the session's `slots` folder, which the child-folder move
 	is meant to close.
+- **Also queued from the work on (1), code reading only:** (4) `copyWorkspace` checks link targets by path text, so a
+	relative workspace link that passes through a project link leading outside the project would be accepted; (5)
+	`WorkspaceFile` rejects `.git` in scenario workspace paths case-sensitively, so `.GIT/...` is refused only at
+	launch; (6) the `--workspace` help text does not mention the `.git` refusal.
 - **Gate:** failing tests first; a full build.
 
