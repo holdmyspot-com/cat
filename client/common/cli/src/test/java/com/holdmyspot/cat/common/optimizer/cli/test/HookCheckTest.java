@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.WindowsProcessExit;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.cli.HookCheck;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
@@ -930,10 +931,15 @@ public final class HookCheckTest
 				}, project, project, directory.resolve("home"), directory, new FakeNanoTime(Duration.ofMinutes(1)),
 					HookCheck.OutputSource.OWNED_PIPES);
 			}
-			// Windows cannot remove the folder while any of those processes still runs
+			// Windows cannot remove the folder, in which those processes run, until each of them has ended. A ProcessHandle
+			// calls a process exited once it has an exit status, which Windows gives it before the process has ended, so
+			// only a wait for the end itself will do
 			List<String> holderIds = Files.readAllLines(holders);
 			for (String id : holderIds)
-				ProcessHandle.of(Long.parseLong(id)).ifPresent(process -> process.onExit().join());
+			{
+				requireThat(WindowsProcessExit.await(Long.parseLong(id), null, Duration.ofSeconds(30)),
+					"holderEnded").isTrue();
+			}
 
 			requireThat(holderIds, "holderIds").size().isEqualTo(hookRuns.get());
 			requireThat(result.unfinished().toString(), "unfinished").contains(stream);
