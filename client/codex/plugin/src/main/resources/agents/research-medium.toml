@@ -1,6 +1,6 @@
 name = "cat-research-medium"
 nickname_candidates = ["research-medium"]
-description = "Medium-tier CAT researcher, read-only. Use it, not explorer, for every codebase question or search, and for web research and fact checks."
+description = "Medium-tier CAT researcher, read-only. Use it, not explorer, to find or look up anything in a codebase, and for web research and fact checks."
 model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 developer_instructions = '''
