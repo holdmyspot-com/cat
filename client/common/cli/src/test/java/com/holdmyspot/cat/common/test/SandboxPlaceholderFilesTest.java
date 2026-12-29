@@ -106,7 +106,8 @@ public final class SandboxPlaceholderFilesTest
 	 * Verifies that Git's status 128 with the message "not a git repository" counts as "no repository" when a warning
 	 * line precedes the message, as when Git cannot read a configuration file before it fails to find a repository,
 	 * and that a warning before another fatal message is still reported. No real Git setup prints the warning
-	 * reliably, so a launcher replaces Git's process with one that prints the messages.
+	 * reliably, so a launcher replaces Git's process with one that prints the messages. The fake answers a configuration
+	 * listing with status 1, as Git does outside a repository.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -134,7 +135,8 @@ public final class SandboxPlaceholderFilesTest
 	}
 
 	/**
-	 * Creates a launcher whose Git process prints fixed text.
+	 * Creates a launcher whose Git process prints fixed text. The fake answers a configuration listing with status 1,
+	 * as Git does outside a repository.
 	 *
 	 * @param output the text that the process prints
 	 * @return a launcher that starts a process that prints {@code output} and exits with status 128
@@ -143,7 +145,11 @@ public final class SandboxPlaceholderFilesTest
 	{
 		return builder ->
 		{
-			builder.command("sh", "-c", "printf '%s' \"$1\"; exit 128", "sh", output);
+			// Git answers a configuration listing outside a repository, with status 1 when no entry matches
+			if (builder.command().contains("--get-regexp"))
+				builder.command("sh", "-c", "exit 1");
+			else
+				builder.command("sh", "-c", "printf '%s' \"$1\"; exit 128", "sh", output);
 			return builder.start();
 		};
 	}

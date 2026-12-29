@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -383,7 +384,7 @@ public final class GitTest
 			"local\0filter.local.required\ntrue\0" +
 			"worktree\0filter.tree.process\nmarker\0";
 
-		List<String> command = commandAfterListing(configured);
+		List<String> command = commandAfterListing(configured, "");
 
 		requireThat(command, "command").contains("filter.lfs.clean=git-lfs clean -- %f").
 			contains("filter.local.smudge=").contains("filter.local.required=false").contains("filter.tree.process=");
@@ -401,20 +402,147 @@ public final class GitTest
 	public void refusesFilterThatCannotBeOverridden()
 	{
 		IOException refusal = expectThrows(IOException.class,
-			() -> commandAfterListing("local\0filter.a=b.smudge\nmarker\0"));
+			() -> commandAfterListing("local\0filter.a=b.smudge\nmarker\0", ""));
 
 		requireThat(refusal.getMessage(), "message").contains("filter.a=b.smudge");
 	}
 
 	/**
-	 * Runs {@code git status} through a scripted Git, which reports the given filter configuration and succeeds at every
-	 * command without output otherwise.
+	 * Returns commands that run through different ways of blocking the repository's programs.
 	 *
-	 * @param configured what Git prints when it is asked for the filter configuration
+	 * @return the subcommand and arguments of each command
+	 */
+	@DataProvider
+	public static Object[][] commandsThatBlockPrograms()
+	{
+		return new Object[][]
+		{
+			{new String[]{"status"}},
+			{new String[]{"ls-files"}},
+			// Initializes the existing repository again
+			{new String[]{"init", "--quiet"}}
+		};
+	}
+
+	/**
+	 * Verifies that a command turns off each hook that configuration defines, whether the user's configuration, the
+	 * repository's or a file that the repository's includes defines it, and so does each Git process that inspects the
+	 * repository for the command. Git 2.54 and later runs such a hook unless {@code hook.<name>.enabled} is false.
+	 *
+	 * @param arguments the command's subcommand and arguments
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test(dataProvider = "commandsThatBlockPrograms")
+	public void turnsOffEachConfiguredHook(String[] arguments) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Map<String, String> environment = isolatedEnvironment(directory);
+			List<List<String>> started = new ArrayList<>();
+			Git git = new Git(directory, environment, builder ->
+			{
+				started.add(List.copyOf(builder.command()));
+				return CodeLoadingVariables.start(builder);
+			});
+			git.run("init", "--quiet");
+			git.run("config", "--global", "hook.global-hook.command", "marker");
+			git.run("config", "hook.local.hook.command", "marker");
+			git.run("config", "hook.local.hook.event", "pre-commit");
+			Files.writeString(directory.resolve("included.config"), "[hook \"included hook\"]\n\tevent = pre-commit\n",
+				UTF_8);
+			git.run("config", "include.path", "../included.config");
+			started.clear();
+
+			git.run(arguments);
+
+			// "config" starts no program, so the processes that list the configuration need no override
+			List<List<String>> commands = started.stream().filter(command -> !command.contains("config")).toList();
+			requireThat(commands, "commands").isNotEmpty();
+			for (List<String> command : commands)
+			{
+				List<String> hookSettings = IntStream.range(1, command.size()).
+					filter(i -> command.get(i - 1).equals("-c") && command.get(i).startsWith("hook.")).
+					mapToObj(command::get).
+					sorted().
+					toList();
+				requireThat(hookSettings, "hookSettings").withContext(command, "command").isEqualTo(List.of(
+					"hook.global-hook.enabled=false", "hook.included hook.enabled=false", "hook.local.hook.enabled=false"));
+			}
+		}
+	}
+
+	/**
+	 * Returns commands that start no program of the repository, whatever it configures.
+	 *
+	 * @return the subcommand and arguments of each command
+	 */
+	@DataProvider
+	public static Object[][] commandsThatStartNoProgram()
+	{
+		return new Object[][]
+		{
+			{new String[]{"config", "--list"}},
+			{new String[]{"version"}},
+			{new String[]{"rev-parse", "--git-dir"}},
+			{new String[]{"check-ignore", "--no-index", "file.txt"}}
+		};
+	}
+
+	/**
+	 * Verifies that a command that starts no program of the repository keeps its words in a repository that configures a
+	 * hook.
+	 *
+	 * @param arguments the command's subcommand and arguments
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test(dataProvider = "commandsThatStartNoProgram")
+	public void keepsWordsOfCommandThatStartsNothing(String[] arguments) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Map<String, String> environment = isolatedEnvironment(directory);
+			AtomicReference<List<String>> observed = new AtomicReference<>();
+			Git git = new Git(directory, environment, builder ->
+			{
+				observed.set(List.copyOf(builder.command()));
+				return CodeLoadingVariables.start(builder);
+			});
+			git.run("init", "--quiet");
+			git.run("config", "hook.local.event", "pre-commit");
+
+			git.status(arguments);
+
+			List<String> expected = new ArrayList<>(List.of(Git.program()));
+			expected.addAll(List.of(arguments));
+			requireThat(observed.get(), "command").isEqualTo(expected);
+		}
+	}
+
+	/**
+	 * Verifies that a command does not run in a repository that configures a hook whose name a command line cannot
+	 * override, because Git ends the name of a configuration entry that it takes from the command line at the first
+	 * equals sign.
+	 */
+	@Test
+	public void refusesHookThatCannotBeTurnedOff()
+	{
+		IOException refusal = expectThrows(IOException.class, () -> commandAfterListing("", "hook.a=b.event\0"));
+
+		requireThat(refusal.getMessage(), "message").contains("hook.a=b");
+	}
+
+	/**
+	 * Runs {@code git status} through a scripted Git, which reports the given filter and hook configuration and succeeds
+	 * at every command without output otherwise. It prints what Git 2.43.0 prints for each listing.
+	 *
+	 * @param filters what Git prints when it is asked for the filter configuration
+	 * @param hooks   what Git prints when it is asked for the names of the hook entries
 	 * @return the command that ran {@code status}
 	 * @throws IOException if Git fails
 	 */
-	private static List<String> commandAfterListing(String configured) throws IOException
+	private static List<String> commandAfterListing(String filters, String hooks) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -425,8 +553,10 @@ public final class GitTest
 				List<String> command = List.copyOf(builder.command());
 				started.add(command);
 				String printed = "";
-				if (command.contains("--get-regexp"))
-					printed = configured;
+				if (command.getLast().startsWith("^filter"))
+					printed = filters;
+				else if (command.getLast().startsWith("^hook"))
+					printed = hooks;
 				return new ExitedProcess(builder, 0, printed, "");
 			});
 
@@ -681,6 +811,21 @@ public final class GitTest
 	private static Git repository(TemporaryDirectories cleanup) throws IOException
 	{
 		Path directory = cleanup.add(Files.createTempDirectory("cat-git-"));
+		Git git = new Git(directory, isolatedEnvironment(directory), CodeLoadingVariables::start);
+		git.run("init", "--quiet");
+		return git;
+	}
+
+	/**
+	 * Creates the environment of Git processes that see neither the user's nor the system's configuration, but a home
+	 * folder that the test owns.
+	 *
+	 * @param directory the folder that receives the home folder
+	 * @return the environment
+	 * @throws IOException if the home folder cannot be created
+	 */
+	private static Map<String, String> isolatedEnvironment(Path directory) throws IOException
+	{
 		Map<String, String> environment = new HashMap<>();
 		String path = System.getenv("PATH");
 		if (path != null)
@@ -693,8 +838,6 @@ public final class GitTest
 		environment.put("USERPROFILE", home.toString());
 		environment.put("XDG_CONFIG_HOME", home.toString());
 		environment.put("GIT_CONFIG_NOSYSTEM", "1");
-		Git git = new Git(directory, environment, CodeLoadingVariables::start);
-		git.run("init", "--quiet");
-		return git;
+		return environment;
 	}
 }

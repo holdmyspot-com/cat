@@ -20,12 +20,16 @@ import java.util.Objects;
  * the program that {@link #useProgram(Path)} chose for the thread that runs the command.
  * <p>
  * A command runs no program that the repository names, so that code which can write the repository cannot have a
- * program run wherever this class runs Git. The repository's hooks do not run, nor do the programs that its
- * configuration names to watch, filter or convert files or to maintain the repository; filters that the system's or the
- * user's configuration names still run. A command cannot reach a remote, so one that needs an object that the
- * repository lacks fails. Before a command that reads file content, Git lists the filters of the repository, and the
- * command fails if the repository sets a filter whose name holds {@code =}. A filter that another process configures
- * after that listing is not covered.
+ * program run wherever this class runs Git. No hook runs, whether a hooks folder holds it or configuration defines it,
+ * the system's and the user's included. The programs that the repository's configuration names to watch, filter or
+ * convert files or to maintain the repository do not run either; filters that the system's or the user's configuration
+ * names still run. A command cannot reach a remote, so one that needs an object that the repository lacks fails.
+ * <p>
+ * Before a command that can run a hook, Git lists the hooks that configuration defines, and before one that reads file
+ * content, the filters of the repository. The command fails if configuration defines a hook whose name holds {@code =},
+ * or the repository sets a filter whose name holds it. A hook or filter that another process configures after its
+ * listing is not covered. {@code init} in a folder whose {@code .git} holds no {@code HEAD} does not turn off a hook
+ * that the configuration in that {@code .git} defines.
  * <p>
  * {@code status}, {@code diff} and {@code add} do not look inside submodules, so that no program that a submodule's
  * configuration names runs. {@code status} and {@code diff} report a changed submodule commit, but not the uncommitted

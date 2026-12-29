@@ -28,8 +28,11 @@ import java.util.regex.Pattern;
 
 /**
  * Changes a Git command so that it runs no program that its repository's configuration or hooks name, so that code
- * which can write the repository cannot have a program run wherever the command runs. Filter programs that the system's
- * configuration, the user's configuration or the command's own environment names still run.
+ * which can write the repository cannot have a program run wherever the command runs. Hooks do not run, whether a hooks
+ * folder holds them or any configuration, the system's and the user's included, defines them. Filter programs that the
+ * system's configuration, the user's configuration or the command's own environment names still run. An {@code init} in
+ * a folder whose {@code .git} holds no {@code HEAD} does not turn off a hook that the configuration in that
+ * {@code .git} defines.
  * <p>
  * The programs that a submodule's configuration names do not run either, because {@code status}, {@code diff} and
  * {@code add} are kept out of submodules. {@code status} and {@code diff} report a changed submodule commit, but not
@@ -86,8 +89,8 @@ final class RepositoryPrograms
 	 * @param builder  the command, whose first word is the Git program and whose directory is the repository or a folder
 	 *                 in it; this method changes its words and environment
 	 * @param launcher starts each Git process that inspects the repository
-	 * @throws IOException if the repository cannot be inspected, or it configures a filter that a command line cannot
-	 *                     override
+	 * @throws IOException if the repository cannot be inspected, it configures a filter that a command line cannot
+	 *                     override, or configuration defines a hook that a command line cannot turn off
 	 */
 	static void block(ProcessBuilder builder, ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
@@ -113,6 +116,7 @@ final class RepositoryPrograms
 		// runs the "reference-transaction" hook during it when ".git" holds no "HEAD"
 		if (subcommand.equals("init"))
 		{
+			settings.addAll(findHookOverrides(builder, settings, launcher));
 			settings.addAll(command.subList(1, command.size()));
 			builder.command(settings);
 			return;
@@ -127,6 +131,9 @@ final class RepositoryPrograms
 		if (readsNoIndex)
 			return;
 
+		// The later inspections run with these settings too, because "status" and "diff" can write the index, which runs a
+		// hook
+		settings.addAll(findHookOverrides(builder, settings, launcher));
 		List<String> filterOverrides = List.of();
 		// "ls-files", in the forms that CAT runs it, reads no file content, so it runs no filter
 		if (!subcommand.equals("ls-files"))
@@ -188,6 +195,48 @@ final class RepositoryPrograms
 		if (Platform.current().isWindows())
 			return "?";
 		return "/dev/null";
+	}
+
+	/**
+	 * Finds the settings that turn off each hook that configuration defines, in any scope.
+	 *
+	 * @param command  the command that will run in the repository
+	 * @param settings the Git program and the settings that the inspection runs with
+	 * @param launcher starts the Git process
+	 * @return the words that turn off the hooks on a Git command line
+	 * @throws IOException if the repository cannot be inspected, or configuration defines a hook that a command line
+	 *                     cannot turn off
+	 */
+	private static List<String> findHookOverrides(ProcessBuilder command, List<String> settings,
+		ExecutableFiles.ProcessLauncher launcher) throws IOException
+	{
+		// Git 2.54 and later runs hooks that configuration defines, which "core.hooksPath" does not turn off. That setting
+		// turns off the hooks folders of every scope, so turn off the defined hooks of every scope too.
+		ProcessBuilder listing = inspection(command, settings,
+			"config", "--null", "--name-only", "--get-regexp", "^hook\\..*\\.");
+		Path folder = listing.directory().toPath();
+		// Each record is "hook.<name>.<variable>", and one hook can have several
+		Set<String> hooks = new LinkedHashSet<>();
+		// Git exits with status 1 when no entry matches
+		readRecords(listing, launcher, Set.of(0, 1), record ->
+		{
+			String entry = decode(record, folder);
+			hooks.add(entry.substring(0, entry.lastIndexOf('.')));
+		});
+		List<String> words = new ArrayList<>(hooks.size() * 2);
+		for (String hook : hooks)
+		{
+			// Git ends the name of an entry that it takes from the command line at the first "="
+			if (hook.indexOf('=') != -1)
+			{
+				throw new IOException("Refusing to run Git in " + folder + ": its Git configuration defines " + hook +
+					", and a command line cannot turn off a hook whose name holds \"=\". Rename or remove that hook; " +
+					"\"git config --show-origin --get-regexp ^hook\" in that folder names the file that sets it.");
+			}
+			words.add("-c");
+			words.add(hook + ".enabled=false");
+		}
+		return words;
 	}
 
 	/**
@@ -504,8 +553,8 @@ final class RepositoryPrograms
 		}
 		catch (CharacterCodingException e)
 		{
-			throw new IOException("Refusing to run Git in " + folder + ": a submodule path or a filter entry of its Git " +
-				"configuration is not UTF-8", e);
+			throw new IOException("Refusing to run Git in " + folder + ": a submodule path, or a filter or hook entry of " +
+				"its Git configuration, is not UTF-8", e);
 		}
 	}
 
