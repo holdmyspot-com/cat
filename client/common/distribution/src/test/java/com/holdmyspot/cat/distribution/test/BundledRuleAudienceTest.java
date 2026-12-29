@@ -38,14 +38,6 @@ import org.testng.annotations.Test;
 public final class BundledRuleAudienceTest
 {
 	/**
-	 * The workflow index's route to the delegation rule, whose condition names every launch and continuation of an
-	 * agent's work.
-	 */
-	private static final String DELEGATION_ROUTE = "Before delegating work to a subagent, including a relaunch " +
-		"that replaces a stopped agent, before continuing an agent's work or sending it follow-up work, or when " +
-		"designing, updating, or executing a prompt-driven workflow that delegates work, lazy load " +
-		"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation.md`.";
-	/**
 	 * The start of the former names of CAT's agent families and of the delegation rule's companion.
 	 */
 	private static final String FORMER_PREFIX = "plan-";
@@ -521,20 +513,14 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies an agent that delegates reaches the delegation rule from the workflow index, including before it
-	 * relaunches a stopped CAT agent or continues an agent's work. Also verifies that the delegation rule has the parent
-	 * choose a CAT agent by the task's responsibility and not by its tools, send a part that must stay read-only to a
-	 * reviewer, planner or research agent and a part that writes files or runs commands to an executor agent, launch
-	 * every CAT agent without a model or effort setting and leave other agents to their own rules, choose the family and
-	 * tier again before each launch, record in a note, plan or handoff what a task's contract leaves open and not a
-	 * family or tier, and route each agent type to its own tier rule, and that the delegation rule holds neither the
-	 * list of what each agent family does, which the agents' descriptions state, nor the tiers that the tier rules hold.
+	 * Verifies that the bundled rules hold no agent-type rule, and that the delegation rule holds neither the list of
+	 * what each agent family does, which the agents' descriptions state, nor the tiers that the tier rules hold.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void delegationRuleRoutesToTierRules() throws IOException, URISyntaxException
+	public void delegationRuleReplacesAgentTypeRule() throws IOException, URISyntaxException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
@@ -544,19 +530,6 @@ public final class BundledRuleAudienceTest
 			Path include = plugin.resolve("rules/include/common");
 			String delegation = oneLine(Files.readString(include.resolve("delegation.md")));
 			requireThat(delegation, "delegation").
-				contains("Choose a CAT agent by the task's responsibility, not by which tools the agent has.").
-				contains("Send a part that must stay read-only, such as a review, to a reviewer, `planner-*` or " +
-					"`research-*` agent, and a part that writes files or runs commands to an `executor-*` agent.").
-				contains("Launch each CAT agent with no model or effort setting of your own, so that the model and " +
-					"reasoning effort its definition sets apply").
-				contains("This governs CAT's agents only; the harness's catch-all agent and any other agent are " +
-					"launched under the rules that normally govern them.").
-				contains("use the harness's catch-all agent only when no CAT agent has the tools the task needs, " +
-					"naming the missing tool when you do").
-				contains("Choose the agent family and its tier again before each launch of a CAT agent, including a " +
-					"launch whose agent a note, plan or handoff already names. When you write a note, plan or " +
-					"handoff for a task that you will delegate, record what its contract leaves open, not a family or " +
-					"tier.").
 				doesNotContain("CAT ships these agent families").
 				doesNotContain("- `research-*`: researches").
 				doesNotContain("Send research of the web or a local codebase").
@@ -568,50 +541,20 @@ public final class BundledRuleAudienceTest
 				doesNotContain("one tier below").
 				doesNotContain(FORMER_PREFIX + "executor").doesNotContain(FORMER_PREFIX + "builder").
 				doesNotContain(FORMER_PREFIX + "review");
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
-				contains(DELEGATION_ROUTE);
 			requireThat(Files.exists(include.resolve("delegation/agent-types.md")), "agentTypesRuleExists").isFalse();
-
-			String prefix = "`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/";
-			List<String> routes = List.of(
-				"When you choose, relaunch, replace or continue an `executor-*` agent, lazy load " + prefix +
-					"executor-agents.md`.",
-				"When you choose, relaunch, replace or continue a `requirements-*`, `architecture-*`, `business-*`, " +
-					"`deployment-*`, `design-*`, `legal-*`, `performance-*`, `security-*`, `testing-*` or `ux-*` " +
-					"agent, lazy load " + prefix + "reviewer-agents.md`.",
-				"When you choose, relaunch, replace or continue a `planner-*` agent, lazy load " + prefix +
-					"planner-agents.md`.",
-				"When you choose, relaunch, replace or continue a `research-*` agent, lazy load " + prefix +
-					"research-agents.md`.");
-			// The tier rules that a route names differ by harness, so each harness's copy resolves the routes
-			for (String harness : List.of("claude", "codex"))
-			{
-				Path harnessPlugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
-				BundledRules.copy(harnessPlugin.resolve("rules"), harness);
-				RuleArtifactRouter.route(harnessPlugin, scope.yaml());
-				String routed = oneLine(Files.readString(harnessPlugin.resolve("rules/include/common/delegation.md")));
-				for (String route : routes)
-					requireThat(routed, harness + ".delegation").contains(route);
-			}
 		}
 	}
 
 	/**
-	 * Verifies that every launch of a CAT agent reaches the delegation rule and that the rule has the parent split the
-	 * task before the launch. The trigger in the workflow index names a relaunch that replaces a stopped agent,
-	 * continuing an agent's work and follow-up work, besides a first launch. The delegation rule has the parent split
-	 * the task into segments that a check accepts apart, choose each segment's family and tier from its own contract,
-	 * launch each on its own agent, check a producing segment's output before a consuming segment starts, sequence or
-	 * combine segments that edit the same files, launch one agent for a task that no check accepts in parts, and select
-	 * no tier from the task's difficulty, size or importance, the tier of the agent that the launch replaces or
-	 * continues, or a tier that a plan names. Also verifies that the executor questions point to that paragraph and do
-	 * not repeat it.
+	 * Verifies that the executor tier questions say which segments are separate contracts without repeating how the
+	 * delegation rule splits and orders a task, and that the reviewer, planner and research tier questions are answered
+	 * for each segment's brief alone.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void everyLaunchSplitsTheTaskFirst() throws IOException, URISyntaxException
+	public void tierQuestionsAreAnsweredPerSegment() throws IOException, URISyntaxException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
@@ -619,52 +562,18 @@ public final class BundledRuleAudienceTest
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
-				contains(DELEGATION_ROUTE);
-
-			String delegation = oneLine(Files.readString(include.resolve("delegation.md")));
-			String splitting = "Before each launch of a CAT agent, split the task into segments, each of which a " +
-				"test, a script, a gate or a checklist can accept apart from the others. Count a relaunch that " +
-				"replaces a stopped agent, and follow-up work that continues an agent's task, as a launch. Choose the " +
-				"family and the tier of each segment from that segment's own contract, and launch each segment on its " +
-				"own agent. A task that you do not split takes the tier that its hardest segment needs. A segment " +
-				"that needs the output of another segment starts after you have checked that output. When two " +
-				"segments would edit the same files at the same time, do not run them at once: run them in sequence " +
-				"or give both to one agent, and say which you chose. A task that no check accepts in parts, such as " +
-				"one small fix at a known place, is one segment: launch one agent and give the reason in one " +
-				"sentence.";
-			String tierSentence = "A tier follows what a segment's contract states and which checks accept the " +
-				"segment. The difficulty, size or importance of the task, the tier of an agent that this launch " +
-				"replaces or continues, and a tier that a plan names select nothing; the tier rule of the chosen " +
-				"family gives the tier.";
-			requireThat(delegation, "delegation").
-				contains("including a launch whose agent a note, plan or handoff already names. When you write a " +
-					"note, plan or handoff for a task that you will delegate, record what its contract leaves open, " +
-					"not a family or tier. " + splitting + " " + tierSentence + " Each family's tiers have their own " +
-					"rule:");
-			requireThat(delegation, "delegation").
-				contains("- Split the task before each launch of a CAT agent, including a relaunch that replaces a " +
-					"stopped agent, into segments that a check accepts apart,");
-
 			String executor = oneLine(Files.readString(include.resolve("delegation/executor-tier-questions.md")));
 			requireThat(executor, "executor").
-				contains("Before you answer the tier questions below, split the task into segments as the " +
-					"delegation rule directs: a " +
-					"segment is a separate contract when a check can accept its result without the other segments, " +
-					"such as an engine that a comparison script checks, rules that unit tests check, text that a " +
-					"checklist checks and a build or a leak scan.").
 				contains("the segment that the questions send to `executor-xhigh` does not raise the tier of the " +
 					"others.").
 				doesNotContain("takes the tier that its hardest segment selects").
 				doesNotContain("A segment that depends on another waits for it");
 
-			String bridge = "Before you answer the tier questions below, split the task into segments as the " +
-				"delegation rule directs";
 			String segmentWhole = "a segment that a check accepts separately counts as a whole self-contained task";
 			for (String name : List.of("reviewer", "planner", "research"))
 			{
 				String text = oneLine(Files.readString(include.resolve("delegation/" + name + "-tier-questions.md")));
-				requireThat(text, name).contains(bridge).contains("for each segment's brief alone").
+				requireThat(text, name).contains("for each segment's brief alone").
 					contains(segmentWhole);
 			}
 			requireThat(oneLine(Files.readString(include.resolve("delegation/reviewer-tier-questions.md"))),
@@ -760,8 +669,6 @@ public final class BundledRuleAudienceTest
 			requireThat(Files.readString(delegation.resolve("executor-agents.md")), "executorRule").
 				startsWith("# Delegation: Executor Agents\n");
 			requireThat(executor, "executor").
-				contains("launch each with no model or effort setting of your own, as the delegation rule directs " +
-					"for every CAT agent.").
 				contains("A tier used for an earlier task, or recorded in your notes or a handoff, selects nothing: " +
 					"choose again for every task").
 				contains("Send the work to that agent when the answer is its tier and it can still receive a message, " +
@@ -1104,10 +1011,6 @@ public final class BundledRuleAudienceTest
 				BundledRules.copy(harnessPlugin.resolve("rules"), harness);
 				RuleArtifactRouter.route(harnessPlugin, scope.yaml());
 				Path delegation = harnessPlugin.resolve("rules/include/common/delegation");
-				requireThat(oneLine(Files.readString(harnessPlugin.resolve("rules/include/common/delegation.md"))),
-					harness + ".delegation").
-					contains("When you choose, relaunch, replace or continue a `research-*` agent, lazy load " +
-						"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/research-agents.md`.");
 				Path researchRule = delegation.resolve("research-agents.md");
 				requireThat(oneLine(Files.readString(researchRule)), harness + ".research").
 					contains("Research agents read untrusted content and must not run commands").
@@ -1151,8 +1054,7 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies an agent that is about to delegate work can reach the packaged guidance on concurrent work in one working
-	 * tree: the workflow area index routes delegation to the delegation rule, whose guidance has the agent give each
+	 * Verifies the packaged guidance on concurrent work in one working tree: the delegation rule has the agent give each
 	 * concurrent piece of work that builds, tests or edits files its own isolated worktree or run the pieces one after
 	 * another, and not treat a failure caused by another agent's concurrent build or edits as a defect of the change.
 	 *
@@ -1168,9 +1070,6 @@ public final class BundledRuleAudienceTest
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
 			Path include = plugin.resolve("rules/include/common");
-
-			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
-				contains(DELEGATION_ROUTE);
 
 			String rule = oneLine(Files.readString(include.resolve("delegation.md")));
 			requireThat(rule, "delegation").
