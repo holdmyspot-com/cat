@@ -66,7 +66,8 @@ public final class SubfolderFileCheckTest
 			List<Path> folders = createFolders(cleanup);
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> SubfolderFileCheck.requireNoneNamed("the helper of a settings file", List.of("token", name), folders));
+				() -> SubfolderFileCheck.requireNoneNamed("the helper of a settings file", List.of("token", name), folders,
+					folders));
 
 			requireThat(refusal.getMessage(), "message").contains("the helper of a settings file names " + name + ",").
 				contains("Move the key outside the project and name it by its full path");
@@ -111,7 +112,7 @@ public final class SubfolderFileCheckTest
 		{
 			List<Path> folders = createFolders(cleanup);
 
-			SubfolderFileCheck.requireNoneNamed("the helper of a settings file", List.of(name), folders);
+			SubfolderFileCheck.requireNoneNamed("the helper of a settings file", List.of(name), folders, folders);
 		}
 	}
 
@@ -128,7 +129,56 @@ public final class SubfolderFileCheckTest
 			List<Path> folders = createFolders(cleanup);
 
 			SubfolderFileCheck.requireNoneNamed("the helper of a settings file",
-				List.of(folders.getFirst().resolve("keys/token").toString()), folders);
+				List.of(folders.getFirst().resolve("keys/token").toString()), folders, folders);
+		}
+	}
+
+	/**
+	 * Returns names that a command reads from a folder that is neither the project nor the workspace, with whether they
+	 * lead to a file in a subfolder of one of them.
+	 *
+	 * @return the folder, below the test's directory, the name, and whether the command is refused
+	 */
+	@DataProvider
+	public static Object[][] namesReadElsewhere()
+	{
+		return new Object[][]{
+			// A folder outside the project
+			{"outside", "../project/keys/token", true},
+			{"outside", "../project/token", false},
+			{"outside", "keys/token", false},
+			// A subfolder of the project
+			{"project/keys", "token", true},
+			{"project/keys", "../token", false}};
+	}
+
+	/**
+	 * Verifies that a command which reads its relative paths from another folder is refused only when a name leads to a
+	 * file in a subfolder of the project or workspace.
+	 *
+	 * @param readFolder the folder that the command reads from, below the test's directory
+	 * @param name       the name
+	 * @param refused    whether the command is refused
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "namesReadElsewhere")
+	public void decidesByWhereTheNamedFileLies(String readFolder, String name, boolean refused) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			List<Path> folders = createFolders(cleanup);
+			List<Path> readFolders = List.of(folders.getFirst().resolveSibling(readFolder));
+
+			if (refused)
+			{
+				expectThrows(SessionRefusedException.class, () -> SubfolderFileCheck.requireNoneNamed(
+					"the helper of a settings file", List.of(name), readFolders, folders));
+			}
+			else
+			{
+				SubfolderFileCheck.requireNoneNamed("the helper of a settings file", List.of(name), readFolders,
+					folders);
+			}
 		}
 	}
 

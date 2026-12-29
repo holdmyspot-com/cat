@@ -1234,6 +1234,10 @@ public final class CodexAuthentication
 	 * sessions' commands must be unable to change {@code env} too, and the program's path must hold no {@code =}. On
 	 * Windows, {@link CodexSearchPathCommand} starts it.
 	 * <p>
+	 * A sandbox hides a file by its path, which renaming a folder above the file changes. When the session or a
+	 * requesting session has a sandbox, the command therefore names by a relative path no file in a subfolder of
+	 * {@code projectFolders}.
+	 * <p>
 	 * Who may read the files that the command names does not count. A launch whose home sets no command passes.
 	 * <p>
 	 * For a harness home, the command is the one in the folder's configuration. The returned authentication also records
@@ -1245,6 +1249,8 @@ public final class CodexAuthentication
 	 * @param json             the parser of the file in which the user adds programs that a token command may run
 	 * @param readings         what the commands of each session above the launched one may write
 	 * @param sandboxedSession {@code true} if the launched session has a sandbox
+	 * @param projectFolders   the absolute paths of the folders whose files the session's project holds, and of the
+	 *                         folders that they are copies of
 	 * @param environment      the runner's environment, whose {@code PATH} leads to a program that the command names
 	 *                         without a folder
 	 * @return this authentication if the home sets no command, or if a source home's command has no requesting session
@@ -1256,19 +1262,23 @@ public final class CodexAuthentication
 	 * @throws IOException             if a path cannot be read
 	 */
 	public CodexAuthentication withTrustedCommand(JsonMapper json, List<ParentPolicy> readings,
-		boolean sandboxedSession, Map<String, String> environment) throws IOException
+		boolean sandboxedSession, List<Path> projectFolders, Map<String, String> environment) throws IOException
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(readings, "readings").isNotNull();
+		requireThat(projectFolders, "projectFolders").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		if (route instanceof HarnessHome)
-			return withTrustedHarnessCommand(json, readings, sandboxedSession, environment);
+			return withTrustedHarnessCommand(json, readings, sandboxedSession, projectFolders, environment);
 		if (sourceCommand == null)
 			return this;
 
 		SourceCommandCheck check = commandCheck(environment);
-		if (readings.stream().anyMatch(ParentPolicy::sandboxed))
+		boolean sandboxedRequester = readings.stream().anyMatch(ParentPolicy::sandboxed);
+		if (sandboxedRequester)
 			check.requireApprovedProgram(json, readings);
+		if (sandboxedSession || sandboxedRequester)
+			check.requireNoSubfolderFile(projectFolders);
 		return check.requireUnchangeable(readings).map(this::withCommandProgram).orElse(this);
 	}
 
@@ -1280,6 +1290,7 @@ public final class CodexAuthentication
 	 * @param json             the parser of the file of added programs
 	 * @param readings         what the commands of each session above the launched one may write
 	 * @param sandboxedSession {@code true} if the launched session has a sandbox
+	 * @param projectFolders   as {@link #withTrustedCommand} takes them
 	 * @param environment      the runner's environment
 	 * @return the authentication; this one if the folder sets no command
 	 * @throws SessionRefusedException if the command or {@code PATH} breaks a rule of {@link #withTrustedCommand}, or a
@@ -1287,7 +1298,7 @@ public final class CodexAuthentication
 	 * @throws IOException             if a path cannot be read
 	 */
 	private CodexAuthentication withTrustedHarnessCommand(JsonMapper json, List<ParentPolicy> readings,
-		boolean sandboxedSession, Map<String, String> environment) throws IOException
+		boolean sandboxedSession, List<Path> projectFolders, Map<String, String> environment) throws IOException
 	{
 		if (provider == null)
 			return this;
@@ -1310,6 +1321,8 @@ public final class CodexAuthentication
 		}
 		if (sandboxedRequester)
 			check.requireApprovedProgram(json, readings);
+		if (confined)
+			check.requireNoSubfolderFile(projectFolders);
 		check.requireUnchangeable(readings);
 		CodexLoginPlan.Command checked = command;
 		if (confined)

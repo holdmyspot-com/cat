@@ -403,8 +403,9 @@ public final class CodexHarnessHomeLaunchTest
 			Path workspace = launch.root.resolve("workspace");
 			// A source home inside the project, so that a ~/ path of the command leads into the project
 			launch.sourceHome = CodexSourceHomes.create(launch.project, "agent-home");
-			CodexSourceHomes.secret(Files.createDirectories(launch.project.resolve("keys")).resolve("relative.key"));
-			Path absoluteKey = CodexSourceHomes.secret(launch.project.resolve("keys/absolute.key"));
+			CodexSourceHomes.secret(launch.project.resolve("relative.key"));
+			Path absoluteKey = CodexSourceHomes.secret(Files.createDirectories(launch.project.resolve("keys")).
+				resolve("absolute.key"));
 			CodexSourceHomes.secret(Files.createDirectories(launch.sourceHome.resolve("keys")).resolve("home.key"));
 			Path workspaceKey = CodexSourceHomes.secret(Files.createDirectories(workspace.resolve("keys")).
 				resolve("workspace.key"));
@@ -414,9 +415,9 @@ public final class CodexHarnessHomeLaunchTest
 				base_url = "https://gateway.example/v1"
 				[model_providers.gateway.auth]
 				command = "cat"
-				args = ["keys/relative.key", "%s", "%s", "~/keys/home.key", "%s"]
+				args = ["relative.key", "%s", "%s", "~/keys/home.key", "%s"]
 				cwd = "%s"
-				""".formatted(launch.project.resolve("keys/relative.key"), absoluteKey, workspaceKey, launch.project));
+				""".formatted(launch.project.resolve("relative.key"), absoluteKey, workspaceKey, launch.project));
 
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
 			{
@@ -428,7 +429,7 @@ public final class CodexHarnessHomeLaunchTest
 				String profile = launch.requestedParameters("thread/start").path("permissions").asString("");
 				JsonNode filesystem = configuration.path("permissions").path(profile).path("filesystem");
 				Path initialProject = sessionDirectory.resolve("initial-project");
-				requireThat(Files.exists(initialProject.resolve("keys/relative.key")), "initialCopyExists").isTrue();
+				requireThat(Files.exists(initialProject.resolve("relative.key")), "initialCopyExists").isTrue();
 				// Either the profile denies the folder that holds the copy, or the app-server's mounts hide the copy. A
 				// list shows the second only if it holds a file of the session's project, which proves that find
 				// searched the session's folder
@@ -437,11 +438,11 @@ public final class CodexHarnessHomeLaunchTest
 					!sessionFiles.contains("/../../initial-project/");
 				boolean initialProjectHidden = isUnderDenial(filesystem, initialProject) || mountsHideInitialProject;
 				requireThat(initialProjectHidden, "initialProjectHidden").isTrue();
-				Path relativeCopy = project.resolve("keys/relative.key");
+				Path relativeCopy = project.resolve("relative.key");
 				requireThat(Files.readString(relativeCopy), "copy").isEqualTo(CodexSourceHomes.SECRET);
 				// The session may write its project, so only an entry of the copy's own denies reading it
 				requireThat(filesystem.path(relativeCopy.toString()).asString(""), "access").isEqualTo("deny");
-				expectThrows(IOException.class, () -> new Git(project).run("show", "HEAD:keys/relative.key"));
+				expectThrows(IOException.class, () -> new Git(project).run("show", "HEAD:relative.key"));
 				for (String key : List.of("keys/absolute.key", "agent-home/keys/home.key", "keys/workspace.key"))
 					requireNoCopy(project, key);
 			}
@@ -1079,7 +1080,7 @@ public final class CodexHarnessHomeLaunchTest
 			launch.sandboxedInHarnessHome = true;
 			launch.systemPath = "/usr/bin:/bin";
 			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
-			Path key = CodexSourceHomes.secret(Files.createDirectories(launch.project.resolve("keys")).resolve("api.key"));
+			Path key = CodexSourceHomes.secret(launch.project.resolve("api.key"));
 			setTokenCommand(launch.home, launch.project);
 			Path codex = Path.of(launch.fakeCodex(true));
 
@@ -1093,12 +1094,12 @@ public final class CodexHarnessHomeLaunchTest
 			for (JsonNode word : command.path("args"))
 				words.add(word.asString());
 			requireThat(words.get(1), "program").endsWith("/cat");
-			requireThat(words.subList(2, words.size()), "programArguments").isEqualTo(List.of("keys/api.key"));
+			requireThat(words.subList(2, words.size()), "programArguments").isEqualTo(List.of("api.key"));
 			requireThat(command.path("cwd").asString(), "cwd").isEqualTo(launch.project.toString());
 			String profile = launch.requestedParameters("thread/start").path("permissions").asString("");
 			JsonNode filesystem = launch.readCommandLineSetting("permissions").path("permissions").path(profile).
 				path("filesystem");
-			Path copy = launch.results.resolve("codex").resolve(slot).resolve("project/keys/api.key");
+			Path copy = launch.results.resolve("codex").resolve(slot).resolve("project/api.key");
 			requireThat(filesystem.path(copy.toString()).asString(""), "copyAccess").isEqualTo("deny");
 			requireThat(filesystem.path(key.toString()).asString(""), "keyAccess").isEqualTo("deny");
 		}
@@ -1232,7 +1233,7 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Adds to a harness home's configuration a provider whose token command reads {@code keys/api.key}.
+	 * Adds to a harness home's configuration a provider whose token command reads {@code api.key}.
 	 *
 	 * @param harnessHome the harness home
 	 * @param directory   the folder that the command runs in
@@ -1246,7 +1247,7 @@ public final class CodexHarnessHomeLaunchTest
 			base_url = "https://api.openai.com/v1"
 			[model_providers.gateway.auth]
 			command = "cat"
-			args = ["keys/api.key"]
+			args = ["api.key"]
 			cwd = "%s"
 			""".formatted(directory), StandardOpenOption.APPEND);
 	}

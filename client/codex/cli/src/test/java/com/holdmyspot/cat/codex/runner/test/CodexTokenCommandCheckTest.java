@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -1264,7 +1265,7 @@ public final class CodexTokenCommandCheckTest
 			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> authentication.withTrustedCommand(JSON, writing(folders.written()), false,
+				() -> authentication.withTrustedCommand(JSON, writing(folders.written()), false, List.of(),
 					folders.environment()));
 
 			requireThat(refusal.getMessage(), "message").contains(harnessCommand(setting, harnessHome)).
@@ -1301,7 +1302,7 @@ public final class CodexTokenCommandCheckTest
 				Path.of(System.getProperty("java.home")), System.getProperty("jdk.module.path"));
 
 			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome).
-				withTrustedCommand(JSON, writing(folders.written()), false, folders.environment()).
+				withTrustedCommand(JSON, writing(folders.written()), false, List.of(), folders.environment()).
 				open(folders.environment()))
 			{
 				JsonNode command = new TomlMapper().readTree(login.settings(harnessHome));
@@ -1342,10 +1343,11 @@ public final class CodexTokenCommandCheckTest
 			ParentPolicy writer = writing(folders.written()).getFirst();
 
 			SessionRefusedException requested = expectThrows(SessionRefusedException.class,
-				() -> authentication.withTrustedCommand(JSON, List.of(writer), false, folders.environment()));
+				() -> authentication.withTrustedCommand(JSON, List.of(writer), false, List.of(), folders.environment()));
 			requireThat(requested.getMessage(), "message").contains(env.toString());
 
-			try (CodexSessionLogin login = authentication.withTrustedCommand(JSON, List.of(), true, folders.environment()).
+			try (CodexSessionLogin login = authentication.
+				withTrustedCommand(JSON, List.of(), true, List.of(), folders.environment()).
 				open(folders.environment()))
 			{
 				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
@@ -1377,7 +1379,7 @@ public final class CodexTokenCommandCheckTest
 			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> authentication.withTrustedCommand(JSON, List.of(), true, folders.environment()));
+				() -> authentication.withTrustedCommand(JSON, List.of(), true, List.of(), folders.environment()));
 
 			requireThat(refusal.getMessage(), "message").contains("needs env").contains("PATH");
 		}
@@ -1403,7 +1405,7 @@ public final class CodexTokenCommandCheckTest
 			ParentPolicy session = writing(folders.programs()).getFirst();
 
 			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome).
-				withTrustedCommand(JSON, List.of(), true, folders.environment()).open(folders.environment()))
+				withTrustedCommand(JSON, List.of(), true, List.of(), folders.environment()).open(folders.environment()))
 			{
 				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 					() -> login.requireUnchangeableBy(session));
@@ -1412,6 +1414,166 @@ public final class CodexTokenCommandCheckTest
 					contains(folders.programs().toString());
 			}
 		}
+	}
+
+	/**
+	 * Returns the settings of a token command, each for a launch whose requesting session has a sandbox and for one in
+	 * which only the launched session has one.
+	 *
+	 * @return the setting, the provider's table, and whether the requesting session is sandboxed
+	 */
+	@DataProvider
+	public static Object[][] sandboxedCommandSettings()
+	{
+		List<Object[]> cases = new ArrayList<>();
+		for (Object[] command : commandSettings())
+		{
+			cases.add(new Object[]{command[0], command[1], false});
+			cases.add(new Object[]{command[0], command[1], true});
+		}
+		return cases.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a launch that a sandbox applies to refuses a source home's command that names, by a relative path, a
+	 * file in a subfolder of the project.
+	 *
+	 * @param setting            the command's setting
+	 * @param table              the provider's table
+	 * @param sandboxedRequester whether the requesting session is sandboxed
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "sandboxedCommandSettings")
+	public void refusesCommandOfSubfolderKey(String setting, String table, boolean sandboxedRequester)
+		throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path project = folders.root().resolve("project");
+			createEntry(Files.createDirectories(project.resolve("keys")), "api.key");
+			useProvider(folders.home(), table.formatted("\"print-key\"") + relativeArgument("keys/api.key", project));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(),
+				folders.parentWrites(sandboxedRequester));
+
+			requireThat(refusal.getMessage(), "message").
+				contains(command(setting, folders.home()) + " names keys/api.key,").
+				contains("Move the key outside the project and name it by its full path");
+		}
+	}
+
+	/**
+	 * Verifies that a launch that a sandbox applies to refuses a harness home's command that names, by a relative path
+	 * from the harness home, a file in a subfolder of the project.
+	 *
+	 * @param setting            the command's setting
+	 * @param table              the provider's table
+	 * @param sandboxedRequester whether the requesting session is sandboxed
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "sandboxedCommandSettings")
+	public void refusesHarnessCommandOfSubfolderKey(String setting, String table, boolean sandboxedRequester)
+		throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			createEntry(Files.createDirectories(folders.root().resolve("project/keys")), "api.key");
+			Path harnessHome = harnessHome(folders, table.formatted("\"print-key\"") +
+				"args = [\"../project/keys/api.key\"]\n");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(),
+				folders.parentWrites(sandboxedRequester), RunnerArguments.HARNESS_HOME_OPTION, harnessHome.toString());
+
+			requireThat(refusal.getMessage(), "message").
+				contains(harnessCommand(setting, harnessHome) + " names ../project/keys/api.key,");
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose project is a copy that a request carried refuses a command that names, by a relative
+	 * path, a file in a subfolder of the folder that the copy was made of.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesSubfolderKeyOfOriginalProject() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path original = folders.root().resolve("original");
+			createEntry(Files.createDirectories(original.resolve("keys")), "api.key");
+			useProvider(folders.home(), PRINT_KEY_TABLE + relativeArgument("keys/api.key", original));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()),
+				RunnerArguments.ORIGINAL_PROJECT_OPTION, original.toString());
+
+			requireThat(refusal.getMessage(), "message").
+				contains(command(AUTH, folders.home()) + " names keys/api.key,");
+		}
+	}
+
+	/**
+	 * Returns relative names that a sandbox's launch accepts, each with the folder that the command runs in.
+	 *
+	 * @return the folder, below the test's directory, and the file's path below the folder
+	 */
+	@DataProvider
+	public static Object[][] acceptedRelativeFiles()
+	{
+		return new Object[][]{
+			// A file directly in the project
+			{"project", "api.key"},
+			// A file in a subfolder of a folder outside the project
+			{"runner-home", "keys/api.key"}};
+	}
+
+	/**
+	 * Verifies that a launch of a sandboxed session goes on to open its login with a command that names, by a relative
+	 * path, a file directly in the project or a file outside the project.
+	 *
+	 * @param folder the folder that the command runs in, below the test's directory
+	 * @param file   the file's path below that folder
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "acceptedRelativeFiles")
+	public void startsCommandOfRelativeFile(String folder, String file) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path directory = folders.root().resolve(folder);
+			Path key = directory.resolve(file);
+			createEntry(Files.createDirectories(key.getParent()), key.getFileName().toString());
+			useProvider(folders.home(), PRINT_KEY_TABLE + relativeArgument(file, directory));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of());
+
+			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
+		}
+	}
+
+	/**
+	 * Returns the settings of a token command's table by which it names a file relative to a folder that it runs in.
+	 *
+	 * @param name      the file's relative path
+	 * @param directory the folder
+	 * @return the TOML text of the {@code args} and {@code cwd} settings
+	 */
+	private static String relativeArgument(String name, Path directory)
+	{
+		return "args = [%s]\ncwd = %s\n".formatted(JSON.writeValueAsString(name),
+			JSON.writeValueAsString(directory.toString()));
 	}
 
 	/**

@@ -783,7 +783,8 @@ public final class CodexAuthenticationTest
 			ParentPolicy requester = new ParentPolicy(true, List.of(run), List.of(), List.of(), List.of(),
 				HostAccess.NONE, false, List.of());
 
-			CodexAuthentication trusted = authentication.withTrustedCommand(json, List.of(requester), false, environment);
+			CodexAuthentication trusted = authentication.withTrustedCommand(json, List.of(requester), false, List.of(),
+				environment);
 
 			requireThat(trusted.secretFiles(), "secretFiles").doesNotContain(run.resolve(item));
 		}
@@ -951,9 +952,9 @@ public final class CodexAuthenticationTest
 			ParentPolicy requester = new ParentPolicy(true, List.of(root.resolve("written")), List.of(), List.of(),
 				List.of(), HostAccess.NONE, false, List.of());
 
-			authentication.withTrustedCommand(json, List.of(ParentPolicy.UNSANDBOXED), false, environment);
+			authentication.withTrustedCommand(json, List.of(ParentPolicy.UNSANDBOXED), false, List.of(), environment);
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
-				authentication.withTrustedCommand(json, List.of(requester), false, environment));
+				authentication.withTrustedCommand(json, List.of(requester), false, List.of(), environment));
 
 			requireThat(refusal.getMessage(), "refusal").contains("/tmp/key").contains("names no drive");
 		}
@@ -1137,7 +1138,7 @@ public final class CodexAuthenticationTest
 			List.of(), HostAccess.NONE, false, List.of());
 		return CodexAuthentication.read(new AuthenticationOptions(Optional.of(launch.home()), false),
 			launch.environment(), Platform.current()).
-			withTrustedCommand(JsonMapper.builder().build(), List.of(requester), false, launch.environment()).
+			withTrustedCommand(JsonMapper.builder().build(), List.of(requester), false, List.of(), launch.environment()).
 			open(launch.environment());
 	}
 
@@ -1159,7 +1160,7 @@ public final class CodexAuthenticationTest
 				new AuthenticationOptions(Optional.of(launch.home()), false), launch.environment(), Platform.current());
 
 			CodexAuthentication checked = authentication.withTrustedCommand(JsonMapper.builder().build(),
-				List.of(ParentPolicy.UNSANDBOXED), false, launch.environment());
+				List.of(ParentPolicy.UNSANDBOXED), false, List.of(), launch.environment());
 
 			requireThat(checked, "checked").isReferenceEqualTo(authentication, "authentication");
 		}

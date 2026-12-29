@@ -1468,7 +1468,7 @@ public final class ClaudeAuthentication
 	private void requireNoSubfolderFile(CredentialCommand command, List<Path> projectFolders) throws IOException
 	{
 		SubfolderFileCheck.requireNoneNamed("the " + command.setting() + " of " + settings,
-			findArgumentFileNames(command), projectFolders);
+			findArgumentFileNames(command), projectFolders, projectFolders);
 	}
 
 	/**

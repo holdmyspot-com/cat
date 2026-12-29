@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.ShellCommand;
+import com.holdmyspot.cat.common.runner.policy.SubfolderFileCheck;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -130,6 +131,25 @@ final class SourceCommandCheck
 	}
 
 	/**
+	 * Refuses a command that names, by a relative path read against the folder that it runs in, a file in a subfolder of
+	 * the project or workspace, as {@link SubfolderFileCheck} decides. A launch that a sandbox applies to calls it.
+	 *
+	 * @param projectFolders the absolute paths of the folders whose files the session's project holds, and of the folders
+	 *                       that they are copies of
+	 * @throws SessionRefusedException if the command names such a file
+	 * @throws IOException             if a path cannot be read
+	 */
+	void requireNoSubfolderFile(List<Path> projectFolders) throws IOException
+	{
+		Set<String> programNames = findProgramNames(command);
+		List<String> names = findArgumentFileNames(command, environment, platform).stream().
+			filter(name -> !programNames.contains(name)).
+			toList();
+		SubfolderFileCheck.requireNoneNamed(named, names, List.of(command.directory().orElse(command.home())),
+			projectFolders);
+	}
+
+	/**
 	 * Returns the files that the command's credential can come from: each existing regular file that an argument names by
 	 * an absolute path, a path under {@code ~/} or a relative path, as {@link ShellCommand#fileNameCandidates(List)}
 	 * reads the arguments, apart from a program that the command runs and that other users may use. A relative path is
@@ -209,10 +229,7 @@ final class SourceCommandCheck
 	private static List<Path> findRelativeFiles(CodexLoginPlan.Command command, Map<String, String> environment,
 		Platform platform) throws IOException
 	{
-		Set<String> programNames = new HashSet<>();
-		for (ShellCommand.ProgramWord word : programWords(command))
-			programNames.add(word.text());
-
+		Set<String> programNames = findProgramNames(command);
 		Path folder = command.directory().orElse(command.home());
 		List<Path> files = new ArrayList<>();
 		for (String name : findArgumentFileNames(command, environment, platform))
@@ -235,6 +252,20 @@ final class SourceCommandCheck
 			}
 		}
 		return files;
+	}
+
+	/**
+	 * Returns the command's words that name a program or a script file.
+	 *
+	 * @param command the command
+	 * @return the words' texts
+	 */
+	private static Set<String> findProgramNames(CodexLoginPlan.Command command)
+	{
+		Set<String> programNames = new HashSet<>();
+		for (ShellCommand.ProgramWord word : programWords(command))
+			programNames.add(word.text());
+		return programNames;
 	}
 
 	/**
