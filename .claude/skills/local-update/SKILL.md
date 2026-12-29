@@ -83,17 +83,14 @@ none, use the harness of this session. When the user asks for both, build once, 
 	- After `installed` or `updated`, in Codex follow the post-install handoff in the session's CAT Environment
 		guidance. In Claude Code, tell the user that the tree takes effect once they restart or resume the session.
 	- After `updated` with a `previous_version` that differs from `version`, and before your reply that ends the
-		update, search the project's files, untracked and ignored files included, for paths into a version folder of
-		CAT's plugin, written with `/` or `\`, such as a path that ends in `cat/1.0+b1a2b3c4d5e6/bin/wait-until`. In
-		Claude Code's `plugins/cache`, the folder's name has `-` in place of `+`, such as `cat/1.0-b1a2b3c4d5e6`. A path
-		is stale when it does not name `version` and either no longer exists, or lies under this harness's home and
-		names `previous_version`. In a script, a configuration file or instructions that are still run or read, replace
-		only the version folder's name in a stale path, keeping its `+` or `-` form and the rest of the path, after you
-		check that the resulting path exists. Leave records of past runs, such as logs and reports, as they are, and
-		change nothing in another session's directory or in another checkout nested in the project. Tell the user which
-		files you changed, and which old paths you left and why.
+		update and, in Codex, before you ask the user to quit, run the new version's `repoint-cat-paths`: the launcher
+		`bin/repoint-cat-paths` in the installed version folder that `version` names, under the harness home that you
+		installed into, with one argument, the absolute path of the repository root. It repoints the paths that the
+		project's scripts and configuration files saved into replaced CAT version folders. Do not edit such a path
+		yourself. Tell the user which files it changed, and which old paths it left and why. When the command is missing,
+		as in an earlier version, or fails, report that and change no path yourself.
 	- When the user says that an install or update command that you gave them has finished, take `version` from
-		`status` and repoint stale paths the same way.
+		`status`, run as step 3 describes, and run that version's `repoint-cat-paths` the same way.
 	- `up_to_date`: tell the user that the active version, which `version` names, is already the one that was asked for,
 		and that the install changed nothing. A local install replaces the files of a version folder that already holds
 		its version, so this result is not expected; say that it is unexpected.

@@ -34,7 +34,8 @@ public final class RuleRoutingStructureTest
 		"include/common/backward-design.md", "include/common/boolean-negation.md",
 		"include/common/bounded-input-memory.md", "include/common/build-caching.md",
 		"include/common/build-verification.md", "include/common/build-workflow.md",
-		"include/common/check-assumptions.md", "include/common/ci-debugging.md", "include/common/cli-output.md",
+		"include/common/cat-update/replaced-plugin-paths.md", "include/common/check-assumptions.md",
+		"include/common/ci-debugging.md", "include/common/cli-output.md",
 		"include/common/commit-messages.md", "include/common/consistent-parameters.md",
 		"include/common/consistent-terminology.md", "include/common/constants.md",
 		"include/common/construction-failure-cleanup.md", "include/common/contract-design.md",
@@ -128,6 +129,7 @@ public final class RuleRoutingStructureTest
 	{
 		// Requirement: R-I137
 		// Requirement: R-I215
+		// Requirement: R-I265
 		RuleRoutingText text = RuleRoutingText.load();
 		Set<String> reachable = new LinkedHashSet<>();
 		for (String index : text.entryIndexes())
@@ -273,6 +275,7 @@ public final class RuleRoutingStructureTest
 	{
 		// Requirement: R-I136
 		// Requirement: R-I215
+		// Requirement: R-I265
 		RuleRoutingText text = RuleRoutingText.load();
 		requireThat(text.entries.size(), "entries.size()").isBetween(5, true, 10, true);
 		List<String> problems = new ArrayList<>();

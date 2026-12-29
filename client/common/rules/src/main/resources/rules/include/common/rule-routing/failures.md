@@ -2,13 +2,17 @@
 
 ## Design Goals
 
-- Route each decision about explaining, analyzing, preventing, retrying or working around a failure or limitation to
-	its focused rule before the reader acts on that failure, and tell a reader that does not load a rule what to do
-	instead.
+- Route each decision about explaining, analyzing, preventing, repairing, retrying or working around a failure or
+	limitation to its focused rule before the reader acts on that failure, and tell a reader that does not load a rule
+	what to do instead.
 
 ## Guidance
 
 ### Cause
+
+When a script or command of the project fails, or cannot run, because the CAT version folder that a path in it names is
+gone, such as with `.../cat/1.0+b1a2b3c4d5e6/bin/wait-until: not found`, lazy load
+`../cat-update/replaced-plugin-paths.md` before you change the script or search for that program.
 
 When the user asks why something still fails, or why a fix, change or update did not work or had no effect, lazy load
 `../distinguishing-causes.md` before you investigate or answer.

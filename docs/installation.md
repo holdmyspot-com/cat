@@ -195,6 +195,28 @@ satisfy the policy. Your agent can install, update and check CAT without asking 
 a download source or change what the installation trusts. The [security model](security-model.md) lists what an agent
 can and cannot do.
 
+### Scripts that name a CAT version folder
+
+A script or configuration file of your project can name a file inside CAT's version folder, which an update replaces.
+After an update that your agent ran, or gave you the command for, the agent runs CAT's `repoint-cat-paths` command,
+which points those paths at the new version and prints the files that it changed and the old paths that it left, with
+the reason. If you updated while a session was open, quit and resume that session.
+
+Without an agent, set the `installer` variable again as in step 3 after the update, then run the command that lies
+beside the installer with your project's absolute folder. It repairs the paths into that harness's CAT folders.
+
+Linux and macOS:
+
+```bash
+"$(dirname "$installer")/repoint-cat-paths" /path/to/project
+```
+
+Windows, in PowerShell:
+
+```powershell
+& (Join-Path (Split-Path $installer) 'repoint-cat-paths.cmd') 'C:\path\to\project'
+```
+
 ## Uninstall
 
 Run the uninstall in a terminal outside your harness, after you end every session of that harness. A session that is

@@ -35,6 +35,8 @@
 	a file, ends on its own limit: no step in it blocks without a bound, and the whole script runs under a time limit equal
 	to the sum of its steps' deadlines plus five minutes, so that a step that cannot end never holds the agent for hours
 	with nothing to wake it.
+- A script that stays in the project, such as one that the user asks the agent to keep, waits through `wait-until` with
+	a deadline, by a path that works in the shell that runs the script later, and keeps that wait across updates of CAT.
 
 ## Guidance
 
@@ -96,6 +98,12 @@ bound the whole script:
 	helper's exit and `10m` give `# limit: 30m + 1m + 10m + 5m = 46m` and `timeout 46m sh script.sh`. When you end your
 	turn so that the script's exit wakes you, this limit is the only thing that can end a script whose step is stuck.
 	When it ends the script, report the last output that the script printed.
+
+A script that stays in the project, such as one that the user asks you to keep, waits this way too. Write in it the
+absolute path of `wait-until`, with this session's CAT plugin directory written out in place of `${CAT_PLUGIN_ROOT}`,
+because the shell that runs the script later defines no such variable, and give each of its `wait-until` calls a
+`--deadline`. An update of CAT deletes the folder that the path names. Write the path all the same, and put no loop or
+search for the folder in its place: CAT's `repoint-cat-paths` command, which an agent runs after an update, repoints it.
 
 Before starting the wait, run each `--check` command once yourself and confirm that it prints the operation's current
 state. This one run is part of building the wait, not a completion check: it tests the command that the wait will

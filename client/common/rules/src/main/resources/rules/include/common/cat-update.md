@@ -20,7 +20,8 @@
 - Preserve the installer's returned latest-update invocation so the harness can apply its installer-specific permission.
 - Leave the choice of which environment a harness home serves to the user: report both fixes that the installer gives
 	and run the one that replaces the recorded environment only when the user asks.
-- Leave no file of the project pointing into a CAT plugin folder that an update replaced.
+- Leave no script or configuration file of the project pointing into a CAT version folder that an update replaced,
+	with CAT's command and not the agent's own edits making the repair.
 
 ## Guidance
 
@@ -103,21 +104,19 @@ Before step 1, lazy load `./cat-update/harness.md`, which names this harness's i
 	- `updated`: tell the user that the release that `version` names replaced the one that `previous_version` names.
 		When `previous_version` equals `version`, no other release was installed: tell the user that the install repaired
 		the active release by adding the settings entries that the harness's configuration lacked.
+	- After `updated` with a `previous_version` that differs from `version`, and before your reply that ends the
+		update and, in Codex, before you ask the user to quit, run the new release's `repoint-cat-paths`: the launcher
+		`bin/repoint-cat-paths` in the folder beside `${CAT_PLUGIN_ROOT}` whose name is `version`, with one argument,
+		`${CAT_PROJECT_ROOT}`. It repoints the paths that the project's scripts and configuration files saved into replaced
+		CAT version folders. Do not edit such a path yourself. Tell the user which files it changed, and which old paths it
+		left and why. When the command is missing, as in an earlier release, or fails, report that and change no path
+		yourself.
+	- When the user says that an install or update command that you gave them has finished, take `version` from `status`
+		and run that release's `repoint-cat-paths` the same way. When that update deleted `${CAT_PLUGIN_ROOT}`, run
+		`status` with the installer in the version folder that exists beside it.
 	- After `installed` or `updated`, in Codex follow the post-install handoff in the session's CAT Environment
 		guidance. In Codex, the install may have deleted the CAT plugin folder that this session started with, so run and read
 		nothing in it. In Claude Code, tell the user that the release takes effect once they restart or resume the session.
-	- After `updated` with a `previous_version` that differs from `version`, and before your reply that ends the
-		update, search the project's files, untracked and ignored files included, for paths into a version folder of
-		CAT's plugin, written with `/` or `\`, such as a path that ends in `cat/1.0+b1a2b3c4d5e6/bin/wait-until`. In
-		Claude Code's `plugins/cache`, the folder's name has `-` in place of `+`, such as `cat/1.0-b1a2b3c4d5e6`. A path
-		is stale when it does not name `version` and either no longer exists, or lies under this harness's home and
-		names `previous_version`. In a script, a configuration file or instructions that are still run or read, replace
-		only the version folder's name in a stale path, keeping its `+` or `-` form and the rest of the path, after you
-		check that the resulting path exists. Leave records of past runs, such as logs and reports, as they are, and
-		change nothing in another session's directory or in another checkout nested in the project. Tell the user which
-		files you changed, and which old paths you left and why.
-	- When the user says that an install or update command that you gave them has finished, take `version` from
-		`status` and repoint stale paths the same way.
 	- `up_to_date`: tell the user that the active CAT release, which `version` names, is already the release they asked
 		for, so no other release was installed.
 	- `refused` with a `consent_command` field: the operation needs a change to the harness's settings that only the
