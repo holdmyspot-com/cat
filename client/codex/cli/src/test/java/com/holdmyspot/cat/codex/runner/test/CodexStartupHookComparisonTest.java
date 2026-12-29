@@ -11,6 +11,8 @@ import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HeartbeatTicker;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
+import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -21,6 +23,8 @@ import com.holdmyspot.cat.common.test.NpmInstalls;
 import com.holdmyspot.cat.common.test.RelativePathEntries;
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -370,6 +374,36 @@ public final class CodexStartupHookComparisonTest
 	}
 
 	/**
+	 * Writes the launcher argument file into the copy that the comparison home's Codex installed, naming that copy's
+	 * {@code bin/} folder, before Codex lists the home's hooks, since the hash that Codex computes for a hook covers
+	 * every file of the plugin.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void writesArgumentFileIntoInstalledCopy() throws IOException
+	{
+		try (Fixture fixture = new Fixture(true))
+		{
+			// The files that Codex's installation leaves, whose commands the fixture only records
+			Files.writeString(fixture.home.resolve("config.toml"), "[plugins.\"example@example\"]\nenabled = true\n");
+			Path installed = fixture.home.resolve("plugins/cache/example/example/1.0");
+			Files.createDirectories(installed.resolve(".codex-plugin"));
+			Files.writeString(installed.resolve(".codex-plugin/plugin.json"), "{\"name\":\"example\"}");
+			Files.createDirectories(installed.resolve(PluginDirectory.BIN));
+			String template = "# CAT launcher options for {bin}\n--module-path \"{bin}/runtime/modules\"\n";
+			Files.writeString(installed.resolve(LauncherArgumentFile.TEMPLATE), template);
+
+			IOException stopped = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of()));
+
+			requireThat(stopped.getMessage(), "message").isEqualTo("Reached the app-server launch");
+			requireThat(Files.readString(installed.resolve(LauncherArgumentFile.PATH)), "argumentFile").
+				isEqualTo(LauncherArgumentFile.content(template, installed.resolve(PluginDirectory.BIN).toRealPath(), false,
+					Platform.current()).orElseThrow());
+		}
+	}
+
+	/**
 	 * A frozen plugin and a fresh comparison home, with native process launches recorded instead of executed.
 	 */
 	private static final class Fixture implements AutoCloseable
@@ -503,7 +537,8 @@ public final class CodexStartupHookComparisonTest
 			Optional<String> installedId) throws IOException, InterruptedException
 		{
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(trial,
-				root.resolve("host"), "codex", Map.of("PATH", searchPath), policy, scope, confinement);
+				root.resolve("host"), "codex", Map.of("PATH", searchPath), policy, scope,
+				new PrintWriter(Writer.nullWriter()), confinement);
 			CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(source, installedId)), trial,
 				trial, home, "compare");
 		}

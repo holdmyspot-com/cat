@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.runner;
 import com.holdmyspot.cat.codex.CommandShell;
 import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.common.CommandLineArguments;
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
@@ -19,6 +20,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -48,7 +50,8 @@ public final class CodexStartupHookComparison
 
 	/**
 	 * Installs the frozen plugin copies without network access, verifies their exact native approvals, and returns only
-	 * startup hooks that the protected owner and the isolated native trial both accept.
+	 * startup hooks that the protected owner and the isolated native trial both accept. Each installed copy gets its
+	 * launcher argument file before Codex lists the copy's hooks.
 	 *
 	 * @param context the owner's authenticated native installation and process services
 	 * @param inputs the staged plugin copies, with exact owner marketplace IDs for installed plugins
@@ -107,6 +110,9 @@ public final class CodexStartupHookComparison
 			Path marketplace = CodexMarketplace.create(input.path(), name, name, home);
 			for (List<String> command : CodexRunner.pluginSetupCommands(executable.toString(), marketplace, name))
 				install(context, confinement, codex, home, project, command);
+			// Before Codex lists the hooks below: the hash that it computes for a hook covers every file of the plugin
+			CodexRunner.writeArgumentFiles(home, name + "@" + name, FileReplacer.retrying(context.scope().waiting()),
+				context.notices());
 		}
 		CodexRunner.TrialHookEvidence evidence = CodexRunner.inspectTrialHooks(inputs, context.home(), home,
 			context.project(), project, scratch, codex, context.policy(), context.environment(),
@@ -357,11 +363,12 @@ public final class CodexStartupHookComparison
 	 * @param environment the owner's launcher environment
 	 * @param policy the authenticated owner's tool policy
 	 * @param scope native process services
+	 * @param notices receives one line for each problem that leaves a plugin copy without its launcher argument file
 	 * @param confinement the sandbox that confines Codex while it installs the plugins and lists their hooks, or
 	 *   empty to find bubblewrap in the owner's environment
 	 */
 	public record Context(Path project, Path home, String executable, Map<String, String> environment,
-		ParentPolicy policy, HarnessRunnerScope scope, Optional<CodexHookConfinement> confinement)
+		ParentPolicy policy, HarnessRunnerScope scope, PrintWriter notices, Optional<CodexHookConfinement> confinement)
 	{
 		/**
 		 * Creates a local comparison context that finds bubblewrap in the owner's environment.
@@ -372,11 +379,12 @@ public final class CodexStartupHookComparison
 		 * @param environment the owner's launcher environment
 		 * @param policy the authenticated owner's tool policy
 		 * @param scope native process services
+		 * @param notices receives one line for each problem that leaves a plugin copy without its launcher argument file
 		 */
 		public Context(Path project, Path home, String executable, Map<String, String> environment,
-			ParentPolicy policy, HarnessRunnerScope scope)
+			ParentPolicy policy, HarnessRunnerScope scope, PrintWriter notices)
 		{
-			this(project, home, executable, environment, policy, scope, Optional.empty());
+			this(project, home, executable, environment, policy, scope, notices, Optional.empty());
 		}
 	}
 

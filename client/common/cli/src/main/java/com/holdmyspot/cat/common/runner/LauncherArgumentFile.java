@@ -4,12 +4,20 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardOpenOption.WRITE;
 
+import com.holdmyspot.cat.common.BoundedInput;
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortableFiles;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -17,17 +25,17 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Describes the installation-written Java argument file of a CAT plugin directory.
+ * Describes and writes the Java argument file of a CAT plugin directory.
  * <p>
  * The file holds the options that every program's launcher of the plugin passes to Java, so that the command line of a
  * program shows Java, the folder for temporary files when the launcher passes one, the file, the program and the
  * program's arguments. Java expands no variables in such a file and resolves a relative path against the current
  * folder, so the file holds absolute paths and serves only the {@code bin/} folder that it was written for. Its first
  * line is a comment that names that folder, and a launcher passes Java the file only when that line names the
- * launcher's own folder. The installation that places a plugin directory writes the file from the release's
- * {@link #TEMPLATE}; release archives, copies of a plugin directory and the plugin's packaged identity leave the file
- * out. Verification of a plugin directory rejects a file that a launcher of the plugin could pass to Java, unless it is
- * the one that an installation writes for that folder.
+ * launcher's own folder. Whoever places a plugin directory, such as an installer, writes the file with {@link #write}
+ * from the release's {@link #TEMPLATE}; release archives, copies of a plugin directory and the plugin's packaged
+ * identity leave the file out. Verification of a plugin directory rejects a file that a launcher of the plugin could
+ * pass to Java, unless it is the one that {@link #write} writes for that folder.
  */
 public final class LauncherArgumentFile
 {
@@ -56,9 +64,9 @@ public final class LauncherArgumentFile
 	 */
 	private static final String HEADER = "# CAT launcher options for ";
 	/**
-	 * The size in bytes of the largest argument file that verification reads. The file that an installation writes is a
-	 * few lines, each of which names the folder at most once, and so is far smaller even for the longest path that an
-	 * operating system accepts.
+	 * The size in bytes of the largest argument file or {@link #TEMPLATE} that is read. An argument file that
+	 * {@link #write} writes is a few lines, each of which names the folder at most once, and so is far smaller even for
+	 * the longest path that an operating system accepts.
 	 */
 	private static final int MAXIMUM_SIZE = 1 << 20;
 	/**
@@ -111,10 +119,144 @@ public final class LauncherArgumentFile
 	}
 
 	/**
+	 * Writes the argument file of a plugin directory from the directory's {@link #TEMPLATE}, naming the real location of
+	 * its {@code bin/} folder. The file passes Java the {@link StartupCache startup cache} when the directory holds one.
+	 * A file or symbolic link already at {@link #PATH} is replaced, and a link's target stays unchanged. A process that
+	 * reads the file sees its previous or complete new content, never part of it.
+	 *
+	 * @param plugin   the plugin directory
+	 * @param replacer puts the new file in place
+	 * @return {@code true} if the directory now holds the argument file, or holds no template and so takes no file;
+	 *         {@code false} if the file cannot name the folder, as {@link #content} describes, in which case nothing is
+	 *         written
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if {@code bin/} or the template is a symbolic link or of another wrong kind, the
+	 *                              template's first line is not the one that names the folder, or the files cannot be
+	 *                              read or written
+	 */
+	public static boolean write(Path plugin, FileReplacer replacer) throws IOException
+	{
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(replacer, "replacer").isNotNull();
+		Path directory = plugin.toRealPath();
+		Path template = directory.resolve(TEMPLATE);
+		if (Files.notExists(template, NOFOLLOW_LINKS))
+			return true;
+		// A link at bin/ would put the file outside the plugin directory
+		Path bin = directory.resolve(PluginDirectory.BIN);
+		if (!Files.isDirectory(bin, NOFOLLOW_LINKS))
+			throw new IOException("Not a folder: " + bin);
+		if (!Files.isRegularFile(template, NOFOLLOW_LINKS))
+			throw new IOException("Not a regular file: " + template);
+		String packaged = BoundedInput.readUtf8(template, MAXIMUM_SIZE, "launcher argument file template");
+		// A launcher passes Java the file only when its first line names the launcher's folder
+		String firstLine = HEADER + BIN_PLACEHOLDER;
+		if (!packaged.lines().findFirst().equals(Optional.of(firstLine)))
+			throw new IOException("The first line of " + template + " is not \"" + firstLine + "\"");
+
+		boolean hasStartupCache = Files.isRegularFile(directory.resolve(StartupCache.FILE), NOFOLLOW_LINKS);
+		Optional<String> content = content(packaged, bin, hasStartupCache, Platform.current());
+		if (content.isEmpty())
+			return false;
+		replace(directory.resolve(PATH), content.get().getBytes(UTF_8), replacer);
+		return true;
+	}
+
+	/**
+	 * Writes the argument file as {@link #write} does, for a plugin directory that is used whether or not it holds the
+	 * file: without it, each launcher passes Java the options on its command line. A failure to write is reported and
+	 * not thrown.
+	 *
+	 * @param plugin   the plugin directory
+	 * @param replacer puts the new file in place
+	 * @param notices  receives one line that names the file and the reason when the file is not written
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static void writeOrReport(Path plugin, FileReplacer replacer, PrintWriter notices)
+	{
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(replacer, "replacer").isNotNull();
+		requireThat(notices, "notices").isNotNull();
+		try
+		{
+			if (!write(plugin, replacer))
+			{
+				report(plugin, "the file cannot name a folder whose path holds a control character or, on Windows, a " +
+					"character outside ASCII", notices);
+			}
+		}
+		catch (IOException e)
+		{
+			report(plugin, e.toString(), notices);
+		}
+	}
+
+	/**
 	 * Prevents construction of utility class instances.
 	 */
 	private LauncherArgumentFile()
 	{
+	}
+
+	/**
+	 * Puts a new file in place of an argument file, so that a process that reads the argument file sees its previous or
+	 * complete new content.
+	 *
+	 * @param file     the argument file, whose folder is a folder and not a link
+	 * @param content  the new content
+	 * @param replacer renames the new file over the argument file
+	 * @throws IOException if the new file cannot be written or put in place
+	 */
+	private static void replace(Path file, byte[] content, FileReplacer replacer) throws IOException
+	{
+		Path folder = file.getParent();
+		Path pending = createPending(folder);
+		try
+		{
+			try (FileChannel channel = FileChannel.open(pending, WRITE))
+			{
+				ByteBuffer buffer = ByteBuffer.wrap(content);
+				while (buffer.hasRemaining())
+					channel.write(buffer);
+				replacer.force(channel);
+			}
+			replacer.replace(pending, file);
+			replacer.forceDirectory(folder);
+		}
+		finally
+		{
+			Files.deleteIfExists(pending);
+		}
+	}
+
+	/**
+	 * Creates the empty file that becomes an argument file, which every user who can run a launcher may read.
+	 *
+	 * @param folder the argument file's folder
+	 * @return the new file
+	 * @throws IOException if the file cannot be created
+	 */
+	private static Path createPending(Path folder) throws IOException
+	{
+		String prefix = ".launcher.args-";
+		String suffix = ".new";
+		if (!PortableFiles.hasModes(folder))
+			return Files.createTempFile(folder, prefix, suffix);
+		return Files.createTempFile(folder, prefix, suffix,
+			PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-r--r--")));
+	}
+
+	/**
+	 * Reports that a plugin directory's argument file was not written.
+	 *
+	 * @param plugin  the plugin directory
+	 * @param reason  why the file was not written
+	 * @param notices receives the report as one line
+	 */
+	private static void report(Path plugin, String reason, PrintWriter notices)
+	{
+		notices.println("CAT could not write " + plugin.resolve(PATH) + ", so each launcher of this plugin copy passes " +
+			"Java its options on the command line: " + reason);
 	}
 
 	/**

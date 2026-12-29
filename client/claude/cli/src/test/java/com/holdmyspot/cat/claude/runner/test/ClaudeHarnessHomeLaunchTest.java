@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -952,7 +953,8 @@ public final class ClaudeHarnessHomeLaunchTest
 					authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home, Platform.current());
 				}
 			}
-			return new ClaudeRunner(Yielding.waiting(), artifact -> artifact).start(root.resolve("artifact"), project,
+			return new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
+				new PrintWriter(Writer.nullWriter())).start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(),
 				List.of(), "", false, 0, bound, _ -> policyReported = true, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL,
 				resumedSession, authentication, false, harnessHome, stubDirectory);
@@ -1042,7 +1044,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve(boundFolder), bound);
 
 			ClaudeRunnerCli.serve(jvm, arguments.toArray(String[]::new), new StringReader("{\"type\":\"complete\"}\n"),
-				new StringWriter(), environment(), _ -> capacity, new ClaudeRunner(Yielding.waiting(), artifact -> artifact));
+				new StringWriter(), environment(), _ -> capacity, new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
+				new PrintWriter(Writer.nullWriter())));
 		}
 
 		/**

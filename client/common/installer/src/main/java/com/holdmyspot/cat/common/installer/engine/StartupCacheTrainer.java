@@ -25,8 +25,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -88,7 +86,6 @@ public final class StartupCacheTrainer
 	/**
 	 * The permissions of an argument file, where the file system records them: those of the plugin's other data files.
 	 */
-	private static final Set<PosixFilePermission> ARGUMENT_FILE_MODE = PosixFilePermissions.fromString("rw-r--r--");
 	private final Path scratch;
 	private final Duration timeout;
 	private final BooleanSupplier elevated;
@@ -200,35 +197,14 @@ public final class StartupCacheTrainer
 			// The file of an earlier training passes Java the cache that this training replaces
 			Files.deleteIfExists(plugin.resolve(LauncherArgumentFile.PATH));
 			boolean written = replaceCache(plugin, report);
-			writeArgumentFile(plugin);
+			// A folder that the file cannot name keeps launchers that pass Java its options on the command line
+			LauncherArgumentFile.write(plugin, FileReplacer.retrying(waiting));
 			return new TrainingResult(written, report.warning(log));
 		}
 		finally
 		{
 			// A training that throws returns no result, and a step after this one can fail
 			warnings.add(report, log);
-		}
-	}
-
-	/**
-	 * Writes a plugin directory's argument file, as {@link #train(Path)} describes.
-	 *
-	 * @param plugin the plugin directory, which holds no argument file
-	 * @throws IOException if the template cannot be read, or the file cannot be written
-	 */
-	private void writeArgumentFile(Path plugin) throws IOException
-	{
-		Path template = plugin.resolve(LauncherArgumentFile.TEMPLATE);
-		if (Files.notExists(template, NOFOLLOW_LINKS))
-			return;
-		Path bin = plugin.resolve(PluginDirectory.BIN).toRealPath();
-		boolean hasStartupCache = Files.isRegularFile(plugin.resolve(StartupCache.FILE), NOFOLLOW_LINKS);
-		Optional<String> content = LauncherArgumentFile.content(Files.readString(template, UTF_8), bin, hasStartupCache,
-			Platform.current());
-		if (content.isPresent())
-		{
-			StateFiles.replace(bin.resolve(LauncherArgumentFile.PATH.getFileName()), content.get().getBytes(UTF_8),
-				ARGUMENT_FILE_MODE, FileReplacer.retrying(waiting));
 		}
 	}
 

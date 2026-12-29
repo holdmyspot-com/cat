@@ -35,6 +35,7 @@ import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.MainHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -655,7 +656,8 @@ public final class CodexRunner
 				installPlugins(program, artifact, installCat, trialPlugins.stream().map(TrialPluginInput::path).toList(),
 					hostHome, codexFolder,
 					isolatedEnvironment, executables, replacer, (setup, step) ->
-						HarnessCommand.execute(setup, worktree, isolatedEnvironment, executables, manager, nestedSession, step));
+						HarnessCommand.execute(setup, worktree, isolatedEnvironment, executables, manager, nestedSession, step),
+					notices);
 				boundHooks = copyBoundTrialHooks(trialPlugins, hostHome, codexFolder, project, worktree, temporaryDirectory,
 					codex, bound, environment, scope, notices);
 				if (!boundHooks.isEmpty())
@@ -2115,6 +2117,10 @@ public final class CodexRunner
 	 * installer's other entries, which cover the user's sandbox mode, shell startup files, capacity locks and the other
 	 * harness's installation, are left out: the nested session's own sandbox policy covers its files, and the nested
 	 * session shares neither locks nor an installation with the user's.
+	 * <p>
+	 * Each installed copy of a plugin gets its launcher argument file, as {@link LauncherArgumentFile#writeOrReport}
+	 * writes it, before anything runs from the copy or reads its files. A copy whose file cannot be written, or that
+	 * Codex's install records do not lead to, keeps launchers that pass Java its options on the command line.
 	 *
 	 * @param executable the Codex executable
 	 * @param artifact the complete Codex artifact, which is installed as CAT
@@ -2126,6 +2132,7 @@ public final class CodexRunner
 	 * @param executables runs Git while seeding CAT's curated plugin cache
 	 * @param replacer replaces the rules file and {@code config.toml}
 	 * @param commands runs the commands that add each marketplace and each plugin
+	 * @param notices receives one line for each problem that leaves a plugin copy without its launcher argument file
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code executable} is blank
 	 * @throws IOException if a plugin's manifest cannot be read, a configuration or marketplace cannot be written, CAT's
@@ -2133,7 +2140,7 @@ public final class CodexRunner
 	 */
 	public static void installPlugins(String executable, Path artifact, boolean installCat, List<Path> trialPlugins,
 		Path hostHome, Path isolatedHome, Map<String, String> isolatedEnvironment, ExecutableFiles executables,
-		FileReplacer replacer, SetupCommands commands) throws IOException
+		FileReplacer replacer, SetupCommands commands, PrintWriter notices) throws IOException
 	{
 		requireThat(executable, "executable").isNotBlank();
 		requireThat(artifact, "artifact").isNotNull();
@@ -2144,6 +2151,7 @@ public final class CodexRunner
 		requireThat(executables, "executables").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
 		requireThat(commands, "commands").isNotNull();
+		requireThat(notices, "notices").isNotNull();
 		Path hostConfiguration = configuration(hostHome);
 		Path isolatedConfiguration = configuration(isolatedHome);
 		List<String> names = new ArrayList<>();
@@ -2164,6 +2172,8 @@ public final class CodexRunner
 			List<List<String>> pluginCommands = pluginSetupCommands(executable, marketplace);
 			commands.execute(pluginCommands.get(0), "marketplace-add");
 			commands.execute(pluginCommands.get(1), "plugin-add");
+			// Before the hooks' hashes are computed below, because each covers every file of the plugin
+			writeArgumentFiles(isolatedHome, CAT_PLUGIN_ID, replacer, notices);
 			installPermissions(isolatedHome, isolatedEnvironment, replacer);
 			// The installation has no installer policy; the marker lets its installer report the installed version
 			Path marker = new CodexInstallation(isolatedHome.toAbsolutePath()).runnerMarker();
@@ -2178,7 +2188,40 @@ public final class CodexRunner
 			// Each plugin's steps are named after it, so that the nested session's log tells the plugins apart
 			commands.execute(pluginCommands.get(0), "trial-plugin-" + name + "-marketplace-add");
 			commands.execute(pluginCommands.get(1), "trial-plugin-" + name + "-add");
+			writeArgumentFiles(isolatedHome, name + "@" + name, replacer, notices);
 		}
+	}
+
+	/**
+	 * Writes the launcher argument file of each copy of a plugin that Codex installed into an isolated home, or reports
+	 * why no file was written.
+	 *
+	 * @param isolatedHome the isolated Codex home
+	 * @param pluginId     the plugin, as {@code name@marketplace}
+	 * @param replacer     puts each file in place
+	 * @param notices      receives one line for each problem that leaves a copy without its file
+	 */
+	static void writeArgumentFiles(Path isolatedHome, String pluginId, FileReplacer replacer, PrintWriter notices)
+	{
+		List<Path> copies;
+		try
+		{
+			copies = InstalledPlugins.of(isolatedHome.toAbsolutePath().normalize(), pluginId);
+		}
+		catch (IOException e)
+		{
+			notices.println("CAT could not find the copies of " + pluginId + " that Codex installed, so their " +
+				"launchers pass Java its options on the command line: " + e.getMessage());
+			return;
+		}
+		if (copies.isEmpty())
+		{
+			notices.println("CAT found no copy of " + pluginId + " that Codex installed into " + isolatedHome +
+				", so no launcher argument file was written for it");
+			return;
+		}
+		for (Path copy : copies)
+			LauncherArgumentFile.writeOrReport(copy, replacer, notices);
 	}
 
 	/**

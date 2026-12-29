@@ -83,15 +83,18 @@ behavior, such as its arguments, output and exit status, with Java tests that ca
 
 A plugin's program launcher passes Java the options that every run shares through the argument file `bin/launcher.args`,
 so that a process listing shows Java, that file, the program and its arguments. `PluginLaunchers` fills in
-`bin/launcher.args.template` from `launcher-values.txt`, and `StartupCacheTrainer` writes the file from that template
-when an installation has the plugin's folder, runtime and startup cache in place. The file holds absolute paths, because
-Java expands no variable in it and resolves a relative path against the current folder, so its first line names the
-`bin` folder that it was written for. A launcher uses the file only when that line names the launcher's own `bin`
-folder, and otherwise passes Java every option itself. Leave the file out of whatever moves a plugin's files to another
-folder or identifies the packaged files, such as a release archive or a copy of a plugin directory. Because no packaged
-identity covers the file and Java takes options such as `-javaagent` from it, keep verification of a plugin directory
-rejecting a file that a launcher could use unless it is the one that an installation writes; widen what verification
-treats as usable whenever a launcher starts to accept more first lines. Keep an option that differs between runs, such as
+`bin/launcher.args.template` from `launcher-values.txt`, and `LauncherArgumentFile.write` writes the file from that
+template for the folder that holds it. Whatever places a plugin directory that is to run must call it once the folder,
+its runtime and any startup cache are in place, before anything runs from the folder: an installation does so through
+`StartupCacheTrainer`, and a runner does so for each copy of a plugin that it installs for a nested session. The file
+holds absolute paths, because Java expands no variable in it and resolves a relative path against the current folder, so
+its first line names the `bin` folder that it was written for. A launcher uses the file only when that line names the
+launcher's own `bin` folder, and otherwise passes Java every option itself. Leave the file out of whatever moves a
+plugin's files to another folder or identifies the packaged files, such as a release archive or a copy of a plugin
+directory. Because no packaged identity covers the file and Java takes options such as `-javaagent` from it, keep
+verification of a plugin directory rejecting a file that a launcher could use unless it is the one that
+`LauncherArgumentFile.write` writes; widen what verification treats as usable whenever a launcher starts to accept more
+first lines. Keep an option that differs between runs, such as
 `-Djava.io.tmpdir`, on the command line before the file, and keep the program and its arguments at the end.
 `LauncherArgumentFile` documents how the file's paths are escaped, for which folders no file is written and which files
 verification rejects.

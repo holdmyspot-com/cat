@@ -526,7 +526,8 @@ public final class ClaudeRunnerCli
 		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum) throws IOException
 	{
 		requireThat(process, "process").isNotNull();
-		serve(process, args, input, output, environment, capacityForMaximum, new ClaudeRunner(process.waiting()));
+		serve(process, args, input, output, environment, capacityForMaximum,
+			new ClaudeRunner(process.waiting(), errors()));
 	}
 
 	/**

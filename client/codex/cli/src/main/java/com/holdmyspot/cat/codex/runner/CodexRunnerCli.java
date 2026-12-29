@@ -211,7 +211,8 @@ public final class CodexRunnerCli
 	 * @param waiting creates pauses for native process operations
 	 * @param input the broker's private launch record
 	 * @param output receives the bounded comparison result
-	 * @param errors receives a refusal
+	 * @param errors receives a refusal, and one line for each problem that leaves a plugin copy without its launcher
+	 *   argument file
 	 * @return the process status
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if the passed Git program is not an absolute path
@@ -236,7 +237,7 @@ public final class CodexRunnerCli
 			CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(Platform.current(), launch.executable(),
 				Map.of(), CodexSystemFolder.ofThisMachine(environment));
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(launch.project(),
-				launch.nativeHome(), launch.executable().toString(), environment, policy, scope,
+				launch.nativeHome(), launch.executable().toString(), environment, policy, scope, errors,
 				Optional.of(CodexHookConfinement.ofBrokeredLaunch(sandbox, launch.sandbox())));
 			HookInspection inspection = CodexStartupHookComparison.resolve(context, request.plugins(), request.production(),
 				request.trial(), trialHome, HookCheck.PROMPT);

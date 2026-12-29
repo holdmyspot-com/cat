@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.JvmScope;
 import static com.holdmyspot.cat.codex.CodexPluginInfo.HARNESS_ID;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
@@ -41,6 +42,7 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
@@ -226,7 +228,8 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 						platform, environment, owner.policy(), owner.sandboxSelection(), owner.harness())));
 				}
 				CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(project,
-					configurationDirectory, boundary.codexProgram(), environment, owner.policy(), runner, confinement);
+					configurationDirectory, boundary.codexProgram(), environment, owner.policy(), runner,
+					new PrintWriter(System.err, true, UTF_8), confinement);
 				return CodexStartupHookComparison.resolve(context, inputs, production, trial, trialHome, prompt);
 			}
 			catch (PolicyRefusal e)

@@ -32,6 +32,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -1740,7 +1741,7 @@ public final class CodexProjectBuiltCatHooksTest
 					Platform.MACOS_ARM64, codex, Map.of(), system()), codex));
 			};
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(project, host,
-				"codex", Map.of("PATH", path), policy, scope, sandbox);
+				"codex", Map.of("PATH", path), policy, scope, new PrintWriter(Writer.nullWriter()), sandbox);
 			return CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(built, Optional.empty())),
 				production, trial, trialHome, "compare");
 		}

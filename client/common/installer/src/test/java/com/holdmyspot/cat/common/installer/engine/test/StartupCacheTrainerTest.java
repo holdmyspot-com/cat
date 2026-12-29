@@ -64,7 +64,7 @@ public final class StartupCacheTrainerTest
 	 * A plugin's template of the argument file, with one option that names the plugin's folder.
 	 */
 	private static final String ARGUMENT_TEMPLATE = """
-		# options for {bin}
+		# CAT launcher options for {bin}
 		--module-path "{bin}/runtime/modules"
 		""";
 	/**

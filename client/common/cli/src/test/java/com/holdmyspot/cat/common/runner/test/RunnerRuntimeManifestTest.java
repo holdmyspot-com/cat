@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
 import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.RunnerRuntimeManifest;
@@ -283,6 +284,28 @@ public final class RunnerRuntimeManifestTest
 
 			write(artifact, "bin/launcher.args", argumentFile(artifact, true));
 			requireThat(RunnerRuntimeManifest.packagedFingerprint(artifact), "withCache").isEqualTo(packaged);
+		}
+	}
+
+	/**
+	 * Verifies that the argument file that a session writes into its own copy of a plugin passes verification.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void acceptsArgumentFileThatSessionWrites() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = templatedArtifact(root.resolve("artifact"));
+			RuntimeBinding.write(artifact, runtime(root.resolve("runtime"), "runtime one\n"));
+			String packaged = RunnerRuntimeManifest.packagedFingerprint(artifact);
+
+			LauncherArgumentFile.write(artifact, Yielding.fileReplacer());
+
+			requireThat(artifact.resolve(LauncherArgumentFile.PATH), "argumentFile").isRegularFile();
+			requireThat(RunnerRuntimeManifest.packagedFingerprint(artifact), "packaged").isEqualTo(packaged);
 		}
 	}
 

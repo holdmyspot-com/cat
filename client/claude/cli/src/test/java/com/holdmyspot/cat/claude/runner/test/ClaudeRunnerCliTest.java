@@ -47,6 +47,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -438,7 +439,8 @@ public final class ClaudeRunnerCliTest
 			// The test runs no installed CAT plugin, so the runner's check of the artifact accepts any folder
 			expectThrows(IOException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(turnThenEnd),
 				new StringWriter(), environment, _ -> HarnessCapacity.unlimited(),
-				new ClaudeRunner(jvm.waiting(), artifact -> artifact)));
+				new ClaudeRunner(jvm.waiting(), artifact -> artifact,
+					new PrintWriter(Writer.nullWriter()))));
 
 			requireThat(Files.readString(startedProgram), "startedProgram").isEqualTo(installed.toString());
 		}

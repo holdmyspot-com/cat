@@ -34,6 +34,7 @@ import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.InstalledRuntime;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.LocalMarketplace;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
@@ -59,6 +60,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -89,6 +93,13 @@ public final class CodexRunnerTest
 	 * Quotes the paths that the rules name.
 	 */
 	private static final JsonMapper JSON = JsonMapper.builder().build();
+	/**
+	 * A release's template of the launcher argument file.
+	 */
+	private static final String ARGUMENT_TEMPLATE = """
+		# CAT launcher options for {bin}
+		--module-path "{bin}/runtime/modules"
+		""";
 
 	/**
 	 * Verifies CAT is installed from this nested session's marketplace into the fresh isolated home.
@@ -137,7 +148,7 @@ public final class CodexRunnerTest
 				{
 					commands.add(command);
 					steps.add(step);
-				});
+				}, new PrintWriter(Writer.nullWriter()));
 
 			Path marketplace = home.resolve("plugins/release-docs-marketplace");
 			requireThat(steps, "steps").isEqualTo(List.of("trial-plugin-release-docs-marketplace-add",
@@ -173,7 +184,7 @@ public final class CodexRunnerTest
 				{
 					steps.add(step);
 					commands.add(List.copyOf(command));
-				});
+				}, new PrintWriter(Writer.nullWriter()));
 
 			requireThat(steps, "steps").isEqualTo(List.of("trial-plugin-release-docs-marketplace-add",
 				"trial-plugin-release-docs-add", "trial-plugin-tools-marketplace-add", "trial-plugin-tools-add"));
@@ -205,7 +216,8 @@ public final class CodexRunnerTest
 
 			Path withoutCat = root.resolve("without");
 			CodexRunner.installPlugins("codex", artifact, false, List.of(), root.resolve("host"), withoutCat, Map.of(),
-				Yielding.executableFiles(), Yielding.fileReplacer(), (_, step) -> steps.add(step));
+				Yielding.executableFiles(), Yielding.fileReplacer(), (_, step) -> steps.add(step),
+				new PrintWriter(Writer.nullWriter()));
 			requireThat(steps, "withoutCatSteps").isEmpty();
 			requireThat(Files.notExists(withoutCat), "withoutCatHome").isTrue();
 
@@ -217,7 +229,7 @@ public final class CodexRunnerTest
 				{
 					steps.add(step);
 					codex.execute(command, step);
-				});
+				}, new PrintWriter(Writer.nullWriter()));
 			requireThat(steps, "withCatSteps").isEqualTo(List.of("marketplace-add", "plugin-add"));
 			requireThat(withCat.resolve("agents/cat-worker.toml"), "agent").isRegularFile();
 			CodexInstallation isolated = new CodexInstallation(withCat.toAbsolutePath());
@@ -246,7 +258,8 @@ public final class CodexRunnerTest
 
 			CodexRunner.installPlugins("codex", artifact(root), true, List.of(), root.resolve("host"), home,
 				installationEnvironment(root),
-				Yielding.executableFiles(), Yielding.fileReplacer(), codexAdds(home, "1.0+b0123456789ab"));
+				Yielding.executableFiles(), Yielding.fileReplacer(), codexAdds(home, "1.0+b0123456789ab"),
+				new PrintWriter(Writer.nullWriter()));
 
 			requireThat(installation.marketplacePlugin().resolve("README.md"), "plugin").isRegularFile();
 			requireThat(installation.marketplaceManifest(), "manifest").isRegularFile();
@@ -279,7 +292,8 @@ public final class CodexRunnerTest
 			String originalIdentity = InstalledRuntime.identity(ownerRuntime);
 			Path home = root.resolve("isolated");
 			CodexRunner.installPlugins("codex", artifact, true, List.of(), ownerHome, home, installationEnvironment(root),
-				Yielding.executableFiles(), Yielding.fileReplacer(), codexAdds(home, "1.0+b0123456789ab"));
+				Yielding.executableFiles(), Yielding.fileReplacer(), codexAdds(home, "1.0+b0123456789ab"),
+				new PrintWriter(Writer.nullWriter()));
 
 			Files.move(ownerRuntime, root.resolve("removed-runtime"));
 
@@ -323,7 +337,7 @@ public final class CodexRunnerTest
 			CodexRunner.installPlugins("codex", artifact(root), true, List.of(plugin(root, "release-docs"),
 				plugin(root, "tools")), host, home, installationEnvironment(root), Yielding.executableFiles(),
 				Yielding.fileReplacer(),
-				codexAdds(home, "1.0+b0123456789ab"));
+				codexAdds(home, "1.0+b0123456789ab"), new PrintWriter(Writer.nullWriter()));
 
 			String configuration = Files.readString(home.resolve("config.toml"));
 			requireThat(configuration, "configuration").
@@ -362,7 +376,8 @@ public final class CodexRunnerTest
 
 			Map<String, String> environment = installationEnvironment(root);
 			CodexRunner.installPlugins("codex", artifact, true, List.of(), host, home, environment,
-				Yielding.executableFiles(), Yielding.fileReplacer(), codexAdds(home, "1.0+b0123456789ab"));
+				Yielding.executableFiles(), Yielding.fileReplacer(), codexAdds(home, "1.0+b0123456789ab"),
+				new PrintWriter(Writer.nullWriter()));
 
 			Path installer = home.resolve("plugins/cache/cat/cat/1.0+b0123456789ab").
 				resolve(PluginDirectory.INSTALLER);
@@ -409,12 +424,125 @@ public final class CodexRunnerTest
 				Path home = root.resolve("isolated" + versions.length);
 				IOException e = expectThrows(IOException.class, () -> CodexRunner.installPlugins("codex", artifact(root),
 					true, List.of(), root.resolve("host"), home, Map.of(), Yielding.executableFiles(),
-					Yielding.fileReplacer(), codexAdds(home, versions)));
+					Yielding.fileReplacer(), codexAdds(home, versions), new PrintWriter(Writer.nullWriter())));
 
 				requireThat(e.getMessage(), "message").contains("Codex did not install exactly one copy of cat@cat");
 				requireThat(Files.notExists(home.resolve("rules")), "rules").isTrue();
 			}
 		}
+	}
+
+	/**
+	 * Verifies that installing plugins writes the launcher argument file into the copy of each plugin that Codex's cache
+	 * holds, and that each file names its own copy's {@code bin/} folder.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void writesArgumentFileIntoEachCopy() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-arguments-"));
+			Path home = root.resolve("isolated");
+			SetupCommands cat = codexAdds(home, "1.0+b0123456789ab");
+
+			CodexRunner.installPlugins("codex", templated(artifact(root)), true,
+				List.of(templated(plugin(root, "release-docs"))), root.resolve("host"), home, installationEnvironment(root),
+				Yielding.executableFiles(), Yielding.fileReplacer(), (command, step) ->
+				{
+					cat.execute(command, step);
+					if (step.equals("trial-plugin-release-docs-add"))
+					{
+						LocalMarketplace.copy(home.resolve("plugins/release-docs-marketplace/plugins/release-docs"),
+							home.resolve("plugins/cache/release-docs/release-docs/1.0"));
+						register(home, "release-docs@release-docs");
+					}
+				}, new PrintWriter(Writer.nullWriter()));
+
+			for (String copy : List.of("cat/cat/1.0+b0123456789ab", "release-docs/release-docs/1.0"))
+			{
+				Path installed = home.resolve("plugins/cache").resolve(copy);
+				String expected = LauncherArgumentFile.content(ARGUMENT_TEMPLATE,
+					installed.resolve(PluginDirectory.BIN).toRealPath(), false, Platform.current()).orElseThrow();
+				requireThat(Files.readString(installed.resolve(LauncherArgumentFile.PATH)), "argumentFile").
+					isEqualTo(expected);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a copy whose launcher argument file cannot be written does not stop the installation, which reports
+	 * the file.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void reportsCopyWithoutArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-arguments-"));
+			Path home = root.resolve("isolated");
+			SetupCommands cat = codexAdds(home, "1.0+b0123456789ab");
+			Path argumentFile = home.resolve("plugins/cache/cat/cat/1.0+b0123456789ab").
+				resolve(LauncherArgumentFile.PATH);
+			StringWriter notices = new StringWriter();
+
+			CodexRunner.installPlugins("codex", templated(artifact(root)), true, List.of(), root.resolve("host"), home,
+				installationEnvironment(root), Yielding.executableFiles(), Yielding.fileReplacer(), (command, step) ->
+				{
+					cat.execute(command, step);
+					// A folder holds the file's place, so the file cannot be written
+					if (step.equals("plugin-add"))
+						Files.createDirectory(argumentFile);
+				}, new PrintWriter(notices, true));
+
+			requireThat(notices.toString(), "notices").contains(argumentFile.toString());
+			requireThat(new CodexInstallation(home.toAbsolutePath()).runnerMarker(), "runnerMarker").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that install records that cannot be read, or that record no copy of an installed plugin, do not stop the
+	 * installation, which reports the plugin whose launcher argument file it did not write.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void reportsPluginWithoutFoundCopy() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-arguments-"));
+			for (String records : List.of("", "[plugins"))
+			{
+				Path home = Files.createDirectories(root.resolve("isolated" + records.length()));
+				Files.writeString(home.resolve("config.toml"), records);
+				StringWriter notices = new StringWriter();
+
+				CodexRunner.installPlugins("codex", artifact(root), false, List.of(plugin(root, "release-docs")),
+					root.resolve("host"), home, Map.of(), Yielding.executableFiles(), Yielding.fileReplacer(), (_, _) ->
+					{
+					}, new PrintWriter(notices, true));
+
+				requireThat(notices.toString(), "notices").contains("release-docs@release-docs");
+			}
+		}
+	}
+
+	/**
+	 * Adds a release's template of the launcher argument file to a plugin directory.
+	 *
+	 * @param plugin the plugin directory
+	 * @return {@code plugin}
+	 * @throws IOException if the template cannot be written
+	 */
+	private static Path templated(Path plugin) throws IOException
+	{
+		Files.createDirectories(plugin.resolve(PluginDirectory.BIN));
+		Files.writeString(plugin.resolve(LauncherArgumentFile.TEMPLATE), ARGUMENT_TEMPLATE);
+		return plugin;
 	}
 
 	/**
@@ -446,10 +574,22 @@ public final class CodexRunnerTest
 			for (String version : versions)
 				LocalMarketplace.copy(home.resolve("plugins/cat-marketplace/plugins/cat"),
 					home.resolve("plugins/cache/cat/cat").resolve(version));
-			Files.writeString(home.resolve("config.toml"), System.lineSeparator() + "[plugins.\"cat@cat\"]" +
-				System.lineSeparator() + "enabled = true" + System.lineSeparator(), StandardOpenOption.CREATE,
-				StandardOpenOption.APPEND);
+			register(home, "cat@cat");
 		};
+	}
+
+	/**
+	 * Records a plugin as installed in a Codex home's {@code config.toml}, as Codex's {@code plugin add} does.
+	 *
+	 * @param home the Codex home
+	 * @param plugin the plugin and marketplace, {@code <plugin>@<marketplace>}
+	 * @throws IOException if the configuration cannot be written
+	 */
+	private static void register(Path home, String plugin) throws IOException
+	{
+		Files.writeString(home.resolve("config.toml"), System.lineSeparator() + "[plugins.\"" + plugin + "\"]" +
+			System.lineSeparator() + "enabled = true" + System.lineSeparator(), StandardOpenOption.CREATE,
+			StandardOpenOption.APPEND);
 	}
 
 	/**

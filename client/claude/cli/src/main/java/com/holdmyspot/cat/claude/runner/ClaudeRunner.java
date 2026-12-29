@@ -33,6 +33,7 @@ import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.MainHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -58,6 +59,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintWriter;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
@@ -99,11 +101,16 @@ public final class ClaudeRunner
 	 */
 	private static final String SCRUB_VARIABLE = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 	/**
+	 * CAT in Claude Code's install records and {@code enabledPlugins} setting, as {@code name@marketplace}.
+	 */
+	private static final String CAT_PLUGIN_ID = "cat@cat";
+	/**
 	 * The path of a Claude plugin's manifest, relative to the plugin directory.
 	 */
 	static final Path MANIFEST = Path.of(".claude-plugin/plugin.json");
 	private final Waiting waiting;
 	private final ArtifactCheck artifactCheck;
+	private final PrintWriter notices;
 
 	/**
 	 * Resolves the launch configuration Bubblewrap inspects beside one nested session's Claude temporary directory.
@@ -124,11 +131,12 @@ public final class ClaudeRunner
 	 * Creates a Claude artifact runner. Each nested session obtains executable-file services from its owned scope.
 	 *
 	 * @param waiting how each nested session waits between the attempts of a retried operation
-	 * @throws NullPointerException if {@code waiting} is null
+	 * @param notices receives what a launch tells the person who started it about a session that starts
+	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public ClaudeRunner(Waiting waiting)
+	public ClaudeRunner(Waiting waiting, PrintWriter notices)
 	{
-		this(waiting, artifact -> HarnessArtifact.validate(artifact, MANIFEST));
+		this(waiting, artifact -> HarnessArtifact.validate(artifact, MANIFEST), notices);
 	}
 
 	/**
@@ -138,14 +146,17 @@ public final class ClaudeRunner
 	 *
 	 * @param waiting       how each nested session waits between the attempts of a retried operation
 	 * @param artifactCheck checks the artifact that a launch names
+	 * @param notices       receives what a launch tells the person who started it about a session that starts
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public ClaudeRunner(Waiting waiting, ArtifactCheck artifactCheck)
+	public ClaudeRunner(Waiting waiting, ArtifactCheck artifactCheck, PrintWriter notices)
 	{
 		requireThat(waiting, "waiting").isNotNull();
 		requireThat(artifactCheck, "artifactCheck").isNotNull();
+		requireThat(notices, "notices").isNotNull();
 		this.waiting = waiting;
 		this.artifactCheck = artifactCheck;
+		this.notices = notices;
 	}
 
 	/**
@@ -561,7 +572,7 @@ public final class ClaudeRunner
 				plugins = installPlugins(program, artifact, installCat, trialPlugins, isolatedConfiguration,
 					isolatedEnvironment, FileReplacer.retrying(waiting), scope.json(),
 					(command, step) -> HarnessCommand.execute(command, worktree, isolatedEnvironment, executables, manager,
-						nestedSession, step));
+						nestedSession, step), notices);
 			}
 			// The first plugin is CAT's when the nested session installs it, and its launchers are the ones that the
 			// session's requested sessions may read
@@ -883,7 +894,7 @@ public final class ClaudeRunner
 		List<String> enabled = new ArrayList<>();
 		if (installCat)
 		{
-			enabled.add("cat@cat");
+			enabled.add(CAT_PLUGIN_ID);
 			Path plugin = isolatedConfiguration.resolve("plugins/cat-marketplace/plugins/cat");
 			installPermissions(isolatedConfiguration, environment, plugin, replacer, json);
 			writeRunnerMarker(new ClaudeInstallation(isolatedConfiguration.toAbsolutePath().normalize()));
@@ -1566,6 +1577,11 @@ public final class ClaudeRunner
 	 * marketplace of its own. Claude Code runs an installed plugin's hooks without asking for approval, so no approval
 	 * is copied.
 	 * <p>
+	 * Each installed copy of a plugin, both the one in its marketplace and each one that Claude Code's install records
+	 * name, gets its launcher argument file, as {@link LauncherArgumentFile#writeOrReport} writes it, before anything
+	 * runs from the copy. A copy whose file cannot be written keeps launchers that pass Java its options on the command
+	 * line, and so do the copies that only unreadable install records name.
+	 * <p>
 	 * Installing CAT also merges into the isolated configuration's {@code settings.json} the entries that CAT's
 	 * installer writes for an installed plugin: the sandbox exclusions and permissions for its installer and request
 	 * server. They name the copy of CAT in the nested session's marketplace, and each copy that Claude Code's install
@@ -1583,15 +1599,16 @@ public final class ClaudeRunner
 	 * @param replacer replaces {@code settings.json}
 	 * @param json parses Claude Code's install records
 	 * @param commands runs the commands that add each marketplace and install each plugin
+	 * @param notices receives one line for each problem that leaves a plugin copy without its launcher argument file
 	 * @return the directory of each installed plugin, CAT first
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code executable} is blank
-	 * @throws IOException if a plugin's manifest cannot be read, a marketplace cannot be created, a command fails,
-	 *   Claude Code's install records cannot be read or {@code settings.json} cannot be changed
+	 * @throws IOException if a plugin's manifest cannot be read, a marketplace cannot be created, a command fails or,
+	 *   when CAT is installed, Claude Code's install records cannot be read or {@code settings.json} cannot be changed
 	 */
 	public static List<Path> installPlugins(String executable, Path artifact, boolean installCat,
 		List<Path> trialPlugins, Path isolatedConfiguration, Map<String, String> environment, FileReplacer replacer,
-		JsonMapper json, SetupCommands commands) throws IOException
+		JsonMapper json, SetupCommands commands, PrintWriter notices) throws IOException
 	{
 		requireThat(executable, "executable").isNotBlank();
 		requireThat(artifact, "artifact").isNotNull();
@@ -1601,6 +1618,7 @@ public final class ClaudeRunner
 		requireThat(replacer, "replacer").isNotNull();
 		requireThat(json, "json").isNotNull();
 		requireThat(commands, "commands").isNotNull();
+		requireThat(notices, "notices").isNotNull();
 		List<Path> plugins = new ArrayList<>();
 		if (installCat)
 		{
@@ -1609,6 +1627,7 @@ public final class ClaudeRunner
 			commands.execute(pluginCommands.get(0), "marketplace-add");
 			commands.execute(pluginCommands.get(1), "plugin-install");
 			Path plugin = marketplace.resolve("plugins/cat");
+			writeArgumentFiles(isolatedConfiguration, CAT_PLUGIN_ID, plugin, replacer, json, notices);
 			installPermissions(isolatedConfiguration, environment, plugin, replacer, json);
 			writeRunnerMarker(new ClaudeInstallation(isolatedConfiguration.toAbsolutePath().normalize()));
 			plugins.add(plugin);
@@ -1621,9 +1640,61 @@ public final class ClaudeRunner
 			// Each plugin's steps are named after it, so that the nested session's log tells the plugins apart
 			commands.execute(pluginCommands.get(0), "trial-plugin-" + name + "-marketplace-add");
 			commands.execute(pluginCommands.get(1), "trial-plugin-" + name + "-install");
-			plugins.add(marketplace.resolve("plugins/" + name));
+			Path plugin = marketplace.resolve("plugins/" + name);
+			writeArgumentFiles(isolatedConfiguration, name + "@" + name, plugin, replacer, json, notices);
+			plugins.add(plugin);
 		}
 		return plugins;
+	}
+
+	/**
+	 * Writes the launcher argument file of each copy of a plugin that the nested session's configuration holds, or
+	 * reports why a copy has none. When Claude Code's install records cannot be read, only the copy in the plugin's
+	 * marketplace gets one.
+	 *
+	 * @param isolatedConfiguration the isolated Claude configuration directory
+	 * @param pluginId the plugin, as {@code name@marketplace}
+	 * @param marketplacePlugin the plugin's copy in its marketplace
+	 * @param replacer puts each file in place
+	 * @param json parses Claude Code's install records
+	 * @param notices receives one line for each problem that leaves a copy without its file
+	 */
+	private static void writeArgumentFiles(Path isolatedConfiguration, String pluginId, Path marketplacePlugin,
+		FileReplacer replacer, JsonMapper json, PrintWriter notices)
+	{
+		Set<Path> copies;
+		try
+		{
+			copies = installedCopies(isolatedConfiguration, pluginId, marketplacePlugin, json);
+		}
+		catch (IOException e)
+		{
+			notices.println("CAT could not find the copies of " + pluginId + " that Claude Code installed, so their " +
+				"launchers pass Java its options on the command line: " + e.getMessage());
+			copies = Set.of(marketplacePlugin);
+		}
+		for (Path copy : copies)
+			LauncherArgumentFile.writeOrReport(copy, replacer, notices);
+	}
+
+	/**
+	 * Returns each copy of a plugin that the nested session's configuration holds.
+	 *
+	 * @param isolatedConfiguration the isolated Claude configuration directory
+	 * @param pluginId the plugin, as {@code name@marketplace}
+	 * @param marketplacePlugin the plugin's copy in its marketplace
+	 * @param json parses Claude Code's install records
+	 * @return the absolute directory of each copy: the one in the marketplace, then each other one that Claude Code's
+	 *   install records name
+	 * @throws IOException if the install records cannot be read
+	 */
+	private static Set<Path> installedCopies(Path isolatedConfiguration, String pluginId, Path marketplacePlugin,
+		JsonMapper json) throws IOException
+	{
+		Set<Path> copies = new LinkedHashSet<>();
+		copies.add(marketplacePlugin.toAbsolutePath().normalize());
+		copies.addAll(InstalledPlugins.of(isolatedConfiguration.toAbsolutePath().normalize(), pluginId, json));
+		return copies;
 	}
 
 	/**
@@ -1656,11 +1727,8 @@ public final class ClaudeRunner
 		Path marketplacePlugin, FileReplacer replacer, JsonMapper json) throws IOException
 	{
 		Path configuration = isolatedConfiguration.toAbsolutePath().normalize();
-		Set<Path> copies = new LinkedHashSet<>();
-		copies.add(marketplacePlugin.toAbsolutePath().normalize());
-		copies.addAll(InstalledPlugins.of(configuration, "cat@cat", json));
 		Integration integration = new Integration();
-		for (Path copy : copies)
+		for (Path copy : installedCopies(isolatedConfiguration, CAT_PLUGIN_ID, marketplacePlugin, json))
 		{
 			integration.installPermissions(environment, configuration, copy.resolve(PluginDirectory.INSTALLER), replacer,
 				entries ->

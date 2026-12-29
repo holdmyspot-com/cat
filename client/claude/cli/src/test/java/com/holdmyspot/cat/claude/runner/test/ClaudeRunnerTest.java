@@ -28,6 +28,7 @@ import com.holdmyspot.cat.common.runner.HarnessProcessResult;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
@@ -50,6 +51,9 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -82,6 +86,13 @@ public final class ClaudeRunnerTest
 	 * Reads and writes the fixtures' settings and install records.
 	 */
 	private static final JsonMapper JSON = JsonMapper.builder().build();
+	/**
+	 * A release's template of the launcher argument file.
+	 */
+	private static final String ARGUMENT_TEMPLATE = """
+		# CAT launcher options for {bin}
+		--module-path "{bin}/runtime/modules"
+		""";
 	/**
 	 * The variables that select a Claude credential or the login store that Claude Code reads, which only the source
 	 * home's files decide for a session.
@@ -608,6 +619,94 @@ public final class ClaudeRunnerTest
 	}
 
 	/**
+	 * Verifies that installing plugins writes the launcher argument file into each installed copy, the one in the
+	 * session's marketplace and the one that Claude Code's install records name, and that each file names its own copy's
+	 * {@code bin/} folder.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void writesArgumentFileIntoEachCopy() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-arguments-"));
+			Path configuration = root.resolve("home/.claude");
+			Path catCopy = templatedPlugin(configuration.resolve("plugins/cache/cat/cat"), "1.0", "cat");
+			Path trialCopy = templatedPlugin(configuration.resolve("plugins/cache/release-docs/release-docs"), "1.0",
+				"release-docs");
+
+			List<Path> installed = install(templatedPlugin(root, "cat-artifact", "cat"), true,
+				List.of(templatedPlugin(root, "docs-source", "release-docs")), configuration, (_, step) ->
+				{
+					if (step.equals("plugin-install"))
+						record(configuration, Map.of("cat@cat", catCopy));
+					else if (step.equals("trial-plugin-release-docs-install"))
+						record(configuration, Map.of("cat@cat", catCopy, "release-docs@release-docs", trialCopy));
+				});
+
+			for (Path copy : List.of(installed.get(0), catCopy, installed.get(1), trialCopy))
+				requireThat(Files.readString(copy.resolve(LauncherArgumentFile.PATH)), "argumentFile").
+					isEqualTo(argumentsFor(copy));
+		}
+	}
+
+	/**
+	 * Verifies that a copy whose launcher argument file cannot be written does not stop the installation, which reports
+	 * the file and still writes the file of every other copy.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void reportsCopyWithoutArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-arguments-"));
+			Path configuration = root.resolve("home/.claude");
+			Path catCopy = templatedPlugin(configuration.resolve("plugins/cache/cat/cat"), "1.0", "cat");
+			// A folder holds the file's place, so the file cannot be written
+			Files.createDirectory(catCopy.resolve(LauncherArgumentFile.PATH));
+			StringWriter notices = new StringWriter();
+
+			List<Path> installed = install(templatedPlugin(root, "cat-artifact", "cat"), true, List.of(), configuration,
+				(_, step) ->
+				{
+					if (step.equals("plugin-install"))
+						record(configuration, Map.of("cat@cat", catCopy));
+				}, new PrintWriter(notices, true));
+
+			requireThat(notices.toString(), "notices").contains(catCopy.resolve(LauncherArgumentFile.PATH).toString());
+			requireThat(installed.get(0).resolve(LauncherArgumentFile.PATH), "marketplaceFile").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that install records that cannot be read do not stop the installation of a trial plugin, which reports
+	 * them and writes the launcher argument file of the copy in the session's marketplace.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void reportsUnreadableInstallRecords() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-arguments-"));
+			Path configuration = root.resolve("home/.claude");
+			Path records = configuration.resolve("plugins/installed_plugins.json");
+			StringWriter notices = new StringWriter();
+
+			List<Path> installed = install(plugin(root, "cat-artifact", "cat"), false,
+				List.of(templatedPlugin(root, "docs-source", "release-docs")), configuration,
+				(_, _) -> Files.writeString(records, "not JSON"), new PrintWriter(notices, true));
+
+			requireThat(notices.toString(), "notices").contains(records.toString());
+			requireThat(installed.get(0).resolve(LauncherArgumentFile.PATH), "marketplaceFile").isRegularFile();
+		}
+	}
+
+	/**
 	 * Verifies that a resumed session's rewritten settings enable the trial plugin that the session started with, and
 	 * keep the settings that the rewrite wrote.
 	 *
@@ -709,8 +808,85 @@ public final class ClaudeRunnerTest
 	private static List<Path> install(Path artifact, boolean installCat, List<Path> trialPlugins, Path configuration,
 		SetupCommands commands) throws IOException
 	{
+		return install(artifact, installCat, trialPlugins, configuration, commands, new PrintWriter(Writer.nullWriter()));
+	}
+
+	/**
+	 * Installs plugins into an isolated Claude configuration with a file replacer that yields instead of sleeping, and
+	 * receives the installation's notices.
+	 *
+	 * @param artifact      the CAT artifact
+	 * @param installCat    {@code true} to install CAT
+	 * @param trialPlugins  the trial plugins
+	 * @param configuration the isolated Claude configuration directory
+	 * @param commands      runs the setup commands
+	 * @param notices       receives the installation's notices
+	 * @return the directory of each installed plugin
+	 * @throws IOException if the installation fails
+	 */
+	private static List<Path> install(Path artifact, boolean installCat, List<Path> trialPlugins, Path configuration,
+		SetupCommands commands, PrintWriter notices) throws IOException
+	{
 		return ClaudeRunner.installPlugins("claude", artifact, installCat, trialPlugins, configuration, Map.of(),
-			Yielding.fileReplacer(), JSON, commands);
+			Yielding.fileReplacer(), JSON, commands, notices);
+	}
+
+	/**
+	 * Writes the records that Claude Code keeps of installed plugins, each as installed for the user.
+	 *
+	 * @param configuration the isolated Claude configuration directory
+	 * @param copies        the installed copy of each plugin, by {@code <plugin>@<marketplace>}
+	 * @throws IOException if the records cannot be written
+	 */
+	private static void record(Path configuration, Map<String, Path> copies) throws IOException
+	{
+		Map<String, Object> plugins = new HashMap<>();
+		for (Map.Entry<String, Path> copy : copies.entrySet())
+			plugins.put(copy.getKey(), List.of(Map.of("scope", "user", "installPath", copy.getValue().toString())));
+		Files.createDirectories(configuration.resolve("plugins"));
+		Files.writeString(configuration.resolve("plugins/installed_plugins.json"),
+			JSON.writeValueAsString(Map.of("version", 2, "plugins", plugins)));
+	}
+
+	/**
+	 * Returns the content of the launcher argument file of a plugin copy that holds no startup cache.
+	 *
+	 * @param copy the plugin copy
+	 * @return the content
+	 * @throws IOException if the copy's {@code bin/} folder cannot be resolved
+	 */
+	private static String argumentsFor(Path copy) throws IOException
+	{
+		return LauncherArgumentFile.content(ARGUMENT_TEMPLATE, copy.resolve(PluginDirectory.BIN).toRealPath(), false,
+			Platform.current()).orElseThrow();
+	}
+
+	/**
+	 * Creates a Claude Code plugin directory as {@link #plugin} does, which also holds a release's template of the
+	 * launcher argument file.
+	 *
+	 * @param root      the directory to create the plugin in
+	 * @param directory the plugin directory's name
+	 * @param name      the manifest's plugin name
+	 * @return the plugin directory
+	 * @throws IOException if the plugin cannot be written
+	 */
+	private static Path templatedPlugin(Path root, String directory, String name) throws IOException
+	{
+		Path plugin = plugin(root, directory, name);
+		Files.createDirectories(plugin.resolve(PluginDirectory.BIN));
+		Files.writeString(plugin.resolve(LauncherArgumentFile.TEMPLATE), ARGUMENT_TEMPLATE);
+		return plugin;
+	}
+
+	/**
+	 * Returns a runner whose notices about sessions that start are discarded.
+	 *
+	 * @return the runner
+	 */
+	private static ClaudeRunner runner()
+	{
+		return new ClaudeRunner(Yielding.waiting(), new PrintWriter(Writer.nullWriter()));
 	}
 
 	/**
@@ -2512,7 +2688,7 @@ public final class ClaudeRunnerTest
 			{
 				try
 				{
-					new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), root.resolve("project"), null,
+					runner().start(root.resolve("artifact"), root.resolve("project"), null,
 						List.of(), manager, executable.toString(), Map.of("PATH", ""), "sonnet", "low", null, false,
 						List.of(), List.of(), "", false, 0, null, listened::set, ExtraPermissions.NONE,
 						ClaudeSessionRole.TRIAL, resumed, authentication);
@@ -2556,7 +2732,7 @@ public final class ClaudeRunnerTest
 			AtomicReference<ChildPolicy> listened = new AtomicReference<>();
 			try
 			{
-				new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), root.resolve("project"), null,
+				runner().start(root.resolve("artifact"), root.resolve("project"), null,
 					List.of(), manager, "claude", Map.of("PATH", ""), "sonnet", "low", null, false, List.of(),
 					List.of(), "", false, 0, null, listened::set, ExtraPermissions.NONE, ClaudeSessionRole.EVALUATOR,
 					null, SourceHomes.keyHelper(home));
@@ -2599,7 +2775,7 @@ public final class ClaudeRunnerTest
 				unsandboxed();
 			try
 			{
-				new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), root.resolve("project"), null,
+				runner().start(root.resolve("artifact"), root.resolve("project"), null,
 					List.of(), manager, "claude", Map.of("PATH", ""), "sonnet", "low", null, false, List.of(),
 					List.of(), "", false, 0, bound, _ ->
 					{
@@ -2649,7 +2825,7 @@ public final class ClaudeRunnerTest
 			requireThat(bound.sandboxed(), "sandboxed").isTrue();
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), root.resolve("project"), null,
+				() -> runner().start(root.resolve("artifact"), root.resolve("project"), null,
 					List.of(), manager, executable.toString(), Map.of("PATH", ""), "sonnet", "low", null, false, List.of(),
 					List.of(), "", false, 0, bound, _ ->
 					{
@@ -2706,7 +2882,7 @@ public final class ClaudeRunnerTest
 			{
 				try
 				{
-					new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), project, null, List.of(),
+					runner().start(root.resolve("artifact"), project, null, List.of(),
 						manager, "claude", environment, "sonnet", "low", null, false, List.of(), List.of(), "", false, 0,
 						null, _ ->
 						{
@@ -2760,7 +2936,7 @@ public final class ClaudeRunnerTest
 				withParentWrites(List.of(new ParentWrites(List.of(programs), List.of(), List.of(), Set.of())));
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), project, null, List.of(),
+				() -> runner().start(root.resolve("artifact"), project, null, List.of(),
 					manager, "claude", environment, "sonnet", "low", null, false, List.of(), List.of(), "", false, 0, bound,
 					_ ->
 					{
