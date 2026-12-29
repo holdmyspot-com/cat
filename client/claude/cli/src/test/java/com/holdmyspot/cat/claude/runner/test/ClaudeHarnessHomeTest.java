@@ -61,7 +61,7 @@ public final class ClaudeHarnessHomeTest
 			Path home = harnessHome(cleanup);
 			Path sessionHome = Files.createDirectories(root.resolve("session/home"));
 			ClaudeAuthentication authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home,
-				Platform.current());
+				Map.of("PATH", ""), Platform.current());
 			Map<String, String> environment = new HashMap<>(Map.of("PATH", ""));
 
 			Map<String, String> inHome = ClaudeRunner.processEnvironment(scope, environment,
@@ -94,7 +94,7 @@ public final class ClaudeHarnessHomeTest
 			Files.writeString(ClaudeAuthentication.keyFile(home), "the user's own file");
 			Map<String, String> before = snapshot(home);
 			ClaudeAuthentication authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home,
-				Platform.current());
+				Map.of("PATH", ""), Platform.current());
 			ObjectNode sessionSettings = scope.json().createObjectNode();
 
 			authentication.writeKeyFile(home);
@@ -129,7 +129,7 @@ public final class ClaudeHarnessHomeTest
 			Path sessionHome = Files.createDirectories(root.resolve("session/home"));
 			Path settings = sessionHome.resolve("cat-session-settings.json");
 			ClaudeAuthentication authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home,
-				Platform.current());
+				Map.of("PATH", ""), Platform.current());
 
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, home.resolve("settings.json"), settings,
 				root.resolve("session/claude"), sessionHome, List.of(), root.resolve("session"), List.of(), List.of(),

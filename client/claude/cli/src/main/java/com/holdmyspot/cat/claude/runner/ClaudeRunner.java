@@ -525,7 +525,14 @@ public final class ClaudeRunner
 		boolean confined = sandboxed(role) && (bound == null || bound.sandboxed());
 		// Before the nested session is created or resumed, so that a refused launch leaves nothing behind
 		if (confined)
+		{
 			requireSandboxStart(project, environment, bound);
+			// A harness home's own helper runs outside this session's sandbox, so it is checked as a source's helper is
+			authentication = authentication.withConfinedSessionHelper(Stream.of(project, workspace).
+				filter(Objects::nonNull).
+				map(Path::toAbsolutePath).
+				toList());
+		}
 		Path artifactRoot = artifactCheck.check(artifact);
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;

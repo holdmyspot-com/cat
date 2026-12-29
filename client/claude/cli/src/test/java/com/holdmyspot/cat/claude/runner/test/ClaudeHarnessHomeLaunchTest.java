@@ -977,6 +977,61 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that the sandboxed session of a harness home runs the folder's own helper with the folder as its home
+	 * folder, through settings that lie outside the folder, that the session can read neither through its sandbox nor
+	 * through its file tools the key file that the helper names, and that the harness home stays as it was.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void confinedSessionRunsHarnessKeyHelper() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path key = SourceHomes.secret(launch.root.resolve("keys/harness.key"));
+			launch.useHarnessHelper("cat " + key);
+			Map<String, String> before = snapshot(launch.home);
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				JsonNode settings = JsonMapper.builder().build().readTree(launch.settings(session));
+				requireThat(settings.path("apiKeyHelper").asString(), "apiKeyHelper").
+					contains("HOME='" + launch.home + "'").contains("cat " + key);
+				requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
+					contains(key.toString());
+				requireThat(strings(settings.path("permissions").path("deny")), "deny").contains("Read(/" + key + ")");
+			}
+			requireThat(snapshot(launch.home), "harnessHome").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed session does not start in a harness home whose own helper names a file by a relative
+	 * path.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesRelativeHarnessKeyHelper() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			SourceHomes.secret(launch.project.resolve("keys/relative.key"));
+			launch.useHarnessHelper("cat keys/relative.key");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude()));
+
+			requireThat(refusal.getMessage(), "message").contains(launch.home.resolve("settings.json").toString()).
+				contains("keys/relative.key");
+			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
+		}
+	}
+
+	/**
 	 * Creates key files in the project, in a source home inside the project and in a workspace, and gives the sessions
 	 * of a launch the authentication of that home, whose helper names them by their absolute paths and by a {@code ~/}
 	 * path.
@@ -1208,6 +1263,19 @@ public final class ClaudeHarnessHomeLaunchTest
 		}
 
 		/**
+		 * Makes the harness home's own settings name a helper, beside the model host that they already name.
+		 *
+		 * @param helper the helper's command
+		 * @throws IOException if the settings cannot be written
+		 */
+		void useHarnessHelper(String helper) throws IOException
+		{
+			Files.writeString(home.resolve("settings.json"), """
+				{"env": {"ANTHROPIC_BASE_URL": "https://%s/v1"}, "apiKeyHelper": %s}
+				""".formatted(GATEWAY_HOST, JsonMapper.builder().build().writeValueAsString(helper)));
+		}
+
+		/**
 		 * Writes a stand-in for the {@code claude} program that records its configuration directory, writes a
 		 * transcript there as Claude Code does, and runs until its input closes.
 		 *
@@ -1271,7 +1339,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				harnessHome = home;
 				try (TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
 				{
-					authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home, Platform.current());
+					authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home, environment,
+						Platform.current());
 				}
 			}
 			ClaudeRunner runner = new ClaudeRunner(Yielding.waiting(), artifact -> artifact,

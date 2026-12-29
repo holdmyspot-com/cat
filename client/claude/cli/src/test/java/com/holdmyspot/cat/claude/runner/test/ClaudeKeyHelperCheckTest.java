@@ -1552,6 +1552,83 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
+	 * Verifies that a launch in a harness home under a sandboxed requesting session is refused, naming the folder's
+	 * settings file, when the folder's own helper runs a program that CAT does not approve.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesHarnessHomeKeyHelper() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-other");
+			Path harnessHome = harnessHome(folders, "print-other");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true),
+				"--harness-home", harnessHome.toString());
+
+			requireThat(refusal.getMessage(), "message").
+				contains(harnessHome.resolve("settings.json").toString()).
+				contains(" runs print-other" + NOT_APPROVED);
+		}
+	}
+
+	/**
+	 * Verifies that a launch in a harness home goes on with the folder's own helper when its program is approved and the
+	 * requesting session has a sandbox, and with any program when no requesting session has one.
+	 *
+	 * @param helper    the helper's command
+	 * @param sandboxed whether the requesting session is sandboxed
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "acceptedHarnessHelpers")
+	public void startsHarnessHomeKeyHelper(String helper, boolean sandboxed) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), helper);
+			Path harnessHome = harnessHome(folders, helper);
+			String[] args = folders.arguments(folders.writable(sandboxed), "--harness-home", harnessHome.toString());
+
+			IllegalStateException reached = expectThrows(IllegalStateException.class,
+				() -> serve(jvm, args, folders.environment()));
+
+			requireThat(reached.getMessage(), "message").isEqualTo(CAPACITY_REQUESTED);
+		}
+	}
+
+	/**
+	 * Returns the helper of a harness home with which a launch goes on, and whether its requesting session is sandboxed.
+	 *
+	 * @return the helpers and the sandbox of each requesting session
+	 */
+	@DataProvider
+	public static Object[][] acceptedHarnessHelpers()
+	{
+		return new Object[][]{{"print-key", true}, {"print-other", false}};
+	}
+
+	/**
+	 * Creates a harness home whose own settings name a helper.
+	 *
+	 * @param folders the launch's folders
+	 * @param helper  the helper's command
+	 * @return the harness home
+	 * @throws IOException if the folder cannot be written
+	 */
+	private static Path harnessHome(Folders folders, String helper) throws IOException
+	{
+		Path harnessHome = Files.createDirectories(folders.root().resolve("harness-home"));
+		Files.writeString(harnessHome.resolve("settings.json"), JSON.writeValueAsString(Map.of("apiKeyHelper", helper)));
+		return harnessHome;
+	}
+
+	/**
 	 * Returns names under which a script file runs other code.
 	 *
 	 * @return the names

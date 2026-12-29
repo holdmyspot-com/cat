@@ -236,7 +236,8 @@ public final class ClaudeRunnerCli
 		{
 			ClaudeAuthentication childAuthentication;
 			if (harnessHome != null)
-				childAuthentication = ClaudeAuthentication.ofHarnessHome(scope.json(), harnessHome, Platform.current());
+				childAuthentication = ClaudeAuthentication.ofHarnessHome(scope.json(), harnessHome, environment,
+						Platform.current());
 			else
 			{
 				childAuthentication = ClaudeAuthentication.read(scope.json(), authentication, environment,
@@ -614,7 +615,8 @@ public final class ClaudeRunnerCli
 			}
 			Path harnessHome = HarnessRunnerOptions.harnessHomeOption(resumedArguments);
 			if (harnessHome != null)
-				authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), harnessHome, Platform.current());
+				authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), harnessHome, environment,
+						Platform.current());
 			else if (sourceRefusal != null)
 				throw sourceRefusal;
 			args = resumedArguments;

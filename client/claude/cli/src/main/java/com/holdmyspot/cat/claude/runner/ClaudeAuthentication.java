@@ -161,8 +161,12 @@ public final class ClaudeAuthentication
 	 */
 	private final String helper;
 	/**
-	 * The programs that the session's {@code apiKeyHelper} runs, or {@code null} for a harness home, whose session
-	 * receives no helper from the runner.
+	 * The {@code apiKeyHelper} of a harness home's own settings while no check covers it, or {@code null}. The session's
+	 * Claude Code then runs it from those settings, as the user's own Claude Code does.
+	 */
+	private final String harnessHelper;
+	/**
+	 * The programs that the session's {@code apiKeyHelper} runs.
 	 */
 	private final HelperPrograms programs;
 	/**
@@ -200,9 +204,10 @@ public final class ClaudeAuthentication
 	 * @param selected        the name of the part that Claude Code's order selects
 	 * @param token           the selected token, or {@code null} if the source's helper is selected
 	 * @param helper          the source's {@code apiKeyHelper} when it is selected, or {@code null}
+	 * @param harnessHelper   the {@code apiKeyHelper} of a harness home's settings, or {@code null}
 	 * @param helperLifetime  the source's {@code CLAUDE_CODE_API_KEY_HELPER_TTL_MS} when the helper is selected, or
 	 *                        {@code null}
-	 * @param programs        the programs of the session's {@code apiKeyHelper}, or {@code null} for a harness home
+	 * @param programs        the programs of the session's {@code apiKeyHelper}
 	 * @param modelHost       the host of the session's model provider
 	 * @param secretFiles     the source files that hold a secret
 	 * @param sourceFiles     the source files that the runner reads
@@ -210,8 +215,8 @@ public final class ClaudeAuthentication
 	 * @param deniedFiles     the source files that the session and every session that it requests must not read
 	 */
 	private ClaudeAuthentication(SourceHome source, Path settings, String baseUrl, String selected, String token,
-		String helper, String helperLifetime, HelperPrograms programs, String modelHost, List<Path> secretFiles,
-		List<Path> sourceFiles, List<Path> sourceHomeFiles, List<Path> deniedFiles)
+		String helper, String harnessHelper, String helperLifetime, HelperPrograms programs, String modelHost,
+		List<Path> secretFiles, List<Path> sourceFiles, List<Path> sourceHomeFiles, List<Path> deniedFiles)
 	{
 		this.source = source;
 		this.settings = settings;
@@ -219,6 +224,7 @@ public final class ClaudeAuthentication
 		this.selected = selected;
 		this.token = token;
 		this.helper = helper;
+		this.harnessHelper = harnessHelper;
 		this.helperLifetime = helperLifetime;
 		this.programs = programs;
 		this.helperPath = null;
@@ -245,6 +251,7 @@ public final class ClaudeAuthentication
 		this.selected = authentication.selected;
 		this.token = authentication.token;
 		this.helper = authentication.helper;
+		this.harnessHelper = authentication.harnessHelper;
 		this.helperLifetime = authentication.helperLifetime;
 		this.programs = authentication.programs;
 		this.helperPath = helperPath;
@@ -272,6 +279,7 @@ public final class ClaudeAuthentication
 		this.selected = authentication.selected;
 		this.token = authentication.token;
 		this.helper = authentication.helper;
+		this.harnessHelper = authentication.harnessHelper;
 		this.helperLifetime = authentication.helperLifetime;
 		this.programs = authentication.programs;
 		this.helperPath = authentication.helperPath;
@@ -281,6 +289,36 @@ public final class ClaudeAuthentication
 		this.sourceHomeFiles = authentication.sourceHomeFiles;
 		this.deniedFiles = union(authentication.deniedFiles, relativeSecrets);
 		this.relativeSecrets = relativeSecrets;
+	}
+
+	/**
+	 * Creates a copy of a harness home's authentication that holds the helper of the folder's settings, to check it and
+	 * to give it to the session as a source's helper.
+	 *
+	 * @param authentication the authentication of the harness home
+	 * @param harnessHelper  the helper of the folder's settings
+	 * @param helperFiles    the files that the helper reads for the session's credential
+	 * @param helperSecrets  the files among them that the session must not read
+	 */
+	private ClaudeAuthentication(ClaudeAuthentication authentication, String harnessHelper, List<Path> helperFiles,
+		List<Path> helperSecrets)
+	{
+		this.source = authentication.source;
+		this.settings = authentication.settings;
+		this.baseUrl = authentication.baseUrl;
+		this.selected = authentication.selected;
+		this.token = authentication.token;
+		this.helper = harnessHelper;
+		this.harnessHelper = null;
+		this.helperLifetime = authentication.helperLifetime;
+		this.programs = authentication.programs;
+		this.helperPath = authentication.helperPath;
+		this.modelHost = authentication.modelHost;
+		this.secretFiles = union(authentication.secretFiles, helperSecrets);
+		this.sourceFiles = union(authentication.sourceFiles, helperFiles);
+		this.sourceHomeFiles = authentication.sourceHomeFiles;
+		this.deniedFiles = union(authentication.deniedFiles, helperSecrets);
+		this.relativeSecrets = authentication.relativeSecrets;
 	}
 
 	/**
@@ -392,21 +430,8 @@ public final class ClaudeAuthentication
 			credentialFiles.add(settings);
 		credential.ifPresent(file -> credentialFiles.add(file.file()));
 		List<Path> credentialSources = findCredentialSources(source, credentialFiles, helper, platform);
-		Set<Path> runFiles = findRunFiles(source, helper, platform);
-		List<Path> secretFiles = new ArrayList<>();
-		for (Path file : credentialSources)
-		{
-			Optional<String> problem = Optional.empty();
-			if (credentialFiles.contains(file))
-				problem = SecretFile.problem(file, SecretFile.read(file));
-			else if (!runFiles.contains(file))
-				problem = SecretFile.problemAllowingOtherOwners(file);
-			if (problem.isPresent())
-				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
-			// Denying the session's commands a public file, such as a CA bundle, keeps no secret and breaks their TLS
-			if (!SecretFile.isPublicFileOfAnotherUser(file))
-				secretFiles.add(file);
-		}
+		List<Path> secretFiles = requireSafeSources(credentialSources, credentialFiles,
+			findRunFiles(source, helper, platform));
 		Set<Path> sourceFiles = new LinkedHashSet<>();
 		if (Files.exists(settings))
 			sourceFiles.add(settings);
@@ -434,9 +459,39 @@ public final class ClaudeAuthentication
 			selectedHelper = helper;
 			selectedLifetime = helperLifetime;
 		}
-		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedHelper, selectedLifetime,
-			HelperPrograms.find(environment, platform), modelHost, secretFiles, List.copyOf(sourceFiles), sourceHomeFiles,
-			List.copyOf(deniedFiles));
+		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedHelper, null,
+			selectedLifetime, HelperPrograms.find(environment, platform), modelHost, secretFiles,
+			List.copyOf(sourceFiles), sourceHomeFiles, List.copyOf(deniedFiles));
+	}
+
+	/**
+	 * Requires each file that a session's credential comes from to hold its secret safely.
+	 *
+	 * @param credentialSources the files that the runner reads or that the helper names
+	 * @param credentialFiles   the files among them that hold the runner's own credential
+	 * @param runFiles          the files among them that the helper runs as programs or scripts
+	 * @return the files that the session must not read
+	 * @throws SessionRefusedException if a file does not hold its secret safely
+	 * @throws IOException             if a file cannot be read
+	 */
+	private static List<Path> requireSafeSources(List<Path> credentialSources, List<Path> credentialFiles,
+		Set<Path> runFiles) throws IOException
+	{
+		List<Path> secrets = new ArrayList<>();
+		for (Path file : credentialSources)
+		{
+			Optional<String> problem = Optional.empty();
+			if (credentialFiles.contains(file))
+				problem = SecretFile.problem(file, SecretFile.read(file));
+			else if (!runFiles.contains(file))
+				problem = SecretFile.problemAllowingOtherOwners(file);
+			if (problem.isPresent())
+				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
+			// Denying the session's commands a public file, such as a CA bundle, keeps no secret and breaks their TLS
+			if (!SecretFile.isPublicFileOfAnotherUser(file))
+				secrets.add(file);
+		}
+		return List.copyOf(secrets);
 	}
 
 	/**
@@ -476,30 +531,34 @@ public final class ClaudeAuthentication
 
 	/**
 	 * Returns the authentication of a session that runs in a harness home of the caller's choice. The session's Claude
-	 * Code takes its login from that folder, as the user's own Claude Code does, so the runner copies, writes and passes
-	 * no credential: the authentication holds no token and no helper, because the runner does not read the folder's
-	 * login. The folder's own settings
-	 * decide the model host, as its {@code env.ANTHROPIC_BASE_URL} does for the user's Claude Code.
+	 * Code takes its login from that folder, as the user's own Claude Code does, so the runner copies and writes no
+	 * credential: the authentication holds no token, because the runner does not read the folder's login. The folder's
+	 * own settings decide the model host, as its {@code env.ANTHROPIC_BASE_URL} does for the user's Claude Code. Claude
+	 * Code runs the {@code apiKeyHelper} of those settings itself, unless a requesting session or the session has a
+	 * sandbox: {@link #withTrustedHelper} and the launch of such a session then check that helper as a source's helper.
 	 * <p>
 	 * The folder's login and settings files that exist are denied to the session's commands and file tools, as the
 	 * user's own are, because the files that hold a login are not theirs to read.
 	 *
 	 * @param json         reads the folder's settings file
 	 * @param harnessHome  the absolute folder that the session uses as its Claude configuration directory
+	 * @param environment  the runner's environment, whose {@code PATH} finds the programs that a helper runs
 	 * @param platform     the platform that the session runs on
 	 * @return the authentication
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if the folder's settings file cannot be parsed or its base URL names no host
 	 * @throws IOException             if the folder's settings file cannot be read
 	 */
-	public static ClaudeAuthentication ofHarnessHome(JsonMapper json, Path harnessHome, Platform platform)
-		throws IOException
+	public static ClaudeAuthentication ofHarnessHome(JsonMapper json, Path harnessHome, Map<String, String> environment,
+		Platform platform) throws IOException
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(harnessHome, "harnessHome").isNotNull();
+		requireThat(environment, "environment").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		Path settings = harnessHome.resolve(SETTINGS);
-		String baseUrl = text(readSettings(json, settings).path("env").path(BASE_URL));
+		JsonNode document = readSettings(json, settings);
+		String baseUrl = text(document.path("env").path(BASE_URL));
 		List<Path> denied = new ArrayList<>();
 		for (Path file : SessionCommandLimits.harnessFiles(Map.of(FOLDER_VARIABLE, harnessHome.toString()), platform))
 		{
@@ -507,7 +566,8 @@ public final class ClaudeAuthentication
 				denied.add(file);
 		}
 		return new ClaudeAuthentication(new SourceHome(harnessHome, true), settings, baseUrl, HARNESS_HOME_PART, null,
-			null, null, null, modelHost(settings, baseUrl), List.of(), List.of(), List.of(), List.copyOf(denied));
+			null, text(document.path(HELPER)), null, HelperPrograms.find(environment, platform),
+			modelHost(settings, baseUrl), List.of(), List.of(), List.of(), List.copyOf(denied));
 	}
 
 	/**
@@ -757,7 +817,8 @@ public final class ClaudeAuthentication
 
 	/**
 	 * Indicates whether this is the authentication of a harness home of the caller's choice, which holds the login
-	 * itself. Such an authentication adds nothing to the session's settings and writes no key file.
+	 * itself. Such an authentication writes no key file, and adds nothing to the session's settings
+	 * except the folder's own {@code apiKeyHelper} when a check for a session with a sandbox covers it.
 	 *
 	 * @return {@code true} for a harness home
 	 */
@@ -819,6 +880,9 @@ public final class ClaudeAuthentication
 	 * to no file of by an absolute path, and the source's helper runs with the runner's {@code PATH}, which holds no
 	 * folder that the launch adds. Otherwise the helper names these programs by their bare names, and the source's helper
 	 * runs with the {@code PATH} of the session's Claude process.
+	 * <p>
+	 * For a harness home, this adds the helper of the folder's own settings, wrapped in the same way with the folder as
+	 * its home folder, when the helper was checked for a requester or a session with a sandbox, and otherwise nothing.
 	 *
 	 * @param sessionSettings the session's settings
 	 * @param claudeFolder    the session's Claude folder, which holds its key file
@@ -828,7 +892,8 @@ public final class ClaudeAuthentication
 	{
 		requireThat(sessionSettings, "sessionSettings").isNotNull();
 		requireThat(claudeFolder, "claudeFolder").isNotNull();
-		if (isHarnessHome())
+		// A harness home's helper is added only once checked, which is what gives it the runner's search path
+		if (isHarnessHome() && helperPath == null)
 			return;
 		if (token != null)
 		{
@@ -951,18 +1016,27 @@ public final class ClaudeAuthentication
 			Optional<Path> denial = bound.parentReadDenial(file.toAbsolutePath());
 			if (denial.isPresent())
 			{
+				String home = "source home";
+				String otherHome = "another source home with " + AuthenticationOptions.HOME_OPTION;
+				if (isHarnessHome())
+				{
+					home = "harness home";
+					otherHome = "another harness home";
+				}
 				throw new SessionRefusedException("CAT does not start the session: the sandbox of the session that " +
-					"requests it denies reading " + denial.get() + ", which holds " + file + ", a file that the runner " +
-					"reads from the source home " + source.directory() + " for the session's credential. A launch " +
-					"never uses a credential that its requester may not read. Let the requesting session's sandbox " +
-					"read " + file + ", or name another source home with " + AuthenticationOptions.HOME_OPTION + ".");
+					"requests it denies reading " + denial.get() + ", which holds " + file + ", a file that the session " +
+					"reads for its credential from the " + home + " " + source.directory() + ". A launch never uses a " +
+					"credential that its requester may not read. Let the requesting session's sandbox read " + file +
+					", or name " + otherHome + ".");
 			}
 		}
 	}
 
 	/**
 	 * Returns this authentication for a launch, after checking the session's {@code apiKeyHelper}, which Claude Code runs
-	 * outside every sandbox. For a harness home, the result is this authentication.
+	 * outside every sandbox. For a harness home, the helper is the one of the folder's own settings: under a requesting
+	 * session with a sandbox, it is checked as a source's helper is, with the harness home as its home folder, and
+	 * without one, the result is this authentication.
 	 * <p>
 	 * Under a requesting session with a sandbox, a source's helper must be one program followed by its arguments, without
 	 * any construct of the shell that {@link ShellCommand#findShellConstruct} finds, and the program must be one that
@@ -1017,12 +1091,51 @@ public final class ClaudeAuthentication
 		requireThat(readings, "readings").isNotNull();
 		requireThat(projectFolders, "projectFolders").isNotNull();
 		boolean sandboxedRequester = readings.stream().anyMatch(ParentPolicy::sandboxed);
-		if (sandboxedRequester && helper != null)
-			requirePlainHelper(json, readings);
-		ClaudeAuthentication checked = withUnchangeableHelper(readings, projectFolders, sandboxedRequester);
-		if (helper == null)
+		ClaudeAuthentication authentication = this;
+		if (sandboxedRequester)
+			authentication = withHarnessHelper();
+		if (sandboxedRequester && authentication.helper != null)
+			authentication.requirePlainHelper(json, readings);
+		ClaudeAuthentication checked = authentication.withUnchangeableHelper(readings, projectFolders,
+			sandboxedRequester);
+		if (authentication.helper == null)
 			return checked;
 		return checked.withRelativeFiles(projectFolders);
+	}
+
+	/**
+	 * Returns this authentication for a session with a sandbox, outside which its helper runs. For a harness home whose
+	 * settings name an {@code apiKeyHelper}, the result holds that helper, which the launch then checks and gives the
+	 * session as it does a source's helper, and the files that the helper names.
+	 *
+	 * @param projectFolders as {@link #withTrustedHelper} takes them
+	 * @return the authentication, which is this one for a source home and for a harness home without a helper
+	 * @throws SessionRefusedException if a file that the helper names does not hold its secret safely
+	 * @throws IOException             if a file cannot be read
+	 */
+	ClaudeAuthentication withConfinedSessionHelper(List<Path> projectFolders) throws IOException
+	{
+		ClaudeAuthentication authentication = withHarnessHelper();
+		if (authentication == this)
+			return this;
+		return authentication.withRelativeFiles(projectFolders);
+	}
+
+	/**
+	 * Returns this authentication with the helper of a harness home's settings as its helper.
+	 *
+	 * @return the authentication, which is this one if there is no such helper to take
+	 * @throws SessionRefusedException if a file that the helper names does not hold its secret safely
+	 * @throws IOException             if a file cannot be read
+	 */
+	private ClaudeAuthentication withHarnessHelper() throws IOException
+	{
+		if (harnessHelper == null)
+			return this;
+		List<Path> helperFiles = findCredentialSources(source, List.of(), harnessHelper, programs.platform());
+		List<Path> helperSecrets = requireSafeSources(helperFiles, List.of(),
+			findRunFiles(source, harnessHelper, programs.platform()));
+		return new ClaudeAuthentication(this, harnessHelper, helperFiles, helperSecrets);
 	}
 
 	/**
@@ -1043,7 +1156,8 @@ public final class ClaudeAuthentication
 	ClaudeAuthentication withUnchangeableHelper(List<ParentPolicy> readings, List<Path> projectFolders,
 		boolean programsMustBeFound) throws IOException
 	{
-		if (isHarnessHome())
+		// The runner leaves a harness home's login to Claude Code unless it took the folder's helper to check it
+		if (isHarnessHome() && helper == null)
 			return this;
 
 		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(programs.searchEnvironment(), readings,

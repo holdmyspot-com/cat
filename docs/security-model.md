@@ -777,6 +777,13 @@ The request server treats every request as the session's and checks it before it
 	started with, and its runner checks that folder by the same rule before it starts the harness. A session without a
 	sandbox has no such check. A runner that starts a session in a harness home refuses a folder whose own configuration
 	widens the session past the runner's policy, and never writes into the folder.
+	The folder's configuration can also name a key helper, Claude Code's `apiKeyHelper` or the token or
+	`credential_export` command of the provider that the folder's Codex configuration selects, which runs outside every
+	sandbox. When the session that asks or the new session has a sandbox, CAT checks that command as it checks a source
+	home's (see [Login](#login)), denies the new session the key files that it names, and also refuses the launch when
+	the session that asks may not read one of them. `~/` in an `apiKeyHelper` names the harness home, and in a Codex
+	token command your home folder. A Codex token command without a `cwd` runs in the harness home. When neither session
+	has a sandbox, the folder's commands run as they are.
 - It refuses, with status 2, a launch with a plugin, such as a prompt optimizer's trial, when the session's sandbox lets
 	its commands change the plugin's original files. The new session runs the plugin's hooks outside the sandbox of the
 	session that asks, so a session that could change them would choose what runs there. A plugin's original files are in

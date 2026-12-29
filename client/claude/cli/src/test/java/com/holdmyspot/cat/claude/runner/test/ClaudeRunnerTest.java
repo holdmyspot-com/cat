@@ -2192,7 +2192,8 @@ public final class ClaudeRunnerTest
 				new AuthenticationOptions(Optional.empty(), false), environment, Platform.current(), SourceHomes.PLUGIN));
 			requireThat(ownNeeds.sourceHomeFiles(), "ownFiles").isEmpty();
 			ChildNeedsReport harnessNeeds = ClaudeRunner.childNeeds(scope, environment,
-				ClaudeAuthentication.ofHarnessHome(JSON, stored.resolve(".claude"), Platform.current()));
+				ClaudeAuthentication.ofHarnessHome(JSON, stored.resolve(".claude"), Map.of("PATH", ""),
+					Platform.current()));
 			requireThat(harnessNeeds.sourceHomeFiles(), "harnessFiles").isEmpty();
 		}
 	}

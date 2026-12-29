@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
 import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -180,8 +181,11 @@ public final class CodexAuthentication
 
 	/**
 	 * The login that a harness home of the caller's choice holds, which the session's Codex reads itself.
+	 *
+	 * @param commandSettings the TOML dotted keys that make the session's Codex run the folder's token command as CAT
+	 *                        checked it, or empty text if the folder sets no command or CAT did not check it
 	 */
-	private record HarnessHome() implements Route
+	private record HarnessHome(String commandSettings) implements Route
 	{
 		@Override
 		public String toString()
@@ -331,7 +335,9 @@ public final class CodexAuthentication
 		if (!builtin)
 			provider = (ObjectNode) table;
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
-		ReadState state = new ReadState(source, folder, configuration, providerId, environment, platform);
+		ReadState state = new ReadState(source, folder, configuration, providerId, environment, platform,
+			source.directory(),
+			null);
 		Route route;
 		boolean openaiLogin = false;
 		if (provider == null)
@@ -369,22 +375,8 @@ public final class CodexAuthentication
 		}
 		if (provider == null && openaiBaseUrl.isPresent())
 			urlHost(configuration, "openai_base_url", openaiBaseUrl.get());
-		Set<Path> credentialSources = new LinkedHashSet<>(state.loginFiles);
-		credentialSources.addAll(state.commandFiles);
-		List<Path> secretFiles = new ArrayList<>();
-		for (Path file : credentialSources)
-		{
-			Optional<String> problem = Optional.empty();
-			if (state.loginFiles.contains(file))
-				problem = SecretFile.problem(file, SecretFile.read(file));
-			else if (!state.runFiles.contains(file))
-				problem = SecretFile.problemAllowingOtherOwners(file);
-			if (problem.isPresent())
-				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
-			// Denying the session's commands a public file, such as a CA bundle, keeps no secret and breaks their TLS
-			if (!SecretFile.isPublicFileOfAnotherUser(file))
-				secretFiles.add(file);
-		}
+		Set<Path> credentialSources = state.credentialSources();
+		List<Path> secretFiles = state.findSecretFiles();
 		Set<Path> sourceFiles = new LinkedHashSet<>();
 		if (Files.exists(configuration))
 			sourceFiles.add(configuration);
@@ -409,7 +401,7 @@ public final class CodexAuthentication
 			settingNames.add("model_providers." + providerId);
 		return new CodexAuthentication(source, platform, folder, configuration, providerId, provider, openaiLogin,
 			openaiBaseUrl, values.path("forced_login_method").asString(""), route, state.sourceCommand,
-			List.copyOf(settingNames), List.copyOf(state.loginParts), List.copyOf(secretFiles),
+			List.copyOf(settingNames), List.copyOf(state.loginParts), secretFiles,
 			List.copyOf(sourceFiles), sourceHomeFiles, values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
@@ -448,7 +440,7 @@ public final class CodexAuthentication
 		}
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
 		return new CodexAuthentication(source, Platform.current(), harnessHome, configuration, providerId, provider, false,
-			openaiBaseUrl, "", new HarnessHome(), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
+			openaiBaseUrl, "", new HarnessHome(""), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
 			List.of(), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
@@ -531,6 +523,15 @@ public final class CodexAuthentication
 		 */
 		private final Platform platform;
 		/**
+		 * The folder that {@code ~/} names in a command.
+		 */
+		private final Path commandHome;
+		/**
+		 * The folder that a command runs in if its table names none, or {@code null} to leave it to the program that runs
+		 * the command.
+		 */
+		private final Path defaultDirectory;
+		/**
 		 * The files that hold a secret and that the runner or the login service reads for the session's credential.
 		 */
 		private final Set<Path> loginFiles = new LinkedHashSet<>();
@@ -557,15 +558,19 @@ public final class CodexAuthentication
 		/**
 		 * Creates a state.
 		 *
-		 * @param source        the source home
-		 * @param folder        the source's Codex folder
-		 * @param configuration the source's {@code config.toml}
-		 * @param providerId    the identifier of the selected provider
-		 * @param environment   the runner's environment
-		 * @param platform      the platform that the runner runs on
+		 * @param source           the source home
+		 * @param folder           the source's Codex folder
+		 * @param configuration    the source's {@code config.toml}
+		 * @param providerId       the identifier of the selected provider
+		 * @param environment      the runner's environment
+		 * @param platform         the platform that the runner runs on
+		 * @param commandHome      the folder that {@code ~/} names in a command
+		 * @param defaultDirectory the folder that a command runs in if its table names none, or {@code null} to leave it
+		 *                         to the program that runs the command
 		 */
+		@SuppressWarnings("checkstyle:ParameterNumber")
 		ReadState(SourceHome source, Path folder, Path configuration, String providerId,
-			Map<String, String> environment, Platform platform)
+			Map<String, String> environment, Platform platform, Path commandHome, Path defaultDirectory)
 		{
 			this.source = source;
 			this.folder = folder;
@@ -574,6 +579,8 @@ public final class CodexAuthentication
 			this.settingPrefix = "model_providers." + providerId + ".";
 			this.environment = environment;
 			this.platform = platform;
+			this.commandHome = commandHome;
+			this.defaultDirectory = defaultDirectory;
 		}
 
 		/**
@@ -598,27 +605,7 @@ public final class CodexAuthentication
 					"credential_export command or a token command, or name another source home with " +
 					AuthenticationOptions.HOME_OPTION + ".");
 			}
-			Optional<CodexLoginPlan.Command> command = Optional.empty();
-			if (export.isObject())
-			{
-				String setting = settingPrefix + "gateway_oauth.credential_export";
-				command = Optional.of(command(export, setting, export.path("refresh_interval_ms").
-					asLong(gatewaySignIn.path("refresh_interval_ms").asLong(DEFAULT_REFRESH_INTERVAL_MS))));
-				sourceCommand = command.get();
-				loginParts.add(setting);
-			}
-			else
-			{
-				JsonNode auth = provider.path("auth");
-				if (auth.isObject() && auth.path("command").isString())
-				{
-					String setting = settingPrefix + "auth";
-					command = Optional.of(command(auth, setting,
-						auth.path("refresh_interval_ms").asLong(DEFAULT_REFRESH_INTERVAL_MS)));
-					sourceCommand = command.get();
-					loginParts.add(setting);
-				}
-			}
+			Optional<CodexLoginPlan.Command> command = providerCommand(provider);
 			Optional<String> key = providerKey(provider);
 			Map<String, String> headers = headers(provider);
 			if (!headers.isEmpty())
@@ -658,6 +645,76 @@ public final class CodexAuthentication
 		}
 
 		/**
+		 * Returns the command that prints a custom provider's token: its {@code gateway_oauth} table's
+		 * {@code credential_export} command, or else its {@code auth} command.
+		 *
+		 * @param provider the provider's table
+		 * @return the command, or empty if the provider has neither
+		 * @throws SessionRefusedException if the command's table names no program or a negative interval
+		 * @throws IOException             if the metadata of a program that the command names cannot be read
+		 */
+		Optional<CodexLoginPlan.Command> providerCommand(ObjectNode provider) throws IOException
+		{
+			JsonNode gatewaySignIn = provider.path("gateway_oauth");
+			JsonNode export = gatewaySignIn.path("credential_export");
+			if (export.isObject())
+			{
+				String setting = settingPrefix + "gateway_oauth.credential_export";
+				sourceCommand = command(export, setting, export.path("refresh_interval_ms").
+					asLong(gatewaySignIn.path("refresh_interval_ms").asLong(DEFAULT_REFRESH_INTERVAL_MS)));
+				loginParts.add(setting);
+				return Optional.of(sourceCommand);
+			}
+			JsonNode auth = provider.path("auth");
+			if (!(auth.isObject() && auth.path("command").isString()))
+				return Optional.empty();
+			String setting = settingPrefix + "auth";
+			sourceCommand = command(auth, setting,
+				auth.path("refresh_interval_ms").asLong(DEFAULT_REFRESH_INTERVAL_MS));
+			loginParts.add(setting);
+			return Optional.of(sourceCommand);
+		}
+
+		/**
+		 * Returns the files that hold a secret and that the session's credential comes from.
+		 *
+		 * @return the files, each once
+		 */
+		Set<Path> credentialSources()
+		{
+			Set<Path> files = new LinkedHashSet<>(loginFiles);
+			files.addAll(commandFiles);
+			return files;
+		}
+
+		/**
+		 * Returns the files of {@link #credentialSources()} that the session's commands are denied, after it checks that
+		 * each holds its secret safely.
+		 *
+		 * @return the files
+		 * @throws SessionRefusedException if other users may read a file's secret
+		 * @throws IOException             if a file or its metadata cannot be read
+		 */
+		List<Path> findSecretFiles() throws IOException
+		{
+			List<Path> secretFiles = new ArrayList<>();
+			for (Path file : credentialSources())
+			{
+				Optional<String> problem = Optional.empty();
+				if (loginFiles.contains(file))
+					problem = SecretFile.problem(file, SecretFile.read(file));
+				else if (!runFiles.contains(file))
+					problem = SecretFile.problemAllowingOtherOwners(file);
+				if (problem.isPresent())
+					throw new SessionRefusedException("CAT does not start the session: " + problem.get());
+				// Denying the session's commands a public file, such as a CA bundle, keeps no secret and breaks their TLS
+				if (!SecretFile.isPublicFileOfAnotherUser(file))
+					secretFiles.add(file);
+			}
+			return List.copyOf(secretFiles);
+		}
+
+		/**
 		 * Returns the plan of a source command that the login service runs.
 		 *
 		 * @param table           the command's table, with {@code command}, {@code args}, {@code cwd} and
@@ -679,7 +736,7 @@ public final class CodexAuthentication
 			List<String> arguments = new ArrayList<>();
 			for (JsonNode argument : table.path("args"))
 				arguments.add(argument.asString());
-			Optional<Path> directory = Optional.empty();
+			Optional<Path> directory = Optional.ofNullable(defaultDirectory);
 			String cwd = table.path("cwd").asString("");
 			if (!cwd.isBlank())
 			{
@@ -697,7 +754,7 @@ public final class CodexAuthentication
 			if (timeout <= 0)
 				timeout = DEFAULT_COMMAND_TIMEOUT_MS;
 			CodexLoginPlan.Command command = new CodexLoginPlan.Command(setting, program, arguments, directory, timeout,
-				refreshInterval, source.directory());
+				refreshInterval, commandHome);
 			commandFiles.addAll(SourceCommandCheck.findCommandSources(command, environment, platform));
 			runFiles.addAll(SourceCommandCheck.findRunFiles(command));
 			return command;
@@ -999,11 +1056,12 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * Refuses a launch whose requesting session's own sandbox denies reading a source file: a session may use only a
-	 * credential that it may read, and a launch never extends its requester's reach. A denial that only the launch
-	 * itself sets, such as the one of the project folder that the optimizer adds to every session, does not refuse the
-	 * launch, because the requester may read the file and the session that is measured never reads it. A keyring item
-	 * is no file; the login service checks the top-level session's reach of the keyring instead.
+	 * Refuses a launch whose requesting session's own sandbox denies reading a file of {@link #sourceFiles()}, which the
+	 * source home or the harness home supplies: a session may use only a credential that it may read, and a launch never
+	 * extends its requester's reach. A denial that only the launch itself sets, such as the one of the project folder
+	 * that the optimizer adds to every session, does not refuse the launch, because the requester may read the file and
+	 * the session that is measured never reads it. A keyring item is no file; the login service checks the top-level
+	 * session's reach of the keyring instead.
 	 *
 	 * @param bound the policy that bounds the session, which records the denials that the requesting session sets
 	 * @throws NullPointerException    if {@code bound} is null
@@ -1014,6 +1072,13 @@ public final class CodexAuthentication
 	public void requireReadable(ChildPolicy bound) throws IOException
 	{
 		requireThat(bound, "bound").isNotNull();
+		String homeKind = "source home";
+		String homeOption = AuthenticationOptions.HOME_OPTION;
+		if (isHarnessHome())
+		{
+			homeKind = "harness home";
+			homeOption = RunnerArguments.HARNESS_HOME_OPTION;
+		}
 		for (Path file : sourceFiles)
 		{
 			Optional<Path> denial = bound.parentReadDenial(file.toAbsolutePath());
@@ -1021,9 +1086,9 @@ public final class CodexAuthentication
 			{
 				throw new SessionRefusedException("CAT does not start the session: the sandbox of the session that " +
 					"requests it denies reading " + denial.get() + ", which holds " + file + ", a file that CAT " +
-					"reads from the source home " + source.directory() + " for the session's credential. A launch " +
+					"reads from the " + homeKind + " " + source.directory() + " for the session's credential. A launch " +
 					"never uses a credential that its requester may not read. Let the requesting session's sandbox " +
-					"read " + file + ", or name another source home with " + AuthenticationOptions.HOME_OPTION + ".");
+					"read " + file + ", or name another " + homeKind + " with " + homeOption + ".");
 			}
 		}
 	}
@@ -1069,14 +1134,21 @@ public final class CodexAuthentication
 					Optional.empty()), webSearch, key.key(), modelHost(false), evidence(), secretFiles);
 			}
 			case Served served -> openServed(served.plan(), environment, sessionProvider);
-			case HarnessHome _ -> CodexSessionLogin.ofHarnessHome(modelHosts(), evidence());
+			case HarnessHome harness ->
+			{
+				SourceCommandCheck check = null;
+				if (sourceCommand != null)
+					check = commandCheck(environment);
+				yield CodexSessionLogin.ofHarnessHome(modelHosts(), evidence(), secretFiles, check,
+					harness.commandSettings());
+			}
 		};
 	}
 
 	/**
 	 * Returns the authentication whose login a launch opens, after it checks the source's token command: the selected
 	 * provider's own {@code auth} command or its {@code gateway_oauth} provider's {@code credential_export} command. The
-	 * login service runs that command outside every sandbox.
+	 * login service runs a source home's command outside every sandbox, and the session's Codex a harness home's.
 	 * <p>
 	 * For every launch, the command must name its program, and each script file that CAT finds in its words, by an
 	 * absolute path or by a name without a folder, and every folder of the launch's {@code PATH} must be absolute.
@@ -1090,14 +1162,20 @@ public final class CodexAuthentication
 	 * When a requesting session has a sandbox, the login service starts the program's file that {@code PATH} leads to,
 	 * by its absolute path; otherwise it starts the program as the command names it.
 	 * <p>
-	 * Who may read the files that the command names does not count. A launch whose source runs no command passes.
+	 * Who may read the files that the command names does not count. A launch whose home sets no command passes.
+	 * <p>
+	 * For a harness home, the command is the one in the folder's configuration. The returned authentication also records
+	 * the files that hold the command's secrets in {@link #secretFiles()}, and its login's
+	 * {@link CodexSessionLogin#settings} name the checked program and the folder that it runs in, which is the harness
+	 * home if the command's table names none. Call this for a harness home only for a launch whose session or a
+	 * requesting session has a sandbox, because a launch without one uses the folder as it is.
 	 *
 	 * @param json        the parser of the file in which the user adds programs that a token command may run
 	 * @param readings    what the commands of each session above the launched one may write
 	 * @param environment the runner's environment, whose {@code PATH} leads to a program that the command names without a
 	 *                    folder
-	 * @return this authentication when the source runs no command or no requesting session has a sandbox, or else one
-	 *   whose login service starts the program's file
+	 * @return this authentication if the home sets no command, or if a source home's command has no requesting session
+	 *   with a sandbox; otherwise one that starts the checked program
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if the command or {@code PATH} breaks one of the rules above, or the platform
 	 *                                 cannot name the program. The reason names the setting and its file, and how to
@@ -1110,6 +1188,8 @@ public final class CodexAuthentication
 		requireThat(json, "json").isNotNull();
 		requireThat(readings, "readings").isNotNull();
 		requireThat(environment, "environment").isNotNull();
+		if (route instanceof HarnessHome)
+			return withTrustedHarnessCommand(json, readings, environment);
 		if (sourceCommand == null)
 			return this;
 
@@ -1120,6 +1200,80 @@ public final class CodexAuthentication
 	}
 
 	/**
+	 * Returns the authentication of a harness home whose token or {@code credential_export} command passed the checks of
+	 * a source home's command: the session's Codex starts the checked program in the checked folder, and the files that
+	 * hold the command's secrets are recorded, so that the session is denied reading them.
+	 *
+	 * @param json        the parser of the file of added programs
+	 * @param readings    what the commands of each session above the launched one may write
+	 * @param environment the runner's environment
+	 * @return the authentication; this one if the folder sets no command
+	 * @throws SessionRefusedException if the command or {@code PATH} breaks a rule of {@link #withTrustedCommand}, or a
+	 *                                 file that holds the command's secret is not safe from other users
+	 * @throws IOException             if a path cannot be read
+	 */
+	private CodexAuthentication withTrustedHarnessCommand(JsonMapper json, List<ParentPolicy> readings,
+		Map<String, String> environment) throws IOException
+	{
+		if (provider == null)
+			return this;
+		// Codex runs the command with the runner's home folder as ~, and CAT names the harness home as its working
+		// folder where the configuration names none, so that both read the same files by a relative path
+		ReadState state = new ReadState(source, folder, configuration, providerId, environment, platform,
+			platform.homeDirectory(environment), folder);
+		Optional<CodexLoginPlan.Command> found = state.providerCommand(provider);
+		if (found.isEmpty())
+			return this;
+		CodexLoginPlan.Command command = found.get();
+		SourceCommandCheck check = new SourceCommandCheck(commandName(command), command, environment, platform);
+		if (readings.stream().anyMatch(ParentPolicy::sandboxed))
+			check.requireApprovedProgram(json, readings);
+		String program = check.requireUnchangeable(readings).map(Path::toString).orElse(command.program());
+		CodexLoginPlan.Command checked = withProgram(command, program);
+
+		TomlMapper mapper = TomlMapper.builder().build();
+		ObjectNode settings = mapper.createObjectNode();
+		ObjectNode table = settings.putObject("model_providers").putObject(providerId);
+		if (provider.path("gateway_oauth").path("credential_export").isObject())
+			table = table.putObject("gateway_oauth").putObject("credential_export");
+		else
+			table = table.putObject("auth");
+		table.put("command", checked.program());
+		table.put("cwd", checked.directory().orElseThrow().toString());
+
+		Set<Path> files = new LinkedHashSet<>(sourceFiles);
+		files.add(configuration);
+		files.addAll(state.credentialSources());
+		return new CodexAuthentication(source, platform, folder, configuration, providerId, provider, openaiLogin,
+			openaiBaseUrl, forcedLoginMethod, new HarnessHome(mapper.writeValueAsString(settings)), checked, settingNames,
+			loginParts, state.findSecretFiles(), List.copyOf(files), sourceHomeFiles, webSearch);
+	}
+
+	/**
+	 * Returns the words with which a refusal names a command of the folder's configuration.
+	 *
+	 * @param command the command
+	 * @return the words
+	 */
+	private String commandName(CodexLoginPlan.Command command)
+	{
+		return "the token command of " + command.setting() + " in " + configuration;
+	}
+
+	/**
+	 * Returns a command with another program.
+	 *
+	 * @param command the command
+	 * @param program the program that the returned command runs
+	 * @return the command
+	 */
+	private static CodexLoginPlan.Command withProgram(CodexLoginPlan.Command command, String program)
+	{
+		return new CodexLoginPlan.Command(command.setting(), program, command.arguments(), command.directory(),
+			command.timeoutMillis(), command.refreshInterval(), command.home());
+	}
+
+	/**
 	 * Returns the check of the source's token command, which the source sets.
 	 *
 	 * @param environment the runner's environment
@@ -1127,8 +1281,7 @@ public final class CodexAuthentication
 	 */
 	private SourceCommandCheck commandCheck(Map<String, String> environment)
 	{
-		return new SourceCommandCheck("the token command of " + sourceCommand.setting() + " in " + configuration,
-			sourceCommand, environment, platform);
+		return new SourceCommandCheck(commandName(sourceCommand), sourceCommand, environment, platform);
 	}
 
 	/**
@@ -1140,9 +1293,7 @@ public final class CodexAuthentication
 	 */
 	private CodexAuthentication withCommandProgram(Path file)
 	{
-		CodexLoginPlan.Command command = new CodexLoginPlan.Command(sourceCommand.setting(), file.toString(),
-			sourceCommand.arguments(), sourceCommand.directory(), sourceCommand.timeoutMillis(),
-			sourceCommand.refreshInterval(), sourceCommand.home());
+		CodexLoginPlan.Command command = withProgram(sourceCommand, file.toString());
 		// A source that runs a token command is served, directly or through CAT's forwarder
 		CodexLoginPlan plan = switch (((Served) route).plan())
 		{

@@ -55,27 +55,32 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * The check of the source's token command that the login service runs, or {@code null} if it runs none.
 	 */
 	private final SourceCommandCheck commandCheck;
+	/**
+	 * The settings that a session in a harness home receives, as TOML dotted keys, or empty text.
+	 */
+	private final String harnessSettings;
 	private final AtomicBoolean closed = new AtomicBoolean();
 
 	/**
 	 * Creates a login.
 	 *
-	 * @param providerId     the identifier of the session's provider
-	 * @param provider       the table of the session's provider, without its token command
-	 * @param webSearch      the session's {@code web_search} value
-	 * @param key            the key that the key file holds, or {@code null} for a login that the service serves
-	 * @param socket         the login service's socket, or {@code null} for a key
-	 * @param credential     the session's credential for the login service, or {@code null} for a key
-	 * @param commandTimeout how long Codex waits for the token command, in milliseconds
-	 * @param modelHosts     the hosts of the session's model requests, which are not empty
-	 * @param evidence       the record of the session's authentication
-	 * @param secretFiles    the files that hold a secret of the login
-	 * @param commandCheck   the check of the source's token command, or {@code null} if the service runs none
+	 * @param providerId      the identifier of the session's provider
+	 * @param provider        the table of the session's provider, without its token command
+	 * @param webSearch       the session's {@code web_search} value
+	 * @param key             the key that the key file holds, or {@code null} for a login that the service serves
+	 * @param socket          the login service's socket, or {@code null} for a key
+	 * @param credential      the session's credential for the login service, or {@code null} for a key
+	 * @param commandTimeout  how long Codex waits for the token command, in milliseconds
+	 * @param modelHosts      the hosts of the session's model requests, which are not empty
+	 * @param evidence        the record of the session's authentication
+	 * @param secretFiles     the files that hold a secret of the login
+	 * @param commandCheck    the check of the source's token command, or {@code null} if CAT checked none
+	 * @param harnessSettings the settings that a session in a harness home receives, or empty text
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexSessionLogin(String providerId, ObjectNode provider, String webSearch, String key, Path socket,
 		String credential, long commandTimeout, Set<String> modelHosts, AuthenticationEvidence evidence,
-		List<Path> secretFiles, SourceCommandCheck commandCheck)
+		List<Path> secretFiles, SourceCommandCheck commandCheck, String harnessSettings)
 	{
 		this.providerId = providerId;
 		this.provider = provider;
@@ -89,6 +94,7 @@ public final class CodexSessionLogin implements AutoCloseable
 		this.evidence = evidence;
 		this.secretFiles = List.copyOf(secretFiles);
 		this.commandCheck = commandCheck;
+		this.harnessSettings = harnessSettings;
 	}
 
 	/**
@@ -108,7 +114,7 @@ public final class CodexSessionLogin implements AutoCloseable
 		String modelHost, AuthenticationEvidence evidence, List<Path> secretFiles)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, key, null, null, TOKEN_COMMAND_TIMEOUT_MS,
-			Set.of(modelHost), evidence, secretFiles, null);
+			Set.of(modelHost), evidence, secretFiles, null, "");
 	}
 
 	/**
@@ -132,30 +138,35 @@ public final class CodexSessionLogin implements AutoCloseable
 		List<Path> secretFiles, SourceCommandCheck commandCheck)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, null, socket, credential, commandTimeout,
-			Set.of(modelHost), evidence, secretFiles, commandCheck);
+			Set.of(modelHost), evidence, secretFiles, commandCheck, "");
 	}
 
 	/**
 	 * Returns the login of a session that runs in a harness home of the caller's choice. The folder holds the login, and
 	 * the session's Codex reads it as the user's own Codex does, so the session's settings name no provider, token
-	 * command or credential store, and the runner writes no key file.
+	 * command or credential store, apart from the program and folder of a token command that CAT checked, and the runner
+	 * writes no key file.
 	 *
-	 * @param modelHosts the hosts that the folder's configuration lets the session's Codex send model requests to,
-	 *                   which are not empty
-	 * @param evidence   the record of the session's authentication
+	 * @param modelHosts   the hosts that the folder's configuration lets the session's Codex send model requests to,
+	 *                     which are not empty
+	 * @param evidence     the record of the session's authentication
+	 * @param secretFiles  the files that hold a secret of the login
+	 * @param commandCheck the check of the folder's token command, or {@code null} if CAT checked none
+	 * @param settings     the settings that the session receives, as TOML dotted keys, or empty text
 	 * @return the login
 	 */
-	static CodexSessionLogin ofHarnessHome(Set<String> modelHosts, AuthenticationEvidence evidence)
+	static CodexSessionLogin ofHarnessHome(Set<String> modelHosts, AuthenticationEvidence evidence,
+		List<Path> secretFiles, SourceCommandCheck commandCheck, String settings)
 	{
 		return new CodexSessionLogin(null, null, null, null, null, null, TOKEN_COMMAND_TIMEOUT_MS, modelHosts,
-			evidence, List.of(), null);
+			evidence, secretFiles, commandCheck, settings);
 	}
 
 	/**
-	 * Refuses a session whose commands may change what the source's token command runs or reads, which the login service
-	 * runs outside every sandbox: its program, a folder of the runner's {@code PATH}, or a file that it names by an
-	 * absolute path or a path under {@code ~/}. A login whose service runs no command passes, and so does a session
-	 * without a sandbox.
+	 * Refuses a session whose commands may change what the source's token command runs or reads, which runs outside every
+	 * sandbox: its program, a folder of the runner's {@code PATH}, or a file that it names by an
+	 * absolute path or a path under {@code ~/}. A login with no checked command passes, and so does a session without a
+	 * sandbox.
 	 *
 	 * @param child what the commands of the session that the login is for may write
 	 * @throws NullPointerException    if {@code child} is null
@@ -227,7 +238,8 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * file's root, before any table header: {@code model_provider}, {@code cli_auth_credentials_store = "ephemeral"},
 	 * the source's {@code web_search} value and the session's provider, whose {@code supports_websockets} is
 	 * {@code false} and whose {@code auth} token command is CAT's, which prints the key file for a key and otherwise
-	 * asks the login service.
+	 * asks the login service. A session in a harness home receives only the program and folder of the folder's token
+	 * command that CAT checked, or empty text.
 	 *
 	 * @param codexFolder the session's Codex folder, which holds the key file
 	 * @return the TOML text
@@ -237,7 +249,7 @@ public final class CodexSessionLogin implements AutoCloseable
 	{
 		requireThat(codexFolder, "codexFolder").isNotNull();
 		if (isHarnessHome())
-			return "";
+			return harnessSettings;
 		TomlMapper mapper = TomlMapper.builder().build();
 		ObjectNode session = mapper.createObjectNode();
 		session.put("model_provider", providerId);

@@ -919,6 +919,84 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session that a sandboxed session requests with {@code --harness-home}, in a harness home whose
+	 * token command reads a key file in the project by a relative path, receives on its Codex command line the command's
+	 * program and working folder as CAT checked them, and cannot read the key file or its copy in the session's project.
+	 *
+	 * @throws IOException if a fixture cannot be created or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void hidesKeyOfHarnessHomeCommand() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.sandboxedInHarnessHome = true;
+			launch.systemPath = "/usr/bin:/bin";
+			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path key = CodexSourceHomes.secret(Files.createDirectories(launch.project.resolve("keys")).resolve("api.key"));
+			setTokenCommand(launch.home, launch.project);
+			Path codex = Path.of(launch.fakeCodex(true));
+
+			serveAbandonedStart(launch, codex, slot, List.of("--harness-home", launch.home.toString()));
+
+			JsonNode command = launch.readCommandLineSetting("model_providers").path("model_providers").path("gateway").
+				path("auth");
+			requireThat(command.path("command").asString(), "command").isEqualTo("cat");
+			requireThat(command.path("cwd").asString(), "cwd").isEqualTo(launch.project.toString());
+			String profile = launch.requestedParameters("thread/start").path("permissions").asString("");
+			JsonNode filesystem = launch.readCommandLineSetting("permissions").path("permissions").path(profile).
+				path("filesystem");
+			Path copy = launch.results.resolve("codex").resolve(slot).resolve("project/keys/api.key");
+			requireThat(filesystem.path(copy.toString()).asString(""), "copyAccess").isEqualTo("deny");
+			requireThat(filesystem.path(key.toString()).asString(""), "keyAccess").isEqualTo("deny");
+		}
+	}
+
+	/**
+	 * Verifies that a session with {@code --harness-home} that neither has a sandbox nor comes from a session with one
+	 * receives no setting of the provider of the harness home's token command, so it runs the command as the folder sets
+	 * it.
+	 *
+	 * @throws IOException if a fixture cannot be created or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void keepsHarnessCommandUnsandboxed() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.systemPath = "/usr/bin:/bin";
+			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			setTokenCommand(launch.home, launch.project);
+			Path codex = Path.of(launch.fakeCodex(true));
+
+			serveAbandonedStart(launch, codex, slot, List.of("--harness-home", launch.home.toString()));
+
+			requireThat(launch.commandLineSettings("model_providers"), "providerSettings").isEmpty();
+		}
+	}
+
+	/**
+	 * Adds to a harness home's configuration a provider whose token command reads {@code keys/api.key}.
+	 *
+	 * @param harnessHome the harness home
+	 * @param directory   the folder that the command runs in
+	 * @throws IOException if the configuration cannot be written
+	 */
+	private static void setTokenCommand(Path harnessHome, Path directory) throws IOException
+	{
+		Files.writeString(harnessHome.resolve("config.toml"), """
+			model_provider = "gateway"
+			[model_providers.gateway]
+			base_url = "https://api.openai.com/v1"
+			[model_providers.gateway.auth]
+			command = "cat"
+			args = ["keys/api.key"]
+			cwd = "%s"
+			""".formatted(directory), StandardOpenOption.APPEND);
+	}
+
+	/**
 	 * Indicates whether a permission profile denies reading a path or a folder above it.
 	 *
 	 * @param filesystem the profile's filesystem entries
@@ -1463,17 +1541,44 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		JsonNode readCommandLineProjects() throws IOException
 		{
+			return readCommandLineSetting("projects");
+		}
+
+		/**
+		 * Returns the setting of a table that the stand-in for the {@code codex} program received on its command line in
+		 * its last run that recorded its arguments. The test fails unless that run received exactly one such setting.
+		 *
+		 * @param table the name of the table
+		 * @return a configuration that holds the setting alone
+		 * @throws IOException if the recorded arguments cannot be read, such as when no run recorded any
+		 */
+		JsonNode readCommandLineSetting(String table) throws IOException
+		{
+			List<String> settings = commandLineSettings(table);
+			requireThat(settings, "settings").size().isEqualTo(1);
+			return TomlMapper.builder().build().readTree(settings.getFirst());
+		}
+
+		/**
+		 * Returns the settings of a table that the stand-in for the {@code codex} program received on its command line in
+		 * its last run that recorded its arguments.
+		 *
+		 * @param table the name of the table
+		 * @return the values of the {@code -c} options that set the table
+		 * @throws IOException if the recorded arguments cannot be read, such as when no run recorded any
+		 */
+		List<String> commandLineSettings(String table) throws IOException
+		{
 			List<String> options = Files.readAllLines(arguments);
-			List<String> projectSettings = new ArrayList<>();
+			List<String> settings = new ArrayList<>();
 			for (int index = 1; index < options.size(); ++index)
 			{
 				String option = options.get(index);
-				boolean setsProjects = options.get(index - 1).equals("-c") && option.startsWith("projects");
-				if (setsProjects)
-					projectSettings.add(option);
+				boolean setsTable = options.get(index - 1).equals("-c") && option.startsWith(table);
+				if (setsTable)
+					settings.add(option);
 			}
-			requireThat(projectSettings, "projectSettings").size().isEqualTo(1);
-			return TomlMapper.builder().build().readTree(projectSettings.getFirst());
+			return settings;
 		}
 
 		/**

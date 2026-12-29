@@ -23,7 +23,8 @@ import java.util.Set;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The checks of the source's token command, which the login service runs outside every sandbox: it uses no relative
+ * The checks of a token command that runs outside every sandbox, which the login service runs for a source home and
+ * the session's Codex for a harness home: it uses no relative
  * path, and neither its program nor a file that it names is one that the commands of some sessions may change. Codex
  * starts the command without a shell, so it is one program followed by its arguments as they stand. The program may
  * read an argument that starts with {@code ~} as a path under the home folder or under the folder that the command runs
@@ -306,8 +307,8 @@ final class SourceCommandCheck
 		}
 		catch (PolicyRefusal e)
 		{
-			throw new SessionRefusedException("CAT does not start the session, because of " + named + ", which CAT " +
-				"runs outside every sandbox: " + e.getMessage(), e);
+			throw new SessionRefusedException("CAT does not start the session, because of " + named + ", which runs " +
+				"outside every sandbox: " + e.getMessage(), e);
 		}
 	}
 

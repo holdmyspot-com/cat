@@ -3,12 +3,16 @@ package com.holdmyspot.cat.codex.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.codex.runner.CodexAuthentication;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
+import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -26,7 +30,9 @@ import java.util.List;
 import java.util.Map;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.toml.TomlMapper;
 
 /**
  * Tests the checks that {@link CodexRunnerCli} makes of the source's token command, which the login service runs
@@ -1226,6 +1232,142 @@ public final class CodexTokenCommandCheckTest
 
 			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
 		}
+	}
+
+	/**
+	 * Verifies that under a sandboxed requester the command of a harness home passes the checks of a source home's
+	 * command: a program that the requester's commands may change is refused.
+	 *
+	 * @param setting the command's setting
+	 * @param table   the provider's table
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "commandSettings")
+	public void refusesHarnessHomeCommand(String setting, String table) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path program = installProgram(folders.written(), "print-key");
+			Path harnessHome = harnessHome(folders, table.formatted(JSON.writeValueAsString(program.toString())));
+			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> authentication.withTrustedCommand(JSON, writing(folders.written()), folders.environment()));
+
+			requireThat(refusal.getMessage(), "message").contains(harnessCommand(setting, harnessHome)).
+				contains(program.toString());
+		}
+	}
+
+	/**
+	 * Verifies that under a sandboxed requester the harness is told to start the program's file that the checks passed,
+	 * in the folder that they read the command's relative names in, and that the harness home stays as it was.
+	 *
+	 * @param setting the command's setting
+	 * @param table   the provider's table
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "commandSettings")
+	public void startsHarnessHomeCommand(String setting, String table) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path program = installProgram(folders.programs(), "print-key");
+			Path harnessHome = harnessHome(folders, table.formatted("\"print-key\"") + "args = [\"keys/api.key\"]\n");
+			Files.createDirectories(harnessHome.resolve("keys"));
+			createEntry(harnessHome.resolve("keys"), "api.key");
+			String configuration = Files.readString(harnessHome.resolve("config.toml"));
+
+			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome).
+				withTrustedCommand(JSON, writing(folders.written()), folders.environment()).
+				open(folders.environment()))
+			{
+				JsonNode command = new TomlMapper().readTree(login.settings(harnessHome));
+				for (String name : setting.split("\\."))
+					command = command.path(name);
+				requireThat(command.path("command").asString(""), "command").isEqualTo(program.toString());
+				requireThat(command.path("cwd").asString(""), "cwd").isEqualTo(harnessHome.toString());
+			}
+			requireThat(Files.readString(harnessHome.resolve("config.toml")), "configuration").isEqualTo(configuration);
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose requester has no sandbox refuses the command of a harness home for a confined session
+	 * whose commands may change the program.
+	 *
+	 * @param setting the command's setting
+	 * @param table   the provider's table
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "commandSettings")
+	public void refusesCommandTheSessionMayChange(String setting, String table) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path harnessHome = harnessHome(folders, table.formatted("\"print-key\""));
+			ParentPolicy session = writing(folders.programs()).getFirst();
+
+			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome).
+				withTrustedCommand(JSON, List.of(), folders.environment()).open(folders.environment()))
+			{
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> login.requireUnchangeableBy(session));
+
+				requireThat(refusal.getMessage(), "message").contains(harnessCommand(setting, harnessHome)).
+					contains(folders.programs().toString());
+			}
+		}
+	}
+
+	/**
+	 * Writes a harness home whose {@code config.toml} selects a custom provider.
+	 *
+	 * @param folders the launch's folders
+	 * @param table   the provider's settings
+	 * @return the harness home
+	 * @throws IOException if the home cannot be written
+	 */
+	private static Path harnessHome(Folders folders, String table) throws IOException
+	{
+		Path harnessHome = Files.createDirectories(folders.root().resolve("harness-home"));
+		CodexSourceHomes.ownerOnly(CodexSourceHomes.configuration(harnessHome, """
+			model_provider = "gateway"
+			[model_providers.gateway]
+			base_url = "https://gateway.example/v1"
+			""" + table));
+		return harnessHome;
+	}
+
+	/**
+	 * Returns the words with which a refusal names a harness home's command.
+	 *
+	 * @param setting     the command's setting
+	 * @param harnessHome the harness home
+	 * @return the words
+	 */
+	private static String harnessCommand(String setting, Path harnessHome)
+	{
+		return "the token command of " + setting + " in " + harnessHome.resolve("config.toml");
+	}
+
+	/**
+	 * Returns the policy of one sandboxed session whose commands may write a folder.
+	 *
+	 * @param folder the folder
+	 * @return the policy, as the only one of a list
+	 */
+	private static List<ParentPolicy> writing(Path folder)
+	{
+		return List.of(new ParentPolicy(true, List.of(folder), List.of(), List.of(), List.of(), HostAccess.ALL, false,
+			List.of()));
 	}
 
 	/**

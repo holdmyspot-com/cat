@@ -769,13 +769,19 @@ public final class CodexRunnerCli
 			// as a program that the requesting session's commands created after the check.
 			Path checkedProgram = CheckedProgramFile.read(args).orElse(null);
 			String codex = codexProgram(bound, checkedProgram);
+			// A token command runs outside every sandbox: the login service, which opening the login reaches, runs a source
+			// home's, and the session's Codex runs a harness home's. A harness home stays as it is where neither the
+			// session nor a requester has a sandbox
+			List<ParentPolicy> requesters = bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList();
+			CodexAuthentication checked = authentication;
+			if (!authentication.isHarnessHome() || bound.sandboxed() || !requesters.isEmpty())
+				checked = authentication.withTrustedCommand(scope.json(), requesters, environment);
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())
-				authentication.requireReadable(bound);
-			// The login service, which opening the login reaches, runs a source's token command outside every sandbox
-			CodexAuthentication checked = authentication.withTrustedCommand(scope.json(), bound.parentWrites().stream().
-				map(ParentWrites::asParentPolicy).toList(), environment);
+				checked.requireReadable(bound);
+			// Every session that the session requests is denied the files that hold the command's secrets too
+			HarnessRunnerOptions launchOptions = checked.withDeniedReads(options);
 			// The login opens before the launch reads a nested session or takes a slot, so that a refused login changes
 			// nothing; the login service checks it and issues the session's credential, which ends with the runner
 			try (CodexSessionLogin login = checked.open(environment))
@@ -806,10 +812,10 @@ public final class CodexRunnerCli
 						HarnessRunnerBridge.serve(() -> new CodexRunner(process.waiting(), artifactCheck, errors).start(cat,
 							options.project(), options.workspace(), trialPlugins, manager, codex, environment, options.model(),
 							options.effort(), options.installCat(), agent, options.readOnlyEvidence(),
-							options.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),
+							launchOptions.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),
 							options.sessionRequests(), bound, policy::set, extraPermissions, options.resumeSlot(), login,
 							options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema),
-							manager, options, scope.json(), replacer, input, output,
+							manager, launchOptions, scope.json(), replacer, input, output,
 							requestedStarter(scope, options.artifact(), environment, checkedProgram, policy::get));
 					}
 				}
