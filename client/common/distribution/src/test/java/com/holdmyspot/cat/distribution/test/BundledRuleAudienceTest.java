@@ -546,9 +546,10 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies that the executor tier questions say which segments are separate contracts without repeating how the
-	 * delegation rule splits and orders a task, and that the reviewer, planner and research tier questions are answered
-	 * for each segment's brief alone.
+	 * Verifies that the executor tier questions keep a segment sent to {@code executor-xhigh} from raising the tier of
+	 * the other segments and do not repeat how to order a task's segments, and that the reviewer, planner and research
+	 * tier questions are answered for each segment's brief alone, a separately accepted segment counting as a whole
+	 * task.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
