@@ -13345,7 +13345,7 @@ blocks only the part of a work item that it names.
 | WI-15 | WI-14. Its trial-based scenarios (E1 prompt certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 | WI-450 | Steps 1 to 3: nothing. Steps 4 to 9: the merged key helper work and WI-446's merged parts in the same classes. |
 | WI-451 | WI-450 and the user's answer on the folders above the sign-in files. |
-| WI-459 | Nothing; WI-450 starts after it |
+| WI-459 | Nothing |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
