@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.StartupCache;
 import java.io.IOException;
@@ -57,8 +58,8 @@ public final class ReleasePackager
 	/**
 	 * Packages a plugin artifact as a deterministic archive, replacing an existing archive at its generated path
 	 * {@code cat-<harness>-<platform>-v<version>.tar.gz}. The archive preserves the packaged bundled-runtime selector
-	 * and leaves out any {@link RuntimeBinding#PATH absolute runtime binding} and {@link StartupCache startup cache},
-	 * which are specific to their installation paths.
+	 * and leaves out any {@link RuntimeBinding#PATH absolute runtime binding}, {@link StartupCache startup cache} and
+	 * {@link LauncherArgumentFile argument file}, which are specific to their installation paths.
 	 *
 	 * @param component        the plugin harness identifier, used in the generated archive filename
 	 * @param platform         distribution platform whose identifier is included in the generated archive filename
@@ -104,7 +105,9 @@ public final class ReleasePackager
 					artifactRoot.relativize(candidate).toString())).toList())
 				{
 					Path relative = artifactRoot.relativize(path);
-					if (relative.equals(RuntimeBinding.PATH) || relative.startsWith(StartupCache.DIRECTORY))
+					boolean writtenByInstallation = relative.equals(RuntimeBinding.PATH) ||
+						relative.equals(LauncherArgumentFile.PATH) || relative.startsWith(StartupCache.DIRECTORY);
+					if (writtenByInstallation)
 						continue;
 					String relativeName = "/";
 					if (!relative.toString().isEmpty())

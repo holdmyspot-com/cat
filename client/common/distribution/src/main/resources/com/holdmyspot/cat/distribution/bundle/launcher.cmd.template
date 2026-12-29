@@ -7,11 +7,12 @@ set "JAVA=%RUNTIME%\bin\java.exe"
 if not exist "%JAVA%" goto fail
 set "CACHE="
 if exist "%BIN%\@CACHE@" set CACHE="-XX:AOTCache=%BIN%\@CACHE@"
-rem Starting the program inside the first setlocal scope would pass it this launcher's variables, so the line that
+rem Starting the program inside the first setlocal scope would pass it this launcher's variables, so each line that
 rem starts it first ends that scope, which restores the caller's environment, and then opens a second scope that
 rem drops the JVM options for the program alone. A caller that is a batch file gets its own values back when the
 rem second scope ends with this file. cmd.exe replaces the variables of a line with their values before it runs
 rem any of the line.
+@ARGUMENT_FILE_START@
 endlocal & setlocal & set "JAVA_TOOL_OPTIONS=" & set "JDK_JAVA_OPTIONS=" & set "_JAVA_OPTIONS=" & set "CLASSPATH=" & set "JLINK_VM_OPTIONS=" & "%JAVA%" %CACHE% @LOG_OPTIONS@ @CACHE_LOG@@VM_OPTIONS@ --module-path "%BIN%\@MODULES@" @ARGUMENTS@%*
 exit /b %ERRORLEVEL%
 :fail

@@ -19,6 +19,8 @@ import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer.TrainingRe
 import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.fakes.test.StartupTrainingApplication;
 import com.holdmyspot.cat.common.installer.secrets.StartupCacheTrainerSecrets;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
+import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.StartupCache;
 import com.holdmyspot.cat.common.test.FakeProcess;
 import com.holdmyspot.cat.common.test.FakeProcessHandle;
@@ -58,6 +60,13 @@ public final class StartupCacheTrainerTest
 	 * Stands in for the check of a process without administrative rights.
 	 */
 	private static final BooleanSupplier NOT_ELEVATED = () -> false;
+	/**
+	 * A plugin's template of the argument file, with one option that names the plugin's folder.
+	 */
+	private static final String ARGUMENT_TEMPLATE = """
+		# options for {bin}
+		--module-path "{bin}/runtime/modules"
+		""";
 	/**
 	 * Supplies non-blocking pauses while tests exercise the cleanup decisions.
 	 */
@@ -906,6 +915,100 @@ public final class StartupCacheTrainerTest
 	}
 
 	/**
+	 * A plugin that has a template of the argument file gets the argument file for the real folder of its {@code bin},
+	 * however the operation reached the plugin, so that its launchers can tell the folder for their own.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void writesArgumentFileForRealFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-argument-file-")).toRealPath();
+			Path plugin = templatedPlugin(root.resolve("plugin"));
+			Path link = Files.createSymbolicLink(root.resolve("link"), plugin);
+
+			new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT,
+				new StartupCacheWarnings()).train(link);
+
+			requireThat(Files.readString(plugin.resolve(LauncherArgumentFile.PATH), UTF_8), "argumentFile").
+				isEqualTo(argumentFile(plugin, false));
+		}
+	}
+
+	/**
+	 * The argument file is written once the startup cache is in place, so it passes Java the cache.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void argumentFileNamesTheWrittenCache() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The stand-in for Java is a POSIX script");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-argument-cache-")).toRealPath();
+			Path plugin = standInPlugin(root.resolve("plugin"));
+			Files.writeString(plugin.resolve(LauncherArgumentFile.TEMPLATE), ARGUMENT_TEMPLATE, UTF_8);
+
+			new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT,
+				new StartupCacheWarnings()).train(plugin);
+
+			requireThat(Files.readString(plugin.resolve(LauncherArgumentFile.PATH), UTF_8), "argumentFile").
+				isEqualTo(argumentFile(plugin, true));
+		}
+	}
+
+	/**
+	 * A plugin without a template of the argument file, such as a plugin of a release whose launchers read none, keeps
+	 * no argument file of an earlier activation.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void removesStaleArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-stale-argument-file-")).toRealPath();
+			Path plugin = templatedPlugin(root.resolve("plugin"));
+			Files.delete(plugin.resolve(LauncherArgumentFile.TEMPLATE));
+
+			new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT,
+				new StartupCacheWarnings()).train(plugin);
+
+			requireThat(Files.exists(plugin.resolve(LauncherArgumentFile.PATH), NOFOLLOW_LINKS), "argumentFile").
+				isFalse();
+		}
+	}
+
+	/**
+	 * A process with administrative rights, which trains nothing, still writes the argument file, because writing it
+	 * runs nothing of the plugin.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void elevatedProcessWritesArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-elevated-argument-file-")).toRealPath();
+			Path plugin = templatedPlugin(root.resolve("plugin"));
+			// Stands in for the check of a process with administrative rights
+			BooleanSupplier elevated = () -> true;
+
+			new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), elevated, NO_WAIT,
+				new StartupCacheWarnings()).train(plugin);
+
+			requireThat(Files.readString(plugin.resolve(LauncherArgumentFile.PATH), UTF_8), "argumentFile").
+				isEqualTo(argumentFile(plugin, false));
+		}
+	}
+
+	/**
 	 * A plugin that does not describe how to train its startup cache gets none, and an earlier activation's cache is
 	 * removed.
 	 *
@@ -1154,6 +1257,34 @@ public final class StartupCacheTrainerTest
 		Files.writeString(plugin.resolve(StartupCache.TRAINING),
 			StartupCacheFixtures.description(List.of("--flag")), UTF_8);
 		return plugin;
+	}
+
+	/**
+	 * Creates a plugin that has a template of the argument file and an argument file that another activation left.
+	 *
+	 * @param plugin the plugin directory, which must not exist
+	 * @return the plugin directory
+	 * @throws IOException if the fixture cannot be created
+	 */
+	private static Path templatedPlugin(Path plugin) throws IOException
+	{
+		Files.createDirectories(plugin.resolve(PluginDirectory.BIN));
+		Files.writeString(plugin.resolve(LauncherArgumentFile.TEMPLATE), ARGUMENT_TEMPLATE, UTF_8);
+		Files.writeString(plugin.resolve(LauncherArgumentFile.PATH), "a file of an earlier activation", UTF_8);
+		return plugin;
+	}
+
+	/**
+	 * Returns the argument file that a plugin directory made from {@link #ARGUMENT_TEMPLATE} is to hold.
+	 *
+	 * @param plugin          the plugin directory, without links in its path
+	 * @param hasStartupCache {@code true} if the plugin directory holds a startup cache
+	 * @return the file's content
+	 */
+	private static String argumentFile(Path plugin, boolean hasStartupCache)
+	{
+		return LauncherArgumentFile.content(ARGUMENT_TEMPLATE, plugin.resolve(PluginDirectory.BIN), hasStartupCache,
+			Platform.current()).orElseThrow();
 	}
 
 	/**

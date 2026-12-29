@@ -29,7 +29,8 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
  * packages is written by each installation and excluded from the packaged identity. The runtime it names is part of
  * the execution identity, so a changed runtime also starts a new evaluation environment.
  * The installation also writes the plugin's {@link StartupCache startup cache}, which only speeds up the start of the
- * same programs, so neither identity includes it.
+ * same programs, and its {@link LauncherArgumentFile argument file}, which holds the packaged launchers' options with
+ * the folder of this installation, so neither identity includes them.
  */
 public final class RunnerRuntimeManifest
 {
@@ -185,6 +186,7 @@ public final class RunnerRuntimeManifest
 			{
 				for (Path path : paths.filter(path -> !path.equals(root.resolve(PATH)) &&
 					!path.equals(root.resolve(RuntimeBinding.PATH)) &&
+					!path.equals(root.resolve(LauncherArgumentFile.PATH)) &&
 					!path.startsWith(root.resolve(StartupCache.DIRECTORY))).
 					filter(path -> Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.isSymbolicLink(path)).sorted().
 				toList())

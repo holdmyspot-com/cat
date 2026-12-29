@@ -5,10 +5,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.RuntimeRequirement;
 import com.holdmyspot.cat.common.runner.StartupCache;
@@ -23,6 +25,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,7 +42,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Writes the {@link StartupCache startup cache} of each plugin directory that an operation activated, so that the
- * plugin's programs start faster.
+ * plugin's programs start faster, and then the directory's {@link LauncherArgumentFile argument file}, which its
+ * launchers pass Java.
  * <p>
  * Java accepts a cache only for the module path that it was trained with, so each plugin directory is trained where
  * it was placed: one launch of its session-start program through the plugin's {@code bin/java} wrapper, which
@@ -80,6 +85,10 @@ public final class StartupCacheTrainer
 	 */
 	private static final List<String> WINDOWS_VARIABLES = List.of("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT",
 		"windir");
+	/**
+	 * The permissions of an argument file, where the file system records them: those of the plugin's other data files.
+	 */
+	private static final Set<PosixFilePermission> ARGUMENT_FILE_MODE = PosixFilePermissions.fromString("rw-r--r--");
 	private final Path scratch;
 	private final Duration timeout;
 	private final BooleanSupplier elevated;
@@ -170,12 +179,16 @@ public final class StartupCacheTrainer
 	 * a launch that records or writes the cache fails or takes too long, the directory is left without a cache. An
 	 * invalid description or a failed cache or training scratch removal is reported. An earlier log is removed with the
 	 * earlier cache, and the directory has a log only when a launch was to run.
+	 * <p>
+	 * The directory's argument file of an earlier training is removed first. Once the cache is in place or given up, a
+	 * new one is written for the directory's real location, when the directory holds its template and the location can
+	 * be written in it, even by a process with administrative rights. A training that throws writes none.
 	 *
 	 * @param plugin the plugin directory
 	 * @return whether the cache was written and what the installer reports about it
 	 * @throws NullPointerException if {@code plugin} is null
-	 * @throws IOException          if the training description is invalid or a cache or training scratch folder cannot
-	 *                              be removed
+	 * @throws IOException          if the training description is invalid, a cache or training scratch folder cannot be
+	 *                              removed, or the argument file cannot be removed or written
 	 */
 	public TrainingResult train(Path plugin) throws IOException
 	{
@@ -184,13 +197,38 @@ public final class StartupCacheTrainer
 		Path log = plugin.resolve(StartupCache.LOG);
 		try
 		{
+			// The file of an earlier training passes Java the cache that this training replaces
+			Files.deleteIfExists(plugin.resolve(LauncherArgumentFile.PATH));
 			boolean written = replaceCache(plugin, report);
+			writeArgumentFile(plugin);
 			return new TrainingResult(written, report.warning(log));
 		}
 		finally
 		{
 			// A training that throws returns no result, and a step after this one can fail
 			warnings.add(report, log);
+		}
+	}
+
+	/**
+	 * Writes a plugin directory's argument file, as {@link #train(Path)} describes.
+	 *
+	 * @param plugin the plugin directory, which holds no argument file
+	 * @throws IOException if the template cannot be read, or the file cannot be written
+	 */
+	private void writeArgumentFile(Path plugin) throws IOException
+	{
+		Path template = plugin.resolve(LauncherArgumentFile.TEMPLATE);
+		if (Files.notExists(template, NOFOLLOW_LINKS))
+			return;
+		Path bin = plugin.resolve(PluginDirectory.BIN).toRealPath();
+		boolean hasStartupCache = Files.isRegularFile(plugin.resolve(StartupCache.FILE), NOFOLLOW_LINKS);
+		Optional<String> content = LauncherArgumentFile.content(Files.readString(template, UTF_8), bin, hasStartupCache,
+			Platform.current());
+		if (content.isPresent())
+		{
+			StateFiles.replace(bin.resolve(LauncherArgumentFile.PATH.getFileName()), content.get().getBytes(UTF_8),
+				ARGUMENT_FILE_MODE, FileReplacer.retrying(waiting));
 		}
 	}
 

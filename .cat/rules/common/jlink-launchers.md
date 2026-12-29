@@ -23,6 +23,7 @@ paths:
 - Test the launcher template that all jlink launchers share once, rather than once for each program or harness, against
 	a stub in place of Java, so that no test needs a build or a Java runtime.
 - Start every program on Windows with the same JVM options and the same arguments as on Linux and macOS.
+- Let a user who lists processes see which program each one runs.
 
 ## Guidance
 
@@ -77,6 +78,20 @@ the exit status and output that a test sets. Java's own behavior, such as how it
 there. Do not add a Bats test for a launcher or a harness merely to show that its launcher starts its program, runs from
 a path with spaces, or works in another locale; extend those tests instead when a template changes. Test a program's own
 behavior, such as its arguments, output and exit status, with Java tests that call it directly.
+
+## Argument File
+
+A plugin's program launcher passes Java the options that every run shares through the argument file `bin/launcher.args`,
+so that a process listing shows Java, that file, the program and its arguments. `PluginLaunchers` fills in
+`bin/launcher.args.template` from `launcher-values.txt`, and `StartupCacheTrainer` writes the file from that template
+when an installation has the plugin's folder, runtime and startup cache in place. The file holds absolute paths, because
+Java expands no variable in it and resolves a relative path against the current folder, so its first line names the
+`bin` folder that it was written for. A launcher uses the file only when that line names the launcher's own `bin`
+folder, and otherwise passes Java every option itself. Leave the file out of whatever moves a plugin's files to another
+folder or identifies the packaged files, such as a release archive or a copy of a plugin directory. Keep an option that
+differs between runs, such as `-Djava.io.tmpdir`, on the command line before the file, and keep the program and its
+arguments at the end. `LauncherArgumentFile` documents how the file's paths are escaped and for which folders no file is
+written.
 
 ## Launchers That Agents Run
 

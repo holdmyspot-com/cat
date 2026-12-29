@@ -61,6 +61,28 @@ fill_launcher_template()
 	printf '%s' "${text}"
 }
 
+# Writes the lines of a program's launcher that start Java with the plugin's argument file.
+#
+# Arguments:
+#   $1 - The fragment's file name.
+#   $2 - The program that the launcher starts, a module and its main class as module/class.
+#   $3... - NAME=VALUE, the value of a token that only this fragment has.
+#
+# Output:
+#   Writes the filled-in lines.
+#
+# Exit status:
+#   Returns 1 when the fragment has a token without a value.
+fill_argument_file_fragment()
+{
+	local fragment="$1" program="$2" argument_file header
+	shift 2
+	argument_file="$(launcher_value ARGUMENT_FILE)" || return 1
+	header="$(launcher_value ARGUMENT_FILE_HEADER)" || return 1
+	fill_launcher_template "${fragment}" "ARGUMENT_FILE=${argument_file}" "ARGUMENT_FILE_HEADER=${header}" \
+		"MAIN_MODULE=-m ${program} " "$@"
+}
+
 # Writes the POSIX launcher that the build writes for a program of a plugin on Linux or macOS: the launcher that starts
 # a program of the plugin, or the java wrapper that starts Java itself with the plugin's modules.
 #
@@ -77,8 +99,11 @@ fill_launcher_template()
 write_plugin_launcher()
 {
 	local program="${2:-}" arguments="" cache_log="" log_options vm_options status cache modules runtime tmpdir text
+	local argument_file_start=""
 	if [ -n "${program}" ]; then
 		arguments="--add-modules org.slf4j.nop -m ${program} "
+		argument_file_start="$(fill_argument_file_fragment launcher-argument-file.sh.fragment "${program}" \
+			'JAVA_BIN=$cat_launcher_bin')" || return 1
 	else
 		program="java with the plugin's modules"
 		cache_log="$(launcher_value CACHE_LOG_OPTION)" || return 1
@@ -94,7 +119,8 @@ write_plugin_launcher()
 	# The marker keeps the substitution from removing the launcher's last line ending
 	text="$(fill_launcher_template launcher.sh.template "PROGRAM=${program}" JAVA=java "STATUS=${status}" \
 		"LOG_OPTIONS=${log_options}" "CACHE_LOG=${cache_log}" "VM_OPTIONS=${vm_options}" "ARGUMENTS=${arguments}" \
-		"CACHE=${cache}" "MODULES=${modules}" "TMPDIR=${tmpdir}" "RUNTIME=${runtime}" && printf x)" || return 1
+		"CACHE=${cache}" "MODULES=${modules}" "TMPDIR=${tmpdir}" "RUNTIME=${runtime}" \
+		"ARGUMENT_FILE_START=${argument_file_start}" && printf x)" || return 1
 	printf '%s' "${text%x}" > "$1"
 	chmod +x "$1"
 }
@@ -115,8 +141,10 @@ write_plugin_launcher()
 write_batch_launcher()
 {
 	local program="${2:-}" arguments="" cache_log="" log_options vm_options status cache modules runtime text
+	local argument_file_start=""
 	if [ -n "${program}" ]; then
 		arguments="--add-modules org.slf4j.nop -m ${program} "
+		argument_file_start="$(fill_argument_file_fragment launcher-argument-file.cmd.fragment "${program}")" || return 1
 	else
 		program="java with the plugin's modules"
 		cache_log="$(launcher_value CACHE_LOG_OPTION)" || return 1
@@ -130,7 +158,8 @@ write_batch_launcher()
 	runtime="$(launcher_value RUNTIME)" || return 1
 	text="$(fill_launcher_template launcher.cmd.template "PROGRAM=${program}" "LOG_OPTIONS=${log_options}" \
 		"CACHE_LOG=${cache_log}" "VM_OPTIONS=${vm_options}" "ARGUMENTS=${arguments}" "STATUS=${status}" \
-		"CACHE=${cache//\//\\}" "MODULES=${modules//\//\\}" "RUNTIME=${runtime//\//\\}" && printf x)" || return 1
+		"CACHE=${cache//\//\\}" "MODULES=${modules//\//\\}" "RUNTIME=${runtime//\//\\}" \
+		"ARGUMENT_FILE_START=${argument_file_start}" && printf x)" || return 1
 	text="${text%x}"
 	printf '%s' "${text//$'\n'/$'\r\n'}" > "$1"
 }

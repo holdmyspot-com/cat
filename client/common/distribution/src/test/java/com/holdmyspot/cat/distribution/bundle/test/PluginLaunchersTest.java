@@ -64,7 +64,7 @@ public final class PluginLaunchersTest
 			Path bin = cleanup.add(Files.createTempDirectory("plugin-launchers-")).resolve("bin");
 			PluginLaunchers.write(List.of(READ_PART, SESSION_START), Platform.LINUX_X64, true, bin);
 
-			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "read-part",
+			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "launcher.args.template", "read-part",
 				"session-start"));
 			requireThat(Files.readString(bin.resolve("read-part")), "launcher").
 				startsWith("#!/bin/sh\n").
@@ -94,8 +94,8 @@ public final class PluginLaunchersTest
 			Path bin = cleanup.add(Files.createTempDirectory("plugin-launchers-")).resolve("bin");
 			PluginLaunchers.write(List.of(READ_PART), Platform.WINDOWS_X64, true, bin);
 
-			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "java.cmd", "read-part",
-				"read-part.cmd"));
+			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "java.cmd", "launcher.args.template",
+				"read-part", "read-part.cmd"));
 			requireThat(Files.readString(bin.resolve("read-part")), "posixLauncher").
 				contains("cat_launcher_java=$cat_launcher_runtime/bin/java.exe\n");
 			String batch = Files.readString(bin.resolve("read-part.cmd"));
@@ -123,7 +123,8 @@ public final class PluginLaunchersTest
 			Path bin = cleanup.add(Files.createTempDirectory("plugin-launchers-")).resolve("bin");
 			PluginLaunchers.write(List.of(READ_PART), Platform.WINDOWS_X64, false, bin);
 
-			requireThat(names(bin), "launchers").isEqualTo(Set.of("java.cmd", "read-part.cmd"));
+			requireThat(names(bin), "launchers").isEqualTo(Set.of("java.cmd", "launcher.args.template",
+				"read-part.cmd"));
 		}
 	}
 
@@ -155,8 +156,8 @@ public final class PluginLaunchersTest
 				contains("cat_launcher_bin=$(CDPATH= cd -P -- \"$(dirname -- \"$cat_launcher_self\")\" && pwd -P)");
 			requireThat(Files.readString(bin.resolve("read-part.cmd")), "batchLauncher").
 				contains("for %%I in (\"%~dp0.\") do set \"BIN=%%~fI\"\r\n");
-			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "java.cmd", "read-part", "read-part.cmd",
-				"session-start", "session-start.cmd"));
+			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "java.cmd", "launcher.args.template",
+				"read-part", "read-part.cmd", "session-start", "session-start.cmd"));
 		}
 	}
 
@@ -209,6 +210,79 @@ public final class PluginLaunchersTest
 				requireThat(Files.readString(windows.resolve(name)), name).doesNotContain("-Djava.io.tmpdir");
 				requireThat(Files.readString(linux.resolve(name)), name).contains("tmpdir=-Djava.io.tmpdir=$TMPDIR\n");
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a plugin holds the template of the argument file with the options, module path and added modules of
+	 * its program launchers, in which each path follows the placeholder for the plugin's {@code bin/} folder.
+	 *
+	 * @throws IOException if the launchers cannot be written or read
+	 */
+	@Test
+	public void writesTheArgumentFileTemplate() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path bin = cleanup.add(Files.createTempDirectory("plugin-launchers-")).resolve("bin");
+			PluginLaunchers.write(List.of(READ_PART), Platform.LINUX_X64, true, bin);
+
+			requireThat(Files.readString(bin.resolve("launcher.args.template")), "template").isEqualTo(
+				"# CAT launcher options for {bin}\n" +
+					LOG_OPTIONS + "\n" +
+					OTHER_OPTIONS + "\n" +
+					"--module-path \"{bin}/runtime/modules\"\n" +
+					"--add-modules org.slf4j.nop\n");
+		}
+	}
+
+	/**
+	 * Verifies that the argument file template of a Windows plugin separates the names of the module path as the batch
+	 * launchers do, each separator escaped for Java.
+	 *
+	 * @throws IOException if the launchers cannot be written or read
+	 */
+	@Test
+	public void windowsTemplateEscapesSeparators() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path bin = cleanup.add(Files.createTempDirectory("plugin-launchers-")).resolve("bin");
+			PluginLaunchers.write(List.of(READ_PART), Platform.WINDOWS_X64, false, bin);
+
+			requireThat(Files.readString(bin.resolve("launcher.args.template")), "template").
+				contains("\n--module-path \"{bin}\\\\runtime\\\\modules\"\n");
+		}
+	}
+
+	/**
+	 * Verifies that each program's launcher, in both forms, can pass Java the argument file in place of its options,
+	 * followed by the program's module and main class, and that the {@code java} wrapper, which the startup cache
+	 * training runs, passes its own options. The POSIX launcher of a Windows plugin names the folder as Java on Windows
+	 * reads it. {@code jlink-launchers.bats} runs the POSIX launcher.
+	 *
+	 * @throws IOException if the launchers cannot be written or read
+	 */
+	@Test
+	public void onlyProgramLaunchersReadTheFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("plugin-launchers-"));
+			Path windows = directory.resolve("windows");
+			Path linux = directory.resolve("linux");
+			PluginLaunchers.write(List.of(READ_PART), Platform.WINDOWS_X64, true, windows);
+			PluginLaunchers.write(List.of(READ_PART), Platform.LINUX_X64, true, linux);
+
+			requireThat(Files.readString(linux.resolve("read-part")), "linuxLauncher").
+				contains("cat_launcher_java_bin=$cat_launcher_bin\n").
+				contains("\"@$cat_launcher_java_bin/launcher.args\" -m app/example.Main \"$@\"\n");
+			requireThat(Files.readString(windows.resolve("read-part")), "windowsPosixLauncher").
+				contains("cat_launcher_java_bin=$(CDPATH= cd -- \"$cat_launcher_bin\" && pwd -W)\n");
+			requireThat(Files.readString(windows.resolve("read-part.cmd")), "batchLauncher").
+				contains("\"%JAVA%\" \"@%BIN%\\launcher.args\" -m app/example.Main %*\r\n");
+			for (Path wrapper : List.of(linux.resolve("java"), windows.resolve("java"), windows.resolve("java.cmd")))
+				requireThat(Files.readString(wrapper), wrapper.toString()).doesNotContain("launcher.args");
 		}
 	}
 

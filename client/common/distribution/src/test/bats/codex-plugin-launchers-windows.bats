@@ -4,8 +4,9 @@
 # their template, with a fake java.exe in place of the plugin's Java runtime: PowerShell, in which Codex runs commands on
 # Windows, runs each launcher by the absolute path without an extension that CAT's rules name, such as
 # <plugin>\bin\plugin-info. The launchers preserve the caller's environment while dropping JVM options in the Java
-# child, and the plugin's java.cmd wrapper passes the plugin's startup cache when the cache exists. What Java does with
-# the cache, and the programs' own behavior, are tested in Java.
+# child, a program's launcher passes Java the argument file that names its own folder, and the plugin's java.cmd wrapper
+# passes the plugin's startup cache when the cache exists. What Java does with the argument file and the cache, and the
+# programs' own behavior, are tested in Java.
 
 bats_require_minimum_version 1.5.0
 
@@ -119,6 +120,36 @@ create_bundled_plugin()
 			[ -z "$(grep "^env:${name}=" "${report}")" ]
 		done
 	done
+}
+
+@test "a Windows launcher passes Java its argument file when the file names the launcher's own bin folder, and the full options otherwise" {
+	create_bundled_plugin "${TEST_ROOT}/argument # plugin"
+	bin="${PLUGIN}/bin"
+	argument_file="${bin}/$(launcher_value ARGUMENT_FILE)"
+	report="${bin}/java-invocation.txt"
+	printf '%s %s\r\n-Dfrom=argument-file\r\n' "$(launcher_value ARGUMENT_FILE_HEADER)" "$(cygpath -m "${bin}")" \
+		> "${argument_file}"
+
+	run --separate-stderr powershell_command '& $env:LAUNCHER "two words"' \
+		"LAUNCHER=$(cygpath -w "${bin}/plugin-info.cmd")" < /dev/null
+
+	[ "${status}" -eq 0 ]
+	grep -Fx -- "[@$(cygpath -w "${argument_file}")]" "${report}"
+	grep -Fx -- '[app/example.Main]' "${report}"
+	grep -Fx -- '[two words]' "${report}"
+	[ -z "$(grep -Fx -- '[--module-path]' "${report}")" ]
+
+	printf '%s %s\r\n' "$(launcher_value ARGUMENT_FILE_HEADER)" "$(cygpath -m "${TEST_ROOT}/other/bin")" \
+		> "${argument_file}"
+	rm -f -- "${report}"
+
+	run --separate-stderr powershell_command '& $env:LAUNCHER "two words"' \
+		"LAUNCHER=$(cygpath -w "${bin}/plugin-info.cmd")" < /dev/null
+
+	[ "${status}" -eq 0 ]
+	grep -Fx -- '[--module-path]' "${report}"
+	grep -Fx -- '[two words]' "${report}"
+	[ -z "$(grep -F -- '[@' "${report}")" ]
 }
 
 # Requirement: R-I110

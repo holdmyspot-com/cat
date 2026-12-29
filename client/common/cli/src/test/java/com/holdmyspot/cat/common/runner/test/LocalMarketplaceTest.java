@@ -101,6 +101,32 @@ public final class LocalMarketplaceTest
 	}
 
 	/**
+	 * Verifies that the isolated copy of a plugin that a trial installs leaves out the argument file, which holds the
+	 * folder that the plugin was installed in, and keeps the file's template.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void copyLeavesOutArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path artifact = cleanup.add(Files.createTempDirectory("cat-artifact-"));
+			Files.createDirectories(artifact.resolve("bin"));
+			Files.writeString(artifact.resolve("bin/launcher.args"), "# options\n");
+			Files.writeString(artifact.resolve("bin/launcher.args.template"), "# template\n");
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-"));
+
+			LocalMarketplace.copy(artifact, plugin);
+
+			requireThat(Files.exists(plugin.resolve("bin/launcher.args"), LinkOption.NOFOLLOW_LINKS),
+				"copiedArgumentFile").isFalse();
+			requireThat(Files.readString(plugin.resolve("bin/launcher.args.template")), "copiedTemplate").
+				isEqualTo("# template\n");
+		}
+	}
+
+	/**
 	 * Verifies artifact links cannot resolve outside the supplied complete artifact.
 	 *
 	 * @throws IOException if the filesystem operation fails

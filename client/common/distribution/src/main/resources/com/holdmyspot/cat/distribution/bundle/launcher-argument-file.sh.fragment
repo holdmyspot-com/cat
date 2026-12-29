@@ -1,0 +1,11 @@
+cat_launcher_arguments=$cat_launcher_bin/@ARGUMENT_FILE@
+if [ -f "$cat_launcher_arguments" ] && [ -r "$cat_launcher_arguments" ]; then
+  # Java reads the paths in the file as they are written, so both are compared and passed in the form that Java takes
+  cat_launcher_java_bin=@JAVA_BIN@
+  cat_launcher_header=
+  IFS= read -r cat_launcher_header < "$cat_launcher_arguments"
+  if [ "$cat_launcher_header" = "@ARGUMENT_FILE_HEADER@ $cat_launcher_java_bin" ]; then
+    exec "$cat_launcher_java" ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} \
+      "@$cat_launcher_java_bin/@ARGUMENT_FILE@" @MAIN_MODULE@"$@"
+  fi
+fi

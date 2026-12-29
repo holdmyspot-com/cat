@@ -305,6 +305,95 @@ SCRIPT
 	[ "$(printf '%s\n' "${output}" | grep -c 'AOTCache')" -eq 1 ]
 }
 
+# Writes an argument file, as an installation does, into a plugin's bin folder.
+#
+# Arguments:
+#   $1 - The bin folder that receives the file.
+#   $2 - The folder that the file's first line names.
+write_argument_file()
+{
+	printf '%s %s\n-Dfrom=argument-file\n' "$(launcher_value ARGUMENT_FILE_HEADER)" "$2" \
+		> "$1/$(launcher_value ARGUMENT_FILE)"
+}
+
+# Prints the arguments that the last run's java received, one [argument] per line.
+#
+# Environment:
+#   output - the last run's output, which holds each argument that java received as one [argument] line
+#
+# Output:
+#   The arguments of java.
+java_arguments()
+{
+	printf '%s\n' "${output}" | grep '^\['
+}
+
+# The folder holds characters that a shell or an argument file treats specially, which the launcher must compare and
+# pass as they are.
+@test "a launcher whose argument file names its own bin folder passes Java that file in place of the common options" {
+	create_echo_runtime_plugin
+	local folder="plugin 'quoted' \$HOME #é & (copy)"
+	# Windows forbids these characters in a file name
+	case "${OSTYPE}" in
+		msys* | cygwin*) ;;
+		*) folder+=' "double" * back\slash' ;;
+	esac
+	mv "${PLUGIN}" "${TEST_ROOT}/${folder}"
+	PLUGIN="${TEST_ROOT}/${folder}"
+	local bin temporary="${TEST_ROOT}/session temp"
+	bin="$(cd -P "${PLUGIN}/bin" && pwd -P)"
+	mkdir -p "${temporary}" "${bin}/aot"
+	: > "${bin}/aot/session-start.aot"
+	write_argument_file "${bin}" "${bin}"
+
+	run env TMPDIR="${temporary}" "${PLUGIN}/bin/plugin-info" "first argument" '' '@not a file'
+
+	[ "${status}" -eq 0 ]
+	[ "$(java_arguments)" = "$(printf '[%s]\n' "-Djava.io.tmpdir=${temporary}" "@${bin}/launcher.args" -m \
+		app/example.Main "first argument" '' '@not a file')" ]
+}
+
+@test "a launcher passes Java the full options when its argument file does not name the launcher's own bin folder" {
+	create_echo_runtime_plugin
+	local original copy
+	original="$(cd -P "${PLUGIN}/bin" && pwd -P)"
+	write_argument_file "${original}" "${original}"
+	cp -R "${PLUGIN}" "${TEST_ROOT}/copy"
+	copy="$(cd -P "${TEST_ROOT}/copy/bin" && pwd -P)"
+
+	# A file copied from another plugin folder, one that names a folder that starts like the launcher's own, one without
+	# the first line, and an empty one
+	local contents
+	for contents in copied longer headerless empty; do
+		case "${contents}" in
+			copied) cp "${original}/launcher.args" "${copy}/launcher.args" ;;
+			longer) write_argument_file "${copy}" "${copy}-other" ;;
+			headerless) printf '%s\n' '-Dfrom=argument-file' > "${copy}/launcher.args" ;;
+			empty) : > "${copy}/launcher.args" ;;
+		esac
+
+		run env -u TMPDIR "${TEST_ROOT}/copy/bin/plugin-info" argument
+
+		[ "${status}" -eq 0 ]
+		[ "$(printf '%s\n' "${output}" | grep -c '^\[@')" -eq 0 ]
+		printf '%s\n' "${output}" | grep -F -A1 -- '[--module-path]' | grep -Fxq -- "[${copy}/runtime/modules]"
+		[ "$(program_arguments)" = "[argument]" ]
+	done
+}
+
+@test "the java wrapper passes Java the full options when the plugin holds its argument file" {
+	create_echo_runtime_plugin
+	local bin
+	bin="$(cd -P "${PLUGIN}/bin" && pwd -P)"
+	write_argument_file "${bin}" "${bin}"
+
+	run "${PLUGIN}/bin/java" -version
+
+	[ "${status}" -eq 0 ]
+	[ "$(printf '%s\n' "${output}" | grep -c '^\[@')" -eq 0 ]
+	printf '%s\n' "${output}" | grep -Fxq '[--module-path]'
+}
+
 @test "a launcher run through a symbolic link runs its program on the runtime of the plugin that holds the launcher" {
 	create_bundled_plugin
 	ln -s "${PLUGIN}/bin/plugin-info" "${TEST_ROOT}/linked launcher"

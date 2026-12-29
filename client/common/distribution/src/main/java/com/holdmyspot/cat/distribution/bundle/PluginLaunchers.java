@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.StartupCache;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -34,6 +35,14 @@ import java.util.Set;
  * and the launcher's logging options keep Java from reporting that, so a cache never changes what the program's caller
  * sees. The {@value #JAVA_WRAPPER} wrapper, which the startup cache training runs, turns that log on again right after
  * those options, so that the training's log holds what Java says about the cache.
+ * <p>
+ * An installation can write an {@link LauncherArgumentFile argument file} into {@code bin/}, which holds the options
+ * that every program's launcher passes to Java, with absolute paths. When the file's first line names the launcher's
+ * own {@code bin/} folder, a program's launcher passes Java {@code -Djava.io.tmpdir}, if it passes it at all, then
+ * {@code @} followed by the file's path, then the program and the caller's arguments, so that a process listing shows
+ * which program runs. It passes every option itself when the file is missing, names another folder, such as the folder
+ * that the plugin was copied from, or cannot be read. The {@value #JAVA_WRAPPER} wrapper never reads the file. The
+ * installation writes it from the template {@code bin/launcher.args.template}.
  * <p>
  * On Linux, Java ignores {@code TMPDIR} and keeps its temporary files in {@code /tmp}, which a sandboxed session
  * cannot write to. When {@code TMPDIR} is set and not empty, a POSIX launcher therefore passes it to Java as
@@ -129,13 +138,33 @@ public final class PluginLaunchers
 	private static final String IGNORE_TMPDIR =
 		"# Java on Windows follows TEMP and TMP, and does not read Git Bash's TMPDIR.";
 	/**
+	 * The resource that holds the lines with which a program's POSIX launcher passes Java the argument file. Its tokens
+	 * are {@code ARGUMENT_FILE}, the file's name, {@code ARGUMENT_FILE_HEADER}, the start of the file's first line,
+	 * {@code JAVA_BIN}, the shell word that yields the {@code bin/} folder in the form that Java takes, and
+	 * {@code MAIN_MODULE}, the option that names the program, followed by a space.
+	 */
+	private static final String POSIX_ARGUMENT_FILE_LINES = "launcher-argument-file.sh.fragment";
+	/**
+	 * The resource that holds the lines with which a program's batch launcher passes Java the argument file, with
+	 * {@code \n} line endings, and the same tokens as the POSIX lines except {@code JAVA_BIN}.
+	 */
+	private static final String BATCH_ARGUMENT_FILE_LINES = "launcher-argument-file.cmd.fragment";
+	/**
+	 * The resource that holds the template of the argument file, from which an installation writes the file. Its tokens
+	 * are {@code ARGUMENT_FILE_HEADER}, {@code BIN}, the placeholder for the plugin's {@code bin/} folder,
+	 * {@code LOG_OPTIONS}, {@code VM_OPTIONS}, {@code MODULES}, the path from {@code bin/} to the modules, starting with
+	 * a separator, and {@code ADDED_MODULES}, the options that add modules to the module graph.
+	 */
+	private static final String ARGUMENT_FILE_TEMPLATE = "launcher.args.template";
+	/**
 	 * The resource that holds the POSIX launcher. Its tokens are {@code PROGRAM}, the program that its comment names,
 	 * {@code JAVA}, the name of the runtime's {@code java} program, {@code STATUS}, the exit status of an unusable
 	 * runtime, {@code LOG_OPTIONS}, {@code CACHE_LOG}, the {@value #JAVA_WRAPPER} wrapper's option that turns the
 	 * cache's log on, followed by a space, and empty in a program's launcher, {@code VM_OPTIONS}, {@code ARGUMENTS}, the
 	 * arguments that precede the caller's, {@code CACHE}, {@code RUNTIME} and {@code MODULES}, the paths from
-	 * {@code bin/} to the startup cache, to the runtime and to the modules, and {@code TMPDIR}, the lines that pass
-	 * {@code TMPDIR} to Java.
+	 * {@code bin/} to the startup cache, to the runtime and to the modules, {@code TMPDIR}, the lines that pass
+	 * {@code TMPDIR} to Java, and {@code ARGUMENT_FILE_START}, the lines that pass Java the argument file, which are
+	 * empty in the {@value #JAVA_WRAPPER} wrapper.
 	 */
 	private static final String POSIX_TEMPLATE = "launcher.sh.template";
 	/**
@@ -174,9 +203,10 @@ public final class PluginLaunchers
 	}
 
 	/**
-	 * Writes the launchers of a plugin's {@code bin} folder and the {@value #JAVA_WRAPPER} wrapper, which runs the
-	 * plugin's {@code java} with the launchers' JVM options and the plugin's module path before its own arguments. On
-	 * Windows, each launcher also has a batch form, {@code <name>.cmd}.
+	 * Writes the launchers of a plugin's {@code bin} folder, the template of their argument file, and the
+	 * {@value #JAVA_WRAPPER} wrapper, which runs the plugin's {@code java} with the launchers' JVM options and the
+	 * plugin's module path before its own arguments. On Windows, each launcher also has a batch form,
+	 * {@code <name>.cmd}.
 	 *
 	 * @param launchers the programs' launchers
 	 * @param platform  the platform that the plugin runs on
@@ -208,30 +238,87 @@ public final class PluginLaunchers
 		{
 			String program = launcher.module() + "/" + launcher.mainClass();
 			String arguments = String.join(" ", programArguments(launcher)) + " ";
+			String mainModule = "-m " + program + " ";
 			if (posix)
-				writePosix(bin.resolve(launcher.name()), program, platform, "", arguments);
+			{
+				writePosix(bin.resolve(launcher.name()), program, platform, "", arguments,
+					posixArgumentFileLines(platform, mainModule));
+			}
 			if (platform.isWindows())
-				writeBatch(bin.resolve(launcher.name() + ".cmd"), program, "", arguments);
+				writeBatch(bin.resolve(launcher.name() + ".cmd"), program, "", arguments, batchArgumentFileLines(mainModule));
 		}
 		String wrapper = "java with the plugin's modules";
 		if (posix)
-			writePosix(bin.resolve(JAVA_WRAPPER), wrapper, platform, CACHE_LOG_OPTION + " ", "");
+			writePosix(bin.resolve(JAVA_WRAPPER), wrapper, platform, CACHE_LOG_OPTION + " ", "", "");
 		if (platform.isWindows())
-			writeBatch(bin.resolve(JAVA_WRAPPER + ".cmd"), wrapper, CACHE_LOG_OPTION + " ", "");
+			writeBatch(bin.resolve(JAVA_WRAPPER + ".cmd"), wrapper, CACHE_LOG_OPTION + " ", "", "");
+		writeArgumentFileTemplate(bin.resolve(LauncherArgumentFile.TEMPLATE.getFileName()), platform);
+	}
+
+	/**
+	 * Returns the lines with which a program's POSIX launcher passes Java the argument file.
+	 *
+	 * @param platform   the platform that the plugin runs on
+	 * @param mainModule the option that names the program, followed by a space
+	 * @return the lines, without a trailing line ending
+	 */
+	private static String posixArgumentFileLines(Platform platform, String mainModule)
+	{
+		String javaBin = "$cat_launcher_bin";
+		// Git Bash names a folder as /c/..., which the plugin's Java on Windows cannot read
+		if (platform.isWindows())
+			javaBin = "$(CDPATH= cd -- \"$cat_launcher_bin\" && pwd -W)";
+		return LauncherTemplates.fill(POSIX_ARGUMENT_FILE_LINES, Map.of("ARGUMENT_FILE",
+			LauncherTemplates.value("ARGUMENT_FILE"), "ARGUMENT_FILE_HEADER",
+			LauncherTemplates.value("ARGUMENT_FILE_HEADER"), "JAVA_BIN", javaBin, "MAIN_MODULE", mainModule)).
+			stripTrailing();
+	}
+
+	/**
+	 * Returns the lines with which a program's batch launcher passes Java the argument file.
+	 *
+	 * @param mainModule the option that names the program, followed by a space
+	 * @return the lines, without a trailing line ending
+	 */
+	private static String batchArgumentFileLines(String mainModule)
+	{
+		return LauncherTemplates.fill(BATCH_ARGUMENT_FILE_LINES, Map.of("ARGUMENT_FILE",
+			LauncherTemplates.value("ARGUMENT_FILE"), "ARGUMENT_FILE_HEADER",
+			LauncherTemplates.value("ARGUMENT_FILE_HEADER"), "MAIN_MODULE", mainModule)).stripTrailing();
+	}
+
+	/**
+	 * Writes the template of the argument file.
+	 *
+	 * @param path     the template's path
+	 * @param platform the platform that the plugin runs on
+	 * @throws IOException if the template cannot be written
+	 */
+	private static void writeArgumentFileTemplate(Path path, Platform platform) throws IOException
+	{
+		String modules = "/" + MODULES_FROM_BIN;
+		// The module path separates its names as the batch launcher does, and Java reads \\ in quotes as one \
+		if (platform.isWindows())
+			modules = modules.replace("/", "\\\\");
+		Files.writeString(path, LauncherTemplates.fill(ARGUMENT_FILE_TEMPLATE, Map.of("ARGUMENT_FILE_HEADER",
+			LauncherTemplates.value("ARGUMENT_FILE_HEADER"), "BIN", LauncherArgumentFile.BIN_PLACEHOLDER,
+			"LOG_OPTIONS", LOG_OPTIONS, "VM_OPTIONS", VM_OPTIONS, "MODULES", modules,
+			"ADDED_MODULES", String.join(" ", ADDED_MODULES))), UTF_8);
 	}
 
 	/**
 	 * Writes one POSIX launcher.
 	 *
-	 * @param path      the launcher's path
-	 * @param program   the program that the launcher's comment names
-	 * @param platform  the platform that the plugin runs on
-	 * @param cacheLog  the option that turns the startup cache's log on, followed by a space, or empty for none
-	 * @param arguments the arguments, each followed by a space, that precede the caller's
+	 * @param path              the launcher's path
+	 * @param program           the program that the launcher's comment names
+	 * @param platform          the platform that the plugin runs on
+	 * @param cacheLog          the option that turns the startup cache's log on, followed by a space, or empty for none
+	 * @param arguments         the arguments, each followed by a space, that precede the caller's
+	 * @param argumentFileLines the lines that pass Java the argument file, or empty for none
 	 * @throws IOException if the launcher cannot be written
 	 */
-	private static void writePosix(Path path, String program, Platform platform, String cacheLog, String arguments)
-		throws IOException
+	private static void writePosix(Path path, String program, Platform platform, String cacheLog, String arguments,
+		String argumentFileLines) throws IOException
 	{
 		String javaName = "java";
 		// The fragment is a text file, so it ends with the line ending that its token's line in the template has
@@ -246,7 +333,7 @@ public final class PluginLaunchers
 			Map.entry("LOG_OPTIONS", LOG_OPTIONS), Map.entry("CACHE_LOG", cacheLog), Map.entry("VM_OPTIONS", VM_OPTIONS),
 			Map.entry("ARGUMENTS", arguments), Map.entry("CACHE", CACHE_FROM_BIN.replace('\\', '/')),
 			Map.entry("MODULES", MODULES_FROM_BIN.replace('\\', '/')), Map.entry("TMPDIR", tmpdirLines),
-			Map.entry("RUNTIME", RUNTIME_FROM_BIN))), UTF_8);
+			Map.entry("RUNTIME", RUNTIME_FROM_BIN), Map.entry("ARGUMENT_FILE_START", argumentFileLines))), UTF_8);
 		PosixFileAttributeView attributes = Files.getFileAttributeView(path, PosixFileAttributeView.class);
 		if (attributes != null)
 			attributes.setPermissions(LAUNCHER_PERMISSIONS);
@@ -255,19 +342,21 @@ public final class PluginLaunchers
 	/**
 	 * Writes one batch launcher with the line endings that {@code cmd.exe} requires.
 	 *
-	 * @param path      the launcher's path
-	 * @param program   the program that the launcher's comment names
-	 * @param cacheLog  the option that turns the startup cache's log on, followed by a space, or empty for none
-	 * @param arguments the arguments, each followed by a space, that precede the caller's
+	 * @param path              the launcher's path
+	 * @param program           the program that the launcher's comment names
+	 * @param cacheLog          the option that turns the startup cache's log on, followed by a space, or empty for none
+	 * @param arguments         the arguments, each followed by a space, that precede the caller's
+	 * @param argumentFileLines the lines that pass Java the argument file, or empty for none
 	 * @throws IOException if the launcher cannot be written
 	 */
-	private static void writeBatch(Path path, String program, String cacheLog, String arguments) throws IOException
+	private static void writeBatch(Path path, String program, String cacheLog, String arguments,
+		String argumentFileLines) throws IOException
 	{
 		String content = LauncherTemplates.fill(BATCH_TEMPLATE, Map.of("PROGRAM", program, "LOG_OPTIONS", LOG_OPTIONS,
 			"CACHE_LOG", cacheLog, "VM_OPTIONS", VM_OPTIONS, "ARGUMENTS", arguments,
 			"STATUS", String.valueOf(UNUSABLE_RUNTIME_STATUS),
 			"CACHE", CACHE_FROM_BIN.replace('/', '\\'), "MODULES", MODULES_FROM_BIN.replace('/', '\\'),
-			"RUNTIME", RUNTIME_FROM_BIN.replace('/', '\\')));
+			"RUNTIME", RUNTIME_FROM_BIN.replace('/', '\\'), "ARGUMENT_FILE_START", argumentFileLines));
 		Files.writeString(path, content.replace("\n", "\r\n"), UTF_8);
 	}
 }

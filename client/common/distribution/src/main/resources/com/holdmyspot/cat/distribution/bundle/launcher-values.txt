@@ -21,6 +21,12 @@ VM_OPTIONS=-XX:+PerfDisableSharedMem -Dstdout.encoding=UTF-8 -Dstderr.encoding=U
 STATUS=3
 # The startup cache
 CACHE=aot/session-start.aot
+# The Java argument file that an installation writes, which holds the options that every program's launcher of the plugin
+# passes to Java, with the absolute paths of the folder that it was written for
+ARGUMENT_FILE=launcher.args
+# The start of that file's first line, a comment to Java, which a space and the folder that the file was written for
+# complete. A launcher passes Java the file only when the folder is its own.
+ARGUMENT_FILE_HEADER=# CAT launcher options for
 # The plugin's Java runtime
 RUNTIME=runtime
 # The plugin's application modules

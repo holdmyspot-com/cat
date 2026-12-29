@@ -1,0 +1,13 @@
+rem Java reads the paths in the argument file as they are written, so this launcher passes the file only when its first
+rem line names this folder, with / separators. Delayed expansion compares the two names whatever characters they hold.
+if not exist "%BIN%\@ARGUMENT_FILE@" goto options
+set "HEADER="
+for /f "usebackq delims=" %%L in ("%BIN%\@ARGUMENT_FILE@") do if not defined HEADER set "HEADER=%%L"
+setlocal EnableDelayedExpansion
+if not "!HEADER!"=="@ARGUMENT_FILE_HEADER@ !BIN:\=/!" goto stale
+endlocal
+endlocal & setlocal & set "JAVA_TOOL_OPTIONS=" & set "JDK_JAVA_OPTIONS=" & set "_JAVA_OPTIONS=" & set "CLASSPATH=" & set "JLINK_VM_OPTIONS=" & "%JAVA%" "@%BIN%\@ARGUMENT_FILE@" @MAIN_MODULE@%*
+exit /b %ERRORLEVEL%
+:stale
+endlocal
+:options

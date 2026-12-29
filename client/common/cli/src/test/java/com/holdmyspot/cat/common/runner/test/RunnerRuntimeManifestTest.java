@@ -199,6 +199,33 @@ public final class RunnerRuntimeManifestTest
 	}
 
 	/**
+	 * Verifies that the argument file that an installation writes leaves the plugin's packaged and execution identities
+	 * unchanged, because the file holds the folder that the plugin was installed in.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void excludesArgumentFileFromIdentity() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("runner-runtime-argument-file"));
+			Path artifact = packagedArtifact(root.resolve("artifact"), "application one\n");
+			RunnerRuntimeManifest.write(artifact);
+			RuntimeBinding.write(artifact, runtime(root.resolve("runtime"), "runtime one\n"));
+			String packaged = RunnerRuntimeManifest.packagedFingerprint(artifact);
+			String execution = RunnerRuntimeManifest.fingerprint(artifact);
+
+			write(artifact, "bin/launcher.args", "# options\n");
+
+			requireThat(RunnerRuntimeManifest.packagedFingerprint(artifact), "packagedWithArgumentFile").
+				isEqualTo(packaged, "packagedWithoutArgumentFile");
+			requireThat(RunnerRuntimeManifest.fingerprint(artifact), "executionWithArgumentFile").
+				isEqualTo(execution, "executionWithoutArgumentFile");
+		}
+	}
+
+	/**
 	 * Verifies that replacing the Java runtime that a plugin is bound to changes its execution identity, so that
 	 * results recorded with one runtime are not reused with another, while its packaged identity stays unchanged.
 	 *

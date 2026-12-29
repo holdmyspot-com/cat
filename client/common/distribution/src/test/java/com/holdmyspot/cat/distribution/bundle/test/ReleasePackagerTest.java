@@ -139,6 +139,28 @@ public final class ReleasePackagerTest
 	}
 
 	/**
+	 * Verifies that a plugin's archive leaves out the argument file that an installation wrote, which holds the folder
+	 * that the plugin was installed in.
+	 */
+	@Test
+	public void leavesOutArgumentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("cat-release-"));
+			Path bin = Files.createDirectories(temporary.resolve("plugin/bin"));
+			Files.writeString(bin.resolve("VERSION"), "1.0\n");
+			Files.writeString(bin.resolve("launcher.args"), "# options\n");
+			Path archive = new ReleasePackager(PluginInfo.CAT_VERSION).packageArtifact("claude", Platform.LINUX_X64,
+				temporary.resolve("plugin"), temporary.resolve("release"));
+
+			requireThat(readEntries(archive).stream().map(TarArchiveEntry::getName).toList(), "entries").isEqualTo(
+				List.of("cat-claude-linux-x64-v1.0/", "cat-claude-linux-x64-v1.0/bin/",
+					"cat-claude-linux-x64-v1.0/bin/VERSION"));
+		}
+	}
+
+	/**
 	 * Verifies checksum manifest entries are sorted.
 	 */
 	@Test

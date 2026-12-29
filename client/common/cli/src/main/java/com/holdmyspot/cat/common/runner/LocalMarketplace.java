@@ -21,7 +21,8 @@ public final class LocalMarketplace
 {
 	/**
 	 * Copies an artifact into an isolated marketplace plugin directory without following links. The copy leaves out
-	 * the artifact's {@link StartupCache startup cache}, which Java accepts only at the artifact's own location.
+	 * the artifact's {@link StartupCache startup cache}, which Java accepts only at the artifact's own location, and its
+	 * {@link LauncherArgumentFile argument file}, which names that location.
 	 *
 	 * @param artifact the validated unpacked plugin directory
 	 *
@@ -55,6 +56,8 @@ public final class LocalMarketplace
 			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes)
 				throws IOException
 			{
+				if (artifact.relativize(file).equals(LauncherArgumentFile.PATH))
+					return CONTINUE;
 				if (Files.isSymbolicLink(file))
 				{
 					Path target = Files.readSymbolicLink(file);
