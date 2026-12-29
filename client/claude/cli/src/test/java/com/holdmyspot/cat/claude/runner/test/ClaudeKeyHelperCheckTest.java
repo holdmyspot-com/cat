@@ -1081,12 +1081,12 @@ public final class ClaudeKeyHelperCheckTest
 	@DataProvider
 	public static Object[][] argumentsNamingHomeEntries()
 	{
-		return new Object[][]{{"print-key -F~/key", "key"}, {"print-key %s", "conf"}};
+		return new Object[][]{{"print-key -F~/key", "key"}, {"print-key \"~/key\"", "key"}, {"print-key %s", "conf"}};
 	}
 
 	/**
 	 * Verifies that a launch under a sandboxed requesting session is refused when its commands may write a file that a
-	 * short option names under {@code ~/}, or a folder that an argument names.
+	 * short option or a quoted argument names under {@code ~/}, or a folder that an argument names.
 	 *
 	 * @param command the command, with {@code %s} in place of the entry's absolute path
 	 * @param name    the entry's name, which is a folder's if it is {@code conf}
@@ -1311,6 +1311,55 @@ public final class ClaudeKeyHelperCheckTest
 	public static Object[][] limitedPrograms()
 	{
 		return new Object[][]{{"op"}, {"secret-tool"}, {"security"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on with a script file that the helper names by its
+	 * full path, whatever command the helper gives it, when the script has the name of a program that passes only to
+	 * read a value.
+	 *
+	 * @param name the script's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "limitedPrograms")
+	public void startsScriptNamedLikeLimitedProgram(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path script = Files.writeString(folders.programs().resolve(name), "#!/bin/sh\n");
+			requireThat(script.toFile().setExecutable(true), "executable").isTrue();
+			useHelper(folders.home(), word(script) + " run");
+
+			requireReachesCapacity(jvm, folders, folders.environment(), folders.writable(true));
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the session's commands may write a
+	 * script file that has the name of a program that passes only to read a value, and that the refusal is about that
+	 * file rather than about the command's form.
+	 *
+	 * @param name the script's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "limitedPrograms")
+	public void refusesChangeableLimitedNameScript(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path script = Files.writeString(folders.written().resolve(name), "#!/bin/sh\n");
+			requireThat(script.toFile().setExecutable(true), "executable").isTrue();
+			useHelper(folders.home(), word(script) + " run");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains(script.toString()).doesNotContain(" only as ");
+		}
 	}
 
 	/**

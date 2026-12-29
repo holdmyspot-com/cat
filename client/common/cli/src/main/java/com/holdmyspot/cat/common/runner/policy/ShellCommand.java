@@ -220,11 +220,12 @@ public final class ShellCommand
 	 * those; and what may be attached to a short option of each, as in {@code -F/keys/key}. A caller decides which of
 	 * them are paths.
 	 * <p>
-	 * A part that starts with a {@code ~} that no shell reads as the home folder, as in {@code "~/key"}, names a file of
-	 * the current folder and is returned as {@code ./~/key}. One that follows {@code =} or a short option, as in
-	 * {@code --key=~/key}, is returned both as {@code ~/key} and as {@code ./~/key}, because either file may be read. A
-	 * word by which a shell, the command's or one that it starts, runs a program or a script file under {@code ~/} is
-	 * returned as it is.
+	 * A part that starts with a {@code ~} that no shell reads as the home folder, as in {@code "~/key"} or
+	 * {@code --key=~/key}, is returned both as {@code ~/key} and as {@code ./~/key}, because either file may be read:
+	 * the program gets the {@code ~} as it stands, and may read it as the home folder, as {@code ssh -i} does, or as a
+	 * folder of the current folder, as {@code cat} does. A part whose {@code ~} a shell reads as the home folder, as in
+	 * {@code cat ~/key}, and a word by which a shell, the command's or one that it starts, runs a program or a script
+	 * file under {@code ~/}, is returned as it is.
 	 *
 	 * @param command the command, as {@code sh -c} receives it
 	 * @return the parts, each once
@@ -243,8 +244,9 @@ public final class ShellCommand
 	 * Returns every part of the arguments of a program, which starts without a shell, that may name a file: each argument
 	 * as it stands; the parts into which blanks, operators and quotes split it; and, for an argument that holds one of
 	 * those, the parts that {@link #fileNameCandidates(String)} finds in it, as a shell that the program starts may read
-	 * it as its code. What follows {@code =} or a short option, and a {@code ~}, are read as that method reads them, and
-	 * no shell reads a {@code ~} at the start of an argument.
+	 * it as its code. What follows {@code =} or a short option, and a {@code ~}, are read as that method reads them.
+	 * No shell reads a {@code ~} at the start of an argument, so an argument {@code ~/key} is returned both as
+	 * {@code ~/key} and as {@code ./~/key}.
 	 *
 	 * @param line the program, followed by its arguments
 	 * @return the parts, each once, in the order of the arguments
@@ -258,7 +260,7 @@ public final class ShellCommand
 		Set<String> candidates = new LinkedHashSet<>();
 		for (String argument : line.subList(1, line.size()))
 		{
-			addNames(candidates, spellTilde(argument, true));
+			addNames(candidates, argument, false);
 			addParts(candidates, argument, true);
 			// A shell that the program starts may read an argument as its code, with quotes of its own
 			if (!FILE_NAME_PART.matcher(argument).matches())
@@ -300,9 +302,8 @@ public final class ShellCommand
 		Set<String> candidates = new LinkedHashSet<>();
 		for (Word argument : arguments)
 		{
-			boolean isLiteral = !argument.startsWithHomeTilde();
-			addNames(candidates, spellTilde(argument.text(), isLiteral));
-			addParts(candidates, argument.text(), isLiteral);
+			addNames(candidates, argument.text(), argument.startsWithHomeTilde());
+			addParts(candidates, argument.text(), !argument.startsWithHomeTilde());
 		}
 		return List.copyOf(candidates);
 	}
@@ -320,7 +321,7 @@ public final class ShellCommand
 		reader.readToEnd();
 
 		for (Word word : reader.allWords)
-			addNames(candidates, spellTilde(word.text(), !word.startsWithHomeTilde()));
+			addNames(candidates, word.text(), word.startsWithHomeTilde());
 		for (Word word : reader.allWords)
 			addParts(candidates, word.text(), !word.startsWithHomeTilde());
 		// A shell reads a ~ at the command's start as the home folder, and a quote ahead of it is seen as for any part
@@ -345,38 +346,27 @@ public final class ShellCommand
 				isLiteral = isStartLiteral;
 			else
 				isLiteral = "'\"".indexOf(text.charAt(part.start() - 1)) >= 0;
-			addNames(candidates, spellTilde(part.group(), isLiteral));
+			addNames(candidates, part.group(), !isLiteral);
 		}
 	}
 
 	/**
-	 * Returns how a part of a command spells the file that it names.
+	 * Adds a part of a command that may name a file, and the names that may be attached to it. A name that starts with a
+	 * {@code ~} is added a second time, as a name of the current folder, unless it is the whole part and a shell reads
+	 * the {@code ~} as the home folder.
 	 *
-	 * @param part      the part, without its quotes
-	 * @param isLiteral indicates whether no shell reads a {@code ~} at the part's start as the home folder
-	 * @return the part, with {@code ./} ahead of it if it starts with a {@code ~} that names a folder of the current
-	 *   folder
+	 * @param candidates  the parts that may name a file
+	 * @param part        the part, which adds nothing if it is empty
+	 * @param isShellRead indicates whether a shell reads a {@code ~} at the part's start as the home folder
 	 */
-	private static String spellTilde(String part, boolean isLiteral)
-	{
-		if (isLiteral && part.startsWith("~"))
-			return "./" + part;
-		return part;
-	}
-
-	/**
-	 * Adds a part of a command that may name a file, and the names that may be attached to it.
-	 *
-	 * @param candidates the parts that may name a file
-	 * @param part       the part, which adds nothing if it is empty
-	 */
-	private static void addNames(Set<String> candidates, String part)
+	private static void addNames(Set<String> candidates, String part, boolean isShellRead)
 	{
 		for (String name : namesIn(part))
 		{
 			candidates.add(name);
-			// An attached ~ is the home folder only to some of the shells and programs that may read it
-			if (!name.equals(part) && name.startsWith("~"))
+			// A program that gets the ~ as it stands may read it as the home folder or as a folder of the current folder
+			boolean isExpandedByShell = isShellRead && name.equals(part);
+			if (name.startsWith("~") && !isExpandedByShell)
 				candidates.add("./" + name);
 		}
 	}
@@ -393,7 +383,7 @@ public final class ShellCommand
 		for (ProgramWord word : programs)
 		{
 			if (word.startsWithTilde())
-				addNames(candidates, word.text());
+				addNames(candidates, word.text(), true);
 		}
 	}
 

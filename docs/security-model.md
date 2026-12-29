@@ -464,8 +464,10 @@ pass the same mode check as CAT's credential file. A program or script that the 
 macOS, a file that another user owns passes this check whatever its mode grants: who may read it is that user's choice.
 Unless every user can read it, your sessions cannot, and a symbolic link is still refused. On Windows the check reads a
 file's access list, whoever owns the file. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to the
-shell, so this command names `~/keys/api` in the folder that the helper runs in: CAT applies neither the mode check nor
-the read denial to it.
+shell, but some programs, such as `ssh`, read it as your home folder themselves. CAT cannot tell whether a program does,
+so it applies the mode check and the read denial to `~/keys/api` in your home folder. It applies neither to a relative
+path, and so not to the file that a program such as `cat` reads here: `~/keys/api` in the folder that the helper runs
+in.
 
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.
@@ -485,13 +487,13 @@ refuses to start a session in these cases. Each refusal names the settings file.
   - `op` as `op read ...` or `op item get ...`, `security` as `security find-generic-password ...` or
     `security find-internet-password ...`, or `secret-tool` as `secret-tool lookup ...`, with the words after the
     program's name as its first arguments. `op` and `security` can run other programs, and `secret-tool` can change the
-    key store, so CAT refuses every other form, such as `op --account work read ...`, also of a script file with one of
-    these names, unless you added the name. An `op` form is also refused when it writes a file: with `-o`,
-    `--out-file`, `--file-mode`, `-f` or `--force`, or with one-letter options written together that hold `o` or `f`,
-    such as `-no`.
+    key store, so CAT refuses every other form, such as `op --account work read ...`, unless you added the name or the
+    program is a script file as below. An `op` form is also refused when it writes a file: with `-o`, `--out-file`,
+    `--file-mode`, `-f` or `--force`, or with one-letter options written together that hold `o` or `f`, such as `-no`.
   - A script file that the command names by an absolute path or a `~/` path and that starts with `#!`, or on Windows a
-    `.cmd` or `.bat` file. A file named like a shell, an interpreter or a program that runs another command, such as
-    `sh`, `env`, `timeout`, `python3.12`, `npx`, `git`, `ssh` or `docker`, does not count.
+    `.cmd` or `.bat` file. It passes with any arguments, also when it is named `op`, `security` or `secret-tool`. A
+    file named like a shell, an interpreter or a program that runs another command, such as `sh`, `env`, `timeout`,
+    `python3.12`, `npx`, `git`, `ssh` or `docker`, does not count.
   - A program that you added to `~/.cat/key_helper_programs.json`, such as
     `{"format_version": 1, "programs": ["git"]}`. An added program passes whatever it runs. A missing or empty file adds
     no program. CAT reads the file only when no requesting session's commands can write it or move another file into its
@@ -508,10 +510,10 @@ refuses to start a session in these cases. Each refusal names the settings file.
   writing a folder on the way to it. The command names a file or folder with an argument, with the part of an argument
   after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
   name is read in the folder that the helper runs in, the new session's project, which holds a copy of `--project` and
-  `--workspace`: CAT checks the file or folder of that name in those folders and in the project. A name with a quoted
-  `~`, as in `"~/key"`, is such a relative name. A `~` after `=` or a short option, as in `-F~/path`, is your home
-  folder to some shells and programs only, so CAT checks both files. An unsandboxed session adds no refusal here,
-  because its commands can write everything.
+  `--workspace`: CAT checks the file or folder of that name in those folders and in the project. A program that gets a
+  `~` as it stands, as from `"~/key"` or `-F~/path`, may read it as your home folder or as a folder named `~` in the
+  folder that it runs in, so CAT checks both. An unsandboxed session adds no refusal here, because its commands can
+  write everything.
 - On Windows, the requesting session or the new session is sandboxed, and an argument, its part after `=` or a value
   attached to a short option starts with `/` and names no drive, such as `/tmp/key`, `//server/share/key` or a switch
   such as `/q`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
@@ -592,9 +594,9 @@ commands:
     symbolic link, or by writing a folder on the way to it. An argument names a file or folder as a whole, with its part
     after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
     name is read in the folder that the command runs in: its `cwd`, or else the source home. No shell reads the
-    command's arguments, so an argument `~/key` is such a relative name: it names `~/key` in that folder, not in your
-    home folder. Within an argument that holds inline shell code, as in `sh -c 'cat ~/key'`, an unquoted `~/` path is in
-    your home folder. After `=` or a short option, as in `--key=~/key`, CAT checks both files.
+    command's arguments, so the program gets an argument `~/key` or `--key=~/key` as it stands. It may read the `~` as
+    your home folder or as a folder named `~` in the folder that the command runs in, so CAT checks both. Within an
+    argument that holds inline shell code, as in `sh -c 'cat ~/key'`, an unquoted `~/` path is in your home folder.
   - On Windows, the requesting session or the new session is sandboxed, and an argument holds a path that starts with
     `/` and names no drive, as for the `apiKeyHelper` command above. Name a file by a path such as `C:/Keys/key`.
   - A sandboxed session requests the launch, and `PATH` leads a bare program name to no file.
@@ -641,16 +643,15 @@ requests, directly or through a session of the other harness, uses the same sour
 The secret files of a Codex source are the `auth.json` that the session's login uses and a `config.toml` that holds an
 inline secret, and they pass the same mode check as CAT's credential file. The commands and file tools of the session,
 and of every session that it requests, cannot read them, the session's key file, the folder of the login service's
-socket, or a file that an argument of a token command or a `credential_export` command names by an absolute path, also
-after `=` or attached to a short option, as in `-F/keys/api`. A `~/` path counts as such a path after `=` or a short
-option, as in `-F~/keys/api`, and unquoted within inline shell code, but not as a whole argument, which names a file
-in the folder that the command runs in. The sessions can still read a program that the command runs and whose mode
-grants its group or other users access, such as `/usr/bin/cat`, and, on Linux and macOS, a named file that another user
-owns and every user can read, such as a certificate file that `root` owns with mode `0644`. Every user can read a file
-when its mode grants other users read access and every folder above it lets other users enter it. Every file that such
-an argument names must pass the same mode check, unless the command runs it as a program or script. On Linux and macOS,
-a named file that another user owns passes this check whatever its mode grants; unless every user can read it, the
-sessions cannot, and a symbolic link is still refused. On Windows the check reads a file's access list, whoever owns
+socket, or a file that an argument of a token command or a `credential_export` command names by an absolute path or a
+`~/` path, also after `=` or attached to a short option, as in `-F/keys/api` or `-F~/keys/api`. The sessions can still
+read a program that the command runs and whose mode grants its group or other users access, such as `/usr/bin/cat`,
+and, on Linux and macOS, a named file that another user owns and every user can read, such as a certificate file that
+`root` owns with mode `0644`. Every user can read a file when its mode grants other users read access and every folder
+above it lets other users enter it. Every file that such an argument names must pass the same mode check, unless the
+command runs it as a program or script. On Linux and macOS, a named file that another user owns passes this check
+whatever its mode grants; unless every user can read it, the sessions cannot, and a symbolic link is still refused. On
+Windows the check reads a file's access list, whoever owns
 the file.
 Codex's `unelevated` Windows sandbox cannot deny reads, as Codex says, so CAT gives its sessions no denied reads there
 (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).

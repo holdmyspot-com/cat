@@ -1,6 +1,10 @@
 package com.holdmyspot.cat.common.runner.policy.test;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
+
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import org.testng.annotations.DataProvider;
@@ -8,6 +12,8 @@ import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -128,6 +134,29 @@ public final class ApprovedKeyHelperProgramsTest
 	public void refusesOtherKeyStoreForm(String command) throws IOException, PolicyRefusal
 	{
 		requireApproved(command);
+	}
+
+	/**
+	 * Verifies that a program that is no script file passes only to read a value also when the command names it by its
+	 * path.
+	 *
+	 * @throws IOException if the program cannot be written
+	 */
+	@Test
+	public void refusesOtherFormOfBinaryNamedByPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			// The zero byte makes the file read as a native program rather than a script
+			Path program = Files.writeString(cleanup.add(Files.createTempDirectory("approved-programs-")).resolve("op"),
+				"native\0");
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class, () ->
+				approved.requireApproved(List.of(program.toString().replace('\\', '/'), "run"), program, List.of(),
+					RECOVERY));
+
+			requireThat(refusal.reason(), "reason").contains("op only as ");
+		}
 	}
 
 	/**

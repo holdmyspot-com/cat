@@ -133,17 +133,29 @@ public final class ShellCommandTest
 	}
 
 	/**
-	 * Verifies that a {@code ~} that no shell reads as the home folder names a folder of the current folder.
+	 * Verifies that a {@code ~} that no shell reads as the home folder names both a folder of the current folder and the
+	 * home folder, because the program that receives it may read it either way.
 	 *
 	 * @param command the command
 	 */
 	@Test(dataProvider = "commandsWithLiteralTilde")
-	public void namesLiteralTildeInCurrentFolder(String command)
+	public void namesLiteralTildeInBothFolders(String command)
 	{
 		requireThat(ShellCommand.fileNameCandidates(command), "fileNameCandidates").contains("./~/key").
-			doesNotContain("~/key");
+			contains("~/key");
 		requireThat(ShellCommand.argumentCandidates(command), "argumentCandidates").contains("./~/key").
-			doesNotContain("~/key");
+			contains("~/key");
+	}
+
+	/**
+	 * Verifies that a {@code ~} at the start of an argument of a program that starts without a shell names both a folder
+	 * of the current folder and the home folder.
+	 */
+	@Test
+	public void namesTildeArgumentInBothFolders()
+	{
+		requireThat(ShellCommand.fileNameCandidates(List.of("print-key", "~/key")), "fileNameCandidates").
+			contains("./~/key").contains("~/key");
 	}
 
 	/**

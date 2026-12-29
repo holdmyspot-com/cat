@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.runner.login.LoginRefusal;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.test.OtherUsersFiles;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -437,6 +438,36 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Verifies that a file that the command's arguments name, that another user owns and that not every user may read, is
+	 * accepted, although the user cannot change who may read it, and is kept from the session.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void keepsAnotherUsersPrivateFileFromSession() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows checks the access list of a file whoever owns it");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path privateFile = OtherUsersFiles.findPrivateFile(root).orElseThrow(() ->
+				new SkipException("This system has no file of another user that not every user may read"));
+			Path source = CodexSourceHomes.create(root, "source");
+			useTokenCommand(source, "cat", privateFile.toString());
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			HarnessRunnerOptions options = authentication.withDeniedReads(CodexRunnerCli.options(new String[]{"serve",
+				"--artifact", root.resolve("artifact").toString(), "--results", root.resolve("results").toString(),
+				"--model", "gpt-6-luna", "--effort", "low"}, HarnessTemporaryRoot.withoutSession("no session")));
+			requireThat(options.deniedReads(), "deniedReads").contains(privateFile);
+			requireThat(authentication.secretFiles(), "secretFiles").contains(privateFile);
+		}
+	}
+
+	/**
 	 * Returns how an argument of a command can name a key file of the source home.
 	 *
 	 * @return whether the argument names the file under {@code ~/} rather than by its absolute path
@@ -503,22 +534,51 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
-	 * Verifies that a file of the source home is no key file when an argument of the token command names it with a
-	 * {@code ~}, which the program receives unchanged, so that the program reads another file.
+	 * Verifies that a source home is refused when its group and other users may read a file under the home folder that
+	 * an argument of its token command names with a {@code ~}, which the program receives unchanged and may itself read
+	 * as the home folder.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
-	public void leavesHomeFileThatLiteralTildeNames() throws IOException
+	public void refusesReadableFileOfTildeArgument() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
 			Path source = CodexSourceHomes.create(root, "source");
-			CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(source.resolve("home-key")));
+			Path key = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(source.resolve("home-key")));
 			useTokenCommand(source, "cat", "~/home-key");
 
-			CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(), Platform.current());
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
+					Platform.current()));
+
+			requireThat(refusal.getMessage(), "refusal").contains(key + " holds a secret").
+				doesNotContain(CodexSourceHomes.SECRET);
+		}
+	}
+
+	/**
+	 * Verifies that a file under the home folder that an argument of the token command names with a {@code ~} is kept
+	 * from the session.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void hidesHomeFileOfTildeArgument() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path key = CodexSourceHomes.secret(source.resolve("home-key"));
+			useTokenCommand(source, "cat", "~/home-key");
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").contains(key);
 		}
 	}
 

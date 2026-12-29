@@ -312,7 +312,7 @@ credential:
   credential, such as an API key, have the agent name another home folder with `--home <dir>`, whose
   `.claude/settings.json` holds, for example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that
   holds a token must be readable by you alone, such as after `chmod go= <file>`. The session's commands cannot read
-  those files, or a key file that the `apiKeyHelper` command names by an absolute path or an unquoted `~/` path. Such a
+  those files, or a key file that the `apiKeyHelper` command names by an absolute path or a `~/` path. Such a
   key file must be readable by you alone too. A program or script that the command runs need not be, and on Linux and
   macOS neither need a file that another user owns, such as a certificate file that `root` owns. The session's commands
   can read such a file only when every user can, as with a system's certificate file. The runner refuses to start a
@@ -330,8 +330,9 @@ credential:
   `--home <dir>`, and when the provider's `base_url` or `openai_base_url` names a gateway, tell the agent the kind of
   login that it bills, as for Claude. The `auth.json` that the login uses, and a `config.toml` that holds a secret,
   must be readable by you alone. The session's commands cannot read those files, or a key file that an argument of a
-  token command names by an absolute path. Name a key file that way: Codex starts the command without a shell, so an
-  argument `~/key` does not name a file in your home folder. Such a key file must be readable by you alone too. A
+  token command names by an absolute path or a `~/` path. Name a key file by its absolute path: Codex starts the
+  command without a shell, so a program such as `cat` reads an argument `~/key` from a folder named `~`, not from your
+  home folder. Such a key file must be readable by you alone too. A
   program or script that the command runs need not be, and on Linux and macOS neither need a file that another user
   owns, such as a certificate file that `root` owns. The session's commands can read such a file only when every user
   can, as with a system's certificate file. "Login" in the [security model](security-model.md#login) gives the details.
@@ -350,8 +351,9 @@ starts a runner has sandboxed commands, the runner accepts the key helper only i
 - `security` to read a password, as `security find-generic-password ...` or `security find-internet-password ...`.
 - `secret-tool` to look up a secret, as `secret-tool lookup ...`.
 - A script file that the command names by an absolute path (for Claude Code, also by a `~/` path) and that starts with
-  `#!`, or on Windows a `.cmd` or `.bat` file. A script named like a program that runs other code, such as `npx`,
-  `docker` or `python3`, does not count.
+  `#!`, or on Windows a `.cmd` or `.bat` file. It passes with any arguments, also when it is named `op`, `security` or
+  `secret-tool`. A script named like a program that runs other code, such as `npx`, `docker` or `python3`, does not
+  count.
 - A program that you added to `~/.cat/key_helper_programs.json`. Create the file if it does not exist. To add `git`:
 
   ```json

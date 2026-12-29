@@ -39,8 +39,8 @@ import java.util.regex.Pattern;
  * and on Windows without case and without the extension {@code .exe}, {@code .cmd} or {@code .bat}.
  * <p>
  * {@code op} and {@code security} can run other programs, and {@code secret-tool} can change the key store. So under
- * these names a program passes only to read a value: as {@code op read ...}, {@code op item get ...},
- * {@code security find-generic-password ...}, {@code security find-internet-password ...} or
+ * these names a program that does not pass as a script file passes only to read a value: as {@code op read ...},
+ * {@code op item get ...}, {@code security find-generic-password ...}, {@code security find-internet-password ...} or
  * {@code secret-tool lookup ...}, with these words as its first arguments. An {@code op} form passes only without the
  * options that write a file: {@code -o}, {@code --out-file}, {@code --file-mode}, {@code -f} and {@code --force}. Any
  * other form passes only for a name that the user added.
@@ -152,8 +152,9 @@ public final class ApprovedKeyHelperPrograms
 		List<String> refusedForms = names.stream().
 			filter(name -> !acceptsArguments(name, arguments)).
 			toList();
-		if (refusedForms.isEmpty() &&
-			(BUILT_IN_NAMES.containsAll(names) || isScriptNamedByPath(program, programFile, names)))
+		boolean passesAsBuiltIn = refusedForms.isEmpty() && BUILT_IN_NAMES.containsAll(names);
+		// A script file holds the user's own logic, so its name does not limit its arguments
+		if (passesAsBuiltIn || isScriptNamedByPath(program, programFile, names))
 			return;
 
 		Path additions = findAdditionsFile().orElse(null);

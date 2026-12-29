@@ -25,8 +25,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The checks of the source's token command, which the login service runs outside every sandbox: it uses no relative
  * path, and neither its program nor a file that it names is one that the commands of some sessions may change. Codex
- * starts the command without a shell, so it is one program followed by its arguments as they stand, and an argument
- * that starts with {@code ~} names a file of the folder that the command runs in.
+ * starts the command without a shell, so it is one program followed by its arguments as they stand. The program may
+ * read an argument that starts with {@code ~} as a path under the home folder or under the folder that the command runs
+ * in, so both are checked.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */

@@ -927,8 +927,9 @@ public final class ClaudeAuthentication
 	 * that the helper runs, every file that its command names by an absolute path or a path under {@code ~/}, and every
 	 * existing file or folder that an argument names, as
 	 * {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it, for a source's helper. A relative name of an
-	 * argument is one in each folder of {@code projectFolders}, and so is a name that starts with a {@code ~} that the
-	 * shell does not read as the home folder, as in {@code "~/key"}. The helper of the result then names {@code cat},
+	 * argument is one in each folder of {@code projectFolders}. A name that starts with a {@code ~} that the shell does
+	 * not read as the home folder, as in {@code "~/key"}, is both a path under {@code ~/} and such a relative name,
+	 * because the program may read the {@code ~} either way. The helper of the result then names {@code cat},
 	 * {@code env} and {@code sh} by their absolute paths, and a source's helper runs with the runner's {@code PATH},
 	 * without its entries that name no folder and without the folders that a launch adds.
 	 *

@@ -739,6 +739,31 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when an argument of the command starts with
+	 * {@code ~} and the file of that name in the home folder, which the program may read, is one that the session's
+	 * commands may write.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesTildeArgumentOfHomeEntry() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path entry = createEntry(folders.home(), "key");
+			useCommand(folders.home(), "print-key", "~/key");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(entry));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(entry.toString());
+		}
+	}
+
+	/**
 	 * Verifies that a relative name of an argument is read in the folder that the command's {@code cwd} names.
 	 *
 	 * @throws IOException if the fixture cannot be written
@@ -958,6 +983,57 @@ public final class CodexTokenCommandCheckTest
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
 
 			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on to open its login with a script file that the
+	 * command names by its full path, whatever arguments the command gives it, when the script has the name of a program
+	 * that passes only to read a value.
+	 *
+	 * @param name the script's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "limitedPrograms")
+	public void startsScriptNamedLikeLimitedProgram(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path script = Files.writeString(folders.programs().resolve(name), "#!/bin/sh\n");
+			requireThat(script.toFile().setExecutable(true), "executable").isTrue();
+			useCommand(folders.home(), script.toString(), "run");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the session's commands may write a
+	 * script file that has the name of a program that passes only to read a value, and that the refusal is about that
+	 * file rather than about the command's form.
+	 *
+	 * @param name the script's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "limitedPrograms")
+	public void refusesChangeableLimitedNameScript(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			Path script = Files.writeString(folders.written().resolve(name), "#!/bin/sh\n");
+			requireThat(script.toFile().setExecutable(true), "executable").isTrue();
+			useCommand(folders.home(), script.toString(), "run");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains(script.toString()).doesNotContain(" only as ");
 		}
 	}
 

@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.test.OtherUsersFiles;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -135,6 +136,38 @@ public final class ClaudeAuthenticationTest
 			requireThat(authentication.secretFiles(), "secretFiles").contains(key).doesNotContain(systemFile);
 			requireThat(authentication.sourceFiles(), "sourceFiles").contains(systemFile);
 			requireThat(authentication.sourceHomeFiles(), "sourceHomeFiles").contains(systemFile);
+		}
+	}
+
+	/**
+	 * Verifies that a file that the {@code apiKeyHelper} names, that another user owns and that not every user may read,
+	 * is accepted, although the user cannot change who may read it, and is kept from the session.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void keepsAnotherUsersPrivateFileFromSession() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows checks the access list of a file whoever owns it");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path privateFile = OtherUsersFiles.findPrivateFile(root).orElseThrow(() ->
+				new SkipException("This system has no file of another user that not every user may read"));
+			Path source = SourceHomes.create(root, "system");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(privateFile));
+
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment(root),
+				Platform.current(), SourceHomes.PLUGIN);
+
+			HarnessRunnerOptions options = authentication.withDeniedReads(ClaudeRunnerCli.options(new String[]{
+				"--artifact", root.resolve("artifact").toString(), "--results", root.resolve("results").toString(),
+				"--model", "haiku", "--effort", "low"}, HarnessTemporaryRoot.withoutSession("no session")));
+			requireThat(options.deniedReads(), "deniedReads").contains(privateFile);
+			requireThat(authentication.secretFiles(), "secretFiles").contains(privateFile);
 		}
 	}
 
@@ -265,20 +298,43 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
-	 * Verifies that a file of the source home is no key file when the helper passes its name with a {@code ~} that the
-	 * shell leaves unchanged, so that the program reads another file.
+	 * Verifies that a source home is refused when its group and other users may read a file under the home folder that
+	 * the helper names with a {@code ~} that the shell passes to the program unchanged, because the program may itself
+	 * read that {@code ~} as the home folder.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
-	public void leavesHomeFileThatLiteralTildeNames() throws IOException
+	public void refusesReadableFileOfQuotedTilde() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
-			Path source = SourceHomes.create(root, "literal");
+			Path source = SourceHomes.create(root, "quoted");
 			Path homeFile = SourceHomes.secret(source.resolve("key"));
 			SourceHomes.readableByOthers(homeFile);
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat \\"~/key\\""}
+				""");
+
+			requireRefusal(source, homeFile);
+		}
+	}
+
+	/**
+	 * Verifies that a file under the home folder that the helper names with a {@code ~} that the shell passes to the
+	 * program unchanged is kept from the session.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void hidesHomeFileOfQuotedTilde() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "quoted");
+			Path homeFile = SourceHomes.secret(source.resolve("key"));
 			SourceHomes.settings(source, """
 				{"apiKeyHelper": "cat \\"~/key\\""}
 				""");
@@ -286,7 +342,7 @@ public final class ClaudeAuthenticationTest
 			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment(root),
 				Platform.current(), SourceHomes.PLUGIN);
 
-			requireThat(authentication.secretFiles(), "secretFiles").doesNotContain(homeFile);
+			requireThat(authentication.secretFiles(), "secretFiles").contains(homeFile);
 		}
 	}
 
