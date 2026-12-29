@@ -367,8 +367,8 @@ public final class ClaudeHarnessHomeLaunchTest
 
 	/**
 	 * Verifies that a sandboxed session that a sandboxed requester asks for starts when its project files are the
-	 * requester's and the requester's commands cannot write them: the files that the runner itself writes around the
-	 * session's project do not refuse it.
+	 * requester's and the requester's commands cannot write them or a folder above them: the files that the runner
+	 * itself writes around the session's project do not refuse it.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -379,9 +379,9 @@ public final class ClaudeHarnessHomeLaunchTest
 		{
 			launch.confine();
 			launch.requesterProject = launch.project;
-			// The requester's commands may write its project folder, but not the .claude folder there
-			ParentWrites requesterWrites = new ParentWrites(List.of(launch.project),
-				List.of(launch.project.resolve(".claude")), List.of(), Set.of());
+			// The requester's commands write a folder beside its project, so no folder above a compared file
+			ParentWrites requesterWrites = new ParentWrites(List.of(launch.root.resolve("work")), List.of(), List.of(),
+				Set.of());
 			launch.sandboxBound = new ChildPolicy(List.of(launch.root), List.of(), List.of(), List.of(),
 				Set.of(Launch.GATEWAY_HOST), false).withParentWrites(List.of(requesterWrites));
 			Files.writeString(Files.createDirectories(launch.project.resolve(".claude/commands")).resolve("deploy.md"),
@@ -391,6 +391,37 @@ public final class ClaudeHarnessHomeLaunchTest
 			{
 				requireThat(session.processIsAlive(), "alive").isTrue();
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch for a sandboxed requester whose writes CAT does not know is refused before Claude Code
+	 * starts, although the session's project files are the requester's.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesRequesterWithUnknownWrites() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.requesterProject = launch.project;
+			launch.sandboxBound = new ChildPolicy(List.of(launch.root), List.of(), List.of(), List.of(),
+				Set.of(Launch.GATEWAY_HOST), false);
+			Files.writeString(Files.createDirectories(launch.project.resolve(".claude/commands")).resolve("deploy.md"),
+				"deploy");
+
+			try (LiveNestedSession _ = launch.start(launch.fakeClaude()))
+			{
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains(Path.of(".claude/commands/deploy.md").toString()).
+					contains("CAT cannot read all");
+			}
+			requireThat(Files.exists(launch.configurationLog), "claudeStartedForSandboxedRequester").isFalse();
 		}
 	}
 

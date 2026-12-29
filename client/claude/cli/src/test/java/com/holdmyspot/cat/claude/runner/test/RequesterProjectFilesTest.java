@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -18,6 +19,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -288,6 +290,8 @@ public final class RequesterProjectFilesTest
 				linking = projects.child;
 				other = projects.requester;
 			}
+			else
+				projects.requesterWritable.add(projects.requester);
 			Projects.write(linking, "docs/review/SKILL.md", "review");
 			Projects.linkSkills(linking, Path.of("../docs"));
 			Projects.write(other, ".claude/skills/review/SKILL.md", "review");
@@ -309,6 +313,7 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
+			projects.requesterWritable.add(projects.requester);
 			Path shared = Projects.write(projects.requester, "shared/review/SKILL.md", "review").getParent().getParent();
 			Projects.linkSkills(projects.requester, shared);
 			Projects.linkSkills(projects.child, shared);
@@ -331,6 +336,8 @@ public final class RequesterProjectFilesTest
 		try (Projects projects = new Projects())
 		{
 			Path writable = Projects.write(projects.requester, "review/SKILL.md", "review").getParent();
+			// Only the folder that the inner link reaches is writable, so that no link above it is refused first
+			projects.requesterWritable.add(writable);
 			Path outside = Files.createDirectories(projects.root.resolve("outside/skills"));
 			Files.createSymbolicLink(outside.resolve("review"), writable);
 			Projects.linkSkills(projects.requester, outside);
@@ -354,6 +361,7 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
+			projects.requesterWritable.add(projects.requester);
 			Path outside = Projects.write(projects.root, "outside/settings.json", "settings").getParent();
 			Path alias = Files.createSymbolicLink(projects.requester.resolve("alias"), outside);
 			for (Path project : List.of(projects.requester, projects.child))
@@ -792,6 +800,7 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
+			projects.requesterWritable.add(projects.requester);
 			Path main = projects.requester.resolve("main");
 			projects.linkWorkTree(main);
 			Path settings = Projects.write(main, ".claude/settings.local.json", "settings");
@@ -826,19 +835,19 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
-			projects.requesterDenied.clear();
+			projects.requesterWritable.add(projects.requester);
 			projects.writeBoth(file, "content of " + file);
 
 			String message = projects.refusal();
 
-			requireThat(message, "message").contains(projects.requester.resolve(file).toString()).
-				contains("commands may write").contains("not sandboxed");
+			requireThat(message, "message").contains("can change or replace " + projects.requester.resolve(file) + ":").
+				contains("not sandboxed");
 		}
 	}
 
 	/**
 	 * Verifies that a compared file that is a link to another compared file is refused when the requester's commands can
-	 * write the file that it leads to, although they cannot write the folder that holds the link.
+	 * write the folder of the file that it leads to, although they cannot write the folder that holds the link.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -847,8 +856,7 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
-			projects.requesterDenied.clear();
-			projects.requesterDenied.add(projects.requester.resolve(".claude/skills"));
+			projects.requesterWritable.add(projects.requester.resolve(".claude/agents"));
 			projects.writeBoth(".claude/agents/reviewer.md", "reviewer");
 			for (Path project : List.of(projects.requester, projects.child))
 			{
@@ -859,14 +867,13 @@ public final class RequesterProjectFilesTest
 			String message = projects.refusal();
 
 			requireThat(message, "message").
-				contains(projects.requester.resolve(".claude/skills/reviewer.md").toString()).
-				contains("commands may write");
+				contains("can change or replace " + projects.requester.resolve(".claude/skills/reviewer.md") + ":");
 		}
 	}
 
 	/**
 	 * Verifies that an identical skill of a folder below the two projects is refused when the requester's commands can
-	 * write the requester's file, although they cannot write its project's own {@code .claude} folder.
+	 * write the requester's file.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -875,13 +882,206 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
+			projects.requesterWritable.add(projects.requester.resolve("sub"));
 			projects.writeBoth("sub/.claude/skills/review/SKILL.md", "review");
 
 			String message = projects.refusal();
 
+			requireThat(message, "message").contains(
+				"can change or replace " + projects.requester.resolve("sub/.claude/skills/review/SKILL.md") + ":");
+		}
+	}
+
+	/**
+	 * Returns the write denials of a sandbox that writes its project and protects a settings file of it: the file or
+	 * its folder, and the folder above the file that the commands can still write, relative to the project.
+	 *
+	 * @return the denied path and the writable folder
+	 */
+	@DataProvider
+	public Object[][] protectedSettings()
+	{
+		return new Object[][]{{".claude/settings.json", ".claude"}, {".claude", ""}};
+	}
+
+	/**
+	 * Verifies that an identical file that the requester's commands cannot write is refused when they can write a folder
+	 * above it, because they could move the folder below that one and put other files in its place.
+	 *
+	 * @param denied   the path that the sandbox keeps the commands from writing
+	 * @param writable the folder above the file that they can write
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "protectedSettings")
+	public void refusesFileBelowWritableFolder(String denied, String writable) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			projects.requesterWritable.add(projects.requester);
+			projects.requesterDenied.add(projects.requester.resolve(denied));
+			projects.writeBoth(".claude/settings.json", "settings");
+
+			String message = projects.refusal();
+
 			requireThat(message, "message").
-				contains(projects.requester.resolve("sub/.claude/skills/review/SKILL.md").toString()).
-				contains("commands may write");
+				contains("can change or replace " + projects.requester.resolve(".claude/settings.json") + ":").
+				contains("lets its commands write " + projects.requester.resolve(writable) + ",").
+				contains("every folder above it").contains("not sandboxed");
+		}
+	}
+
+	/**
+	 * Verifies that identical files are accepted when the requester's commands write only folders that are not on the
+	 * path of a compared file.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void acceptsWritesBesideComparedFiles() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			projects.requesterWritable.add(projects.root.resolve("work"));
+			projects.requesterWritable.add(projects.requester.resolve("target"));
+			for (String file : COMPARED_FILES)
+				projects.writeBoth(file, "content of " + file);
+
+			projects.compare();
+		}
+	}
+
+	/**
+	 * Verifies that a requester whose commands are not sandboxed is accepted with identical files.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void acceptsUnsandboxedRequester() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			projects.requesterPolicy = ParentPolicy.UNSANDBOXED;
+			for (String file : COMPARED_FILES)
+				projects.writeBoth(file, "content of " + file);
+
+			projects.compare();
+		}
+	}
+
+	/**
+	 * Verifies that when CAT cannot tell all that the requester's commands may write, a file that the harness protects is
+	 * refused too, because they may write a folder above it.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesProtectedFileUnderUnreadWrites() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path settings = projects.requester.resolve(".claude/settings.json");
+			projects.requesterPolicy = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(), HostAccess.NONE,
+				false, List.of(settings)).withWriteUncertainties(Set.of(WriteUncertainty.MAY_WRITE_MORE));
+			projects.writeBoth(".claude/settings.json", "settings");
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains("can change or replace " + settings + ":").
+				contains("CAT cannot read all");
+		}
+	}
+
+	/**
+	 * Verifies that a link to a compared folder is refused when the requester's commands can write the folder that holds
+	 * the link, although they cannot write what it leads to, whose files are compared under their own path.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesWritableLinkToComparedFolder() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path commands = projects.requester.resolve(".claude/commands");
+			projects.requesterWritable.add(commands);
+			projects.writeBoth(".claude/skills/review/SKILL.md", "review");
+			for (Path project : List.of(projects.requester, projects.child))
+			{
+				Files.createDirectories(project.resolve(".claude/commands"));
+				Files.createSymbolicLink(project.resolve(".claude/commands/review"), Path.of("../skills/review"));
+			}
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains("can change or replace " + commands.resolve("review") + ":").
+				contains("lets its commands write " + commands + ",");
+		}
+	}
+
+	/**
+	 * Verifies that a requester whose project is named through a link is refused when its commands can write the folder
+	 * that holds the link.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesWritableLinkToRequesterProject() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path links = Files.createDirectories(projects.root.resolve("links"));
+			projects.namedRequester = Files.createSymbolicLink(links.resolve("requester"), projects.requester);
+			projects.requesterWritable.add(links);
+			projects.writeBoth(".claude/settings.json", "settings");
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains("lets its commands write " + links + ",");
+		}
+	}
+
+	/**
+	 * Returns an {@code .mcp.json} above both projects that is a file, and one that is a link.
+	 *
+	 * @return {@code true} for the link
+	 */
+	@DataProvider
+	public Object[][] sharedConfigurations()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that an {@code .mcp.json} in a folder above both projects is refused when the requester's commands can
+	 * change it, by writing a folder above the file or above what its link leads to, because Claude Code reads it for
+	 * the requested session.
+	 *
+	 * @param linked {@code true} if the file is a link
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "sharedConfigurations")
+	public void refusesWritableSharedConfiguration(boolean linked) throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path shared = projects.root.resolve(".mcp.json");
+			Path writable = projects.root;
+			if (linked)
+			{
+				writable = Files.createDirectories(projects.root.resolve("outside"));
+				Files.createSymbolicLink(shared, Files.writeString(writable.resolve("servers.json"), NO_SERVERS));
+			}
+			else
+			{
+				Files.writeString(shared, NO_SERVERS);
+				projects.requesterDenied.add(shared);
+			}
+			projects.requesterWritable.add(writable);
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains("can change or replace " + shared + ",").
+				contains("lets its commands write " + writable + ",");
 		}
 	}
 
@@ -936,7 +1136,6 @@ public final class RequesterProjectFilesTest
 	{
 		try (Projects projects = new Projects())
 		{
-			projects.requesterDenied.add(projects.requester.resolve("sub/.claude"));
 			projects.writeBoth("sub/.claude/skills/review/SKILL.md", "review");
 			Projects.write(projects.requester, "sub/.claude/commands/deploy.md", "deploy");
 			Projects.write(projects.requester, "other/.claude/commands/deploy.md", "deploy");
@@ -1044,6 +1243,7 @@ public final class RequesterProjectFilesTest
 	 */
 	private static CreatedLink createLink(Projects projects, Path folder, ChangeableLink kind) throws IOException
 	{
+		projects.requesterWritable.add(projects.requester);
 		Path link = folder.resolve("tools");
 		if (kind == ChangeableLink.FROM_SUBFOLDER_TO_WRITABLE_FOLDER)
 			link = Files.createDirectories(folder.resolve("source")).resolve("tools");
@@ -1141,22 +1341,30 @@ public final class RequesterProjectFilesTest
 		private final Path requester;
 		private final Path child;
 		/**
-		 * The folders that the requester's commands write.
+		 * The folders that the requester's commands write. A test adds them; by default the commands write no folder.
 		 */
 		private final List<Path> requesterWritable = new ArrayList<>();
 		/**
 		 * The paths inside those folders that the requester's commands do not write.
 		 */
 		private final List<Path> requesterDenied = new ArrayList<>();
+		/**
+		 * What the requester's commands may write, in place of what {@code requesterWritable} and {@code requesterDenied}
+		 * describe, or {@code null} to use those.
+		 */
+		private ParentPolicy requesterPolicy;
+		/**
+		 * The path under which the requester's project is named to the comparison.
+		 */
+		private Path namedRequester;
 		private UserPrincipal user;
 		private Path userHome;
 		private Platform platform = Platform.LINUX_X64;
 
 		/**
 		 * Creates the two projects in a folder that is a Git repository, so that no repository around it is found for the
-		 * requester's project. The requested session's project is a repository of its own, as the runner's copy is. As
-		 * under Claude Code's sandbox, the requester's commands write its project, but not the project's {@code .claude}
-		 * folder and {@code .mcp.json}.
+		 * requester's project. The requested session's project is a repository of its own, as the runner's copy is. The
+		 * requester's commands are sandboxed and write no folder.
 		 *
 		 * @throws IOException if a folder cannot be created
 		 */
@@ -1170,9 +1378,7 @@ public final class RequesterProjectFilesTest
 			Files.createDirectories(root.resolve(".git"));
 			user = Files.getOwner(root);
 			userHome = Files.createDirectories(root.resolve("home"));
-			requesterWritable.add(requester);
-			requesterDenied.add(requester.resolve(".claude"));
-			requesterDenied.add(requester.resolve(".mcp.json"));
+			namedRequester = requester;
 		}
 
 		/**
@@ -1239,9 +1445,11 @@ public final class RequesterProjectFilesTest
 		 */
 		void compare(Path... added) throws IOException
 		{
-			new RequesterProjectFiles(requester, user, userHome, platform).requireIdentical(child, List.of(added),
-				List.of(writes(requesterWritable, requesterDenied)),
-				List.of(writes(List.of(child.getParent()), List.of())));
+			ParentPolicy requesterWrites = requesterPolicy;
+			if (requesterWrites == null)
+				requesterWrites = writes(requesterWritable, requesterDenied);
+			new RequesterProjectFiles(namedRequester, user, userHome, platform).requireIdentical(child, List.of(added),
+				List.of(requesterWrites), List.of(writes(List.of(child.getParent()), List.of())));
 		}
 
 		/**

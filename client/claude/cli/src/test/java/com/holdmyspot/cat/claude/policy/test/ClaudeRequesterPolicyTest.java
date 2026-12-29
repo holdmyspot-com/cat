@@ -1,11 +1,14 @@
 package com.holdmyspot.cat.claude.policy.test;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import com.holdmyspot.cat.claude.runner.RequesterProjectFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.facts.HarnessRelease;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,14 +31,15 @@ public final class ClaudeRequesterPolicyTest
 	}
 
 	/**
-	 * Verifies that a session whose sandbox has only Claude Code's own write denials may request a session with project
-	 * files identical to its own, because those denials keep its commands from writing each of them.
+	 * Verifies that a session whose sandbox has only Claude Code's own write denials may not request a session with
+	 * project files identical to its own: those denials leave its project folder writable, so its commands could move
+	 * the {@code .claude} folder and put other files in its place.
 	 *
 	 * @throws IOException   if a fixture cannot be created
 	 * @throws PolicyRefusal if the policy cannot be read
 	 */
 	@Test
-	public void acceptsClaudeRequester() throws IOException, PolicyRefusal
+	public void refusesClaudeRequesterWithFiles() throws IOException, PolicyRefusal
 	{
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
@@ -59,8 +63,17 @@ public final class ClaudeRequesterPolicyTest
 			ParentPolicy childWrites = new ParentPolicy(true, List.of(child.getParent()), List.of(), List.of(), List.of(),
 				HostAccess.NONE, false, List.of());
 
-			new RequesterProjectFiles(fixture.project, Files.getOwner(fixture.root), fixture.home, Platform.LINUX_X64).
-				requireIdentical(child, List.of(), List.of(fixture.policy()), List.of(childWrites));
+			try
+			{
+				new RequesterProjectFiles(fixture.project, Files.getOwner(fixture.root), fixture.home, Platform.LINUX_X64).
+					requireIdentical(child, List.of(), List.of(fixture.policy()), List.of(childWrites));
+				throw new AssertionError("The session was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").
+					contains("lets its commands write " + fixture.project.toRealPath() + ",");
+			}
 		}
 	}
 }
