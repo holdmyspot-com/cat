@@ -587,9 +587,10 @@ The request server treats every request as the session's and checks it before it
 	results folder, one the session may write.
 - A launch whose project folder is your home folder or contains it exits with status 2 and starts nothing, and so does
 	`--verify-artifact` with an artifact that the session may not read.
-- A launch whose `--workspace` folder holds a `.git` entry at its top level, in any letter case, fails before the new
-	session starts, because CAT creates that session's Git repository itself, outside the sandbox of the session that
-	asked, and Git run on a supplied `.git` could write to another repository or file.
+- A launch fails before the new session starts when the `--workspace` folder, or the new session's copy of the project,
+	holds a `.git` entry at its top level, in any letter case. The copy leaves out the project's own `.git`, so for the
+	copy this applies to other spellings, such as `.GIT`. CAT creates that session's Git repository itself, outside the
+	sandbox of the session that asked, and Git run on a supplied `.git` could write to another repository or file.
 - It removes the variables that make a program load other code, such as `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_*`,
 	`BASH_ENV` and the Java option variables.
 - It starts the new session in the same type of sandbox as the session that asked for it, as
