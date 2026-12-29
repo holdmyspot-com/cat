@@ -344,10 +344,11 @@ public final class ClaudeAuthentication
 		Set<Path> runFiles = findRunFiles(source, helper, platform);
 		for (Path file : secretFiles)
 		{
-			boolean mustBePrivate = credentialFiles.contains(file) || !runFiles.contains(file);
-			if (!mustBePrivate)
-				continue;
-			Optional<String> problem = SecretFile.problem(file, SecretFile.read(file));
+			Optional<String> problem = Optional.empty();
+			if (credentialFiles.contains(file))
+				problem = SecretFile.problem(file, SecretFile.read(file));
+			else if (!runFiles.contains(file))
+				problem = SecretFile.problemAllowingOtherOwners(file);
 			if (problem.isPresent())
 				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
 		}

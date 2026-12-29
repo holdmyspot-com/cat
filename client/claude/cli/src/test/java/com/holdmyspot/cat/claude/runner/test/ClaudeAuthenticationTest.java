@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -94,6 +95,33 @@ public final class ClaudeAuthenticationTest
 				{"apiKeyHelper": "cat ~/secrets/key"}
 				""");
 			requireRefusal(tildeSource, tildeKey);
+		}
+	}
+
+	/**
+	 * Verifies that a file that the {@code apiKeyHelper} names and another user owns, here {@code /etc/passwd}, which
+	 * every user may read, is accepted and stays one of the files that hold a secret.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void acceptsSharedFileThatAnotherUserOwns() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows checks the access list of a file whoever owns it");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path systemFile = Path.of("/etc/passwd");
+			if (Files.getOwner(systemFile).equals(Files.getOwner(root)))
+				throw new SkipException("The user who runs this test owns " + systemFile);
+			Path source = SourceHomes.create(root, "system");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat /etc/passwd"}
+				""");
+
+			requireThat(ClaudeAuthentication.read(JSON, named(source), environment(root), Platform.current(),
+				SourceHomes.PLUGIN).secretFiles(), "secretFiles").contains(systemFile);
 		}
 	}
 

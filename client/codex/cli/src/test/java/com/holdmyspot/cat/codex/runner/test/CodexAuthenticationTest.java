@@ -38,6 +38,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -394,6 +395,33 @@ public final class CodexAuthenticationTest
 				Optional.of(source), false), Map.of(), Platform.current());
 
 			requireThat(authentication.secretFiles(), "secretFiles").isEqualTo(List.of(key, homeKey, privateProgram));
+		}
+	}
+
+	/**
+	 * Verifies that a file that the command's arguments name and another user owns, here {@code /etc/passwd}, which
+	 * every user may read, is accepted and stays one of the files that hold a secret.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void acceptsSharedFileThatAnotherUserOwns() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows checks the access list of a file whoever owns it");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path systemFile = Path.of("/etc/passwd");
+			if (Files.getOwner(systemFile).equals(Files.getOwner(root)))
+				throw new SkipException("The user who runs this test owns " + systemFile);
+			Path source = CodexSourceHomes.create(root, "source");
+			useTokenCommand(source, "cat", "/etc/passwd");
+
+			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
+				Optional.of(source), false), Map.of(), Platform.current());
+
+			requireThat(authentication.secretFiles(), "secretFiles").contains(systemFile);
 		}
 	}
 

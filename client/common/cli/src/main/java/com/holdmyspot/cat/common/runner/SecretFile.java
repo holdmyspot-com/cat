@@ -34,8 +34,9 @@ import java.util.StringJoiner;
  * Decides whether a file that holds a secret keeps it from every operating-system user but its owner, and gives a new
  * file or folder for a secret that access as it is created. Such a file must be a regular file that is not a symbolic
  * link, and deny group and other access: on Linux and macOS its mode grants group and other nothing, and on Windows its
- * access list grants access to no one but its owner, {@code SYSTEM} and the Administrators group. The decision uses
- * only the file's metadata; it never opens the file.
+ * access list grants access to no one but its owner, {@code SYSTEM} and the Administrators group.
+ * {@link #problemAllowingOtherOwners(Path)} excuses the mode, though not the access list, of a file that another user
+ * owns. The decision uses only the file's metadata; it never opens the file.
  */
 public final class SecretFile
 {
@@ -149,6 +150,34 @@ public final class SecretFile
 			return aclProblem(file, attributes.owner(), attributes.grantees());
 		return Optional.of("The file system of " + file + " reports neither POSIX permissions nor an access list, so " +
 			"CAT cannot tell who may read it. Move it to a file system that reports them.");
+	}
+
+	/**
+	 * Returns what keeps a file that may belong to another user, such as one that a command names, from holding a secret
+	 * safely. The result is that of {@link #problem(Path, Attributes)} for the file's metadata, with one exception: on a
+	 * file system with POSIX permissions, a regular file that a user other than the one who runs this process owns has no
+	 * problem, whatever its mode grants. Who may read such a file, as a system's certificate file, is its owner's choice.
+	 * A symbolic link has its problem whoever owns it.
+	 *
+	 * @param file the file
+	 * @return the reason, which names the file and what to change, or empty if there is none
+	 * @throws NullPointerException if {@code file} is null
+	 * @throws IOException          if the file's metadata cannot be read, or the user who runs this process cannot be
+	 *                              learned
+	 */
+	public static Optional<String> problemAllowingOtherOwners(Path file) throws IOException
+	{
+		requireThat(file, "file").isNotNull();
+		Attributes attributes = read(file);
+		Optional<String> problem = problem(file, attributes);
+		// Only a regular file that is not a link, on a file system with POSIX permissions, reports them
+		if (problem.isEmpty() || attributes.permissions() == null)
+			return problem;
+		// A new file's owner identifies the user who runs this process, even one without an account entry
+		UserPrincipal runningUser = newFileOwner(Path.of(System.getProperty("java.io.tmpdir")));
+		if (Files.getOwner(file, NOFOLLOW_LINKS).equals(runningUser))
+			return problem;
+		return Optional.empty();
 	}
 
 	/**
@@ -277,9 +306,9 @@ public final class SecretFile
 	}
 
 	/**
-	 * Returns the account that owns a file that this process creates in a folder, which the access list of a new file
-	 * or folder for a secret must name. It can differ from the folder's own owner: on Windows a folder that the
-	 * Administrators group owns, as a temporary folder can be, holds new files that the user who creates them owns.
+	 * Returns the account that owns a file that this process creates in a folder. It can differ from the folder's own
+	 * owner: on Windows a folder that the Administrators group owns, as a temporary folder can be, holds new files that
+	 * the user who creates them owns.
 	 *
 	 * @param folder the existing folder
 	 * @return the owner

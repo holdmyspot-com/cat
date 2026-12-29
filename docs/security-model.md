@@ -457,9 +457,12 @@ after `=` or attached to a short option, as in `-F/keys/api` or `-F~/keys/api`. 
 command runs and whose mode grants its group or other users access, such as `/usr/bin/cat`: your sessions can still
 read and run it. Keep a key in a file that only you can read, not inside such a program. Every other file that the
 command names by such a path, such as the key file of `cat ~/keys/api`, must pass the same mode check as CAT's
-credential file. A program or script that the command runs need not. A quoted `~`, as in `cat "~/keys/api"`, is not
-your home folder to the shell, so this command names `~/keys/api` in the folder that the helper runs in: CAT applies
-neither the mode check nor the read denial to it.
+credential file. A program or script that the command runs need not. On Linux and macOS, a file that another user owns,
+such as a certificate file that `root` owns with mode `0644`, passes this check whatever its mode grants: who may read
+it is that user's choice. Your sessions still cannot read it, and a symbolic link is still refused. On Windows the check
+reads a file's access list, whoever owns the file. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to
+the shell, so this command names `~/keys/api` in the folder that the helper runs in: CAT applies neither the mode check
+nor the read denial to it.
 
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.
@@ -640,7 +643,10 @@ after `=` or attached to a short option, as in `-F/keys/api`, except a program t
 grants its group or other users access, such as `/usr/bin/cat`. A `~/` path counts as such a path after `=` or a short
 option, as in `-F~/keys/api`, and unquoted within inline shell code, but not as a whole argument, which names a file
 in the folder that the command runs in. Every file that such an argument names must pass the same mode check, unless
-the command runs it as a program or script.
+the command runs it as a program or script. On Linux and macOS, a named file that another user owns, such as a
+certificate file that `root` owns with mode `0644`, passes this check whatever its mode grants; the sessions still
+cannot read it, and a symbolic link is still refused. On Windows the check reads a file's access list, whoever owns the
+file.
 The one other exception is Codex's `unelevated` Windows sandbox, which Codex says cannot deny reads, so CAT gives its
 sessions no denied reads there (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 

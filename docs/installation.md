@@ -313,9 +313,10 @@ credential:
   `.claude/settings.json` holds, for example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that
   holds a token must be readable by you alone, such as after `chmod go= <file>`. The session's commands cannot read
   those files, or a key file that the `apiKeyHelper` command names by an absolute path or an unquoted `~/` path. Such a
-  key file must be readable by you alone too; a program or script that the command runs need not be. The runner refuses
-  to start a session without such a credential. "Login" in the [security model](security-model.md#login) gives the
-  details.
+  key file must be readable by you alone too. A program or script that the command runs need not be, and on Linux and
+  macOS neither need a file that another user owns, such as a certificate file that `root` owns; the session's commands
+  cannot read that file either. The runner refuses to start a session without such a credential. "Login" in the
+  [security model](security-model.md#login) gives the details.
 - A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the
   one that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in
   its `auth.json` or in the operating system's keyring, or the credential of the model provider that its
@@ -330,9 +331,10 @@ credential:
   login that it bills, as for Claude. The `auth.json` that the login uses, and a `config.toml` that holds a secret,
   must be readable by you alone. The session's commands cannot read those files, or a key file that an argument of a
   token command names by an absolute path. Name a key file that way: Codex starts the command without a shell, so an
-  argument `~/key` does not name a file in your home folder. Such a key file must be readable by you alone too; a
-  program or script that the command runs need not be. "Login" in the [security model](security-model.md#login) gives
-  the details.
+  argument `~/key` does not name a file in your home folder. Such a key file must be readable by you alone too. A
+  program or script that the command runs need not be, and on Linux and macOS neither need a file that another user
+  owns, such as a certificate file that `root` owns; the session's commands cannot read that file either. "Login" in the
+  [security model](security-model.md#login) gives the details.
 - A Codex session that a runner starts reaches its model, so Codex's sandbox needs network access on. On Linux,
   `codex-runner` also needs bubblewrap (`bwrap`) on your `PATH`.
 

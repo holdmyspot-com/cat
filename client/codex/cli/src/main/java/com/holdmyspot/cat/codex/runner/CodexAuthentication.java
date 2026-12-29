@@ -371,10 +371,11 @@ public final class CodexAuthentication
 		secretFiles.addAll(state.commandFiles);
 		for (Path file : secretFiles)
 		{
-			boolean mustBePrivate = state.loginFiles.contains(file) || !state.runFiles.contains(file);
-			if (!mustBePrivate)
-				continue;
-			Optional<String> problem = SecretFile.problem(file, SecretFile.read(file));
+			Optional<String> problem = Optional.empty();
+			if (state.loginFiles.contains(file))
+				problem = SecretFile.problem(file, SecretFile.read(file));
+			else if (!state.runFiles.contains(file))
+				problem = SecretFile.problemAllowingOtherOwners(file);
 			if (problem.isPresent())
 				throw new SessionRefusedException("CAT does not start the session: " + problem.get());
 		}

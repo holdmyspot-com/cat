@@ -158,6 +158,76 @@ public final class SecretFileTest
 	}
 
 	/**
+	 * Verifies that {@link SecretFile#problemAllowingOtherOwners(Path)} refuses a symbolic link to a file that holds a
+	 * secret safely.
+	 *
+	 * @throws IOException if the test's files cannot be created
+	 */
+	@Test
+	public void refusesLinkWhenOtherOwnersPass() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("secret-file-"));
+			Path key = directory.resolve("key");
+			SecretFile.create(key, "sk-ant-api03-fixture".getBytes(UTF_8));
+			Path link = Files.createSymbolicLink(directory.resolve("link"), key);
+
+			Optional<String> problem = SecretFile.problemAllowingOtherOwners(link);
+
+			requireThat(problem, "problem").isPresent();
+			requireThat(problem.get(), "problem").contains(link + " is a symbolic link");
+		}
+	}
+
+	/**
+	 * Verifies that {@link SecretFile#problemAllowingOtherOwners(Path)} refuses a file that the user who runs the test
+	 * owns and whose group and other users may read it.
+	 *
+	 * @throws IOException if the test's files cannot be created
+	 */
+	@Test
+	public void refusesSharedFileThatRunningUserOwns() throws IOException
+	{
+		if (!hasPosixPermissions())
+			throw new SkipException("Only a file system with POSIX permissions excuses a file because of its owner");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path key = cleanup.add(Files.createTempDirectory("secret-file-")).resolve("key");
+			SecretFile.create(key, "sk-ant-api03-fixture".getBytes(UTF_8));
+			Files.setPosixFilePermissions(key, PosixFilePermissions.fromString("rw-r--r--"));
+
+			Optional<String> problem = SecretFile.problemAllowingOtherOwners(key);
+
+			requireThat(problem, "problem").isPresent();
+			requireThat(problem.get(), "problem").contains(key.toString()).contains("group read").
+				contains("other read");
+		}
+	}
+
+	/**
+	 * Verifies that {@link SecretFile#problemAllowingOtherOwners(Path)} accepts the system's {@code /etc/passwd}, which
+	 * another user owns and every user may read.
+	 *
+	 * @throws IOException if a file's metadata cannot be read
+	 */
+	@Test
+	public void acceptsSharedFileThatAnotherUserOwns() throws IOException
+	{
+		if (!hasPosixPermissions())
+			throw new SkipException("Only a file system with POSIX permissions excuses a file because of its owner");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("secret-file-"));
+			Path systemFile = Path.of("/etc/passwd");
+			if (Files.getOwner(systemFile).equals(Files.getOwner(directory)))
+				throw new SkipException("The user who runs this test owns " + systemFile);
+
+			requireThat(SecretFile.problemAllowingOtherOwners(systemFile), "problem").isEmpty();
+		}
+	}
+
+	/**
 	 * Returns the metadata of a regular file with POSIX permissions.
 	 *
 	 * @param mode the permissions, as {@code ls} writes them without the file type
