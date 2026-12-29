@@ -80,14 +80,15 @@ public final class CodexPluginHooks
 	}
 
 	/**
-	 * Selects the enabled hooks of CAT's own plugin, built from the project, whose original approval covers the trial
-	 * copy's hook declaration. The build's other files, and so its artifact hash, may differ from those of the approved
-	 * installation: the approved hooks then run the launchers that the project built, not the approved ones.
+	 * Selects the enabled hooks of the trial's CAT whose original approval covers the trial's hook declaration. The
+	 * trial's CAT is a copy of the installed CAT or CAT built from the project. Its other files, and so its artifact
+	 * hash, may differ from those of the approved installation: the approved hooks then run the launchers of the trial's
+	 * CAT, not the approved ones.
 	 *
 	 * @param source records from the protected home
 	 * @param trial records from the isolated home
 	 * @param original the user's installed CAT
-	 * @param isolated the trial's copy of CAT built from the project
+	 * @param isolated the trial's installation of its CAT
 	 * @param approvals the host's existing approvals, with exact native keys
 	 * @return each eligible pair of native identities and the trial copy's full hash, which must still match after
 	 *   transfer
@@ -100,7 +101,7 @@ public final class CodexPluginHooks
 	}
 
 	/**
-	 * Selects the enabled hooks whose exact original approval covers the trial copy's hook.
+	 * Selects the enabled hooks whose original approval covers the trial copy's hook.
 	 *
 	 * @param source records from the protected home
 	 * @param trial records from the isolated home
@@ -150,11 +151,12 @@ public final class CodexPluginHooks
 	}
 
 	/**
-	 * The exact native identities that one protected approval binds to an unchanged artifact.
+	 * The exact native identities that one protected approval binds to a trial hook.
 	 *
 	 * @param originalKey the protected original installation's hook key
 	 * @param trialKey the isolated installation's hook key
-	 * @param hash the full native digest shared by both hooks
+	 * @param hash the trial hook's full native digest, which differs from the original's when only their declaration
+	 *   hashes match
 	 */
 	public record Binding(String originalKey, String trialKey, String hash)
 	{

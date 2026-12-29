@@ -39,6 +39,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,10 +62,11 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 /**
- * Verifies which of the user's Codex hook approvals reach the trial copy of a plugin that the project builds. CAT's
- * own plugin, built from the project, inherits the user's approvals of its installed {@code cat@cat} hooks by
- * declaration hash, although its plugin files differ from the installed copy's; any other project-built plugin
- * inherits none.
+ * Verifies which of the user's Codex hook approvals reach the trial copy of a plugin that the project builds or that is
+ * a copy of one that the user installed. CAT's own plugin, built from the project, and a copy of the installed
+ * {@code cat@cat} inherit the user's approvals of the installed {@code cat@cat} hooks by declaration hash, although
+ * their plugin files differ from the installed ones; a copy of another installed plugin with other content, and any
+ * other project-built plugin, inherit none.
  * <p>
  * The native {@code hooks/list} records follow codex-cli 0.171.0's response, retained in the goal session's
  * {@code temp/native-frozen-trust-lQss2j/same-original-bare-hash.jsonl}: a hook's {@code currentHash} is its
@@ -78,10 +80,9 @@ public final class CodexProjectBuiltCatHooksTest
 	private static final String RESUMED_SENTENCE =
 		"A resumed session keeps the approvals that its start copied, so start a new session afterwards.";
 	private static final String INSTALLED_ARTIFACT = "sha256:" + "d".repeat(64);
-	private static final String BUILT_ARTIFACT = "sha256:" + "e".repeat(64);
+	private static final String TRIAL_ARTIFACT = "sha256:" + "e".repeat(64);
 	private static final String CODEX_HOME = "CODEX_HOME";
 	private static final String SET_CODEX_HOME = "shell_environment_policy.set.CODEX_HOME=";
-	private static final String INSTALLED = "plugins/cache/cat/cat/1.0+installed";
 	private static final List<NativeHook> HOOKS = List.of(
 		new NativeHook("sessionStart", "session_start", "session-start.sh", "sha256:" + "a".repeat(64)),
 		new NativeHook("postToolUse", "post_tool_use", "post-tool-use.sh", "sha256:" + "b".repeat(64)),
@@ -356,6 +357,188 @@ public final class CodexProjectBuiltCatHooksTest
 	}
 
 	/**
+	 * A trial copy of the installed CAT whose plugin files differ from the installed ones receives the user's approvals
+	 * of the hooks whose declarations are identical, so the startup comparison checks its SessionStart hook and reports
+	 * no hook as unapproved.
+	 *
+	 * @param confinement the sandbox that confines Codex
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "confinements")
+	public void carriesUserCatApprovalsToInstalledCopy(Confinement confinement) throws IOException,
+		InterruptedException
+	{
+		// Requirement: R-I281
+		try (Fixture fixture = new Fixture(TrialPlugin.copyOfInstalledCat(), confinement))
+		{
+			HookInspection inspection = fixture.resolve();
+
+			requireThat(inspection.unapproved(), "unapproved").isEqualTo(Optional.of(List.of()));
+			requireThat(inspection.pairs().size(), "comparedStartupHooks").isEqualTo(1);
+			JsonNode state = fixture.trialHookState();
+			for (NativeHook hook : HOOKS)
+			{
+				requireThat(state.path(hook.key(CAT_ID)).path("trusted_hash").asString(""), hook.event()).
+					isEqualTo(hook.declaration());
+			}
+		}
+	}
+
+	/**
+	 * A launch with a copy of the installed CAT records each approved hook with the hash that Codex lists for the copy,
+	 * and reports no missing approval.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void launchBindsInstalledCopy() throws IOException
+	{
+		// Requirement: R-I281
+		try (Fixture fixture = new Fixture(TrialPlugin.copyOfInstalledCat(), Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin);
+
+			requireThat(notices, "notices").isEmpty();
+			requireThat(fixture.savedBindings(), "savedBindings").isEqualTo(catCopyBindings());
+		}
+	}
+
+	/**
+	 * A resume of a session that started with a copy of the installed CAT keeps the hooks and hashes that the start
+	 * recorded, and reports no missing approval.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound or resumed
+	 */
+	@Test
+	public void resumesInstalledCopy() throws IOException
+	{
+		// Requirement: R-I283
+		try (Fixture fixture = new Fixture(TrialPlugin.copyOfInstalledCat(), Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.bindAtLaunch(fixture.bin);
+			StringWriter notices = new StringWriter();
+
+			Map<String, String> resumed = fixture.resume(Fixture.codexIn(fixture.bin), fixture.bin.toString(), notices);
+
+			requireThat(notices.toString(), "notices").isEmpty();
+			requireThat(resumed, "resumed").isEqualTo(catCopyBindings());
+		}
+	}
+
+	/**
+	 * A copy of the installed CAT in which one hook's declaration differs gets no approval of that hook, and the
+	 * approval of each other hook.
+	 *
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test
+	public void changedDeclarationLeavesHookUnapproved() throws IOException, InterruptedException
+	{
+		// Requirement: R-I282
+		try (Fixture fixture = new Fixture(TrialPlugin.copyOfInstalledCat(), Confinement.BUBBLEWRAP))
+		{
+			fixture.declareInTrial(HOOKS.get(1), "sha256:" + "0".repeat(64));
+
+			HookInspection inspection = fixture.resolve();
+
+			requireOnlyPostToolUseUnapproved(inspection, fixture.trialHookState());
+		}
+	}
+
+	/**
+	 * Returns the ways in which the user's Codex does not hold a hook as approved.
+	 *
+	 * @return each way
+	 */
+	@DataProvider
+	public static Object[][] approvalGaps()
+	{
+		return new Object[][]
+		{
+			{ApprovalGap.ABSENT},
+			{ApprovalGap.MODIFIED},
+			{ApprovalGap.UNTRUSTED},
+			{ApprovalGap.OF_OTHER_DECLARATION}
+		};
+	}
+
+	/**
+	 * A copy of the installed CAT gets no approval of a hook that the user's Codex does not hold as approved, and the
+	 * approval of each other hook.
+	 *
+	 * @param gap why the user's Codex does not hold one hook as approved
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "approvalGaps")
+	public void unapprovedHookStaysUnapproved(ApprovalGap gap) throws IOException, InterruptedException
+	{
+		// Requirement: R-I282
+		try (Fixture fixture = new Fixture(TrialPlugin.copyOfInstalledCat(), Confinement.BUBBLEWRAP))
+		{
+			NativeHook hook = HOOKS.get(1);
+			switch (gap)
+			{
+				case ABSENT -> fixture.removeOwnerApproval(hook);
+				case MODIFIED -> fixture.listOwnerHooksAs("modified", List.of(hook));
+				case UNTRUSTED -> fixture.listOwnerHooksAs("untrusted", List.of(hook));
+				case OF_OTHER_DECLARATION -> fixture.approveForOwner(hook, "sha256:" + "0".repeat(64));
+			}
+
+			HookInspection inspection = fixture.resolve();
+
+			requireOnlyPostToolUseUnapproved(inspection, fixture.trialHookState());
+		}
+	}
+
+	/**
+	 * Returns installed plugins that have some, but not all, of the installed CAT's ID, name and repository.
+	 *
+	 * @return the ID of each plugin's installation, the name in its manifest and its {@code repository}
+	 */
+	@DataProvider
+	public static Object[][] pluginsOtherThanInstalledCat()
+	{
+		return new Object[][]
+		{
+			{CAT_ID, "cat", "https://example.com/other/cat"},
+			{"cat@other-market", "cat", CAT_REPOSITORY},
+			{CAT_ID, "cat-fork", CAT_REPOSITORY}
+		};
+	}
+
+	/**
+	 * A copy of an installed plugin that is not the installed CAT, with other content than the installation, gets no
+	 * approval although its hook declarations are identical.
+	 *
+	 * @param installedId the ID of the user's installation
+	 * @param name        the name in the plugin's manifest
+	 * @param repository  the {@code repository} in the plugin's manifest
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "pluginsOtherThanInstalledCat")
+	public void otherPluginsCopyNeedsSameArtifact(String installedId, String name, String repository)
+		throws IOException, InterruptedException
+	{
+		// Requirement: R-I282
+		TrialPlugin plugin = new TrialPlugin(Optional.of(installedId), name, repository);
+		try (Fixture fixture = new Fixture(plugin, Confinement.BUBBLEWRAP))
+		{
+			HookInspection inspection = fixture.resolve();
+
+			requireThat(inspection.unapproved().orElseThrow().size(), "unapproved").isEqualTo(HOOKS.size());
+			requireThat(inspection.pairs(), "comparedStartupHooks").isEmpty();
+			requireThat(fixture.trialHookState().isEmpty(), "trialApprovals").isTrue();
+		}
+	}
+
+	/**
 	 * Under Codex's own sandbox, Codex lists the owner's hooks from a copy of the owner's home that holds no file the
 	 * owner is denied, such as the owner's login, every native launch has no network, the listing of the owner's hooks
 	 * may write neither the owner's home nor anything outside the comparison, and the owner's home is left as it was.
@@ -563,7 +746,8 @@ public final class CodexProjectBuiltCatHooksTest
 	@Test
 	public void quotesPathsInApprovalCommand() throws IOException
 	{
-		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP, null, "owner's tools"))
+		try (Fixture fixture = new Fixture(TrialPlugin.builtByProject(CAT_REPOSITORY),
+			Confinement.BUBBLEWRAP, null, "owner's tools"))
 		{
 			fixture.declareHooks();
 			fixture.listOwnerHooksAs("modified", HOOKS);
@@ -971,14 +1155,42 @@ public final class CodexProjectBuiltCatHooksTest
 			fixture.declareHooks();
 			fixture.listOwnerHooksAs("modified", HOOKS);
 			fixture.bindAtLaunch(fixture.bin);
-			Files.delete(fixture.built.resolve(".codex-plugin/plugin.json"));
+			Files.delete(fixture.pluginSource.resolve(".codex-plugin/plugin.json"));
 
 			List<String> notices = fixture.bindAtResume();
 
 			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
 			requireThat(notices.getFirst(), "notice").contains("could not check").
-				contains(fixture.built.toString());
+				contains(fixture.pluginSource.toString());
 		}
+	}
+
+	/**
+	 * Returns the record that a launch writes when it approves every hook of a copy of the installed CAT.
+	 *
+	 * @return the full hash that Codex lists for each of the copy's hooks, by hook key
+	 */
+	private static Map<String, String> catCopyBindings()
+	{
+		Map<String, String> bindings = new TreeMap<>();
+		for (NativeHook hook : HOOKS)
+			bindings.put(hook.key(CAT_ID), hook.declaration() + "/" + TRIAL_ARTIFACT);
+		return bindings;
+	}
+
+	/**
+	 * Requires that a copy of the installed CAT got the approval of every hook except its PostToolUse hook.
+	 *
+	 * @param inspection the comparison's hook inspection
+	 * @param state      the comparison home's hook approvals
+	 */
+	private static void requireOnlyPostToolUseUnapproved(HookInspection inspection, JsonNode state)
+	{
+		requireThat(inspection.unapproved(), "unapproved").isEqualTo(Optional.of(List.of(
+			"cat@cat PostToolUse `\"$PLUGIN_ROOT/hooks/post-tool-use.sh\"`")));
+		requireThat(state.path(HOOKS.get(0).key(CAT_ID)).isMissingNode(), "sessionStartUnapproved").isFalse();
+		requireThat(state.path(HOOKS.get(1).key(CAT_ID)).isMissingNode(), "postToolUseUnapproved").isTrue();
+		requireThat(state.path(HOOKS.get(2).key(CAT_ID)).isMissingNode(), "subagentStartUnapproved").isFalse();
 	}
 
 	/**
@@ -1007,6 +1219,81 @@ public final class CodexProjectBuiltCatHooksTest
 	}
 
 	/**
+	 * Why the user's Codex does not hold a hook as approved.
+	 */
+	public enum ApprovalGap
+	{
+		/**
+		 * The user's configuration holds no approval of the hook.
+		 */
+		ABSENT,
+		/**
+		 * Codex lists the installed hook as {@code modified}.
+		 */
+		MODIFIED,
+		/**
+		 * Codex lists the installed hook as {@code untrusted}.
+		 */
+		UNTRUSTED,
+		/**
+		 * The user's configuration approves another declaration than the installed hook's.
+		 */
+		OF_OTHER_DECLARATION
+	}
+
+	/**
+	 * The plugin that a trial installs, with CAT's hooks.
+	 *
+	 * @param installedId the ID of the user's installation that the plugin is a copy of, or empty if the project builds
+	 *                    the plugin
+	 * @param name        the name in its manifest, under which the trial installs it
+	 * @param repository  the {@code repository} in its manifest
+	 */
+	private record TrialPlugin(Optional<String> installedId, String name, String repository)
+	{
+		/**
+		 * Returns a plugin that the project builds under CAT's name.
+		 *
+		 * @param repository the {@code repository} in its manifest
+		 * @return the plugin
+		 */
+		static TrialPlugin builtByProject(String repository)
+		{
+			return new TrialPlugin(Optional.empty(), "cat", repository);
+		}
+
+		/**
+		 * Returns a copy of the installed {@code cat@cat}.
+		 *
+		 * @return the plugin
+		 */
+		static TrialPlugin copyOfInstalledCat()
+		{
+			return new TrialPlugin(Optional.of(CAT_ID), "cat", CAT_REPOSITORY);
+		}
+
+		/**
+		 * Returns the ID of the user's installation whose hooks the user's Codex lists and approves.
+		 *
+		 * @return the installation that the plugin is a copy of, or the installed CAT for a plugin that the project builds
+		 */
+		String ownerId()
+		{
+			return installedId.orElse(CAT_ID);
+		}
+
+		/**
+		 * Returns the ID under which the trial installs the plugin.
+		 *
+		 * @return the ID
+		 */
+		String trialId()
+		{
+			return name + "@" + name;
+		}
+	}
+
+	/**
 	 * One of CAT's hooks as Codex lists it.
 	 *
 	 * @param event       the native event name
@@ -1029,8 +1316,8 @@ public final class CodexProjectBuiltCatHooksTest
 	}
 
 	/**
-	 * A user's Codex home with CAT installed and its hooks approved, a project-built plugin and its comparison home,
-	 * with every native launch answered in memory.
+	 * A user's Codex home with a plugin that has CAT's hooks installed and approved, the plugin that a trial installs and
+	 * its comparison home, with every native launch answered in memory.
 	 */
 	private static final class Fixture implements AutoCloseable
 	{
@@ -1049,7 +1336,12 @@ public final class CodexProjectBuiltCatHooksTest
 		private final Path trialHome;
 		private final Path trial;
 		private final Path trialRoot;
-		private final Path built;
+		private final Path pluginSource;
+		private final TrialPlugin plugin;
+		/**
+		 * The folder of the user's installed plugin, relative to a Codex home that holds it.
+		 */
+		private final Path installedFolder;
 		private final Path bin;
 		private final AbstractHarnessRunnerScope scope;
 
@@ -1069,6 +1361,15 @@ public final class CodexProjectBuiltCatHooksTest
 		 * that follows from the home's approvals.
 		 */
 		private final Map<String, String> ownerStatuses = new ConcurrentHashMap<>();
+		/**
+		 * The declaration hash of a hook of the trial's plugin, by the event's name in the hook key, in place of the
+		 * installed hook's.
+		 */
+		private final Map<String, String> trialDeclarations = new ConcurrentHashMap<>();
+		/**
+		 * The hash that the user's configuration approves for a hook, by the event's name in the hook key.
+		 */
+		private final Map<String, String> ownerApprovals = new HashMap<>();
 
 		/**
 		 * Creates the fixture.
@@ -1079,7 +1380,19 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private Fixture(String repository, Confinement confinement) throws IOException
 		{
-			this(repository, confinement, null);
+			this(TrialPlugin.builtByProject(repository), confinement);
+		}
+
+		/**
+		 * Creates the fixture.
+		 *
+		 * @param plugin      the plugin that the trial installs
+		 * @param confinement the sandbox that confines Codex
+		 * @throws IOException if the fixture cannot be written
+		 */
+		private Fixture(TrialPlugin plugin, Confinement confinement) throws IOException
+		{
+			this(plugin, confinement, null, "");
 		}
 
 		/**
@@ -1093,27 +1406,28 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private Fixture(String repository, Confinement confinement, String ownerApproves) throws IOException
 		{
-			this(repository, confinement, ownerApproves, "");
+			this(TrialPlugin.builtByProject(repository), confinement, ownerApproves, "");
 		}
 
 		/**
 		 * Creates the fixture.
 		 *
-		 * @param repository   the {@code repository} in the project-built plugin's manifest
-		 * @param confinement  the sandbox that confines Codex
+		 * @param plugin        the plugin that the trial installs
+		 * @param confinement   the sandbox that confines Codex
 		 * @param ownerApproves the hash that the owner approved for each of CAT's hooks, or {@code null} for the
-		 *                     hooks' declaration hashes
-		 * @param ownerFolder  the folder below the fixture's root that holds the owner's Codex home and the programs,
-		 *                     or an empty string for the root itself
+		 *                      hooks' declaration hashes
+		 * @param ownerFolder   the folder below the fixture's root that holds the owner's Codex home and the programs,
+		 *                      or an empty string for the root itself
 		 * @throws IOException if the fixture cannot be written
 		 */
-		private Fixture(String repository, Confinement confinement, String ownerApproves, String ownerFolder)
+		private Fixture(TrialPlugin plugin, Confinement confinement, String ownerApproves, String ownerFolder)
 			throws IOException
 		{
 			if (confinement == Confinement.BUBBLEWRAP && !Platform.current().isLinux())
 				throw new SkipException("Bubblewrap runs only on Linux");
 			if (confinement != Confinement.BUBBLEWRAP && Platform.current().isWindows())
 				throw new SkipException("The fixture spells its paths as POSIX paths");
+			this.plugin = plugin;
 			this.confinement = confinement;
 			try (TestJvmScope build = new TestJvmScope())
 			{
@@ -1124,14 +1438,18 @@ public final class CodexProjectBuiltCatHooksTest
 			host = Files.createDirectories(owner.resolve("host"));
 			Files.writeString(host.resolve("installation_id"), "00000000-0000-0000-0000-000000000000");
 			Files.createDirectory(host.resolve(".tmp"));
-			StringBuilder approvals = new StringBuilder(512).append("[plugins.\"cat@cat\"]\nenabled = true\n");
 			for (NativeHook hook : HOOKS)
-			{
-				approvals.append("\n[hooks.state.\"").append(hook.key(CAT_ID)).append("\"]\ntrusted_hash = \"").
-					append(approved(hook, ownerApproves)).append("\"\n");
-			}
-			Files.writeString(host.resolve("config.toml"), approvals);
-			hostRoot = plugin(host.resolve(INSTALLED), CAT_REPOSITORY);
+				ownerApprovals.put(hook.keyEvent(), approved(hook, ownerApproves));
+			writeOwnerConfiguration();
+			String ownerId = plugin.ownerId();
+			int separator = ownerId.indexOf('@');
+			installedFolder = Path.of("plugins/cache", ownerId.substring(separator + 1), ownerId.substring(0, separator),
+				"1.0+installed");
+			// A plugin that the project builds differs from the installed CAT, which has CAT's name and repository
+			TrialPlugin installed = TrialPlugin.copyOfInstalledCat();
+			if (plugin.installedId().isPresent())
+				installed = plugin;
+			hostRoot = writePlugin(host.resolve(installedFolder), installed);
 			// The owner's login, which the owner is denied and which no hook listing needs
 			secret = Files.writeString(host.resolve("auth.json"), "{}\n");
 			project = Files.createDirectory(root.resolve("project"));
@@ -1140,9 +1458,10 @@ public final class CodexProjectBuiltCatHooksTest
 			trialHome = Files.createDirectories(comparison.resolve("home"));
 			trial = Files.createDirectory(root.resolve("comparison/project"));
 			// Codex registers and caches a plugin when it installs it; the fixture's installation commands do nothing
-			Files.writeString(trialHome.resolve("config.toml"), "[plugins.\"cat@cat\"]\nenabled = true\n");
-			trialRoot = plugin(trialHome.resolve("plugins/cache/cat/cat/1.0+built"), repository);
-			built = plugin(root.resolve("built"), repository);
+			Files.writeString(trialHome.resolve("config.toml"), enabledPlugin(plugin.trialId()));
+			trialRoot = writePlugin(trialHome.resolve(Path.of("plugins/cache", plugin.name(), plugin.name(), "1.0+trial")),
+				plugin);
+			pluginSource = writePlugin(root.resolve("source"), plugin);
 			bin = Files.createDirectory(owner.resolve("bin"));
 			for (String program : List.of("bwrap", "codex"))
 			{
@@ -1186,7 +1505,7 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private Path linkInstalledCopy() throws IOException
 		{
-			Path installed = host.resolve(INSTALLED);
+			Path installed = host.resolve(installedFolder);
 			Path moved = Files.move(installed, root.resolve("installed"));
 			Files.createSymbolicLink(installed, moved);
 			return installed.getParent();
@@ -1207,18 +1526,50 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
+		 * Returns the configuration table that enables a plugin.
+		 *
+		 * @param pluginId the plugin and marketplace identity
+		 * @return the table
+		 */
+		private static String enabledPlugin(String pluginId)
+		{
+			return "[plugins.\"" + pluginId + "\"]\nenabled = true\n";
+		}
+
+		/**
+		 * Writes the user's configuration, which enables the user's installed plugin and holds the user's hook approvals.
+		 *
+		 * @throws IOException if the configuration cannot be written
+		 */
+		private void writeOwnerConfiguration() throws IOException
+		{
+			StringBuilder configuration = new StringBuilder(512).append(enabledPlugin(plugin.ownerId()));
+			for (NativeHook hook : HOOKS)
+			{
+				String approved = ownerApprovals.get(hook.keyEvent());
+				if (approved != null)
+				{
+					configuration.append("\n[hooks.state.\"").append(hook.key(plugin.ownerId())).
+						append("\"]\ntrusted_hash = \"").append(approved).append("\"\n");
+				}
+			}
+			Files.writeString(host.resolve("config.toml"), configuration);
+		}
+
+		/**
 		 * Writes a plugin whose hooks are CAT's.
 		 *
-		 * @param directory  the plugin directory
-		 * @param repository the manifest's {@code repository}
+		 * @param directory the plugin directory
+		 * @param plugin    the plugin's name and {@code repository}
 		 * @return the plugin directory's real path
 		 * @throws IOException if the plugin cannot be written
 		 */
-		private static Path plugin(Path directory, String repository) throws IOException
+		private static Path writePlugin(Path directory, TrialPlugin plugin) throws IOException
 		{
 			Files.createDirectories(directory.resolve(".codex-plugin"));
 			Files.writeString(directory.resolve(".codex-plugin/plugin.json"),
-				"{\"name\":\"cat\",\"version\":\"1.0\",\"repository\":\"" + repository + "\"}");
+				"{\"name\":\"" + plugin.name() + "\",\"version\":\"1.0\",\"repository\":\"" + plugin.repository() +
+					"\"}");
 			Files.createDirectory(directory.resolve("hooks"));
 			Files.writeString(directory.resolve("hooks/hooks.json"), "{\"hooks\":{}}");
 			return directory.toRealPath();
@@ -1341,9 +1692,9 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
-		 * Lists CAT's hooks as Codex lists them in one home: the installed copy and the project build have the same
-		 * declarations and different artifacts, and a hook is trusted when the home's configuration approves its
-		 * declaration.
+		 * Lists CAT's hooks as Codex lists them in one home: the installed plugin and the trial's plugin have the same
+		 * declarations, unless a test changes one, and different artifacts, and a hook is trusted when the home's
+		 * configuration approves its declaration.
 		 *
 		 * @param home the Codex home
 		 * @param cwd  the inspected directory
@@ -1352,17 +1703,21 @@ public final class CodexProjectBuiltCatHooksTest
 		private String hooks(Path home, String cwd)
 		{
 			Path pluginRoot;
+			String pluginId;
 			String artifact;
 			// Codex lists the owner's installation from the home that it is given, which may be a copy of it
-			if (Files.isDirectory(home.resolve(INSTALLED)))
+			boolean ownerHome = Files.isDirectory(home.resolve(installedFolder));
+			if (ownerHome)
 			{
-				pluginRoot = home.resolve(INSTALLED);
+				pluginRoot = home.resolve(installedFolder);
+				pluginId = plugin.ownerId();
 				artifact = INSTALLED_ARTIFACT;
 			}
 			else
 			{
 				pluginRoot = trialRoot;
-				artifact = BUILT_ARTIFACT;
+				pluginId = plugin.trialId();
+				artifact = TRIAL_ARTIFACT;
 			}
 			JsonNode state = hookState(home);
 			ObjectNode directory = json.createObjectNode().put("cwd", cwd);
@@ -1370,23 +1725,26 @@ public final class CodexProjectBuiltCatHooksTest
 			for (int order = 0; order < HOOKS.size(); ++order)
 			{
 				NativeHook hook = HOOKS.get(order);
+				String declaration = hook.declaration();
+				if (!ownerHome)
+					declaration = trialDeclarations.getOrDefault(hook.keyEvent(), declaration);
 				String trust = "untrusted";
-				if (hook.declaration().equals(state.path(hook.key(CAT_ID)).path("trusted_hash").asString("")))
+				if (declaration.equals(state.path(hook.key(pluginId)).path("trusted_hash").asString("")))
 					trust = "trusted";
-				if (artifact.equals(INSTALLED_ARTIFACT))
+				if (ownerHome)
 				{
 					if (ownerHooksUnlisted)
 						continue;
 					trust = ownerStatuses.getOrDefault(hook.keyEvent(), trust);
 				}
-				String currentHash = hook.declaration() + "/" + artifact;
+				String currentHash = declaration + "/" + artifact;
 				if (hashesLackPluginFiles)
-					currentHash = hook.declaration();
-				hooks.addObject().put("key", hook.key(CAT_ID)).put("eventName", hook.event()).
+					currentHash = declaration;
+				hooks.addObject().put("key", hook.key(pluginId)).put("eventName", hook.event()).
 					put("handlerType", "command").put("command", "\"$PLUGIN_ROOT/hooks/" + hook.script() + "\"").
 					put("async", false).putNull("matcher").put("timeoutSec", 600).
 					put("sourcePath", pluginRoot.resolve("hooks/hooks.json").toString()).put("source", "plugin").
-					put("pluginId", CAT_ID).put("displayOrder", order).put("enabled", true).put("isManaged", false).
+					put("pluginId", pluginId).put("displayOrder", order).put("enabled", true).put("isManaged", false).
 					put("currentHash", currentHash).put("trustStatus", trust);
 			}
 			directory.putArray("warnings");
@@ -1427,13 +1785,13 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
-		 * Gives the project-built plugin a hooks file that declares a hook.
+		 * Gives the trial's plugin a hooks file that declares a hook.
 		 *
 		 * @throws IOException if the file cannot be written
 		 */
 		private void declareHooks() throws IOException
 		{
-			Files.writeString(built.resolve("hooks/hooks.json"),
+			Files.writeString(pluginSource.resolve("hooks/hooks.json"),
 				"{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"true\"}]}]}}");
 		}
 
@@ -1447,6 +1805,42 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			for (NativeHook hook : hooks)
 				ownerStatuses.put(hook.keyEvent(), status);
+		}
+
+		/**
+		 * Changes one hook's declaration in the trial's plugin.
+		 *
+		 * @param hook        the hook
+		 * @param declaration the declaration hash that Codex lists for the trial's hook
+		 */
+		private void declareInTrial(NativeHook hook, String declaration)
+		{
+			trialDeclarations.put(hook.keyEvent(), declaration);
+		}
+
+		/**
+		 * Has the user's configuration approve a hash for one installed hook.
+		 *
+		 * @param hook the hook
+		 * @param hash the approved hash
+		 * @throws IOException if the configuration cannot be written
+		 */
+		private void approveForOwner(NativeHook hook, String hash) throws IOException
+		{
+			ownerApprovals.put(hook.keyEvent(), hash);
+			writeOwnerConfiguration();
+		}
+
+		/**
+		 * Removes the approval of one installed hook from the user's configuration.
+		 *
+		 * @param hook the hook
+		 * @throws IOException if the configuration cannot be written
+		 */
+		private void removeOwnerApproval(NativeHook hook) throws IOException
+		{
+			ownerApprovals.remove(hook.keyEvent());
+			writeOwnerConfiguration();
 		}
 
 		/**
@@ -1494,11 +1888,12 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private void removeOwnerApprovals() throws IOException
 		{
-			Files.writeString(host.resolve("config.toml"), "[plugins.\"cat@cat\"]\nenabled = true\n");
+			ownerApprovals.clear();
+			writeOwnerConfiguration();
 		}
 
 		/**
-		 * Binds the project-built plugin's hooks as a launch does.
+		 * Binds the trial plugin's hooks as a launch does.
 		 *
 		 * @param tools the folder that is the launcher's {@code PATH}
 		 * @return the lines that the launch tells the person who started it
@@ -1510,7 +1905,7 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
-		 * Binds the project-built plugin's hooks as a launch bounded by a given policy does.
+		 * Binds the trial plugin's hooks as a launch bounded by a given policy does.
 		 *
 		 * @param tools  the folder that is the launcher's {@code PATH}
 		 * @param bound  the policy that bounds the launch
@@ -1523,7 +1918,7 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
-		 * Binds the project-built plugin's hooks as a launch of a given Codex does.
+		 * Binds the trial plugin's hooks as a launch of a given Codex does.
 		 *
 		 * @param codex the Codex program that the runner starts
 		 * @param path  the launcher's {@code PATH}
@@ -1534,16 +1929,39 @@ public final class CodexProjectBuiltCatHooksTest
 		private List<String> bindAtLaunch(HarnessExecutable codex, String path, ChildPolicy bound) throws IOException
 		{
 			StringWriter notices = new StringWriter();
-			Map<String, String> approvals = CodexRunner.copyBoundTrialHooks(List.of(new TrialPluginInput(built,
-				Optional.empty())), host, trialHome, project, trial, trialHome, codex, bound,
-				Map.of("PATH", path), scope, new PrintWriter(notices, true));
+			Map<String, String> approvals = CodexRunner.copyBoundTrialHooks(List.of(trialInput()), host, trialHome, project,
+				trial, trialHome, codex, bound, Map.of("PATH", path), scope, new PrintWriter(notices, true));
 			if (!approvals.isEmpty())
 				CodexPluginHooks.saveBindings(json, hookBindings(), approvals);
 			return notices.toString().lines().toList();
 		}
 
 		/**
-		 * Reads the project-built plugin's hook approvals as a launch that resumes the session does.
+		 * Returns the trial's plugin as a launch receives it.
+		 *
+		 * @return the plugin
+		 */
+		private TrialPluginInput trialInput()
+		{
+			return new TrialPluginInput(pluginSource, plugin.installedId());
+		}
+
+		/**
+		 * Reads the record of the hook approvals that the launch copied.
+		 *
+		 * @return the full hash of each approved hook, by hook key
+		 * @throws IOException if the record cannot be read
+		 */
+		private Map<String, String> savedBindings() throws IOException
+		{
+			Map<String, String> bindings = new TreeMap<>();
+			for (Map.Entry<String, JsonNode> entry : json.readTree(Files.readString(hookBindings())).properties())
+				bindings.put(entry.getKey(), entry.getValue().asString());
+			return bindings;
+		}
+
+		/**
+		 * Reads the trial plugin's hook approvals as a launch that resumes the session does.
 		 *
 		 * @return the lines that the launch tells the person who started it
 		 * @throws IOException if the approvals cannot be read
@@ -1554,7 +1972,7 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
-		 * Reads the project-built plugin's hook approvals as a resume of a given Codex does.
+		 * Reads the trial plugin's hook approvals as a resume of a given Codex does.
 		 *
 		 * @param codex the Codex program that the runner starts
 		 * @param path  the launcher's {@code PATH}
@@ -1564,10 +1982,24 @@ public final class CodexProjectBuiltCatHooksTest
 		private List<String> bindAtResume(HarnessExecutable codex, String path) throws IOException
 		{
 			StringWriter notices = new StringWriter();
-			CodexRunner.resumeBoundTrialHooks(List.of(new TrialPluginInput(built, Optional.empty())), hookBindings(),
-				host, trialHome, project, trialHome, codex, false, bound(List.of(comparison), List.of()),
-				Map.of("PATH", path), scope, new PrintWriter(notices, true));
+			resume(codex, path, notices);
 			return notices.toString().lines().toList();
+		}
+
+		/**
+		 * Resumes the session with the trial's plugin, as a launch of a given Codex does.
+		 *
+		 * @param codex   the Codex program that the runner starts
+		 * @param path    the launcher's {@code PATH}
+		 * @param notices receives the lines that the launch tells the person who started it
+		 * @return the full hash of each hook that the resumed session runs with, by hook key
+		 * @throws IOException if the approvals cannot be read
+		 */
+		private Map<String, String> resume(HarnessExecutable codex, String path, Writer notices) throws IOException
+		{
+			return CodexRunner.resumeBoundTrialHooks(List.of(trialInput()), hookBindings(), host, trialHome, project,
+				trialHome, codex, false, bound(List.of(comparison), List.of()), Map.of("PATH", path), scope,
+				new PrintWriter(notices, true));
 		}
 
 		/**
@@ -1693,7 +2125,7 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
-		 * Runs the startup-hook comparison of the project-built plugin.
+		 * Runs the startup-hook comparison of the trial's plugin.
 		 *
 		 * @return the comparison's hook inspection
 		 * @throws IOException          if the comparison fails
@@ -1721,7 +2153,7 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
-		 * Runs the startup-hook comparison of the project-built plugin from a session with a given policy.
+		 * Runs the startup-hook comparison of the trial's plugin from a session with a given policy.
 		 *
 		 * @param path   the launcher's {@code PATH}, whose first {@code codex} is the Codex executable
 		 * @param policy the policy of the session that runs the comparison
@@ -1742,8 +2174,8 @@ public final class CodexProjectBuiltCatHooksTest
 			};
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(project, host,
 				"codex", Map.of("PATH", path), policy, scope, new PrintWriter(Writer.nullWriter()), sandbox);
-			return CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(built, Optional.empty())),
-				production, trial, trialHome, "compare");
+			return CodexStartupHookComparison.resolve(context, List.of(trialInput()), production, trial, trialHome,
+				"compare");
 		}
 
 		/**

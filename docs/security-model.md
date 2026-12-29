@@ -302,8 +302,16 @@ then ask you to review CAT's hooks again.
 
 Uninstalling CAT removes the hashes that CAT wrote, each with the content hash in its table, and the tables that held
 nothing else. It keeps a hash that you recorded yourself, because CAT did not write it, and a hash that you changed
-after the install, which the uninstall result lists. The isolated homes that CAT's runners create for their nested sessions are
-the exception to the install rule: no user reviews them, so CAT writes the trust of every hook there.
+after the install, which the uninstall result lists. The isolated homes that CAT's runners create for their nested
+sessions and install CAT into are the exception to the install rule: no user reviews them, so CAT writes the trust of
+every hook of that CAT there.
+
+When CAT starts a Codex session with a copy of your installed CAT, such as a prompt trial, on Linux with `bwrap` on the
+`PATH`, a hook in the copy keeps your approval if its declaration is identical to the one that you approved. CAT does
+not compare the copy's other files, because the copy has its own launcher argument file and no startup cache; the hook
+runs the copy's launchers. A hook that you have not approved, or whose declaration differs, does not run. On macOS, on
+Windows and on Linux without `bwrap`, CAT copies no approval into the session, so the copy's hooks do not run. A copy of
+any other installed plugin must have the same content as the approved installation, or its hooks do not run.
 
 ### The limits of the boundary
 

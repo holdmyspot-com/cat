@@ -2225,8 +2225,10 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Transfers approvals only between original and trial installations observed by native Codex: an installed plugin's
-	 * exact copy, or CAT's own plugin built from the project.
+	 * Transfers approvals only between original and trial installations observed by native Codex: a copy of an installed
+	 * plugin, or CAT built from the project. A copy of the installed CAT and CAT built from the project inherit the
+	 * approval of each hook whose declaration equals the approved one; a copy of any other plugin must also hold the
+	 * approved installation's files.
 	 *
 	 * @param inputs the installed trial copies with their original IDs, when known
 	 * @param hostHome the host Codex home
@@ -2408,11 +2410,13 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Resolves the native hook records that an installed trial can inherit from the owner's approved plugins. A copy of
-	 * an installed plugin inherits the approval of each hook whose full hash, including the plugin's artifact hash,
-	 * equals the original's. CAT's own plugin built from the project inherits the approvals of the owner's installed
-	 * CAT by hook declaration hash alone, because its build differs from the installed copy; any other plugin that the
-	 * project builds inherits none.
+	 * Resolves the native hook records that an installed trial can inherit from the owner's approved plugins. CAT built
+	 * from the project and a copy of the installed CAT inherit the approvals of the owner's installed CAT by hook
+	 * declaration hash alone, because their files differ from the installed ones: the project's build differs, and a
+	 * copy has its own launcher argument file and no startup cache. The manifest of each names CAT's repository, and the
+	 * copy's installed ID is {@code cat@cat}. A copy of any other installed plugin inherits the approval of each hook
+	 * whose full hash, including the plugin's artifact hash, equals the original's. A copy whose manifest name differs
+	 * from its installed ID inherits none, and neither does any other plugin that the project builds.
 	 *
 	 * @param inputs the installed trial copies with their original IDs, when known
 	 * @param hostHome the host Codex home
@@ -2445,7 +2449,7 @@ public final class CodexRunner
 		{
 			String declared = source.originalId();
 			String name = PluginManifest.name(source.input().path(), MANIFEST);
-			if (source.sameArtifact() && !declared.startsWith(name + "@"))
+			if (source.input().installedId().isPresent() && !declared.startsWith(name + "@"))
 				continue;
 			String trialId = name + "@" + name;
 			CodexPluginHooks.Installation original = new CodexPluginHooks.Installation(declared,
@@ -2464,10 +2468,12 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Returns the trial plugins whose hooks can inherit the owner's approvals.
+	 * Returns the trial plugins whose hooks can inherit the owner's approvals, and whether a hook of each must have the
+	 * original's full hash or only its declaration hash.
 	 *
 	 * @param inputs the trial plugins
-	 * @return the copies of installed plugins and CAT's own plugin built from the project
+	 * @return the copies of installed plugins and CAT built from the project; a copy of the installed CAT and CAT built
+	 *   from the project need only the declaration hash
 	 * @throws IOException if a trial plugin's manifest cannot be read
 	 */
 	private static List<ApprovalSource> approvalSources(List<TrialPluginInput> inputs) throws IOException
@@ -2475,10 +2481,11 @@ public final class CodexRunner
 		List<ApprovalSource> approvable = new ArrayList<>();
 		for (TrialPluginInput input : inputs)
 		{
-			if (input.installedId().isPresent())
-				approvable.add(new ApprovalSource(input, approvalId(input), true));
-			else if (PluginInfo.isCatRepository(PluginManifest.repository(input.path(), MANIFEST).orElse(null)))
-				approvable.add(new ApprovalSource(input, approvalId(input), false));
+			String originalId = approvalId(input);
+			boolean isCat = PluginInfo.isCatRepository(PluginManifest.repository(input.path(), MANIFEST).orElse(null));
+			boolean runsInPlaceOfInstalledCat = isCat && originalId.equals(CAT_PLUGIN_ID);
+			if (input.installedId().isPresent() || isCat)
+				approvable.add(new ApprovalSource(input, originalId, !runsInPlaceOfInstalledCat));
 		}
 		return approvable;
 	}
@@ -2671,7 +2678,8 @@ public final class CodexRunner
 	 * @param input the trial plugin
 	 * @param originalId the native plugin and marketplace ID of the owner's installation whose approvals it inherits
 	 * @param sameArtifact {@code true} if a hook inherits an approval only when its full hash equals the original's;
-	 *   {@code false} for CAT built from the project, whose hooks inherit approvals by declaration hash
+	 *   {@code false} for a copy of the installed CAT and for CAT built from the project, whose hooks inherit approvals
+	 *   by declaration hash
 	 */
 	private record ApprovalSource(TrialPluginInput input, String originalId, boolean sameArtifact)
 	{
