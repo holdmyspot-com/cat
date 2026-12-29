@@ -2,6 +2,8 @@ package com.holdmyspot.cat.common.installation.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.UTF_16BE;
+import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.FileReplacer;
@@ -14,6 +16,9 @@ import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -60,6 +65,16 @@ public final class CatPathRepointerTest
 	 * The environment variable that names the harness's configuration directory.
 	 */
 	private static final String HOME_VARIABLE = "HARNESS_HOME";
+	/**
+	 * The environment variable that names another harness's configuration directory.
+	 */
+	private static final String OTHER_HOME_VARIABLE = "OTHER_HOME";
+	/**
+	 * The default configuration directory of each of the two harnesses, relative to the user's home, as a caller of the
+	 * command supplies them. The command's own differs from the directory that holds the fixture's installation.
+	 */
+	private static final Map<String, Path> DEFAULT_HOMES = Map.of(HOME_VARIABLE, Path.of(".harness-default"),
+		OTHER_HOME_VARIABLE, Path.of(".other"));
 	/**
 	 * The report of a run that found nothing to repair.
 	 */
@@ -477,8 +492,9 @@ public final class CatPathRepointerTest
 	}
 
 	/**
-	 * Verifies that the command searches neither Git's folder, a checkout nested in the project, the session folders,
-	 * nor a harness home inside the project.
+	 * Verifies that the command searches neither Git's folder, a checkout nested in the project, the session folders nor
+	 * a harness's configuration directory inside the project, whether it holds the command, a variable names it or it is
+	 * a default one in the user's home, while it searches another folder that has a default one's name.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -489,7 +505,7 @@ public final class CatPathRepointerTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = fixture(cleanup);
-			// The project is the user's home, which holds the harness home
+			// The project is the user's home, which holds the harnesses' configuration directories
 			Path project = fixture.home().getParent();
 			String content = "#!/bin/sh\n" + fixture.oldTool() + "\n";
 			fixture.writeTo(project.resolve("nested/.git"), "gitdir: elsewhere\n");
@@ -498,16 +514,155 @@ public final class CatPathRepointerTest
 				fixture.writeTo(project.resolve("nested/a.sh"), content),
 				fixture.writeTo(project.resolve("clone/sub/a.sh"), content),
 				fixture.writeTo(project.resolve(".cat/sessions/1/temp/a.sh"), content),
-				fixture.writeTo(fixture.home().resolve("hooks/a.sh"), content));
-			Path searched = fixture.writeTo(project.resolve("a.sh"), content);
+				fixture.writeTo(fixture.home().resolve("hooks/a.sh"), content),
+				fixture.writeTo(project.resolve(".harness-default/a.sh"), content),
+				fixture.writeTo(project.resolve(".other/a.sh"), content),
+				fixture.writeTo(project.resolve("named-own/a.sh"), content),
+				fixture.writeTo(project.resolve("moved-other/a.sh"), content));
+			List<Path> searched = List.of(fixture.writeTo(project.resolve("a.sh"), content),
+				fixture.writeTo(project.resolve("sub/.harness-default/a.sh"), content),
+				fixture.writeTo(project.resolve("sub/.other/a.sh"), content));
+			Map<String, String> environment = fixture.environment();
+			environment.put(HOME_VARIABLE, project.resolve("named-own").toString());
+			// A variable may name the folder through a link
+			Path link = Files.createSymbolicLink(fixture.root().resolve("other-link"), project.resolve("moved-other"));
+			environment.put(OTHER_HOME_VARIABLE, link.toString());
 
-			Result result = fixture.repoint(Platform.current(), fixture.environment(), Optional.of(OWN),
+			Result result = fixture.repoint(Platform.current(), environment, Optional.of(OWN),
 				List.of(project.toString()));
 
 			for (Path file : skipped)
 				requireThat(Files.readString(file, UTF_8), "content").isEqualTo(content);
+			for (Path file : searched)
+				requireThat(Files.readString(file, UTF_8), "searched").isEqualTo(content.replace(OLD, OWN));
+			requireThat(result.out(), "out").isEqualTo("""
+				changed a.sh: 1
+				changed sub/.harness-default/a.sh: 1
+				changed sub/.other/a.sh: 1
+				""");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows the command looks for a harness's default configuration directory in the folder that
+	 * {@code USERPROFILE} names, not in the one that {@code HOME} names.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void skipsHomesOfWindowsProfile() throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			String content = "#!/bin/sh\n" + fixture.oldTool() + "\n";
+			Path skipped = fixture.write("profile/.other/a.sh", content);
+			Path searched = fixture.write("shell-home/.other/a.sh", content);
+			Map<String, String> environment = fixture.environment();
+			environment.put("USERPROFILE", fixture.project().resolve("profile").toString());
+			environment.put("HOME", fixture.project().resolve("shell-home").toString());
+
+			Result result = fixture.repoint(Platform.WINDOWS_X64, environment, Optional.of(OWN),
+				List.of(fixture.project().toString()));
+
+			requireThat(Files.readString(skipped, UTF_8), "skipped").isEqualTo(content);
 			requireThat(Files.readString(searched, UTF_8), "searched").isEqualTo(content.replace(OLD, OWN));
-			requireThat(result.out(), "out").isEqualTo("changed a.sh: 1\n");
+			requireThat(result.out(), "out").isEqualTo("changed shell-home/.other/a.sh: 1\n");
+		}
+	}
+
+	/**
+	 * Verifies that the command repairs a project when an environment variable holds text that is not a path, and that
+	 * without a variable that names the user's home it searches a folder that has a default one's name.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void ignoresVariableThatNamesNoFolder() throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			String content = "#!/bin/sh\n" + fixture.oldTool() + "\n";
+			Path searched = fixture.write(".other/a.sh", content);
+			Map<String, String> environment = fixture.environment();
+			environment.remove("HOME");
+			environment.remove("USERPROFILE");
+			environment.put(OTHER_HOME_VARIABLE, "not\0a-path");
+
+			Result result = fixture.repoint(Platform.current(), environment, Optional.of(OWN),
+				List.of(fixture.project().toString()));
+
+			requireThat(Files.readString(searched, UTF_8), "searched").isEqualTo(content.replace(OLD, OWN));
+			requireThat(result.out(), "out").isEqualTo("changed .other/a.sh: 1\n");
+			requireThat(result.status(), "status").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Supplies the two byte orders of UTF-16.
+	 *
+	 * @return the encoding and its byte order
+	 */
+	@DataProvider
+	public Object[][] utf16ByteOrders()
+	{
+		return new Object[][]{{UTF_16LE, ByteOrder.LITTLE_ENDIAN}, {UTF_16BE, ByteOrder.BIG_ENDIAN}};
+	}
+
+	/**
+	 * Verifies that the command reads a file that starts with a UTF-16 byte-order mark as text and writes a changed
+	 * script back in the same encoding with the mark, while it leaves alone, without listing them, a file that holds NUL
+	 * bytes and no mark, a marked file that holds a NUL character and a marked file that is not valid UTF-16.
+	 *
+	 * @param encoding the encoding
+	 * @param order    the encoding's byte order
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test(dataProvider = "utf16ByteOrders")
+	public void repointsMarkedUtf16Script(Charset encoding, ByteOrder order) throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			// A path through this link resolves only if the command decodes the link's name
+			Path link = Files.createSymbolicLink(fixture.root().resolve("b\u00fcro-\u4e8b\u52d9"), fixture.home());
+			String linkedTool = fixture.oldTool().replace(fixture.home().toString(), link.toString());
+			// Text outside Latin-1, with one character that UTF-16 stores as two units
+			String program = "\uFEFF#!/bin/sh\n# \u8aac\u660e \ud83d\udd1e\n" +
+				fixture.oldTool() + "\n" + linkedTool + "\n";
+			String pathFirst = "\uFEFF" + fixture.oldTool() + "\n";
+			Path shebang = Files.writeString(fixture.project().resolve("build"), program, encoding);
+			Path pathAfterMark = Files.writeString(fixture.project().resolve("first.ps1"), pathFirst, encoding);
+			Path notes = Files.writeString(fixture.project().resolve("notes.txt"), pathFirst, encoding);
+			Path unmarked = Files.writeString(fixture.project().resolve("unmarked.sh"), fixture.oldTool() + "\n",
+				encoding);
+			Path withNul = Files.writeString(fixture.project().resolve("nul.sh"), pathFirst + "\0", encoding);
+			byte[] text = pathFirst.getBytes(encoding);
+			byte[] unpaired = ByteBuffer.allocate(text.length + Character.BYTES).order(order).put(text).
+				putChar('\ud800').array();
+			Path malformed = Files.write(fixture.project().resolve("malformed.sh"), unpaired);
+
+			Result result = fixture.repoint();
+
+			requireThat(Files.readAllBytes(shebang), "shebang").isEqualTo(program.replace(OLD, OWN).getBytes(encoding));
+			requireThat(Files.readAllBytes(pathAfterMark), "pathAfterMark").
+				isEqualTo(pathFirst.replace(OLD, OWN).getBytes(encoding));
+			requireThat(Files.readAllBytes(notes), "notes").isEqualTo(text);
+			requireThat(Files.readAllBytes(unmarked), "unmarked").
+				isEqualTo((fixture.oldTool() + "\n").getBytes(encoding));
+			requireThat(Files.readAllBytes(withNul), "withNul").isEqualTo((pathFirst + "\0").getBytes(encoding));
+			requireThat(Files.readAllBytes(malformed), "malformed").isEqualTo(unpaired);
+			requireThat(result.out(), "out").isEqualTo("""
+				changed build: 2
+				changed first.ps1: 1
+				left notes.txt: 1, in a file that is not a script
+				""");
+			requireThat(result.err(), "err").isEmpty();
+			requireThat(result.status(), "status").isEqualTo(0);
 		}
 	}
 
@@ -1002,7 +1157,8 @@ public final class CatPathRepointerTest
 			ByteArrayOutputStream err = new ByteArrayOutputStream();
 			FileReplacer replacer = FileReplacer.withoutForcing(Platform.current(), Thread::yield, Clock.systemUTC());
 			CatPathRepointer repointer = new CatPathRepointer(plugin, Installation::new, _ -> active, HOME_VARIABLE,
-				environment, platform, replacer, new PrintStream(out, true, UTF_8), new PrintStream(err, true, UTF_8));
+				DEFAULT_HOMES, environment, platform, replacer, new PrintStream(out, true, UTF_8),
+				new PrintStream(err, true, UTF_8));
 			int status = repointer.run(arguments);
 			return new Result(status, out.toString(UTF_8).replace("\r\n", "\n"),
 				err.toString(UTF_8).replace("\r\n", "\n"));

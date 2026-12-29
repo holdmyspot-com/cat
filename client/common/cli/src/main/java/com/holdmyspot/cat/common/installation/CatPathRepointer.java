@@ -7,12 +7,15 @@ import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -26,6 +29,8 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +44,8 @@ import java.util.stream.Collectors;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.UTF_16BE;
+import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
@@ -54,10 +61,15 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  * counterpart in the active version, into another installation's missing folder, or with a start that it cannot
  * resolve.
  * <p>
- * It searches the whole project except {@code .git}, nested checkouts, {@code .cat/sessions}, a harness's
- * configuration directory inside the project and binary files, which are files that hold a NUL byte. It follows no
- * link. A path whose start lies more than 4,096 bytes before the version folder's name has a start that it cannot
- * resolve.
+ * It searches the whole project except {@code .git}, nested checkouts, {@code .cat/sessions}, the harnesses'
+ * configuration directories and binary files. Those directories are the one that holds this command's installation,
+ * those that the harnesses' environment variables name and their default ones in the user's home, which {@code HOME}
+ * names, or {@code USERPROFILE} on Windows. It follows no link.
+ * <p>
+ * It reads a file that starts with a UTF-16 byte-order mark as UTF-16, and writes a changed one back in the same
+ * encoding with the mark. Such a file is binary if it holds a NUL character or is not valid UTF-16; any other file is
+ * binary if it holds a NUL byte. A path whose start lies more than 4,096 bytes, or 4,096 UTF-16 code units in a file
+ * with that mark, before the version folder's name has a start that it cannot resolve.
  * <p>
  * <b>Thread Safety:</b> This class is immutable. Each replacement of a file happens in one step, but a change that
  * another process makes to a file while the command rewrites it is lost.
@@ -83,10 +95,19 @@ public final class CatPathRepointer
 	 * How many characters before and after a version folder's name may belong to the path that holds it.
 	 */
 	private static final int CONTEXT = 4_096;
+	/**
+	 * The character that the byte-order mark at the start of a UTF-16 file reads as.
+	 */
+	private static final char BYTE_ORDER_MARK = '\uFEFF';
 	private final Path plugin;
 	private final Function<Path, HarnessInstallation> layout;
 	private final ActiveVersion activeVersion;
 	private final String homeVariable;
+	/**
+	 * Maps each environment variable that names a harness's configuration directory to that directory's default path
+	 * relative to the user's home.
+	 */
+	private final Map<String, Path> defaultHomes;
 	private final Map<String, String> environment;
 	private final Platform platform;
 	private final FileReplacer replacer;
@@ -116,22 +137,26 @@ public final class CatPathRepointer
 	 * @param layout        returns the layout of a configuration directory's installation
 	 * @param activeVersion reads the installed version
 	 * @param homeVariable  the environment variable that names the harness's configuration directory
+	 * @param defaultHomes  maps each environment variable that names a harness's configuration directory, this
+	 *                      command's harness's and every other harness's, to that directory's default path relative to
+	 *                      the user's home
 	 * @param environment   the environment, whose values resolve the variables that a saved path starts with
 	 * @param platform      the platform that the saved paths are for
 	 * @param replacer      replaces each changed file
 	 * @param out           receives the changed and left paths
 	 * @param err           receives refusals and failures
-	 * @throws NullPointerException     if any argument is null
+	 * @throws NullPointerException     if any argument is null, or if {@code defaultHomes} holds a null key or value
 	 * @throws IllegalArgumentException if {@code homeVariable} is blank
 	 */
 	public CatPathRepointer(Path plugin, Function<Path, HarnessInstallation> layout, ActiveVersion activeVersion,
-		String homeVariable, Map<String, String> environment, Platform platform, FileReplacer replacer, PrintStream out,
-		PrintStream err)
+		String homeVariable, Map<String, Path> defaultHomes, Map<String, String> environment, Platform platform,
+		FileReplacer replacer, PrintStream out, PrintStream err)
 	{
 		requireThat(plugin, "plugin").isNotNull();
 		requireThat(layout, "layout").isNotNull();
 		requireThat(activeVersion, "activeVersion").isNotNull();
 		requireThat(homeVariable, "homeVariable").isNotBlank();
+		requireThat(defaultHomes, "defaultHomes").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
@@ -141,6 +166,7 @@ public final class CatPathRepointer
 		this.layout = layout;
 		this.activeVersion = activeVersion;
 		this.homeVariable = homeVariable;
+		this.defaultHomes = Map.copyOf(defaultHomes);
 		this.environment = environment;
 		this.platform = platform;
 		this.replacer = replacer;
@@ -237,7 +263,56 @@ public final class CatPathRepointer
 				". Run the " + NAME + " of that version.");
 		}
 		VersionPaths paths = new VersionPaths(installation, own);
-		return new Search(project.toRealPath(), installation.home().toRealPath(), paths).run();
+		return new Search(project.toRealPath(), harnessHomes(installation.home()), paths).run();
+	}
+
+	/**
+	 * Returns the harnesses' configuration directories that exist: the one that holds this command's installation, the
+	 * ones that the environment variables of {@code defaultHomes} name and their default ones in the user's home.
+	 *
+	 * @param installationHome the configuration directory that holds this command's installation
+	 * @return the directories, with links resolved
+	 * @throws IOException if a directory's links cannot be resolved
+	 */
+	private Set<Path> harnessHomes(Path installationHome) throws IOException
+	{
+		List<Path> candidates = new ArrayList<>();
+		candidates.add(installationHome);
+		Optional<Path> userHome = pathNamedBy(platform.homeVariable());
+		for (Map.Entry<String, Path> entry : defaultHomes.entrySet())
+		{
+			pathNamedBy(entry.getKey()).ifPresent(candidates::add);
+			userHome.map(home -> home.resolve(entry.getValue())).ifPresent(candidates::add);
+		}
+		Set<Path> homes = new HashSet<>();
+		for (Path candidate : candidates)
+		{
+			if (Files.isDirectory(candidate))
+				homes.add(candidate.toRealPath());
+		}
+		return homes;
+	}
+
+	/**
+	 * Returns the path that an environment variable holds.
+	 *
+	 * @param variable the variable
+	 * @return the path, or empty if the variable is unset or blank, or holds text that is not a path
+	 */
+	private Optional<Path> pathNamedBy(String variable)
+	{
+		String value = environment.get(variable);
+		// A blank value would name the working directory
+		if (value == null || value.isBlank())
+			return Optional.empty();
+		try
+		{
+			return Optional.of(Path.of(value));
+		}
+		catch (InvalidPathException _)
+		{
+			return Optional.empty();
+		}
 	}
 
 	/**
@@ -375,7 +450,7 @@ public final class CatPathRepointer
 		private static final Set<String> RECORD_FOLDERS = Set.of("log", "logs", "report", "reports", "result",
 			"results");
 		private final Path project;
-		private final Path home;
+		private final Set<Path> homes;
 		private final VersionPaths paths;
 		private final SortedMap<String, Findings> files = new TreeMap<>();
 		private boolean failed;
@@ -384,13 +459,13 @@ public final class CatPathRepointer
 		 * Creates a search.
 		 *
 		 * @param project the project folder, with links resolved
-		 * @param home    the harness's configuration directory, with links resolved
+		 * @param homes   the harnesses' configuration directories, with links resolved
 		 * @param paths   repairs the paths of a file
 		 */
-		private Search(Path project, Path home, VersionPaths paths)
+		private Search(Path project, Set<Path> homes, VersionPaths paths)
 		{
 			this.project = project;
-			this.home = home;
+			this.homes = homes;
 			this.paths = paths;
 		}
 
@@ -425,7 +500,7 @@ public final class CatPathRepointer
 		 *
 		 * @param directory  the folder
 		 * @param attributes its attributes
-		 * @return {@code true} if the folder is Git's, a nested checkout, a Windows junction, CAT's session folder or the
+		 * @return {@code true} if the folder is Git's, a nested checkout, a Windows junction, CAT's session folder or a
 		 *         harness's configuration directory
 		 */
 		private boolean isSkipped(Path directory, BasicFileAttributes attributes)
@@ -434,7 +509,7 @@ public final class CatPathRepointer
 			boolean sessions = name.equals("sessions") && directory.getParent().endsWith(".cat");
 			boolean checkout = Files.exists(directory.resolve(".git"), LinkOption.NOFOLLOW_LINKS);
 			boolean junction = attributes.isOther();
-			return name.equals(".git") || sessions || checkout || junction || directory.equals(home);
+			return name.equals(".git") || sessions || checkout || junction || homes.contains(directory);
 		}
 
 		@Override
@@ -506,7 +581,8 @@ public final class CatPathRepointer
 		 */
 		private void repair(Path file) throws IOException
 		{
-			Optional<Findings> scanned = paths.scan(file, Writer.nullWriter());
+			Charset encoding = encoding(file);
+			Optional<Findings> scanned = paths.scan(file, encoding, Writer.nullWriter());
 			if (scanned.isEmpty())
 				return;
 			Findings findings = scanned.get();
@@ -518,10 +594,31 @@ public final class CatPathRepointer
 				if (kept.isPresent())
 					findings.keep(kept.get());
 				else
-					findings = rewrite(file, name, findings);
+					findings = rewrite(file, name, encoding, findings);
 			}
 			if (!findings.isEmpty())
 				files.put(name, findings);
+		}
+
+		/**
+		 * Returns the encoding in which to read and write a file: UTF-16 if it starts with that encoding's byte-order mark,
+		 * and otherwise ISO 8859-1, which keeps every byte.
+		 *
+		 * @param file the file
+		 * @return the encoding; a UTF-16 one has the mark's byte order and keeps the mark as the text's first character
+		 * @throws IOException if the file cannot be read
+		 */
+		private static Charset encoding(Path file) throws IOException
+		{
+			try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS))
+			{
+				return switch (HexFormat.of().formatHex(input.readNBytes(Character.BYTES)))
+				{
+					case "fffe" -> UTF_16LE;
+					case "feff" -> UTF_16BE;
+					default -> ISO_8859_1;
+				};
+			}
 		}
 
 		/**
@@ -590,16 +687,17 @@ public final class CatPathRepointer
 		 *
 		 * @param file     the file
 		 * @param name     its path relative to the project
+		 * @param encoding the file's encoding
 		 * @param findings what the file held before
 		 * @return what the written file holds, or {@code findings} without its changes if the file was not written
 		 */
-		private Findings rewrite(Path file, String name, Findings findings)
+		private Findings rewrite(Path file, String name, Charset encoding, Findings findings)
 		{
 			try
 			{
 				// Moving a new file over a read-only one would succeed where its folder is writable
 				if (Files.isWritable(file))
-					return replace(file);
+					return replace(file, encoding);
 				fail("Cannot write " + name + ": the file is read-only");
 			}
 			catch (IOException e)
@@ -613,20 +711,21 @@ public final class CatPathRepointer
 		/**
 		 * Writes a repaired copy beside a file, then moves it over the file.
 		 *
-		 * @param file the file
+		 * @param file     the file
+		 * @param encoding the file's encoding, which the copy keeps
 		 * @return what the written file holds
 		 * @throws IOException if the file cannot be replaced
 		 */
-		private Findings replace(Path file) throws IOException
+		private Findings replace(Path file, Charset encoding) throws IOException
 		{
 			Path temporary = Files.createTempFile(file.getParent(), ".repoint-", ".tmp");
 			try
 			{
 				Findings findings;
 				try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE);
-					Writer writer = Channels.newWriter(channel, ISO_8859_1))
+					Writer writer = Channels.newWriter(channel, encoding))
 				{
-					findings = paths.scan(file, writer).
+					findings = paths.scan(file, encoding, writer).
 						orElseThrow(() -> new IOException("the file changed while the command read it"));
 					writer.flush();
 					replacer.force(channel);
@@ -643,15 +742,21 @@ public final class CatPathRepointer
 	}
 
 	/**
-	 * A part of a file, read as ISO 8859-1 so that each byte is one character and writing it back keeps every byte.
+	 * A part of a file's text.
 	 *
 	 * @param characters  the part
+	 * @param encoding    the encoding that the part was read in: UTF-16, or ISO 8859-1 for any other file, so that each
+	 *                    byte is one character and writing it back keeps every byte
 	 * @param atFileStart whether the part starts where the file does
 	 * @param atFileEnd   whether the part ends where the file does
 	 */
-	private record Window(CharSequence characters, boolean atFileStart, boolean atFileEnd)
+	private record Window(CharSequence characters, Charset encoding, boolean atFileStart, boolean atFileEnd)
 	{
-		private static final String BEFORE_PATH = "=:(,;<>|&[{!";
+		/**
+		 * The characters after which a path may start without whitespace between them. The byte-order mark precedes the
+		 * text of a UTF-16 file.
+		 */
+		private static final String BEFORE_PATH = "=:(,;<>|&[{!" + BYTE_ORDER_MARK;
 		private static final String QUOTES = "\"'`";
 
 		/**
@@ -775,13 +880,15 @@ public final class CatPathRepointer
 		 * Copies a file, pointing the paths that can change at this version, and counts every old path. The file is held
 		 * in parts, so that its size does not matter.
 		 *
-		 * @param file   the file
-		 * @param output receives the repaired copy
-		 * @return the file's old paths, or empty if the file is binary
+		 * @param file     the file
+		 * @param encoding the file's encoding
+		 * @param output   receives the repaired copy
+		 * @return the file's old paths, or empty if the file is binary: it holds a NUL character or text that is not valid
+		 *         in its encoding
 		 * @throws IOException if the file cannot be read, a folder that a path names cannot be compared, or the copy
 		 *                     cannot be written
 		 */
-		private Optional<Findings> scan(Path file, Writer output) throws IOException
+		private Optional<Findings> scan(Path file, Charset encoding, Writer output) throws IOException
 		{
 			Findings findings = new Findings();
 			char[] chunk = new char[CHUNK];
@@ -790,17 +897,30 @@ public final class CatPathRepointer
 			boolean atFileStart = true;
 			// The index of the first character that no earlier part decided, and that the copy does not hold yet
 			int pending = 0;
+			// A new decoder reports invalid text, which a reader that is given the encoding would replace
 			try (Reader input = new InputStreamReader(Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS),
-				ISO_8859_1))
+				encoding.newDecoder()))
 			{
 				while (true)
 				{
-					boolean atFileEnd = fill(input, chunk, characters, capacity);
+					boolean atFileEnd;
+					try
+					{
+						atFileEnd = fill(input, chunk, characters, capacity);
+					}
+					catch (CharacterCodingException _)
+					{
+						return Optional.empty();
+					}
 					if (characters.indexOf("\0") != -1)
 						return Optional.empty();
 					if (atFileStart)
-						findings.startsWithShebang = characters.indexOf("#!") == 0;
-					int decided = decide(new Window(characters, atFileStart, atFileEnd), pending, findings, output);
+					{
+						findings.startsWithShebang = characters.indexOf("#!") == 0 ||
+							characters.indexOf(BYTE_ORDER_MARK + "#!") == 0;
+					}
+					Window window = new Window(characters, encoding, atFileStart, atFileEnd);
+					int decided = decide(window, pending, findings, output);
 					if (atFileEnd)
 						return Optional.of(findings);
 					int discarded = Math.max(0, decided - CONTEXT);
@@ -966,7 +1086,7 @@ public final class CatPathRepointer
 				spaced = spaced || Character.isWhitespace(character);
 				token.region(i, nameStart);
 				if (window.isBoundary(i) && token.lookingAt())
-					starts.add(new Start(!spaced || window.isQuoted(i), folder(characters, token, folderEnd)));
+					starts.add(new Start(!spaced || window.isQuoted(i), folder(window, token, folderEnd)));
 			}
 			return starts;
 		}
@@ -974,12 +1094,12 @@ public final class CatPathRepointer
 		/**
 		 * Returns the folder that a path names, from one of its possible starts.
 		 *
-		 * @param characters the text that holds the path
-		 * @param token      the match of the start
-		 * @param folderEnd  the index after the folder's name
+		 * @param window    the part of the file that holds the path
+		 * @param token     the match of the start
+		 * @param folderEnd the index after the folder's name
 		 * @return the folder, or empty if the start cannot be resolved
 		 */
-		private Optional<Path> folder(CharSequence characters, Matcher token, int folderEnd)
+		private Optional<Path> folder(Window window, Matcher token, int folderEnd)
 		{
 			String value = "";
 			int from = token.start();
@@ -991,8 +1111,10 @@ public final class CatPathRepointer
 				value = expanded.get();
 				from = token.end();
 			}
-			byte[] bytes = characters.subSequence(from, folderEnd).toString().getBytes(ISO_8859_1);
-			String written = new String(bytes, UTF_8);
+			String written = window.characters().subSequence(from, folderEnd).toString();
+			// The characters of an ISO 8859-1 part are bytes, and a script that holds them writes its paths in UTF-8
+			if (window.encoding().equals(ISO_8859_1))
+				written = new String(written.getBytes(ISO_8859_1), UTF_8);
 			if (QUOTING.matcher(written).find())
 				return Optional.empty();
 			try
@@ -1066,8 +1188,8 @@ public final class CatPathRepointer
 		/**
 		 * Indicates whether a character that follows a name belongs to it, so that the name read so far is only a part.
 		 *
-		 * @param character the character, one byte of the file
-		 * @return {@code true} if it is a variable's, a pattern's or a part of a character outside ASCII
+		 * @param character the character: a byte of the file, or a code unit of a UTF-16 file
+		 * @return {@code true} if it is a variable's, a pattern's, or all or part of a character outside ASCII
 		 */
 		private static boolean continuesName(char character)
 		{

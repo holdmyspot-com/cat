@@ -24,6 +24,12 @@ public final class CodexRepointCatPaths
 	 * The environment variable that names Codex's configuration directory.
 	 */
 	private static final String HOME_VARIABLE = "CODEX_HOME";
+	/**
+	 * The environment variable that names each harness's configuration directory, mapped to that directory's default path
+	 * relative to the user's home. A project may hold any of these directories, and the command leaves all of them alone.
+	 */
+	private static final Map<String, Path> DEFAULT_HOMES = Map.of(HOME_VARIABLE, CodexInstallation.defaultHome(),
+		"CLAUDE_CONFIG_DIR", Path.of(".claude"));
 
 	/**
 	 * Runs the command of the plugin that holds this code and exits with its status: 1 if no plugin holds this code.
@@ -65,8 +71,8 @@ public final class CodexRepointCatPaths
 		PrintStream out, PrintStream err)
 	{
 		CatPathRepointer repointer = new CatPathRepointer(plugin, CodexInstallation::new,
-			home -> new CodexActivation().installed(home).version(), HOME_VARIABLE, environment, Platform.current(),
-			replacer, out, err);
+			home -> new CodexActivation().installed(home).version(), HOME_VARIABLE, DEFAULT_HOMES, environment,
+			Platform.current(), replacer, out, err);
 		return repointer.run(args);
 	}
 
