@@ -13,7 +13,11 @@ import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.MarkerPrograms;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.test.ExitedProcess;
+import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -22,6 +26,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.testng.annotations.DataProvider;
@@ -98,6 +104,69 @@ public final class GitTest
 			requireThat(fatal.status(), "fatal.status").isEqualTo(128);
 			requireThat(fatal.output(), "fatal.output").startsWith("fatal: ");
 		}
+	}
+
+	/**
+	 * Verifies that {@link Git#run(String...)} returns only Git's stdout when Git also warns on its stderr.
+	 *
+	 * @throws IOException if Git fails
+	 */
+	@Test
+	public void returnsOnlyStdout() throws IOException
+	{
+		Git git = Git.inCatRepository(Path.of("repository"), Map.of(), builder -> new ExitedProcess(builder, 0,
+			"file.txt\n", "warning: in the working copy of 'file.txt', LF will be replaced by CRLF\n"));
+
+		String output = git.run("ls-files");
+
+		requireThat(output, "output").isEqualTo("file.txt\n");
+	}
+
+	/**
+	 * Verifies that the failure of a command reports what Git printed to its stdout and to its stderr.
+	 *
+	 * @throws IOException the expected failure
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = "(?s).*git commit: On branch main\nfatal: cannot lock ref\n")
+	public void reportsBothStreamsOfFailedCommand() throws IOException
+	{
+		Git git = Git.inCatRepository(Path.of("repository"), Map.of(),
+			builder -> new ExitedProcess(builder, 128, "On branch main\n", "fatal: cannot lock ref\n"));
+
+		git.run("commit");
+	}
+
+	/**
+	 * Returns the outputs that a program can fill before it finishes writing its other output.
+	 *
+	 * @return for each case, {@code true} if the program fills its stderr, or {@code false} if it fills its stdout
+	 */
+	@DataProvider
+	public static Object[][] filledOutputs()
+	{
+		return new Object[][]
+		{
+			{true},
+			{false}
+		};
+	}
+
+	/**
+	 * Verifies that {@link Git#run(String...)} reads both outputs at once, so that Git cannot block on a full pipe while
+	 * the other one is read.
+	 *
+	 * @param fillsStderr {@code true} if Git fills its stderr first, or {@code false} if it fills its stdout first
+	 * @throws IOException if Git fails
+	 */
+	@Test(dataProvider = "filledOutputs")
+	public void readsBothOutputsAtOnce(boolean fillsStderr) throws IOException
+	{
+		Git git = Git.inCatRepository(Path.of("repository"), Map.of(), _ -> new FullPipeProcess(fillsStderr));
+
+		String output = git.run("ls-files");
+
+		requireThat(output, "output").isEqualTo("standard output");
 	}
 
 	/**
@@ -586,7 +655,8 @@ public final class GitTest
 	/**
 	 * Verifies that a command that compares a work tree does not look inside a submodule: it runs no filter of the
 	 * submodule, not even one that another process configures just before the command starts, as sandboxed code that can
-	 * write the submodule might, and it does not report the submodule's uncommitted files.
+	 * write the submodule might, and it does not report the submodule's uncommitted files. The repository converts line
+	 * endings, as Git on Windows does by default, so Git also warns about them.
 	 *
 	 * @param arguments the command's subcommand and arguments
 	 * @throws IOException if the repository fixture cannot be created or Git fails
@@ -598,6 +668,8 @@ public final class GitTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
 			Path project = projectWithSubmodule(root);
+			// Git then warns about each file with LF endings that it adds, naming ".gitmodules", on its standard error
+			new Git(project).run("config", "core.autocrlf", "true");
 			Path submodule = project.resolve("module");
 			Files.writeString(submodule.resolve("untracked.md"), "untracked", UTF_8);
 			// Git reads a file through its clean filter when the file's time differs from the recorded one
@@ -839,5 +911,127 @@ public final class GitTest
 		environment.put("XDG_CONFIG_HOME", home.toString());
 		environment.put("GIT_CONFIG_NOSYSTEM", "1");
 		return environment;
+	}
+
+	/**
+	 * Stands in for a program that writes more to one of its output pipes than the pipe holds before it writes its other
+	 * output. As {@link Process} documents, such a program blocks until its reader reads the filled pipe, so the other
+	 * output arrives only after the filled one was read to its end. A reader that reads the other one first gets a
+	 * failure in place of waiting forever.
+	 * <p>
+	 * <b>Thread Safety:</b> Each stream may be read on a thread of its own.
+	 */
+	private static final class FullPipeProcess extends Process
+	{
+		/**
+		 * Opens when the output that the program filled was read to its end.
+		 */
+		private final CountDownLatch drained = new CountDownLatch(1);
+		private final InputStream stdout;
+		private final InputStream stderr;
+
+		/**
+		 * Creates the process.
+		 *
+		 * @param fillsStderr {@code true} if the program fills its stderr, or {@code false} if it fills its stdout
+		 */
+		private FullPipeProcess(boolean fillsStderr)
+		{
+			if (fillsStderr)
+			{
+				stdout = afterDrained("standard output");
+				stderr = drainable("standard error");
+			}
+			else
+			{
+				stdout = drainable("standard output");
+				stderr = afterDrained("standard error");
+			}
+		}
+
+		/**
+		 * Returns the output of the pipe that the program filled.
+		 *
+		 * @param text what the program wrote
+		 * @return a stream whose end lets the program write its other output
+		 */
+		private InputStream drainable(String text)
+		{
+			return new FilterInputStream(new ByteArrayInputStream(text.getBytes(UTF_8)))
+			{
+				@Override
+				public int read(byte[] buffer, int offset, int length) throws IOException
+				{
+					int count = super.read(buffer, offset, length);
+					if (count == -1)
+						drained.countDown();
+					return count;
+				}
+			};
+		}
+
+		/**
+		 * Returns the output that the program writes after it wrote the whole of the other one.
+		 *
+		 * @param text what the program writes
+		 * @return a stream that delivers nothing until the other output was read to its end
+		 */
+		private InputStream afterDrained(String text)
+		{
+			return new FilterInputStream(new ByteArrayInputStream(text.getBytes(UTF_8)))
+			{
+				@Override
+				public int read(byte[] buffer, int offset, int length) throws IOException
+				{
+					try
+					{
+						if (!drained.await(10, TimeUnit.SECONDS))
+							throw new IOException("The program blocks on its other output, which no one reads");
+					}
+					catch (InterruptedException e)
+					{
+						Thread.currentThread().interrupt();
+						throw new IOException("Interrupted while waiting for the program", e);
+					}
+					return super.read(buffer, offset, length);
+				}
+			};
+		}
+
+		@Override
+		public OutputStream getOutputStream()
+		{
+			return OutputStream.nullOutputStream();
+		}
+
+		@Override
+		public InputStream getInputStream()
+		{
+			return stdout;
+		}
+
+		@Override
+		public InputStream getErrorStream()
+		{
+			return stderr;
+		}
+
+		@Override
+		public int waitFor()
+		{
+			return 0;
+		}
+
+		@Override
+		public int exitValue()
+		{
+			return 0;
+		}
+
+		@Override
+		public void destroy()
+		{
+			// The process runs nothing
+		}
 	}
 }

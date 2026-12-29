@@ -14,6 +14,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * Runs Git commands for one repository. Each command starts the {@code git} that the system finds on {@code PATH}, or
@@ -287,15 +291,24 @@ public final class Git
 	 */
 	private byte[] bytes(Map<String, String> environment, String... arguments) throws IOException
 	{
-		try (Process process = start(environment, arguments))
+		try (ExecutorService stderrReader = Executors.newVirtualThreadPerTaskExecutor();
+			Process process = start(environment, false, arguments))
 		{
+			// Read the two pipes at once, so that Git cannot block on a full one. Stderr stays apart, so that a warning
+			// there does not become part of the returned output.
+			Future<ProcessOutput> stderr = stderrReader.submit(() -> readBoundedOutput(process.getErrorStream()));
 			ProcessOutput output = readBoundedOutput(process.getInputStream());
 			if (output.exceededLimit())
 			{
 				throw new IOException("Git command output exceeds the maximum supported size of " +
 					MAXIMUM_RETAINED_OUTPUT_BYTES + " bytes; reduce the selected paths");
 			}
-			waitForSuccess(process, arguments, new String(output.bytes(), UTF_8));
+			if (waitFor(process) != 0)
+			{
+				// Git explains some failures on stdout, such as a commit with nothing to commit
+				throw new IOException("Git command failed: git " + String.join(" ", arguments) + ": " +
+					new String(output.bytes(), UTF_8) + awaitText(stderr));
+			}
 			return output.bytes();
 		}
 	}
@@ -313,7 +326,7 @@ public final class Git
 	 */
 	public int status(String... arguments) throws IOException
 	{
-		try (Process process = start(Map.of(), arguments))
+		try (Process process = start(Map.of(), true, arguments))
 		{
 			// Drain the output so that Git cannot block on a full pipe
 			readBoundedOutput(process.getInputStream());
@@ -337,7 +350,7 @@ public final class Git
 	public Outcome outcome(String... arguments) throws IOException
 	{
 		requireThat(arguments, "arguments").isNotNull();
-		try (Process process = start(Map.of("LC_ALL", "C"), arguments))
+		try (Process process = start(Map.of("LC_ALL", "C"), true, arguments))
 		{
 			ProcessOutput output = readBoundedOutput(process.getInputStream());
 			if (output.exceededLimit())
@@ -352,17 +365,20 @@ public final class Git
 	/**
 	 * Runs Git with the supplied environment overrides.
 	 *
-	 * @param environment variable values that override this process's environment
-	 * @param arguments the Git subcommand and arguments
+	 * @param environment  variable values that override this process's environment
+	 * @param mergesStderr {@code true} if the process delivers its stderr with its stdout, or {@code false} if it
+	 *   delivers the two apart
+	 * @param arguments    the Git subcommand and arguments
 	 * @return the started process
 	 * @throws IOException if Git cannot start
 	 */
-	private Process start(Map<String, String> environment, String... arguments) throws IOException
+	private Process start(Map<String, String> environment, boolean mergesStderr, String... arguments) throws IOException
 	{
 		List<String> command = new ArrayList<>(arguments.length + 1);
 		command.add(program());
 		command.addAll(List.of(arguments));
-		ProcessBuilder builder = new ProcessBuilder(command).directory(repository.toFile()).redirectErrorStream(true);
+		ProcessBuilder builder = new ProcessBuilder(command).directory(repository.toFile()).
+			redirectErrorStream(mergesStderr);
 		if (this.environment == null)
 			builder.environment().putAll(environment);
 		else
@@ -373,20 +389,6 @@ public final class Git
 		if (blocksRepositoryPrograms)
 			RepositoryPrograms.block(builder, launcher);
 		return launcher.start(builder);
-	}
-
-	/**
-	 * Waits for Git to complete successfully.
-	 *
-	 * @param process the started Git process
-	 * @param arguments the Git subcommand and arguments
-	 * @param output the retained process output for an error message
-	 * @throws IOException if Git fails or the wait is interrupted
-	 */
-	private void waitForSuccess(Process process, String[] arguments, String output) throws IOException
-	{
-		if (waitFor(process) != 0)
-			throw new IOException("Git command failed: git " + String.join(" ", arguments) + ": " + output);
 	}
 
 	/**
@@ -406,6 +408,30 @@ public final class Git
 		{
 			Thread.currentThread().interrupt();
 			throw new IOException("Interrupted while running Git", e);
+		}
+	}
+
+	/**
+	 * Waits for the reading of a process output to end.
+	 *
+	 * @param reading the reading in progress
+	 * @return the text that was read, cut at the maximum retained size
+	 * @throws IOException if the output cannot be read or the wait is interrupted
+	 */
+	private String awaitText(Future<ProcessOutput> reading) throws IOException
+	{
+		try
+		{
+			return new String(reading.get().bytes(), UTF_8);
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while running Git", e);
+		}
+		catch (ExecutionException e)
+		{
+			throw new IOException("Unable to read Git's error output", e.getCause());
 		}
 	}
 
