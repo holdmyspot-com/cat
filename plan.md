@@ -11340,9 +11340,11 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   denies its session the login service's folder. No real Claude Code sandbox has enforced the written settings.
 - **Also open (login folder review; read from code, not tested):** The guidance in `harness-runners.md` does not say how to recover when a launch is refused the login
   service; that text change needs a live prompt test.
+- **Done (dab157566c, f22172b60c, requirements review findings fixed, the builder's full verify passed on Linux):** the
+	Git that CAT runs does not enter submodules (ruled 2026-12-28), so a filter added to a submodule's configuration
+	cannot run; uncommitted edits inside a submodule go unreported, and submodules that the project ignores with `all`
+	stay hidden.
 - **Also open (from those fixes and their reviews; read from code, not tested):**
-	- A sandboxed session's background process can add a filter to a submodule's configuration, move `core.worktree` or
-		swap a submodule folder for a link after CAT inspects and before Git runs. The user was asked how to close it.
 	- A credential helper program named by `~/` or a relative `PATH` entry is not checked.
 	- Windows, macOS and a live sandboxed session are unverified.
 - **Scope:** `RequestServer`, `CheckedProgramFile`, `RequestLimits`, `ChildBound` and the runner command lines; the Claude Code
