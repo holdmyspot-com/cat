@@ -47,10 +47,10 @@ public final class ShellCommand
 	 */
 	private static final Pattern ASSIGNMENT_PREFIX = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\+?=");
 	/**
-	 * The characters that end a file name in a command that is split without reading its quotes: blanks, the characters
-	 * of operators and redirections, and the quotes.
+	 * A part of a command that may name a file when the command is split without reading its quotes: characters none of
+	 * which is a blank, a character of an operator or a redirection, or a quote.
 	 */
-	private static final Pattern FILE_NAME_ENDS = Pattern.compile("[\\s<>|&;()'\"`]+");
+	private static final Pattern FILE_NAME_PART = Pattern.compile("[^\\s<>|&;()'\"`]+");
 	/**
 	 * The command.
 	 */
@@ -102,7 +102,7 @@ public final class ShellCommand
 	/**
 	 * Every word that has been read, the targets of redirections included.
 	 */
-	private final List<String> allWords = new ArrayList<>();
+	private final List<Word> allWords = new ArrayList<>();
 	/**
 	 * The words with which a message names the first construct of the shell that the command holds, or {@code null} if
 	 * none has been read.
@@ -199,56 +199,84 @@ public final class ShellCommand
 	}
 
 	/**
-	 * Returns the first word of a command, such as the program that a command which holds no construct of the shell runs.
+	 * Returns the words of a command, such as the program and the arguments of a command that holds no construct of the
+	 * shell: each without its quotes, apart from the operators between them and the targets of redirections.
 	 *
 	 * @param command the command, as {@code sh -c} receives it
-	 * @return the word without its quotes, or empty if the command holds no word
+	 * @return the words, in the order of the command
 	 * @throws NullPointerException if {@code command} is null
 	 */
-	public static Optional<String> findFirstWord(String command)
+	public static List<String> wordTexts(String command)
 	{
 		return words(command).stream().
-			findFirst().
-			map(Word::text);
+			map(Word::text).
+			toList();
 	}
 
 	/**
 	 * Returns every part of a command that may name a file, whatever the command does with it: each word, the targets of
 	 * redirections included; the parts into which blanks, operators and quotes split each word and the whole command,
-	 * which reaches the words of inline code, comments and here-documents; and what follows the first {@code =} of each
-	 * of those. A caller decides which of them are paths.
+	 * which reaches the words of inline code, comments and here-documents; what follows the first {@code =} of each of
+	 * those; and what may be attached to a short option of each, as in {@code -F/keys/key}. A caller decides which of
+	 * them are paths.
+	 * <p>
+	 * A part that starts with a {@code ~} that no shell reads as the home folder, as in {@code "~/key"}, names a file of
+	 * the current folder and is returned as {@code ./~/key}. One that follows {@code =} or a short option, as in
+	 * {@code --key=~/key}, is returned both as {@code ~/key} and as {@code ./~/key}, because either file may be read. A
+	 * word by which a shell, the command's or one that it starts, runs a program or a script file under {@code ~/} is
+	 * returned as it is.
 	 *
 	 * @param command the command, as {@code sh -c} receives it
-	 * @return the parts, each once, the command's words ahead of the parts into which they split
+	 * @return the parts, each once
 	 * @throws NullPointerException if {@code command} is null
 	 */
 	public static List<String> fileNameCandidates(String command)
 	{
 		requireThat(command, "command").isNotNull();
-		ShellCommand reader = new ShellCommand(command);
-		reader.readToEnd();
-
 		Set<String> candidates = new LinkedHashSet<>();
-		for (String word : reader.allWords)
-			addCandidate(candidates, word);
-		for (String word : reader.allWords)
+		addCandidates(candidates, command);
+		addHomeProgramWords(candidates, programWords(command));
+		return List.copyOf(candidates);
+	}
+
+	/**
+	 * Returns every part of the arguments of a program, which starts without a shell, that may name a file: each argument
+	 * as it stands; the parts into which blanks, operators and quotes split it; and, for an argument that holds one of
+	 * those, the parts that {@link #fileNameCandidates(String)} finds in it, as a shell that the program starts may read
+	 * it as its code. What follows {@code =} or a short option, and a {@code ~}, are read as that method reads them, and
+	 * no shell reads a {@code ~} at the start of an argument.
+	 *
+	 * @param line the program, followed by its arguments
+	 * @return the parts, each once, in the order of the arguments
+	 * @throws NullPointerException     if {@code line} is null or holds null
+	 * @throws IllegalArgumentException if {@code line} is empty
+	 */
+	public static List<String> fileNameCandidates(List<String> line)
+	{
+		requireThat(line, "line").isNotEmpty();
+		List<ProgramWord> programs = programWords(line);
+		Set<String> candidates = new LinkedHashSet<>();
+		for (String argument : line.subList(1, line.size()))
 		{
-			for (String part : FILE_NAME_ENDS.split(word))
-				addCandidate(candidates, part);
+			addNames(candidates, spellTilde(argument, true));
+			addParts(candidates, argument, true);
+			// A shell that the program starts may read an argument as its code, with quotes of its own
+			if (!FILE_NAME_PART.matcher(argument).matches())
+				addCandidates(candidates, argument);
 		}
-		for (String part : FILE_NAME_ENDS.split(command))
-			addCandidate(candidates, part);
+		addHomeProgramWords(candidates, programs);
 		return List.copyOf(candidates);
 	}
 
 	/**
 	 * Returns the words of a command that its programs may read as the names of files: each word apart from one
 	 * occurrence of each word that names a program or a script file, and the parts into which blanks, operators and
-	 * quotes split those words. A word that the shell reads from the current folder, as a redirection's target may be,
-	 * stays.
+	 * quotes split those words, with what may be attached to each, as {@link #fileNameCandidates(String)} reads it. A
+	 * word that the shell reads from the current folder, as a redirection's target may be, stays. A {@code ~} is read as
+	 * that method reads it.
 	 *
 	 * @param command the command, as {@code sh -c} receives it
-	 * @return the words without their quotes, each once
+	 * @return the words without their quotes, and their parts, each once
 	 * @throws NullPointerException if {@code command} is null
 	 */
 	public static List<String> argumentCandidates(String command)
@@ -257,34 +285,145 @@ public final class ShellCommand
 		ShellCommand reader = new ShellCommand(command);
 		reader.readToEnd();
 
-		List<String> arguments = new ArrayList<>(reader.allWords);
+		List<Word> arguments = new ArrayList<>(reader.allWords);
 		for (ProgramWord word : programWords(command))
 		{
-			if (word.lookup() != Lookup.CURRENT_FOLDER)
-				arguments.remove(word.text());
+			if (word.lookup() == Lookup.CURRENT_FOLDER)
+				continue;
+			int index = arguments.stream().
+				map(Word::text).
+				toList().
+				indexOf(word.text());
+			if (index >= 0)
+				arguments.remove(index);
 		}
 		Set<String> candidates = new LinkedHashSet<>();
-		for (String argument : arguments)
+		for (Word argument : arguments)
 		{
-			candidates.add(argument);
-			candidates.addAll(List.of(FILE_NAME_ENDS.split(argument)));
+			boolean isLiteral = !argument.startsWithHomeTilde();
+			addNames(candidates, spellTilde(argument.text(), isLiteral));
+			addParts(candidates, argument.text(), isLiteral);
 		}
 		return List.copyOf(candidates);
 	}
 
 	/**
-	 * Adds a part of a command that may name a file, and what follows its first {@code =}, as in {@code --key=FILE}.
+	 * Adds the parts of a command that may name a file: its words, the parts into which they split, and the parts into
+	 * which the whole command splits.
 	 *
 	 * @param candidates the parts that may name a file
-	 * @param part       the part, which is left out if it is empty
+	 * @param command    the command
 	 */
-	private static void addCandidate(Set<String> candidates, String part)
+	private static void addCandidates(Set<String> candidates, String command)
 	{
-		if (!part.isEmpty())
-			candidates.add(part);
-		int assignment = part.indexOf('=');
-		if (assignment >= 0 && assignment < part.length() - 1)
-			candidates.add(part.substring(assignment + 1));
+		ShellCommand reader = new ShellCommand(command);
+		reader.readToEnd();
+
+		for (Word word : reader.allWords)
+			addNames(candidates, spellTilde(word.text(), !word.startsWithHomeTilde()));
+		for (Word word : reader.allWords)
+			addParts(candidates, word.text(), !word.startsWithHomeTilde());
+		// A shell reads a ~ at the command's start as the home folder, and a quote ahead of it is seen as for any part
+		addParts(candidates, command, false);
+	}
+
+	/**
+	 * Adds the parts into which blanks, operators and quotes split a text. A {@code ~} that follows a quote within the
+	 * text is one that no shell reads as the home folder.
+	 *
+	 * @param candidates     the parts that may name a file
+	 * @param text           the text
+	 * @param isStartLiteral indicates whether no shell reads a {@code ~} at the text's start as the home folder
+	 */
+	private static void addParts(Set<String> candidates, String text, boolean isStartLiteral)
+	{
+		Matcher part = FILE_NAME_PART.matcher(text);
+		while (part.find())
+		{
+			boolean isLiteral;
+			if (part.start() == 0)
+				isLiteral = isStartLiteral;
+			else
+				isLiteral = "'\"".indexOf(text.charAt(part.start() - 1)) >= 0;
+			addNames(candidates, spellTilde(part.group(), isLiteral));
+		}
+	}
+
+	/**
+	 * Returns how a part of a command spells the file that it names.
+	 *
+	 * @param part      the part, without its quotes
+	 * @param isLiteral indicates whether no shell reads a {@code ~} at the part's start as the home folder
+	 * @return the part, with {@code ./} ahead of it if it starts with a {@code ~} that names a folder of the current
+	 *   folder
+	 */
+	private static String spellTilde(String part, boolean isLiteral)
+	{
+		if (isLiteral && part.startsWith("~"))
+			return "./" + part;
+		return part;
+	}
+
+	/**
+	 * Adds a part of a command that may name a file, and the names that may be attached to it.
+	 *
+	 * @param candidates the parts that may name a file
+	 * @param part       the part, which adds nothing if it is empty
+	 */
+	private static void addNames(Set<String> candidates, String part)
+	{
+		for (String name : namesIn(part))
+		{
+			candidates.add(name);
+			// An attached ~ is the home folder only to some of the shells and programs that may read it
+			if (!name.equals(part) && name.startsWith("~"))
+				candidates.add("./" + name);
+		}
+	}
+
+	/**
+	 * Adds the words that name a program or a script file under a {@code ~} that a shell reads as the home folder. A
+	 * shell that the command starts reads such a word by its own quotes, which the command's own words do not show.
+	 *
+	 * @param candidates the parts that may name a file
+	 * @param programs   the words that name programs and script files
+	 */
+	private static void addHomeProgramWords(Set<String> candidates, List<ProgramWord> programs)
+	{
+		for (ProgramWord word : programs)
+		{
+			if (word.startsWithTilde())
+				addNames(candidates, word.text());
+		}
+	}
+
+	/**
+	 * Returns the names that an argument may give: the argument, what follows its first {@code =}, and, after a short
+	 * option, what may be attached to it, as in {@code -o/path} or {@code -ao/path}.
+	 *
+	 * @param argument the argument
+	 * @return the names, none of them empty
+	 */
+	static Set<String> namesIn(String argument)
+	{
+		Set<String> names = new LinkedHashSet<>();
+		names.add(argument);
+		int assignment = argument.indexOf('=');
+		if (assignment >= 0)
+			names.add(argument.substring(assignment + 1));
+		if (argument.startsWith("-") && !argument.startsWith("--"))
+		{
+			// Flags that take no value may precede the option that takes one, so the value may begin after any of the
+			// letters and digits that follow the dash
+			for (int start = 2; start < argument.length(); ++start)
+			{
+				names.add(argument.substring(start));
+				if (!Character.isLetterOrDigit(argument.charAt(start)))
+					break;
+			}
+		}
+		names.remove("");
+		return names;
 	}
 
 	/**
@@ -524,16 +663,17 @@ public final class ShellCommand
 	{
 		if (!inWord)
 			return;
-		allWords.add(word.toString());
+		Word next = new Word(word.toString(), unquotedPrefix, expands);
+		allWords.add(next);
 		switch (target)
 		{
-			case WORD -> readWord(new Word(word.toString(), unquotedPrefix, expands));
+			case WORD -> readWord(next);
 			case FILE ->
 			{
 				// The file that a redirection names is not a word of the command
 			}
-			case INPUT_FILE -> inputFiles.add(new Word(word.toString(), unquotedPrefix, expands));
-			case HERE_STRING -> hereStrings.add(new Word(word.toString(), unquotedPrefix, expands));
+			case INPUT_FILE -> inputFiles.add(next);
+			case HERE_STRING -> hereStrings.add(next);
 			case DELIMITER -> startDocument(false);
 			case INDENTED_DELIMITER -> startDocument(true);
 		}

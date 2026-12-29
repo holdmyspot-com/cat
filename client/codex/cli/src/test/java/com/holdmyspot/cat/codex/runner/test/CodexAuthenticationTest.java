@@ -464,6 +464,100 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Verifies that a file of the source home is no key file when an argument of the token command names it with a
+	 * {@code ~}, which the program receives unchanged, so that the program reads another file.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void leavesHomeFileThatLiteralTildeNames() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(source.resolve("home-key")));
+			useTokenCommand(source, "cat", "~/home-key");
+
+			CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(), Platform.current());
+		}
+	}
+
+	/**
+	 * Verifies that a source home is refused when its group and other users may read a key file whose path the token
+	 * command attaches to a short option.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesReadableKeyFileAttachedToOption() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path key = CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(source.resolve("home-key")));
+			useTokenCommand(source, "cat", "-F" + key.toString().replace('\\', '/'));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
+					Platform.current()));
+
+			requireThat(refusal.getMessage(), "refusal").contains(key + " holds a secret").
+				doesNotContain(CodexSourceHomes.SECRET);
+		}
+	}
+
+	/**
+	 * Returns arguments of a Windows token command that name a file by a path that starts with {@code /} and names no
+	 * drive.
+	 *
+	 * @return the arguments
+	 */
+	@DataProvider
+	public static Object[][] argumentsNamingPathWithoutDrive()
+	{
+		return new Object[][]{{"/tmp/key"}, {"-F/tmp/key"}, {"--file=/tmp/key"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when an argument of the token
+	 * command names a file by a path that the program maps to a file by its own rules, while a session without a sandbox
+	 * goes on.
+	 *
+	 * @param argument the argument
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "argumentsNamingPathWithoutDrive")
+	public void refusesPathWithoutDriveOnWindows(String argument) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			useTokenCommand(source, "cat", argument);
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			// The .exe name is what Windows starts and the other what this test's platform starts
+			for (String name : List.of("cat.exe", "cat"))
+				requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
+					"executable").isTrue();
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
+				root.resolve("runner").toString());
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), environment, Platform.WINDOWS_X64);
+			JsonMapper json = JsonMapper.builder().build();
+			ParentPolicy requester = new ParentPolicy(true, List.of(root.resolve("written")), List.of(), List.of(),
+				List.of(), HostAccess.NONE, false, List.of());
+
+			authentication.withTrustedCommand(json, List.of(ParentPolicy.UNSANDBOXED), environment);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedCommand(json, List.of(requester), environment));
+
+			requireThat(refusal.getMessage(), "refusal").contains("/tmp/key").contains("names no drive");
+		}
+	}
+
+	/**
 	 * Verifies that a source home is accepted when other users may read the script file that its token command runs.
 	 *
 	 * @throws IOException if the fixture cannot be written
@@ -491,14 +585,28 @@ public final class CodexAuthenticationTest
 	 */
 	private static void useShellCommand(Path source, String... arguments) throws IOException
 	{
+		useTokenCommand(source, "sh", arguments);
+	}
+
+	/**
+	 * Writes a source home's {@code config.toml} whose provider has a token command.
+	 *
+	 * @param source    the source home
+	 * @param program   the command's program
+	 * @param arguments the command's arguments
+	 * @throws IOException if the configuration cannot be written
+	 */
+	private static void useTokenCommand(Path source, String program, String... arguments) throws IOException
+	{
+		JsonMapper json = JsonMapper.builder().build();
 		CodexSourceHomes.configuration(source.resolve(".codex"), """
 			model_provider = "gateway"
 			[model_providers.gateway]
 			base_url = "https://gateway.example/v1"
 			[model_providers.gateway.auth]
-			command = "sh"
+			command = %s
 			args = %s
-			""".formatted(JsonMapper.builder().build().writeValueAsString(arguments)));
+			""".formatted(json.writeValueAsString(program), json.writeValueAsString(arguments)));
 	}
 
 	/**

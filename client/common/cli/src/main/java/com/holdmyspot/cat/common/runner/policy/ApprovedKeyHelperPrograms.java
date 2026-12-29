@@ -38,6 +38,11 @@ import java.util.regex.Pattern;
  * A program that is a symbolic link must pass under the name of its final target too. Names are compared as they are,
  * and on Windows without case and without the extension {@code .exe}, {@code .cmd} or {@code .bat}.
  * <p>
+ * {@code op} and {@code security} can run other programs, so under either name a program passes only to read a value:
+ * as {@code op read ...}, {@code op item get ...}, {@code security find-generic-password ...} or
+ * {@code security find-internet-password ...}, with these words as its first arguments. Any other form passes only for
+ * a name that the user added.
+ * <p>
  * The file of added programs is JSON, such as {@code {"format_version": 1, "programs": ["git"]}}, whose names hold no
  * folder. CAT reads it only for a program that does not pass without it, and only if the commands of no requesting
  * session may write it or move another file into its place. A missing or empty file adds no program.
@@ -104,12 +109,13 @@ public final class ApprovedKeyHelperPrograms
 	/**
 	 * Refuses a key helper's program that does not pass.
 	 *
-	 * @param program     the word of the key helper that names the program
-	 * @param programFile the file that the word leads to, as an absolute path, or {@code null} if it leads to none
+	 * @param helperWords the key helper's words without their quotes: the word that names the program, followed by its
+	 *                    arguments
+	 * @param programFile the file that the first word leads to, as an absolute path, or {@code null} if it leads to none
 	 * @param readings    what the commands of each requesting session may write
 	 * @param recovery    how the user replaces the key helper by one that passes, as a sentence without its final period
-	 * @throws NullPointerException     if {@code program}, {@code readings} or {@code recovery} are null
-	 * @throws IllegalArgumentException if {@code recovery} is blank
+	 * @throws NullPointerException     if {@code helperWords}, {@code readings} or {@code recovery} are null
+	 * @throws IllegalArgumentException if {@code helperWords} is empty or {@code recovery} is blank
 	 * @throws PolicyRefusal            if the program does not pass. The reason is the predicate of a sentence whose
 	 *                                  subject is the key helper, and the fix names the file of added programs and says
 	 *                                  that a program there runs outside every sandbox. This includes a program that only
@@ -118,31 +124,93 @@ public final class ApprovedKeyHelperPrograms
 	 * @throws IOException              if the program's file, a symbolic link or the file of added programs cannot be
 	 *                                  read
 	 */
-	public void requireApproved(String program, Path programFile, List<ParentPolicy> readings, String recovery)
-		throws IOException, PolicyRefusal
+	public void requireApproved(List<String> helperWords, Path programFile, List<ParentPolicy> readings,
+		String recovery) throws IOException, PolicyRefusal
 	{
-		requireThat(program, "program").isNotNull();
+		requireThat(helperWords, "helperWords").isNotEmpty();
 		requireThat(readings, "readings").isNotNull();
 		requireThat(recovery, "recovery").isNotBlank();
 
+		String program = helperWords.getFirst();
 		Path target = findRenamedTarget(program, programFile).orElse(null);
 		Set<String> names = new LinkedHashSet<>();
 		names.add(toName(program));
 		if (target != null)
 			names.add(toName(target.toString()));
-		if (BUILT_IN_NAMES.containsAll(names) || isScriptNamedByPath(program, programFile, names))
+		List<String> arguments = helperWords.subList(1, helperWords.size());
+		List<String> refusedForms = names.stream().
+			filter(name -> !acceptsArguments(name, arguments)).
+			toList();
+		if (refusedForms.isEmpty() &&
+			(BUILT_IN_NAMES.containsAll(names) || isScriptNamedByPath(program, programFile, names)))
 			return;
 
 		Path additions = findAdditionsFile().orElse(null);
 		Set<String> approved = new HashSet<>(BUILT_IN_NAMES);
+		approved.removeAll(refusedForms);
 		if (additions != null && hasContent(additions))
 		{
 			requireUnchangeable(additions, program, readings, recovery);
 			approved.addAll(readAdditions(additions, program, recovery));
 		}
 		List<String> unapproved = names.stream().filter(name -> !approved.contains(name)).toList();
-		if (!unapproved.isEmpty())
-			throw unapprovedRefusal(program, target, unapproved, additions, recovery);
+		if (unapproved.isEmpty())
+			return;
+		List<String> forms = unapproved.stream().
+			filter(refusedForms::contains).
+			map(ApprovedKeyHelperPrograms::describeAcceptedForms).
+			toList();
+		if (!forms.isEmpty())
+			throw formRefusal(program, target, forms, unapproved, additions, recovery);
+		throw unapprovedRefusal(program, target, unapproved, additions, recovery);
+	}
+
+	/**
+	 * Indicates whether a program's name lets the program pass with its arguments.
+	 *
+	 * @param name      the name under which the program is approved
+	 * @param arguments the program's arguments
+	 * @return {@code false} if the name is one of a program that can run other programs and the arguments are not those
+	 *   of reading a value
+	 */
+	private static boolean acceptsArguments(String name, List<String> arguments)
+	{
+		return switch (name)
+		{
+			case "op" -> startsWith(arguments, "read") || startsWith(arguments, "item", "get");
+			case "security" -> startsWith(arguments, "find-generic-password") ||
+				startsWith(arguments, "find-internet-password");
+			default -> true;
+		};
+	}
+
+	/**
+	 * Indicates whether a program's first arguments are some words.
+	 *
+	 * @param arguments the program's arguments
+	 * @param words     the words
+	 * @return {@code true} if the arguments start with the words
+	 */
+	private static boolean startsWith(List<String> arguments, String... words)
+	{
+		return arguments.size() >= words.length && arguments.subList(0, words.length).equals(List.of(words));
+	}
+
+	/**
+	 * Describes the forms in which a program that can run other programs passes without the user adding it.
+	 *
+	 * @param name the program's name, one that {@link #acceptsArguments} refuses with some arguments
+	 * @return the words with which a message names the forms
+	 */
+	private static String describeAcceptedForms(String name)
+	{
+		return switch (name)
+		{
+			case "op" -> "op only as `op read ...` or `op item get ...`";
+			case "security" ->
+				"security only as `security find-generic-password ...` or `security find-internet-password ...`";
+			default -> throw new AssertionError("Every form of this program passes: " + name);
+		};
 	}
 
 	/**
@@ -344,15 +412,55 @@ public final class ApprovedKeyHelperPrograms
 			problem = ", which links to " + target + ", and neither " + String.join(" nor ", unapproved) +
 				" is an approved program";
 		}
-		String reason = "runs " + program + problem;
+		String effect = "which lets " + program + " run outside every sandbox";
+		return additionRefusal("runs " + program + problem, effect, unapproved, additions, recovery);
+	}
+
+	/**
+	 * Returns the refusal of a program that can run other programs, in a form other than reading a value.
+	 *
+	 * @param program    the word that names the program
+	 * @param target     the program's final target under another name, or {@code null} if it has none
+	 * @param forms      the accepted forms of each of the program's names that accepts only some
+	 * @param unapproved the names that are not approved for this form
+	 * @param additions  the file of added programs, or {@code null} if the environment names no home folder
+	 * @param recovery   how the user replaces the key helper
+	 * @return the refusal
+	 * @throws IOException if the size of the file of added programs cannot be read
+	 */
+	private static PolicyRefusal formRefusal(String program, Path target, List<String> forms, List<String> unapproved,
+		Path additions, String recovery) throws IOException
+	{
+		String link = "";
+		if (target != null)
+			link = ", which links to " + target + ",";
+		String reason = "runs " + program + link + " in a form that CAT does not accept from a sandboxed requester: CAT " +
+			"accepts " + String.join(", and ", forms);
+		String effect = "which lets " + program + " run with any arguments outside every sandbox";
+		return additionRefusal(reason, effect, unapproved, additions, recovery);
+	}
+
+	/**
+	 * Returns the refusal of a program that the user can approve by adding names to the file of added programs.
+	 *
+	 * @param reason    what failed, as the predicate of a sentence whose subject is the key helper
+	 * @param effect    what adding the names lets the program do, as a clause that follows the file's path
+	 * @param names     the names to add
+	 * @param additions the file of added programs, or {@code null} if the environment names no home folder
+	 * @param recovery  how the user replaces the key helper
+	 * @return the refusal
+	 * @throws IOException if the size of the file of added programs cannot be read
+	 */
+	private static PolicyRefusal additionRefusal(String reason, String effect, List<String> names, Path additions,
+		String recovery) throws IOException
+	{
 		if (additions == null)
 			return new PolicyRefusal(reason, recovery);
 
 		StringJoiner added = new StringJoiner(", ");
-		for (String name : unapproved)
+		for (String name : names)
 			added.add("\"" + name + "\"");
-		String fix = recovery + ", or add " + added + " to \"programs\" in " + additions + ", which lets " + program +
-			" run outside every sandbox";
+		String fix = recovery + ", or add " + added + " to \"programs\" in " + additions + ", " + effect;
 		if (hasContent(additions))
 			return new PolicyRefusal(reason, fix);
 		return new PolicyRefusal(reason, fix + ". That file is missing or empty: write it as " +

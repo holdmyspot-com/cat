@@ -224,6 +224,116 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
+	 * Verifies that a file of the source home is no key file when the helper passes its name with a {@code ~} that the
+	 * shell leaves unchanged, so that the program reads another file.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void leavesHomeFileThatLiteralTildeNames() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "literal");
+			Path homeFile = SourceHomes.secret(source.resolve("key"));
+			SourceHomes.readableByOthers(homeFile);
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat \\"~/key\\""}
+				""");
+
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment(root),
+				Platform.current(), SourceHomes.PLUGIN);
+
+			requireThat(authentication.secretFiles(), "secretFiles").doesNotContain(homeFile);
+		}
+	}
+
+	/**
+	 * Returns helpers that attach the path of a key file to a short option.
+	 *
+	 * @return each helper, with {@code %s} in place of the key file's absolute path
+	 */
+	@DataProvider
+	public static Object[][] attachedKeyFiles()
+	{
+		return new Object[][]{{"cat -F%s"}, {"cat -F~/key"}};
+	}
+
+	/**
+	 * Verifies that a key file whose path the helper attaches to a short option is checked as one that others may not
+	 * read and is kept from the session.
+	 *
+	 * @param command the helper's command, with {@code %s} in place of the key file's absolute path
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "attachedKeyFiles")
+	public void checksKeyFileAttachedToOption(String command) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "attached");
+			Path key = SourceHomes.secret(source.resolve("key"));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(command.formatted(key.toString().replace('\\', '/')))));
+
+			requireThat(ClaudeAuthentication.read(JSON, named(source), environment(root), Platform.current(),
+				SourceHomes.PLUGIN).secretFiles(), "secretFiles").contains(key);
+
+			SourceHomes.readableByOthers(key);
+			requireRefusal(source, key);
+		}
+	}
+
+	/**
+	 * Returns Windows helpers that name a file by a path that starts with {@code /} and names no drive.
+	 *
+	 * @return the helpers
+	 */
+	@DataProvider
+	public static Object[][] helpersNamingPathWithoutDrive()
+	{
+		return new Object[][]{{"cat /tmp/key"}, {"cat -F/tmp/key"}, {"cat --file=/tmp/key"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the helper names a file by
+	 * a path that only the shell of Git for Windows can map to a file, while a session without a sandbox goes on.
+	 *
+	 * @param command the helper's command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "helpersNamingPathWithoutDrive")
+	public void refusesPathWithoutDriveOnWindows(String command) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(command)));
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			// The .exe names are what Windows starts and the others what this test's platform starts
+			for (String name : List.of("env.exe", "sh.exe", "cat.exe", "env", "sh", "cat"))
+				requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
+					"executable").isTrue();
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
+				root.resolve("runner").toString());
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
+				Platform.WINDOWS_X64, SourceHomes.PLUGIN);
+
+			authentication.withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of());
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedHelper(JSON, List.of(sandboxedRequester(root)), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("/tmp/key").contains("names no drive");
+		}
+	}
+
+	/**
 	 * Verifies that the release measurement's check refuses a source home whose evidence names CAT's credential file
 	 * when the file holds an Anthropic API key, without quoting the key, and accepts a file that holds a setup token or
 	 * a token that the user's Claude account issued for sessions, and evidence that does not name the file.

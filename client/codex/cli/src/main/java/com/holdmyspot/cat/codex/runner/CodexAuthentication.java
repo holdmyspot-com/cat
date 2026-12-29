@@ -191,6 +191,10 @@ public final class CodexAuthentication
 	}
 
 	private final SourceHome source;
+	/**
+	 * The platform that the runner runs on.
+	 */
+	private final Platform platform;
 	private final Path folder;
 	private final Path configuration;
 	private final String providerId;
@@ -218,6 +222,7 @@ public final class CodexAuthentication
 	 * Creates an authentication.
 	 *
 	 * @param source            the source home
+	 * @param platform          the platform that the runner runs on
 	 * @param folder            the source's Codex folder
 	 * @param configuration     the source's {@code config.toml}, which may not exist
 	 * @param providerId        the identifier of the selected provider
@@ -236,12 +241,14 @@ public final class CodexAuthentication
 	 * @param webSearch         the source's {@code web_search} value
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
-	private CodexAuthentication(SourceHome source, Path folder, Path configuration, String providerId,
-		ObjectNode provider, boolean openaiLogin, Optional<String> openaiBaseUrl, String forcedLoginMethod,
-		Route route, CodexLoginPlan.Command sourceCommand, List<String> settingNames, List<String> loginParts,
-		List<Path> secretFiles, List<Path> sourceFiles, List<Path> sourceHomeFiles, String webSearch)
+	private CodexAuthentication(SourceHome source, Platform platform, Path folder, Path configuration,
+		String providerId, ObjectNode provider, boolean openaiLogin, Optional<String> openaiBaseUrl,
+		String forcedLoginMethod, Route route, CodexLoginPlan.Command sourceCommand, List<String> settingNames,
+		List<String> loginParts, List<Path> secretFiles, List<Path> sourceFiles, List<Path> sourceHomeFiles,
+		String webSearch)
 	{
 		this.source = source;
+		this.platform = platform;
 		this.folder = folder;
 		this.configuration = configuration;
 		this.providerId = providerId;
@@ -393,7 +400,7 @@ public final class CodexAuthentication
 		}
 		if (provider != null)
 			settingNames.add("model_providers." + providerId);
-		return new CodexAuthentication(source, folder, configuration, providerId, provider, openaiLogin,
+		return new CodexAuthentication(source, platform, folder, configuration, providerId, provider, openaiLogin,
 			openaiBaseUrl, values.path("forced_login_method").asString(""), route, state.sourceCommand,
 			List.copyOf(settingNames), List.copyOf(state.loginParts), List.copyOf(secretFiles),
 			List.copyOf(sourceFiles), sourceHomeFiles, values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
@@ -433,9 +440,9 @@ public final class CodexAuthentication
 			provider = (ObjectNode) table;
 		}
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
-		return new CodexAuthentication(source, harnessHome, configuration, providerId, provider, false, openaiBaseUrl,
-			"", new HarnessHome(), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(), List.of(),
-			values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
+		return new CodexAuthentication(source, Platform.current(), harnessHome, configuration, providerId, provider, false,
+			openaiBaseUrl, "", new HarnessHome(), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
+			List.of(), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
 	/**
@@ -1106,7 +1113,7 @@ public final class CodexAuthentication
 	private SourceCommandCheck commandCheck(Map<String, String> environment)
 	{
 		return new SourceCommandCheck("the token command of " + sourceCommand.setting() + " in " + configuration,
-			sourceCommand, environment);
+			sourceCommand, environment, platform);
 	}
 
 	/**
@@ -1129,8 +1136,8 @@ public final class CodexAuthentication
 				forward.bearer(), Optional.of(command));
 			case CodexLoginPlan.Stored _ -> throw new AssertionError("A stored login runs no token command");
 		};
-		return new CodexAuthentication(source, folder, configuration, providerId, provider, openaiLogin, openaiBaseUrl,
-			forcedLoginMethod, new Served(plan), command, settingNames,
+		return new CodexAuthentication(source, platform, folder, configuration, providerId, provider, openaiLogin,
+			openaiBaseUrl, forcedLoginMethod, new Served(plan), command, settingNames,
 			loginParts, secretFiles, sourceFiles, sourceHomeFiles, webSearch);
 	}
 

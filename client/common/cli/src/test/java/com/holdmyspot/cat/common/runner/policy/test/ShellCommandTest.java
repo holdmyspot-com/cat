@@ -119,4 +119,77 @@ public final class ShellCommandTest
 
 		requireThat(words.stream().map(ProgramWord::text).toList(), "texts").isEqualTo(texts);
 	}
+
+	/**
+	 * Returns commands in which a program receives a {@code ~} that no shell reads as the home folder.
+	 *
+	 * @return each command
+	 */
+	@DataProvider
+	public static Object[][] commandsWithLiteralTilde()
+	{
+		return new Object[][]{{"print-key \"~/key\""}, {"print-key '~/key'"}, {"print-key \\~/key"},
+			{"print-key ~\"/key\""}};
+	}
+
+	/**
+	 * Verifies that a {@code ~} that no shell reads as the home folder names a folder of the current folder.
+	 *
+	 * @param command the command
+	 */
+	@Test(dataProvider = "commandsWithLiteralTilde")
+	public void namesLiteralTildeInCurrentFolder(String command)
+	{
+		requireThat(ShellCommand.fileNameCandidates(command), "fileNameCandidates").contains("./~/key").
+			doesNotContain("~/key");
+		requireThat(ShellCommand.argumentCandidates(command), "argumentCandidates").contains("./~/key").
+			doesNotContain("~/key");
+	}
+
+	/**
+	 * Returns commands in which a shell reads a {@code ~} as the home folder.
+	 *
+	 * @return each command
+	 */
+	@DataProvider
+	public static Object[][] commandsWithHomeTilde()
+	{
+		return new Object[][]{{"print-key ~/key"}, {"sh -c 'cat ~/key'"}, {"sh -c '~/key'"}};
+	}
+
+	/**
+	 * Verifies that a {@code ~} that a shell reads as the home folder names a file of the home folder, also when the
+	 * shell is one that the command starts.
+	 *
+	 * @param command the command
+	 */
+	@Test(dataProvider = "commandsWithHomeTilde")
+	public void namesShellReadTildeInHomeFolder(String command)
+	{
+		requireThat(ShellCommand.fileNameCandidates(command), "fileNameCandidates").contains("~/key");
+	}
+
+	/**
+	 * Returns commands in which a path is attached to a short option.
+	 *
+	 * @return each command, with the path
+	 */
+	@DataProvider
+	public static Object[][] attachedPaths()
+	{
+		return new Object[][]{{"print-key -F/keys/key", "/keys/key"}, {"print-key -sF~/key", "~/key"},
+			{"print-key -sF~/key", "./~/key"}, {"sh -c 'print-key -F/keys/key'", "/keys/key"}};
+	}
+
+	/**
+	 * Verifies that a path that is attached to a short option is one of the parts that may name a file.
+	 *
+	 * @param command the command
+	 * @param path    the path
+	 */
+	@Test(dataProvider = "attachedPaths")
+	public void namesPathAttachedToShortOption(String command, String path)
+	{
+		requireThat(ShellCommand.fileNameCandidates(command), "fileNameCandidates").contains(path);
+	}
 }

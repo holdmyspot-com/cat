@@ -312,10 +312,10 @@ credential:
   credential, such as an API key, have the agent name another home folder with `--home <dir>`, whose
   `.claude/settings.json` holds, for example, only an `apiKeyHelper`. CAT's credential file and a `settings.json` that
   holds a token must be readable by you alone, such as after `chmod go= <file>`. The session's commands cannot read
-  those files, or a key file that the `apiKeyHelper` command names by an absolute path or a `~/` path. Such a key file
-  must be readable by you alone too; a program or script that the command runs need not be. The runner refuses to start
-  a session without such a credential. "Login" in the [security model](security-model.md#login) gives
-  the details.
+  those files, or a key file that the `apiKeyHelper` command names by an absolute path or an unquoted `~/` path. Such a
+  key file must be readable by you alone too; a program or script that the command runs need not be. The runner refuses
+  to start a session without such a credential. "Login" in the [security model](security-model.md#login) gives the
+  details.
 - A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the
   one that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in
   its `auth.json` or in the operating system's keyring, or the credential of the model provider that its
@@ -329,9 +329,10 @@ credential:
   `--home <dir>`, and when the provider's `base_url` or `openai_base_url` names a gateway, tell the agent the kind of
   login that it bills, as for Claude. The `auth.json` that the login uses, and a `config.toml` that holds a secret,
   must be readable by you alone. The session's commands cannot read those files, or a key file that an argument of a
-  token command names by an absolute path or a `~/` path. Such a key file must be readable by you alone too; a program
-  or script that the command runs need not be. "Login" in the [security model](security-model.md#login) gives the
-  details.
+  token command names by an absolute path. Name a key file that way: Codex starts the command without a shell, so an
+  argument `~/key` does not name a file in your home folder. Such a key file must be readable by you alone too; a
+  program or script that the command runs need not be. "Login" in the [security model](security-model.md#login) gives
+  the details.
 - A Codex session that a runner starts reaches its model, so Codex's sandbox needs network access on. On Linux,
   `codex-runner` also needs bubblewrap (`bwrap`) on your `PATH`.
 
@@ -341,7 +342,9 @@ A key helper is a command of yours that CAT's runners run to get a key or token:
 Codex provider's token command or `credential_export` command. It runs outside every sandbox. When the session that
 starts a runner has sandboxed commands, the runner accepts the key helper only if its program is one of these:
 
-- `cat`, `security`, `secret-tool` or `op`.
+- `cat` or `secret-tool`.
+- `op` to read a value, as `op read ...` or `op item get ...`.
+- `security` to read a password, as `security find-generic-password ...` or `security find-internet-password ...`.
 - A script file that the command names by an absolute path (for Claude Code, also by a `~/` path) and that starts with
   `#!`, or on Windows a `.cmd` or `.bat` file. A script named like a program that runs other code, such as `npx`,
   `docker` or `python3`, does not count.
@@ -353,6 +356,9 @@ starts a runner has sandboxed commands, the runner accepts the key helper only i
 
   An added program passes even when it is a shell, an interpreter or a program that runs other commands. It runs outside
   the sandbox with whatever arguments your command gives it.
+
+The words after `op` or `security` in this list must be the program's first arguments. For example,
+`op --account work read ...` is refused, unless you add `op`.
 
 When the program is a symbolic link, the name of the file that it leads to must pass too. For example, when `python3`
 links to `python3.12`, add both names. A session without sandboxed commands may use any program. Whatever the program,

@@ -649,15 +649,17 @@ public final class CodexTokenCommandCheckTest
 
 	/**
 	 * Returns arguments that name an entry of the source home, the folder that the command runs in: by a relative name
-	 * or by a path that is attached to a short option.
+	 * or by a path that is attached to a short option. A path under {@code ~/} that is attached to an option is also
+	 * checked as a file of the home folder, and the refusal of such a file asks for a copy that cannot change.
 	 *
-	 * @return each argument and the entry's name
+	 * @return each argument, the entry's name, and the words with which the refusal tells the user how to recover
 	 */
 	@DataProvider
 	public static Object[][] argumentsNamingEntries()
 	{
-		return new Object[][]{{"key", "key"}, {"--file=key", "key"}, {"-Fkey", "key"}, {"-F~/key", "key"},
-			{"conf", "conf"}};
+		return new Object[][]{{"key", "key", SCRIPT_RECOVERY}, {"--file=key", "key", SCRIPT_RECOVERY},
+			{"-Fkey", "key", SCRIPT_RECOVERY}, {"-F~/key", "key", "name a copy that they cannot change"},
+			{"conf", "conf", SCRIPT_RECOVERY}};
 	}
 
 	/**
@@ -666,10 +668,11 @@ public final class CodexTokenCommandCheckTest
 	 *
 	 * @param argument the argument
 	 * @param name     the entry's name, which is a folder's if it is {@code conf}
+	 * @param recovery the words with which the refusal tells the user how to recover
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test(dataProvider = "argumentsNamingEntries")
-	public void refusesArgumentNamingEntry(String argument, String name) throws IOException
+	public void refusesArgumentNamingEntry(String argument, String name, String recovery) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -682,7 +685,7 @@ public final class CodexTokenCommandCheckTest
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(entry));
 
 			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
-				contains(entry.toString()).contains(SCRIPT_RECOVERY);
+				contains(entry.toString()).contains(recovery);
 		}
 	}
 
@@ -707,6 +710,31 @@ public final class CodexTokenCommandCheckTest
 
 			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
 				contains(entry.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when an argument of the command starts with
+	 * {@code ~}, which the program receives unchanged, and the file of that name in the command's folder is one that the
+	 * session's commands may write.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesLiteralTildeArgument() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), "print-key");
+			Path entry = createEntry(Files.createDirectories(folders.home().resolve("~")), "key");
+			useCommand(folders.home(), "print-key", "~/key");
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(entry));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).
+				contains("The argument ./~/key names ").contains(SCRIPT_RECOVERY);
 		}
 	}
 
@@ -821,33 +849,111 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
-	 * Returns the programs that a sandboxed requester's command may name without the user adding them.
+	 * Returns commands that a sandboxed requester's configuration may run without the user adding their programs.
 	 *
-	 * @return the programs' names
+	 * @return each program, followed by its arguments
 	 */
 	@DataProvider
 	public static Object[][] builtInPrograms()
 	{
-		return new Object[][]{{"cat"}, {"security"}, {"secret-tool"}, {"op"}};
+		return new Object[][]{{List.of("cat", "token")}, {List.of("security", "find-generic-password", "-w")},
+			{List.of("security", "find-internet-password", "-w")}, {List.of("secret-tool", "token")},
+			{List.of("op", "read", "op://vault/key")}, {List.of("op", "item", "get", "key")}};
 	}
 
 	/**
-	 * Verifies that a launch under a sandboxed requesting session goes on to open its login with a command whose program
-	 * CAT approves, although the user added no program.
+	 * Verifies that a launch under a sandboxed requesting session goes on to open its login with a command that CAT
+	 * approves, although the user added no program.
 	 *
-	 * @param name the program's name
+	 * @param line the program, followed by its arguments
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test(dataProvider = "builtInPrograms")
-	public void startsBuiltInCommand(String name) throws IOException
+	public void startsBuiltInCommand(List<String> line) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Folders folders = Folders.create(cleanup, jvm);
 			Files.delete(additions(folders.home()));
+			installProgram(folders.programs(), line.getFirst());
+			useCommand(folders.home(), line.getFirst(), line.subList(1, line.size()).toArray(String[]::new));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(NO_LOGIN_SERVICE);
+		}
+	}
+
+	/**
+	 * Returns commands that run a program which can run other programs in a form other than reading a value.
+	 *
+	 * @return each program, followed by its arguments, with the forms of the program that CAT accepts
+	 */
+	@DataProvider
+	public static Object[][] unacceptedForms()
+	{
+		String op = "`op read ...` or `op item get ...`";
+		String security = "`security find-generic-password ...` or `security find-internet-password ...`";
+		return new Object[][]{{List.of("op", "run", "--", "sh"), op}, {List.of("op"), op},
+			{List.of("op", "item", "delete", "key"), op}, {List.of("op", "read op://vault/key"), op},
+			{List.of("security", "delete-generic-password"), security}, {List.of("security", "-i"), security}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the command runs a program that can
+	 * run other programs in a form other than reading a value, naming the forms that CAT accepts.
+	 *
+	 * @param line  the program, followed by its arguments
+	 * @param forms the forms that CAT accepts
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "unacceptedForms")
+	public void refusesUnacceptedForm(List<String> line, String forms) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			installProgram(folders.programs(), line.getFirst());
+			useCommand(folders.home(), line.getFirst(), line.subList(1, line.size()).toArray(String[]::new));
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
+
+			requireThat(refusal.getMessage(), "message").contains(command(AUTH, folders.home())).contains(forms).
+				contains("add \"" + line.getFirst() + "\" to \"programs\" in " + additions(folders.home())).
+				contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Returns the approved programs that a sandboxed requester's command may run only to read a value.
+	 *
+	 * @return the programs' names
+	 */
+	@DataProvider
+	public static Object[][] limitedPrograms()
+	{
+		return new Object[][]{{"op"}, {"security"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on to open its login with any command of a
+	 * program that can run other programs, when the user added that program.
+	 *
+	 * @param name the program's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "limitedPrograms")
+	public void startsAddedProgramInAnyForm(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
 			installProgram(folders.programs(), name);
-			useCommand(folders.home(), name, "token");
+			approve(folders.home(), name);
+			useCommand(folders.home(), name, "run");
 
 			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(folders.written()));
 
@@ -1016,7 +1122,8 @@ public final class CodexTokenCommandCheckTest
 	}
 
 	/**
-	 * Creates the file or folder of an argument.
+	 * Creates the file or folder of an argument. A file is one that its owner alone may use, so that the check of a key
+	 * file's mode passes it.
 	 *
 	 * @param folder the folder that holds it
 	 * @param name   its name, which is a folder's if it is {@code conf}
@@ -1027,7 +1134,7 @@ public final class CodexTokenCommandCheckTest
 	{
 		if (name.equals("conf"))
 			return Files.createDirectories(folder.resolve(name));
-		return Files.writeString(folder.resolve(name), "key\n");
+		return CodexSourceHomes.ownerOnly(Files.writeString(folder.resolve(name), "key\n"));
 	}
 
 	/**

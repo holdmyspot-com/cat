@@ -25,7 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The checks of the source's token command, which the login service runs outside every sandbox: it uses no relative
  * path, and neither its program nor a file that it names is one that the commands of some sessions may change. Codex
- * starts the command without a shell, so it is one program followed by its arguments as they stand.
+ * starts the command without a shell, so it is one program followed by its arguments as they stand, and an argument
+ * that starts with {@code ~} names a file of the folder that the command runs in.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -50,22 +51,31 @@ final class SourceCommandCheck
 	private final Map<String, String> environment;
 
 	/**
+	 * The platform that the runner runs on.
+	 */
+	private final Platform platform;
+
+	/**
 	 * Creates the check of a command.
 	 *
 	 * @param named       the words with which a refusal names the command: its setting and the setting's file
 	 * @param command     the command
 	 * @param environment the runner's environment
+	 * @param platform    the platform that the runner runs on
 	 */
-	SourceCommandCheck(String named, CodexLoginPlan.Command command, Map<String, String> environment)
+	SourceCommandCheck(String named, CodexLoginPlan.Command command, Map<String, String> environment,
+		Platform platform)
 	{
 		this.named = named;
 		this.command = command;
 		this.environment = Map.copyOf(environment);
+		this.platform = platform;
 	}
 
 	/**
 	 * Returns the files that a command names that hold a secret: each existing regular file that an argument names by an
-	 * absolute path or a path under {@code ~/}, apart from a program that the command runs and that other users may use.
+	 * absolute path or a path under {@code ~/}, as {@link ShellCommand#fileNameCandidates(List)} reads the arguments,
+	 * apart from a program that the command runs and that other users may use.
 	 *
 	 * @param command the command, whose home folder {@code ~/} names
 	 * @return the files, each once
@@ -111,7 +121,8 @@ final class SourceCommandCheck
 	}
 
 	/**
-	 * Refuses a command whose program is not approved for a key helper, as {@link ApprovedKeyHelperPrograms} decides.
+	 * Refuses a command whose program is not approved for a key helper with the command's arguments, as
+	 * {@link ApprovedKeyHelperPrograms} decides.
 	 *
 	 * @param json     the parser of the file of added programs
 	 * @param readings what the commands of each session above the launched one may write
@@ -121,12 +132,11 @@ final class SourceCommandCheck
 	void requireApprovedProgram(JsonMapper json, List<ParentPolicy> readings)
 		throws IOException, SessionRefusedException
 	{
-		String program = command.program();
 		parseProgram();
-		ApprovedKeyHelperPrograms approved = new ApprovedKeyHelperPrograms(json, environment, Platform.current());
+		ApprovedKeyHelperPrograms approved = new ApprovedKeyHelperPrograms(json, environment, platform);
 		try
 		{
-			approved.requireApproved(program, findProgramFile().orElse(null), readings, SCRIPT_RECOVERY);
+			approved.requireApproved(line(command), findProgramFile().orElse(null), readings, SCRIPT_RECOVERY);
 		}
 		catch (PolicyRefusal e)
 		{
@@ -150,7 +160,7 @@ final class SourceCommandCheck
 		try
 		{
 			// A search that finds nothing returns the name itself
-			Path found = Path.of(Platform.current().findProgram(command.program(), environment));
+			Path found = Path.of(platform.findProgram(command.program(), environment));
 			return Optional.of(found).filter(Path::isAbsolute);
 		}
 		catch (InvalidPathException _)
@@ -164,7 +174,9 @@ final class SourceCommandCheck
 	 * Checks that the command names no program or script file by a relative path, that {@code PATH} names no folder by
 	 * one, and that the command uses nothing that the commands of some sessions may change. That covers every existing
 	 * file or folder that an argument names, as {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it; a
-	 * relative name of an argument is one in the folder that the command runs in.
+	 * relative name of an argument is one in the folder that the command runs in. Under a session with a sandbox on
+	 * Windows, no argument may hold a path that starts with {@code /} and names no drive, as
+	 * {@link UnsandboxedCommandCheck#requireNamedDrives} reads it.
 	 *
 	 * @param readings what the commands of each session that must not change what the command uses may write: the
 	 *                 sessions above the launched one, or the launched session itself
@@ -173,8 +185,9 @@ final class SourceCommandCheck
 	 * @throws SessionRefusedException if the platform cannot name the program; if a word of the command that names a
 	 *                                 program or script file, or an entry of {@code PATH}, is a relative path; if a
 	 *                                 session's commands may change what the command uses; or if a session has a sandbox
-	 *                                 and a word that names a program or script file holds an expansion or {@code PATH}
-	 *                                 leads a bare name of the program to no file
+	 *                                 and a word that names a program or script file holds an expansion, {@code PATH}
+	 *                                 leads a bare name of the program to no file, or on Windows an argument holds a path
+	 *                                 that starts with {@code /} and names no drive
 	 * @throws IOException             if a path cannot be read
 	 */
 	Optional<Path> requireUnchangeable(List<ParentPolicy> readings) throws IOException
@@ -198,7 +211,7 @@ final class SourceCommandCheck
 				return Optional.empty();
 
 			// On Windows, the lookup adds the file extension that the login service would otherwise choose by its own rules
-			Path found = Path.of(Platform.current().findProgram(program, environment));
+			Path found = Path.of(platform.findProgram(program, environment));
 			if (bareName)
 			{
 				check.requireTrustedBareName(program);
@@ -249,15 +262,26 @@ final class SourceCommandCheck
 	 */
 	private static List<ShellCommand.ProgramWord> programWords(CodexLoginPlan.Command command)
 	{
-		List<String> line = new ArrayList<>();
-		line.add(command.program());
-		line.addAll(command.arguments());
-		return ShellCommand.programWords(line);
+		return ShellCommand.programWords(line(command));
 	}
 
 	/**
-	 * Returns the files that the command's arguments name by an absolute path or a path under {@code ~/}: each argument,
-	 * and each part of it that may name a file.
+	 * Returns a command's program followed by its arguments.
+	 *
+	 * @param command the command
+	 * @return the words of the command, as the program receives them
+	 */
+	private static List<String> line(CodexLoginPlan.Command command)
+	{
+		List<String> line = new ArrayList<>();
+		line.add(command.program());
+		line.addAll(command.arguments());
+		return line;
+	}
+
+	/**
+	 * Returns the files that the command's arguments name by an absolute path or a path under {@code ~/}, in each part of
+	 * an argument that may name a file.
 	 *
 	 * @param command the command
 	 * @return the files, which need not exist, in the order of the arguments, each once
@@ -265,12 +289,8 @@ final class SourceCommandCheck
 	private static Set<Path> namedFiles(CodexLoginPlan.Command command)
 	{
 		Set<Path> files = new LinkedHashSet<>();
-		for (String argument : command.arguments())
-		{
-			findNamedFile(argument, command.home()).ifPresent(files::add);
-			for (String candidate : ShellCommand.fileNameCandidates(argument))
-				findNamedFile(candidate, command.home()).ifPresent(files::add);
-		}
+		for (String candidate : ShellCommand.fileNameCandidates(line(command)))
+			findNamedFile(candidate, command.home()).ifPresent(files::add);
 		return files;
 	}
 
@@ -310,7 +330,7 @@ final class SourceCommandCheck
 		// A shell knows what an expansion leads to only when it runs
 		if (word.expands() || word.startsWithTilde() || text.isBlank() || isAbsolute(text))
 			return;
-		boolean isPath = text.contains("/") || (Platform.current().isWindows() && text.contains("\\"));
+		boolean isPath = text.contains("/") || (platform.isWindows() && text.contains("\\"));
 		if (word.lookup() == ShellCommand.Lookup.CURRENT_FOLDER || isPath)
 			throw relativePathRefusal(text);
 	}
@@ -390,20 +410,17 @@ final class SourceCommandCheck
 
 	/**
 	 * Checks that the commands of no session that the check covers may change a file or folder that an argument names by
-	 * a relative path or by a path that is attached to a short option.
+	 * a relative path or by a path that is attached to a short option, and that on Windows no argument names a path
+	 * without its drive.
 	 *
 	 * @param check the check of the command
-	 * @throws PolicyRefusal if a session's commands may change or replace one of them
+	 * @throws PolicyRefusal if a session's commands may change or replace one of them, or a path names no drive
 	 * @throws IOException   if a path cannot be read
 	 */
 	private void requireUnchangeableArguments(UnsandboxedCommandCheck check) throws IOException, PolicyRefusal
 	{
-		List<String> candidates = new ArrayList<>();
-		for (String argument : command.arguments())
-		{
-			candidates.add(argument);
-			candidates.addAll(ShellCommand.fileNameCandidates(argument));
-		}
+		List<String> candidates = ShellCommand.fileNameCandidates(line(command));
+		check.requireNamedDrives(candidates, platform);
 		Path folder = command.directory().orElse(command.home());
 		check.requireUnchangeableArguments(candidates, List.of(folder), name -> findNamedFile(name, command.home()),
 			SCRIPT_RECOVERY + ", then start a new session");

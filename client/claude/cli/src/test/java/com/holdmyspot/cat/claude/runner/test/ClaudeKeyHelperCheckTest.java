@@ -1035,6 +1035,44 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
+	 * Returns helper commands whose argument starts with a {@code ~} that the shell passes to the program unchanged.
+	 *
+	 * @return the commands
+	 */
+	@DataProvider
+	public static Object[][] literalTildeArguments()
+	{
+		return new Object[][]{{"print-key \"~/key\""}, {"print-key '~/key'"}, {"print-key \\~/key"}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the shell passes an argument that
+	 * starts with {@code ~} to the program unchanged and the file of that name in the project, which the program reads,
+	 * is one that the session's commands may write.
+	 *
+	 * @param command the command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "literalTildeArguments")
+	public void refusesLiteralTildeArgumentOfProject(String command) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), "print-key");
+			Path project = Files.createDirectories(folders.root().resolve("project"));
+			createEntry(Files.createDirectories(project.resolve("~")), "key");
+			useHelper(folders.home(), command);
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), List.of(project));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).
+				contains("The argument ./~/key names ").contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
 	 * Returns helper commands that name an entry under the source home or a folder outside the project.
 	 *
 	 * @return each command, with {@code %s} in place of the entry's absolute path, and the entry's path below the source
@@ -1165,37 +1203,114 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
-	 * Returns the programs that a sandboxed requester's helper may name without the user adding them.
+	 * Returns commands that a sandboxed requester's helper may run without the user adding their programs.
 	 *
-	 * @return the programs' names
+	 * @return the commands
 	 */
 	@DataProvider
 	public static Object[][] builtInPrograms()
 	{
-		return new Object[][]{{"cat"}, {"security"}, {"secret-tool"}, {"op"}};
+		return new Object[][]{{"cat --key"}, {"security find-generic-password -w"}, {"security find-internet-password -w"},
+			{"secret-tool --key"}, {"op read op://vault/key"}, {"op item get key"}};
 	}
 
 	/**
-	 * Verifies that a launch under a sandboxed requesting session goes on with a helper whose program CAT approves,
-	 * although the user added no program.
+	 * Verifies that a launch under a sandboxed requesting session goes on with a helper that CAT approves, although the
+	 * user added no program.
 	 *
-	 * @param name the program's name
+	 * @param command the helper's command
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test(dataProvider = "builtInPrograms")
-	public void startsBuiltInKeyHelper(String name) throws IOException
+	public void startsBuiltInKeyHelper(String command) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Folders folders = Folders.create(cleanup, jvm);
 			Files.delete(additions(folders.home()));
+			String name = command.split(" ")[0];
 			if (!name.equals("cat"))
 				ClaudeRunnerCliTest.installProgram(folders.programs(), name);
-			useHelper(folders.home(), name + " --key");
+			useHelper(folders.home(), command);
 
 			requireReachesCapacity(jvm, folders, folders.environment(), folders.writable(true));
 		}
+	}
+
+	/**
+	 * Returns helper commands that run a program which can run other programs in a form other than reading a value.
+	 *
+	 * @return each command, with the forms of the program that CAT accepts
+	 */
+	@DataProvider
+	public static Object[][] unacceptedForms()
+	{
+		String op = "`op read ...` or `op item get ...`";
+		String security = "`security find-generic-password ...` or `security find-internet-password ...`";
+		return new Object[][]{{"op run -- sh", op}, {"op plugin run -- sh", op}, {"op", op}, {"op item delete key", op},
+			{"op --account x read op://vault/key", op}, {"security delete-generic-password", security},
+			{"security", security}, {"security -i", security}};
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session is refused when the helper runs a program that can run
+	 * other programs in a form other than reading a value, naming the forms that CAT accepts.
+	 *
+	 * @param command the helper's command
+	 * @param forms   the forms that CAT accepts
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "unacceptedForms")
+	public void refusesUnacceptedForm(String command, String forms) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			String name = command.split(" ")[0];
+			ClaudeRunnerCliTest.installProgram(folders.programs(), name);
+			useHelper(folders.home(), command);
+
+			SessionRefusedException refusal = refusal(jvm, folders, folders.environment(), folders.writable(true));
+
+			requireThat(refusal.getMessage(), "message").contains(folders.settings().toString()).contains(forms).
+				contains("add \"" + name + "\" to \"programs\" in " + additions(folders.home())).
+				contains(SCRIPT_RECOVERY);
+		}
+	}
+
+	/**
+	 * Verifies that a launch under a sandboxed requesting session goes on with any command of a program that can run
+	 * other programs, when the user added that program.
+	 *
+	 * @param name the program's name
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "limitedPrograms")
+	public void startsAddedProgramInAnyForm(String name) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Folders folders = Folders.create(cleanup, jvm);
+			ClaudeRunnerCliTest.installProgram(folders.programs(), name);
+			approve(folders.home(), name);
+			useHelper(folders.home(), name + " run");
+
+			requireReachesCapacity(jvm, folders, folders.environment(), folders.writable(true));
+		}
+	}
+
+	/**
+	 * Returns the approved programs that a sandboxed requester's helper may run only to read a value.
+	 *
+	 * @return the programs' names
+	 */
+	@DataProvider
+	public static Object[][] limitedPrograms()
+	{
+		return new Object[][]{{"op"}, {"security"}};
 	}
 
 	/**
@@ -1488,7 +1603,8 @@ public final class ClaudeKeyHelperCheckTest
 	}
 
 	/**
-	 * Creates the file or folder of an argument.
+	 * Creates the file or folder of an argument. A file is one that its owner alone may use, so that the check of a key
+	 * file's mode passes it.
 	 *
 	 * @param folder the folder that holds it
 	 * @param name   its name, which is a folder's if it is {@code conf}
@@ -1499,7 +1615,9 @@ public final class ClaudeKeyHelperCheckTest
 	{
 		if (name.equals("conf"))
 			return Files.createDirectories(folder.resolve(name));
-		return Files.writeString(folder.resolve(name), "key\n");
+		Path file = Files.writeString(folder.resolve(name), "key\n");
+		PortableFiles.setMode(file, PosixFilePermissions.fromString("rw-------"));
+		return file;
 	}
 
 	/**

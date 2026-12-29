@@ -10,11 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -256,7 +254,7 @@ public final class UnsandboxedCommandCheck
 
 		for (String argument : arguments)
 		{
-			for (String name : namesIn(argument))
+			for (String name : ShellCommand.namesIn(argument))
 			{
 				for (Path entry : findEntries(name, folders, findNamedFile))
 					requireInPlace(entry, "The argument " + argument + " names " + entry + ". " + recovery);
@@ -265,32 +263,37 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
-	 * Returns the parts of an argument that the command may read as the name of a file.
+	 * Refuses on Windows an argument that names a path by a leading {@code /} without a drive, such as
+	 * {@code /tmp/key}: a program of Git for Windows reads such a path from folders that only it knows, so the file
+	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes. An argument may hold such a path
+	 * as {@link #requireUnchangeableArguments} reads names.
 	 *
-	 * @param argument the argument
-	 * @return the argument, what follows its first {@code =}, and what may be the value attached to a short option,
-	 *   without the empty ones
+	 * @param arguments the words of the command that may name files, without their quotes
+	 * @param platform  the platform that the command runs on
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws PolicyRefusal        if the platform is Windows, a covered session has a sandbox, and an argument holds a
+	 *                              path that starts with {@code /} and names no drive
 	 */
-	private static Set<String> namesIn(String argument)
+	public void requireNamedDrives(List<String> arguments, Platform platform) throws PolicyRefusal
 	{
-		Set<String> names = new LinkedHashSet<>();
-		names.add(argument);
-		int assignment = argument.indexOf('=');
-		if (assignment >= 0)
-			names.add(argument.substring(assignment + 1));
-		if (argument.startsWith("-") && !argument.startsWith("--"))
+		requireThat(arguments, "arguments").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		if (policies.isEmpty() || !platform.isWindows())
+			return;
+
+		for (String argument : arguments)
 		{
-			// Flags that take no value may precede the option that takes one, so the value may begin after any of the
-			// letters and digits that follow the dash
-			for (int start = 2; start < argument.length(); ++start)
+			for (String name : ShellCommand.namesIn(argument))
 			{
-				names.add(argument.substring(start));
-				if (!Character.isLetterOrDigit(argument.charAt(start)))
-					break;
+				boolean namesDrive = name.length() > 2 && Character.isLetter(name.charAt(1)) && name.charAt(2) == '/';
+				if (name.startsWith("/") && !namesDrive)
+				{
+					throw new PolicyRefusal("The argument " + argument + " holds the path " + name + ", which names no " +
+						"drive, so CAT cannot tell which file a program of Git for Windows reads from it", "Name the file by " +
+						"a path that starts with its drive, such as C:/Keys/key, then start a new session");
+				}
 			}
 		}
-		names.remove("");
-		return names;
 	}
 
 	/**

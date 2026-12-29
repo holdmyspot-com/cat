@@ -904,7 +904,9 @@ public final class ClaudeAuthentication
 	 * <p>
 	 * Under a requesting session with a sandbox, a source's helper must be one program followed by its arguments, without
 	 * any construct of the shell that {@link ShellCommand#findShellConstruct} finds, and the program must be one that
-	 * {@link ApprovedKeyHelperPrograms} passes, such as {@code cat} or a script file that the helper names by its path.
+	 * {@link ApprovedKeyHelperPrograms} passes with those arguments, such as {@code cat}, {@code op read} or a script
+	 * file that the helper names by its path. On Windows, no argument may hold a path that starts with {@code /} and
+	 * names no drive, as {@link UnsandboxedCommandCheck#requireNamedDrives} reads it.
 	 * <p>
 	 * For every launch, a source's helper must name no program or script file by a relative path, and the runner's
 	 * {@code PATH}, on which the helpers' programs are found, must name no folder by a relative path or hold an empty
@@ -917,7 +919,8 @@ public final class ClaudeAuthentication
 	 * that the helper runs, every file that its command names by an absolute path or a path under {@code ~/}, and every
 	 * existing file or folder that an argument names, as
 	 * {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it, for a source's helper. A relative name of an
-	 * argument is one in each folder of {@code projectFolders}. The helper of the result then names {@code cat},
+	 * argument is one in each folder of {@code projectFolders}, and so is a name that starts with a {@code ~} that the
+	 * shell does not read as the home folder, as in {@code "~/key"}. The helper of the result then names {@code cat},
 	 * {@code env} and {@code sh} by their absolute paths, and a source's helper runs with the runner's {@code PATH},
 	 * without its entries that name no folder and without the folders that a launch adds.
 	 *
@@ -993,7 +996,9 @@ public final class ClaudeAuthentication
 			for (ShellCommand.ProgramWord word : words)
 				requireTrustedProgram(word, check);
 			requireUnchangeableNamedFiles(check);
-			check.requireUnchangeableArguments(ShellCommand.argumentCandidates(helper), projectFolders,
+			List<String> arguments = ShellCommand.argumentCandidates(helper);
+			check.requireNamedDrives(arguments, programs.platform());
+			check.requireUnchangeableArguments(arguments, projectFolders,
 				word -> findNamedFile(word, source, programs.platform()), SCRIPT_RECOVERY + ", then start a new session");
 		}
 		catch (PolicyRefusal e)
@@ -1025,7 +1030,7 @@ public final class ClaudeAuthentication
 
 	/**
 	 * Checks that the source's helper is one program followed by its arguments, and that the program is approved for a
-	 * key helper. CAT cannot tell from the text of any other command which files it runs.
+	 * key helper with those arguments. CAT cannot tell from the text of any other command which files it runs.
 	 *
 	 * @param json     the parser of the file of added programs
 	 * @param readings what the commands of each session above the launched one may write
@@ -1038,12 +1043,12 @@ public final class ClaudeAuthentication
 		Optional<String> construct = ShellCommand.findShellConstruct(helper);
 		if (construct.isPresent())
 			throw helperRefusal("holds " + construct.get() + ", which CAT does not accept from a sandboxed requester");
-		String program = ShellCommand.findFirstWord(helper).orElseThrow();
+		List<String> words = ShellCommand.wordTexts(helper);
 		ApprovedKeyHelperPrograms approved = new ApprovedKeyHelperPrograms(json, programs.searchEnvironment(),
 			programs.platform());
 		try
 		{
-			approved.requireApproved(program, findProgramFile(program).orElse(null), readings, SCRIPT_RECOVERY);
+			approved.requireApproved(words, findProgramFile(words.getFirst()).orElse(null), readings, SCRIPT_RECOVERY);
 		}
 		catch (PolicyRefusal e)
 		{

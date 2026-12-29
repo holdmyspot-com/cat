@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner.policy.test;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -20,8 +21,9 @@ import static org.testng.Assert.expectThrows;
 
 /**
  * Tests that {@link UnsandboxedCommandCheck} refuses the arguments of a command that name a file or folder that a
- * sandboxed session's commands may change. Each test runs the command in the folder {@code project} of a temporary
- * directory, which the session's commands may write; the folder {@code shared} beside it they may not.
+ * sandboxed session's commands may change, and on Windows those that hold a path which names no drive. A test of the
+ * former runs the command in the folder {@code project} of a temporary directory, which the session's commands may
+ * write; the folder {@code shared} beside it they may not.
  */
 public final class UnsandboxedCommandCheckTest
 {
@@ -141,6 +143,73 @@ public final class UnsandboxedCommandCheckTest
 
 			check(project, List.of(), "key");
 		}
+	}
+
+	/**
+	 * Returns arguments with the platform on which each names every path by its drive or needs none, so that the check of
+	 * named drives passes it: a path under a drive, a relative path, and on a platform other than Windows any path.
+	 *
+	 * @return each argument and the platform
+	 */
+	@DataProvider
+	public Object[][] argumentsNamingNeededDrives()
+	{
+		return new Object[][]
+			{
+				{"/c/keys/key", Platform.WINDOWS_X64},
+				{"-F/c/keys/key", Platform.WINDOWS_X64},
+				{"C:/keys/key", Platform.WINDOWS_X64},
+				{"keys/key", Platform.WINDOWS_X64},
+				{"/tmp/key", Platform.LINUX_X64}
+			};
+	}
+
+	/**
+	 * Verifies that the check of named drives accepts an argument whose paths the platform reads without folders that
+	 * only one program knows.
+	 *
+	 * @param argument the argument
+	 * @param platform the platform that the command runs on
+	 * @throws PolicyRefusal if the argument is refused
+	 */
+	@Test(dataProvider = "argumentsNamingNeededDrives")
+	public void acceptsPathWithNeededDrive(String argument, Platform platform) throws PolicyRefusal
+	{
+		drivesCheck(true).requireNamedDrives(List.of(argument), platform);
+	}
+
+	/**
+	 * Verifies that on Windows, an argument that holds a path that starts with {@code /} and names no drive is refused
+	 * for a session with a sandbox and accepted for one without.
+	 *
+	 * @throws PolicyRefusal if the session without a sandbox is refused
+	 */
+	@Test
+	public void refusesPathWithoutDrive() throws PolicyRefusal
+	{
+		drivesCheck(false).requireNamedDrives(List.of("--file=/tmp/key"), Platform.WINDOWS_X64);
+
+		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+			() -> drivesCheck(true).requireNamedDrives(List.of("--file=/tmp/key"), Platform.WINDOWS_X64));
+
+		requireThat(refusal.reason(), "reason").contains("--file=/tmp/key holds the path /tmp/key, which names no drive");
+	}
+
+	/**
+	 * Returns a check of a command for one session.
+	 *
+	 * @param sandboxed indicates whether the session has a sandbox
+	 * @return the check
+	 */
+	private static UnsandboxedCommandCheck drivesCheck(boolean sandboxed)
+	{
+		ParentPolicy session = ParentPolicy.UNSANDBOXED;
+		if (sandboxed)
+		{
+			session = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(), HostAccess.NONE, false,
+				List.of());
+		}
+		return new UnsandboxedCommandCheck(Map.of(), List.of(session), "the command");
 	}
 
 	/**
