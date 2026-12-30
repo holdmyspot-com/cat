@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.NavigableSet;
 import java.util.Optional;
 import java.util.Set;
@@ -926,7 +927,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 				}
 			}
 		}
-		Map<String, String> workspaceFileByTarget = new HashMap<>();
+		NavigableMap<String, String> workspaceFileByTarget = new TreeMap<>();
 		for (Map.Entry<WorkspaceEntry, String> entry : targets.entrySet())
 		{
 			String earlier = workspaceFileByTarget.putIfAbsent(entry.getValue(), entry.getKey().path());
@@ -936,17 +937,15 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 					entry.getValue());
 			}
 		}
-		for (String target : workspaceFileByTarget.keySet())
+		for (Map.Entry<String, String> entry : workspaceFileByTarget.entrySet())
 		{
-			for (int slash = target.indexOf('/'); slash != -1; slash = target.indexOf('/', slash + 1))
+			String parent = entry.getKey();
+			// '0' follows '/', so this range holds exactly the targets that need the parent as a directory. Looking each of
+			// their directories up instead would cost a path's length for every directory of every path
+			for (String below : workspaceFileByTarget.subMap(parent + "/", parent + "0").values())
 			{
-				String parent = target.substring(0, slash);
-				String file = workspaceFileByTarget.get(parent);
-				if (file != null)
-				{
-					problems.add("the workspace file " + file + " lands at " + parent + ", which the workspace file " +
-						workspaceFileByTarget.get(target) + " needs as a directory");
-				}
+				problems.add("the workspace file " + entry.getValue() + " lands at " + parent + ", which the workspace file " +
+					below + " needs as a directory");
 			}
 		}
 		return problems;

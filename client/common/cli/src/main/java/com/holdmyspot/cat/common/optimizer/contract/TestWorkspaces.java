@@ -16,8 +16,14 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 
@@ -153,14 +159,30 @@ public final class TestWorkspaces
 		requireThat(testCase, "testCase").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		requireThat(omitted, "omitted").isNotNull();
-		for (String target : files.targets(testCase).values())
+		requireFree(List.copyOf(files.targets(testCase).values()), workspace, omitted);
+	}
+
+	/**
+	 * Verifies that no path lands on a path that a workspace holds, or needs as a directory a path where the workspace
+	 * holds a file. Each directory that the paths need is looked up once.
+	 *
+	 * @param targets   where each workspace file lands, relative to the workspace root, with {@code /} separators
+	 * @param workspace the directory that holds the files that are there before the workspace files arrive
+	 * @param omitted   whether the workspace leaves out a path of {@code workspace}
+	 * @throws WorkspaceCollisionException if a target exists in the workspace, or one of its parent directories exists as
+	 *                                     another kind of file
+	 */
+	private static void requireFree(List<String> targets, Path workspace, Predicate<Path> omitted)
+		throws WorkspaceCollisionException
+	{
+		Set<String> seenParents = new HashSet<>();
+		for (String target : targets)
 		{
 			Path held = workspace.resolve(target);
 			if (Files.exists(held, LinkOption.NOFOLLOW_LINKS) && !omitted.test(held))
 				throw new WorkspaceCollisionException(target, "A workspace file lands at a path that the workspace holds");
-			for (int slash = target.indexOf('/'); slash != -1; slash = target.indexOf('/', slash + 1))
+			for (String parent : unseenParents(target, seenParents))
 			{
-				String parent = target.substring(0, slash);
 				Path path = workspace.resolve(parent);
 				if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) &&
 					!omitted.test(path))
@@ -169,6 +191,90 @@ public final class TestWorkspaces
 						"the workspace holds a file there");
 				}
 			}
+		}
+	}
+
+	/**
+	 * Returns the directories that a path needs and that no earlier path needed.
+	 *
+	 * @param path a relative path with {@code /} separators
+	 * @param seen the directories that earlier paths needed, which receives the returned ones
+	 * @return the directories, outermost first
+	 */
+	private static List<String> unseenParents(String path, Set<String> seen)
+	{
+		List<String> parents = new ArrayList<>();
+		// Deepest first: every parent of a seen directory is seen too, so the walk ends at the first one
+		for (int slash = path.lastIndexOf('/'); slash != -1; slash = path.lastIndexOf('/', slash - 1))
+		{
+			String parent = path.substring(0, slash);
+			if (!seen.add(parent))
+				break;
+			parents.add(parent);
+		}
+		return parents.reversed();
+	}
+
+	/**
+	 * Returns the collision that {@link #requireFree(PromptTestFiles, TestCase, Path, Predicate)} reports for each test
+	 * case that has one. A test case that the prompt test rejects has none. Test cases whose workspace files land at the
+	 * same paths, as all of them do when no path has a placeholder, share one look at the workspace.
+	 *
+	 * @param files     the prompt test's files
+	 * @param testCases test cases of the prompt test
+	 * @param workspace a directory that holds the files that a trial's workspace holds before the workspace files arrive
+	 * @param omitted   whether the workspace leaves out a path of {@code workspace}; an omitted path does not collide
+	 * @return each collision by the index of its test case in {@code testCases}, in index order
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static SortedMap<Integer, WorkspaceCollisionException> collisions(PromptTestFiles files,
+		List<TestCase> testCases, Path workspace, Predicate<Path> omitted)
+	{
+		requireThat(files, "files").isNotNull();
+		requireThat(testCases, "testCases").isNotNull();
+		requireThat(workspace, "workspace").isNotNull();
+		requireThat(omitted, "omitted").isNotNull();
+		SortedMap<Integer, WorkspaceCollisionException> collisions = new TreeMap<>();
+		Map<List<String>, Optional<WorkspaceCollisionException>> collisionByTargets = new HashMap<>();
+		for (int i = 0; i < testCases.size(); ++i)
+		{
+			List<String> targets;
+			try
+			{
+				targets = List.copyOf(files.targets(testCases.get(i)).values());
+			}
+			catch (IllegalArgumentException _)
+			{
+				// The mechanical checks of the test case report why the prompt test rejects it
+				continue;
+			}
+			Optional<WorkspaceCollisionException> collision = collisionByTargets.computeIfAbsent(targets,
+				paths -> collision(paths, workspace, omitted));
+			if (collision.isPresent())
+				collisions.put(i, collision.get());
+		}
+		return collisions;
+	}
+
+	/**
+	 * Returns the collision of paths with the files that a workspace holds.
+	 *
+	 * @param targets   where each workspace file lands, relative to the workspace root, with {@code /} separators
+	 * @param workspace the directory that holds the files that are there before the workspace files arrive
+	 * @param omitted   whether the workspace leaves out a path of {@code workspace}
+	 * @return the first collision, or empty if there is none
+	 */
+	private static Optional<WorkspaceCollisionException> collision(List<String> targets, Path workspace,
+		Predicate<Path> omitted)
+	{
+		try
+		{
+			requireFree(targets, workspace, omitted);
+			return Optional.empty();
+		}
+		catch (WorkspaceCollisionException e)
+		{
+			return Optional.of(e);
 		}
 	}
 

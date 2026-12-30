@@ -215,26 +215,11 @@ final class ExampleChecks
 	private static boolean checkWorkspaceFiles(PromptTest test, PromptTestFiles files, List<TestCase> orderedCases,
 		Path project, Set<Path> excluded, List<String> problems)
 	{
-		boolean collides = false;
-		for (int i = 0; i < orderedCases.size(); ++i)
-		{
-			try
-			{
-				TestWorkspaces.requireFree(files, orderedCases.get(i), project,
-					path -> excluded.stream().anyMatch(project.relativize(path)::startsWith));
-			}
-			catch (WorkspaceCollisionException e)
-			{
-				collides = true;
-				problems.add("Prompt test `" + test.id() + "`, values file case " + (i + 1) + ": " + e.getMessage() +
-					". Give the workspace file another path.");
-			}
-			catch (IllegalArgumentException _)
-			{
-				// The mechanical checks of the test case report it
-			}
-		}
-		return collides;
+		Map<Integer, WorkspaceCollisionException> collisions = TestWorkspaces.collisions(files, orderedCases, project,
+			path -> excluded.stream().anyMatch(project.relativize(path)::startsWith));
+		collisions.forEach((index, collision) -> problems.add("Prompt test `" + test.id() + "`, values file case " +
+			(index + 1) + ": " + collision.getMessage() + ". Give the workspace file another path."));
+		return !collisions.isEmpty();
 	}
 
 	/**

@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspaces;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceCollisionException;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 
 import org.testng.annotations.Test;
@@ -24,11 +25,13 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.stream.Stream;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -311,6 +314,100 @@ public final class WorkspaceLimitsTest
 				requireThat(left.toList(), "left").size().isEqualTo(1);
 			}
 		}
+	}
+
+	/**
+	 * Verifies that checking where a test case's workspace files land looks up a directory that several of them need only
+	 * once.
+	 *
+	 * @throws IOException if the workspace cannot be written
+	 */
+	@Test
+	public void looksUpSharedParentOnce() throws IOException
+	{
+		PromptTestFiles files = promptTest(file("docs/a.md"), file("docs/b.md"), file("docs/sub/c.md"));
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path workspace = temporaryDirectory(cleanup);
+			Path held = workspace.resolve("docs");
+			Files.writeString(held, "A file that trials do not receive");
+			// The check asks whether a path is omitted each time that it finds the file there
+			List<Path> found = new ArrayList<>();
+
+			TestWorkspaces.requireFree(files, testCase("x"), workspace, found::add);
+
+			requireThat(found, "found").isEqualTo(List.of(held));
+		}
+	}
+
+	/**
+	 * Verifies that test cases whose workspace files land at the same paths share the lookups, and that each of them
+	 * still has its collision.
+	 *
+	 * @throws IOException if the workspace cannot be written
+	 */
+	@Test
+	public void sharesLookupsBetweenTestCases() throws IOException
+	{
+		PromptTestFiles files = promptTest(file("docs/a.md"), file("docs/b.md"));
+		List<TestCase> testCases = List.of(testCase("x"), testCase("y"), testCase("z"));
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path workspace = temporaryDirectory(cleanup);
+			Path held = workspace.resolve("docs");
+			Files.writeString(held, "A file that trials do not receive");
+			List<Path> found = new ArrayList<>();
+
+			SortedMap<Integer, WorkspaceCollisionException> omitted = TestWorkspaces.collisions(files, testCases,
+				workspace, found::add);
+			SortedMap<Integer, WorkspaceCollisionException> kept = TestWorkspaces.collisions(files, testCases, workspace,
+				_ -> false);
+
+			requireThat(found, "found").isEqualTo(List.of(held));
+			requireThat(omitted.keySet(), "omittedCollisions").isEmpty();
+			requireThat(kept.keySet(), "keptCollisions").isEqualTo(Set.of(0, 1, 2));
+		}
+	}
+
+	/**
+	 * Verifies that each test case's own paths are looked up when the values change where the files land, and that a
+	 * test case that the prompt test rejects has no collision.
+	 *
+	 * @throws IOException if the workspace cannot be written
+	 */
+	@Test
+	public void checksEachTestCasesOwnPaths() throws IOException
+	{
+		PromptTestFiles files = promptTest(file("{{notes}}/a.md"));
+		List<TestCase> testCases = List.of(testCase("free"), testCase("held"), testCase("x".repeat(256)));
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path workspace = temporaryDirectory(cleanup);
+			Files.writeString(workspace.resolve("held"), "A file where one test case needs a directory");
+
+			SortedMap<Integer, WorkspaceCollisionException> collisions = TestWorkspaces.collisions(files, testCases,
+				workspace, _ -> false);
+
+			requireThat(collisions.keySet(), "collisions").isEqualTo(Set.of(1));
+		}
+	}
+
+	/**
+	 * Verifies that each workspace file that another workspace file needs as a directory is reported, and that names
+	 * which only start like it are not taken for files below it.
+	 */
+	@Test
+	public void reportsEveryFileNeededAsDirectory()
+	{
+		PromptTestFiles files = promptTest(file("docs"), file("docs-old"), file("docs0"), file("docs/a.md"),
+			file("docs/sub/b.md"));
+
+		String report = "the workspace file docs lands at docs, which the workspace file ";
+		requireThat(files.problems(testCase("x")), "problems").containsExactly(List.of(
+			report + "docs/a.md needs as a directory", report + "docs/sub/b.md needs as a directory"));
 	}
 
 	/**
