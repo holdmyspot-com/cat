@@ -106,9 +106,10 @@ public final class SecretFileTest
 
 	/**
 	 * Verifies that the refusal of a file that a command names, because a Windows access list grants others access to
-	 * it, suggests both ways to keep such a file readable by others: a script that wraps the command, or a private copy
-	 * of the file. A file that only its owner, {@code SYSTEM} and the Administrators group may use is not refused,
-	 * whereas neither a refused permission mode nor a refused login file gets the suggestion.
+	 * it, says how others can keep that access without leaving a secret readable: the command names a private copy of a
+	 * file that holds a secret, and a script may wrap the command only for a file that holds no secret. A file that only
+	 * its owner, {@code SYSTEM} and the Administrators group may use is not refused, whereas neither a refused permission
+	 * mode nor a refused login file gets the suggestion.
 	 */
 	@Test
 	public void suggestsWayOutForCommandFile()
@@ -119,7 +120,9 @@ public final class SecretFileTest
 
 		SecretFile.Attributes shared = acl(List.of(OWNER, "BUILTIN\\Users"));
 		requireThat(SecretFile.commandFileProblem(FILE, shared).orElse(""), "shared").contains("BUILTIN\\Users").
-			contains("wrap the command in a script").contains("private copy");
+			contains("holds a secret, name a private copy of it directly in the command").
+			contains("If the file holds no secret, such as a public system file, you may instead wrap the command in a " +
+				"script");
 
 		requireThat(SecretFile.problem(FILE, shared).orElse(""), "loginFile").contains("BUILTIN\\Users").
 			doesNotContain("script");

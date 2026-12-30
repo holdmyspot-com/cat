@@ -606,8 +606,8 @@ public final class CodexHarnessHomeLaunchTest
 	/**
 	 * Verifies that a sandboxed session whose runner has its own home folder and configuration folders in the project has
 	 * in its project no copy of a file of those folders that can hold a login of either harness, neither at its start
-	 * nor after a resume that finds copies which an earlier launch left, and that it cannot read such a file where it is.
-	 * This holds wherever the session's own login comes from.
+	 * nor after a resume that finds copies which an earlier launch left, and that at its start and after the resume it
+	 * cannot read such a file where it is. This holds wherever the session's own login comes from.
 	 *
 	 * @param origin where the session's login comes from
 	 * @throws IOException          if a fixture cannot be created or a launch fails
@@ -647,21 +647,9 @@ public final class CodexHarnessHomeLaunchTest
 			{
 				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
 				sessionDirectory = session.nestedSession().directory();
-				JsonNode configuration;
-				if (origin == LoginOrigin.HARNESS_HOME)
-					configuration = launch.readCommandLineSetting("permissions");
-				else
-				{
-					configuration = TomlMapper.builder().build().
-						readTree(Files.readString(sessionDirectory.resolve("home/.codex/config.toml")));
-				}
-				JsonNode filesystem = configuration.path("permissions").
-					path(launch.requestedParameters("thread/start").path("permissions").asString("")).path("filesystem");
 				for (String file : loginFiles)
-				{
 					requireNoCopy(sessionDirectory.resolve("project"), file);
-					requireThat(isUnderDenial(filesystem, launch.project.resolve(file)), "isDenied(" + file + ")").isTrue();
-				}
+				requireLoginsDenied(launch, sessionDirectory, "thread/start", origin, loginFiles);
 			}
 			Launch.endOwner(sessionDirectory);
 			leaveCopies(sessionDirectory, launch.project, loginFiles);
@@ -669,8 +657,10 @@ public final class CodexHarnessHomeLaunchTest
 
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
 			{
+				Path resumedDirectory = session.nestedSession().directory();
 				for (String file : loginFiles)
-					requireNoCopy(session.nestedSession().directory().resolve("project"), file);
+					requireNoCopy(resumedDirectory.resolve("project"), file);
+				requireLoginsDenied(launch, resumedDirectory, "thread/resume", origin, loginFiles);
 			}
 		}
 	}
@@ -703,6 +693,35 @@ public final class CodexHarnessHomeLaunchTest
 		CodexSourceHomes.apiKeyLogin(codexFolder);
 		CodexSourceHomes.configuration(codexFolder, "model = \"mine\"\n");
 		return files;
+	}
+
+	/**
+	 * Requires that the permission profile that a session's thread names denies reading each login file where it is.
+	 * A session in a harness home receives that profile on its command line, and any other session in the configuration
+	 * of its own Codex home.
+	 *
+	 * @param launch           the launch
+	 * @param sessionDirectory the session's directory
+	 * @param method           the method of the request that started or continued the session's thread
+	 * @param origin           where the session's login comes from
+	 * @param loginFiles       the login files, relative to the project
+	 * @throws IOException if what the session received cannot be read
+	 */
+	private static void requireLoginsDenied(Launch launch, Path sessionDirectory, String method, LoginOrigin origin,
+		List<String> loginFiles) throws IOException
+	{
+		JsonNode configuration;
+		if (origin == LoginOrigin.HARNESS_HOME)
+			configuration = launch.readCommandLineSetting("permissions");
+		else
+		{
+			configuration = TomlMapper.builder().build().
+				readTree(Files.readString(sessionDirectory.resolve("home/.codex/config.toml")));
+		}
+		JsonNode filesystem = configuration.path("permissions").
+			path(launch.requestedParameters(method).path("permissions").asString("")).path("filesystem");
+		for (String file : loginFiles)
+			requireThat(isUnderDenial(filesystem, launch.project.resolve(file)), "isDenied(" + file + ")").isTrue();
 	}
 
 	/**

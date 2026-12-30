@@ -467,8 +467,10 @@ file of `cat ~/keys/api`, must pass the same mode check as CAT's credential file
 runs need not. On Linux and macOS, a file that another user owns passes this check whatever its mode grants: who may
 read it is that user's choice. Unless every user can read it, your sessions cannot, and a symbolic link is still
 refused. On Windows the check reads a file's access list, whoever owns the file, so a file that other users may use is
-refused there, a public system file included: wrap the command in a script, or point the command at a private copy of
-the file, as the refusal says. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to the shell, but some
+refused there, a public system file included. If others have to keep their access to a file that holds a secret, name a
+private copy of it directly in the command: CAT neither checks a file that only a script names nor keeps your sessions
+from reading it. If the file holds no secret, such as a public system file, you may instead wrap the command in a
+script, as the refusal says. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to the shell, but some
 programs, such as `ssh`, read it as your home folder themselves. CAT cannot tell whether a program does, so it applies
 the mode check and the read denial to `~/keys/api` in your home folder. It also applies both to an existing file that
 the command names by a relative path, such as `api.key` or `./~/keys/api`, read in the folder that the helper runs in,
@@ -584,8 +586,9 @@ refuses to start a session in these cases. Each refusal names the settings file.
   such as `/q`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
   it is. Name a file by a path that starts with its drive, such as `C:/Keys/key`.
 
-To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
-name that file by its absolute path.
+To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and name
+that file by its absolute path. CAT neither checks a file that only the script names nor keeps your sessions from
+reading it, so pass each file that holds a secret to the script as an argument.
 
 These checks have limits, which your sandboxed sessions could use to change what the command does:
 
@@ -680,8 +683,9 @@ commands:
   - A sandboxed session requests the launch, and `PATH` leads a bare program name to no file.
 
   To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and
-  name that file by its absolute path. The limits of the checks of the `apiKeyHelper` command above apply to these
-  commands too.
+  name that file by its absolute path. CAT neither checks a file that only the script names nor keeps your sessions from
+  reading it, so pass each file that holds a secret to the script as an argument. The limits of the checks of the
+  `apiKeyHelper` command above apply to these commands too.
 - A provider's secret headers are added by a forwarder of the server that listens on a loopback address: the session
   sends its requests to the forwarder with a token of its own, and the forwarder passes them on to the provider's
   `base_url` with the headers and the bearer token added and the session's token removed.

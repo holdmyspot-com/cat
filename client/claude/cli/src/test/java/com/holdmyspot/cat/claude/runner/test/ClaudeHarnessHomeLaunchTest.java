@@ -1267,9 +1267,10 @@ public final class ClaudeHarnessHomeLaunchTest
 	/**
 	 * Verifies that a sandboxed session whose runner has its own home folder and configuration folders in the project has
 	 * in its project no copy of a file of those folders that can hold a login of either harness, neither at its start
-	 * nor after a resume that finds copies which an earlier launch left, and that it can read such a file neither through
-	 * its sandbox nor through its file tools where it is. This holds wherever the session's own login comes from. A
-	 * session that runs in a harness home can read the backups folder of that home through neither.
+	 * nor after a resume that finds copies which an earlier launch left, and that at its start and after the resume it
+	 * can read such a file neither through its sandbox nor through its file tools where it is. This holds wherever the
+	 * session's own login comes from. A session that runs in a harness home can read the backups folder of that home
+	 * through neither.
 	 *
 	 * @param origin where the session's login comes from
 	 * @throws IOException          if a fixture cannot be created or a launch fails
@@ -1312,18 +1313,7 @@ public final class ClaudeHarnessHomeLaunchTest
 				JsonNode settings = scope.json().readTree(launch.settings(session));
 				for (String file : allFiles)
 					requireNoCopy(sessionDirectory.resolve("project"), file);
-				for (String file : loginFiles)
-				{
-					Path original = launch.project.resolve(file);
-					requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
-						contains(original.toString());
-					requireThat(strings(settings.path("permissions").path("deny")), "deny").
-						contains("Read(/" + original + ")");
-				}
-				for (String backup : backups)
-					requireFolderReadDenied(settings, launch.project.resolve(backup).getParent());
-				if (origin == LoginOrigin.HARNESS_HOME)
-					requireFolderReadDenied(settings, launch.home.resolve("backups"));
+				requireLoginsDenied(launch, settings, origin, loginFiles, backups);
 			}
 			Launch.endOwner(sessionDirectory);
 			leaveCopies(sessionDirectory, launch.project, allFiles);
@@ -1331,8 +1321,10 @@ public final class ClaudeHarnessHomeLaunchTest
 
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
 			{
+				JsonNode settings = scope.json().readTree(launch.settings(session));
 				for (String file : allFiles)
 					requireNoCopy(session.nestedSession().directory().resolve("project"), file);
+				requireLoginsDenied(launch, settings, origin, loginFiles, backups);
 			}
 		}
 	}
@@ -1374,6 +1366,33 @@ public final class ClaudeHarnessHomeLaunchTest
 		files.add("runner-claude/.credentials.json");
 		files.add("runner-claude/settings.json");
 		return files;
+	}
+
+	/**
+	 * Requires that the settings of a session deny its commands, through the sandbox, and its file tools, through
+	 * permission rules, reading each login file of a launch's runner where it is and each of the runner's backups
+	 * folders, and for a session that runs in a harness home also the backups folder of that home.
+	 *
+	 * @param launch     the launch
+	 * @param settings   the session's settings
+	 * @param origin     where the session's login comes from
+	 * @param loginFiles the runner's login files, relative to the project
+	 * @param backups    a file in each backups folder of the runner, relative to the project
+	 */
+	private static void requireLoginsDenied(Launch launch, JsonNode settings, LoginOrigin origin,
+		List<String> loginFiles, List<String> backups)
+	{
+		for (String file : loginFiles)
+		{
+			Path original = launch.project.resolve(file);
+			requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
+				contains(original.toString());
+			requireThat(strings(settings.path("permissions").path("deny")), "deny").contains("Read(/" + original + ")");
+		}
+		for (String backup : backups)
+			requireFolderReadDenied(settings, launch.project.resolve(backup).getParent());
+		if (origin == LoginOrigin.HARNESS_HOME)
+			requireFolderReadDenied(settings, launch.home.resolve("backups"));
 	}
 
 	/**

@@ -182,8 +182,9 @@ public final class SecretFile
 	/**
 	 * Returns what keeps a file that a command names from holding a secret safely. A command can name a file that others
 	 * have to keep reading, as a public system file, so on a file system with access lists the reason for a list that
-	 * grants access to others also says how to keep that access: wrap the command in a script, or point the command at a
-	 * private copy of the file.
+	 * grants access to others also says how to keep that access without leaving a secret readable: the command names a
+	 * private copy of a file that holds a secret, and a script wraps the command only for a file that holds no secret,
+	 * because nothing checks a file that only a script names or keeps a sandboxed session from reading it.
 	 *
 	 * @param file       the file, which the reason names
 	 * @param attributes the file's metadata
@@ -198,8 +199,10 @@ public final class SecretFile
 			attributes.regularFile();
 		if (!isRefusedForItsAccessList)
 			return problem;
-		return problem.map(reason -> reason + " If others have to keep their access, as to a public system file, wrap " +
-			"the command in a script, or point the command at a private copy of the file.");
+		return problem.map(reason -> reason + " If others have to keep their access to the file and it holds a secret, " +
+			"name a private copy of it directly in the command: CAT neither checks a file that only a script names nor " +
+			"keeps a sandboxed session from reading it. If the file holds no secret, such as a public system file, you " +
+			"may instead wrap the command in a script.");
 	}
 
 	/**
