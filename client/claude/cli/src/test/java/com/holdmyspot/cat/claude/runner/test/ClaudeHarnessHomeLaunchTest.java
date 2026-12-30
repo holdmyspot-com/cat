@@ -987,6 +987,32 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a sandboxed session does not start when its harness home's {@code apiKeyHelper} command names by a
+	 * relative path a key file in the top folder of the project: the helper reads the copy in the session's project,
+	 * which the session's commands could change.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesTopKeyOfSandboxed() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			SourceHomes.secret(launch.project.resolve("api.key"));
+			launch.useHarnessHelper("cat api.key");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude()));
+
+			requireThat(refusal.getMessage(), "message").
+				contains("the session's sandbox lets its commands write ").
+				contains("/project/api.key, so they could change what CAT reads there");
+			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a session that a sandboxed session requests has in its project neither a copy of a key file that
 	 * its {@code apiKeyHelper} command names by the file's absolute path in the requested project or workspace, nor a
 	 * commit that holds it, and that it reads through neither its commands nor its file tools the request's own copy of
