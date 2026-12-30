@@ -287,8 +287,7 @@ public final class UnsandboxedCommandCheck
 		{
 			for (String name : ShellCommand.namesIn(argument))
 			{
-				boolean namesDrive = name.length() > 2 && Character.isLetter(name.charAt(1)) && name.charAt(2) == '/';
-				if (name.startsWith("/") && !namesDrive)
+				if (name.startsWith("/") && ShellPaths.findDrivePath(name).isEmpty())
 				{
 					throw new PolicyRefusal("The argument " + argument + " holds the path " + name + ", which names no " +
 						"drive, so CAT cannot tell which file a program of Git for Windows reads from it", "Name the file by " +

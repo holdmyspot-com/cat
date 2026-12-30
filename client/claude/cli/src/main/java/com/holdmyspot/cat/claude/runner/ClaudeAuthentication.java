@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.ShellCommand;
+import com.holdmyspot.cat.common.runner.policy.ShellPaths;
 import com.holdmyspot.cat.common.runner.policy.SubfolderFileCheck;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
 import java.io.IOException;
@@ -813,7 +814,7 @@ public final class ClaudeAuthentication
 			if (!word.startsWith("/"))
 				return Optional.empty();
 			if (platform.isWindows())
-				return findDrivePath(word);
+				return ShellPaths.findDrivePath(word).map(Path::of);
 			return Optional.of(Path.of(word));
 		}
 		catch (InvalidPathException _)
@@ -821,20 +822,6 @@ public final class ClaudeAuthentication
 			// A part of a command that the platform cannot read as a path names no file
 			return Optional.empty();
 		}
-	}
-
-	/**
-	 * Returns the Windows path that the shell of Git for Windows reads from a path such as {@code /c/tools}.
-	 *
-	 * @param word a path that starts with {@code /}
-	 * @return the path with its drive letter, such as {@code C:/tools}, or empty if the path names no drive
-	 */
-	private static Optional<Path> findDrivePath(String word)
-	{
-		boolean namesDrive = word.length() > 2 && Character.isLetter(word.charAt(1)) && word.charAt(2) == '/';
-		if (!namesDrive)
-			return Optional.empty();
-		return Optional.of(Path.of(Character.toUpperCase(word.charAt(1)) + ":" + word.substring(2)));
 	}
 
 	/**
@@ -1759,7 +1746,7 @@ public final class ClaudeAuthentication
 	{
 		if (!programs.platform().isWindows() || !word.startsWith("/"))
 			return Path.of(word);
-		Optional<Path> drivePath = findDrivePath(word);
+		Optional<Path> drivePath = ShellPaths.findDrivePath(word).map(Path::of);
 		if (drivePath.isPresent())
 			return drivePath.get();
 		throw new SessionRefusedException("CAT does not start the session: CAT cannot tell which file " + word +

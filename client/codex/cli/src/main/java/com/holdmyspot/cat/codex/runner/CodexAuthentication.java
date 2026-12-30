@@ -304,6 +304,9 @@ public final class CodexAuthentication
 	 * and that other users may use, or a file that another user owns and every user may read, as
 	 * {@link SecretFile#isPublicFileOfAnotherUser(Path)} finds, or
 	 * {@code config.toml} when the selected provider holds {@code experimental_bearer_token} or {@code http_headers}.
+	 * On Windows, a command's path such as {@code /c/keys/key} names {@code C:/keys/key}. A file at
+	 * {@code \c\keys\key} on the drive of the command's working folder, which a native program opens for that path,
+	 * holds a secret too when an argument of the program names it and it exists.
 	 * <p>
 	 * Each of these files must hold its secret safely, as {@link SecretFile} decides from its metadata, so that other
 	 * users may not read it. A program or script file that the command runs need not, unless the runner or the login
@@ -794,7 +797,7 @@ public final class CodexAuthentication
 			CodexLoginPlan.Command command = new CodexLoginPlan.Command(setting, program, arguments, directory, timeout,
 				refreshInterval, commandHome);
 			commandFiles.addAll(SourceCommandCheck.findCommandSources(command, environment, platform));
-			runFiles.addAll(SourceCommandCheck.findRunFiles(command));
+			runFiles.addAll(SourceCommandCheck.findRunFiles(command, platform));
 			return command;
 		}
 
