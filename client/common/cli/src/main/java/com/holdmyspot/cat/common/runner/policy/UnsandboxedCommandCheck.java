@@ -415,6 +415,47 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
+	 * Checks on Windows the files that {@code cmd} or PowerShell may run for the names of their words: the commands of no
+	 * covered session may change the file of a name's exact path, nor the {@code .exe} file of that path, nor the file
+	 * that {@link Platform#findProgram} finds for it. Windows runs {@code print-key.exe} for {@code print-key} even when
+	 * both exist.
+	 *
+	 * @param names         the names, as {@link ShellCommand#findWindowsShellNames(String)} returns them
+	 * @param findNamedFile returns the file of a name that is an absolute path or a path under {@code ~/}
+	 * @param platform      the platform that the command runs on
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws PolicyRefusal        if a covered session's commands may change, replace or create one of the files
+	 * @throws IOException          if a path cannot be read
+	 */
+	public void requireUnchangeableWindowsShellPrograms(Set<String> names,
+		Function<String, Optional<Path>> findNamedFile, Platform platform) throws IOException, PolicyRefusal
+	{
+		requireThat(names, "names").isNotNull();
+		requireThat(findNamedFile, "findNamedFile").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		if (policies.isEmpty() || !platform.isWindows())
+			return;
+
+		for (String name : names)
+		{
+			Optional<Path> named = findNamedFile.apply(name);
+			if (named.isEmpty())
+				continue;
+			Path file = named.get();
+			boolean isDeviceOrPipe = Files.exists(file) && !Files.isRegularFile(file) && !Files.isDirectory(file);
+			if (isDeviceOrPipe)
+				continue;
+			requireUnchangeableFile(file);
+			Path found = Path.of(platform.findProgram(file.toString(), environment));
+			for (Path program : List.of(Path.of(file + ".exe"), found))
+			{
+				if (!program.equals(file))
+					requireTrustedFile(program);
+			}
+		}
+	}
+
+	/**
 	 * Refuses on Windows a word of a command that names a file by a path that starts with two separators, such as
 	 * {@code \\localhost\C$\keys\key}: it leads to a share or a device, through which the command reaches files that
 	 * the rules on the sessions' own paths do not cover.

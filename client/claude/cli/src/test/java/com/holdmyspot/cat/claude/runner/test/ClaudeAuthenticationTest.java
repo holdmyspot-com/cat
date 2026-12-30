@@ -1260,7 +1260,8 @@ public final class ClaudeAuthenticationTest
 				"native\0");
 			Files.createSymbolicLink(Files.createDirectories(source.resolve("bin")).resolve("print-key.exe"), target);
 
-			String refusal = findExtensionlessHelperRefusal(root, source, root.resolve("written")).orElseThrow();
+			String refusal = findExtensionlessHelperRefusal(root, source, "~/bin/print-key",
+				root.resolve("written")).orElseThrow();
 
 			requireThat(refusal, "refusal").contains("which links to " + target);
 		}
@@ -1284,7 +1285,7 @@ public final class ClaudeAuthenticationTest
 			Path program = Files.writeString(Files.createDirectories(source.resolve("bin")).resolve("print-key.exe"),
 				"#!/bin/sh\n");
 
-			String refusal = findExtensionlessHelperRefusal(root, source, program).orElseThrow();
+			String refusal = findExtensionlessHelperRefusal(root, source, "~/bin/print-key", program).orElseThrow();
 
 			requireThat(refusal, "refusal").contains(program.toString());
 		}
@@ -1339,7 +1340,7 @@ public final class ClaudeAuthenticationTest
 			if (!writable.isEmpty())
 				written = folder.resolve(writable);
 
-			Optional<String> refusal = findExtensionlessHelperRefusal(root, source, written);
+			Optional<String> refusal = findExtensionlessHelperRefusal(root, source, "~/bin/print-key", written);
 
 			requireThat(refusal.isPresent(), "refused").withContext(refusal, "refusal").isEqualTo(refused);
 			if (refused && !linked.isEmpty())
@@ -1354,19 +1355,20 @@ public final class ClaudeAuthenticationTest
 	 *
 	 * @param root     the test's folder
 	 * @param source   the source home, whose {@code bin} folder holds the helper's program
+	 * @param helper   the command of the source home\'s {@code apiKeyHelper}
 	 * @param writable the folder or file that the requesting session's commands may write
 	 * @return the refusal's message, or empty if the launch is accepted
 	 * @throws IOException if the fixture cannot be written
 	 */
-	private static Optional<String> findExtensionlessHelperRefusal(Path root, Path source, Path writable)
+	private static Optional<String> findExtensionlessHelperRefusal(Path root, Path source, String helper, Path writable)
 		throws IOException
 	{
 		SourceHomes.settings(source, """
-			{"apiKeyHelper": "~/bin/print-key"}
-			""");
+			{"apiKeyHelper": "%s"}
+			""".formatted(helper));
 		Path programs = Files.createDirectories(root.resolve("programs"));
 		// The .exe names are what Windows starts and the others what this test's platform starts
-		for (String name : List.of("env.exe", "sh.exe", "cat.exe", "env", "sh", "cat"))
+		for (String name : List.of("env.exe", "sh.exe", "cat.exe", "powershell.exe", "env", "sh", "cat", "powershell"))
 			requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
 				"executable").isTrue();
 		Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
@@ -1384,6 +1386,40 @@ public final class ClaudeAuthenticationTest
 		catch (SessionRefusedException e)
 		{
 			return Optional.of(e.getMessage());
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the {@code apiKeyHelper}
+	 * names a program to PowerShell by a path without an extension, both {@code print-key} and {@code print-key.exe}
+	 * exist, and the session's commands may write only {@code print-key.exe}. It runs on Windows alone, because CAT reads
+	 * the user's approval of {@code powershell} from the home that only Windows' environment keeps.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void checksExeFileOfPowerShellProgram() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows' environment keeps the home that holds the user's approval");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			Path folder = Files.createDirectories(source.resolve("bin"));
+			// The exact file is no program word of PowerShell, so it must not look like a secret that others may read
+			for (String name : List.of("print-key", "print-key.exe"))
+				SourceHomes.ownerOnly(Files.writeString(folder.resolve(name), "#!/bin/sh\n"));
+			Path written = folder.resolve("print-key.exe");
+			Files.writeString(Files.createDirectories(root.resolve("runner").resolve(".cat")).
+				resolve("key_helper_programs.json"), """
+				{"format_version": 1, "programs": ["powershell"]}
+				""");
+
+			Optional<String> refusal = findExtensionlessHelperRefusal(root, source, "powershell -c ~/bin/print-key",
+				written);
+
+			requireThat(refusal.orElse(""), "refusal").contains(written.toString());
 		}
 	}
 

@@ -495,6 +495,8 @@ final class SourceCommandCheck
 				check.requireTrustedFile(launcher);
 			for (ShellCommand.ProgramWord word : words)
 				requireTrustedProgram(word, check);
+			check.requireUnchangeableWindowsShellPrograms(ShellCommand.findWindowsShellNames(line(command)),
+				name -> findNamedFile(name, command.home(), platform), platform);
 			requireUnchangeableNamedFiles(check);
 			requireUnchangeableArguments(check);
 			return Optional.of(found).filter(Path::isAbsolute);

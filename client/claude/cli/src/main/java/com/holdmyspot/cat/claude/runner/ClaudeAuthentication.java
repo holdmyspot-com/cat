@@ -1332,6 +1332,9 @@ public final class ClaudeAuthentication
 			requireTrustedWrapper("sh", check, programsMustBeFound);
 			for (ShellCommand.ProgramWord word : words)
 				requireTrustedProgram(command, word, check);
+			// The check above takes the file that the shell of Git for Windows runs; cmd and PowerShell may take another
+			check.requireUnchangeableWindowsShellPrograms(ShellCommand.findWindowsShellNames(command.text()),
+				name -> findNamedFile(name, source, programs.platform()), programs.platform());
 			requireUnchangeableNamedFiles(command, check);
 			List<String> arguments = findArgumentFileNames(command);
 			check.requireNamedDrives(arguments, homeAndProjectFolders(projectFolders), programs.platform());

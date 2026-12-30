@@ -59,6 +59,10 @@ public final class ShellCommand
 	 */
 	private static final Pattern FILE_NAME_PART = Pattern.compile("[^\\s<>|&;()'\"`]+");
 	/**
+	 * A quoted text, whose second group is what the quotes hold.
+	 */
+	private static final Pattern QUOTED_TEXT = Pattern.compile("(['\"])(.+?)\\1");
+	/**
 	 * A short or long option's name and the colon that starts its value, as in {@code -Name:value}.
 	 */
 	private static final Pattern NAMED_OPTION = Pattern.compile("--?[A-Za-z][A-Za-z0-9_-]*:");
@@ -255,6 +259,56 @@ public final class ShellCommand
 			map(argument -> new Word(argument, 0, false)).
 			toList();
 		return toCodeNames(SimpleCommand.read(words, false).codes());
+	}
+
+	/**
+	 * Returns the names that {@code cmd} and PowerShell of a command may read as a program: each word that follows one of
+	 * them, the parts into which blanks, operators and quotes split it, and the text that each of its quotes holds. CAT
+	 * does not read their syntax, so every such name may be a program.
+	 *
+	 * @param command the command, as {@code sh -c} receives it
+	 * @return the names
+	 * @throws NullPointerException if {@code command} is null
+	 */
+	public static Set<String> findWindowsShellNames(String command)
+	{
+		return toProgramNames(read(command, false).windowsShellWords());
+	}
+
+	/**
+	 * Returns the names that {@code cmd} and PowerShell of a program and its arguments, which start without a shell, may
+	 * read as a program, as {@link #findWindowsShellNames(String)} returns those of a command.
+	 *
+	 * @param line the program, followed by its arguments
+	 * @return the names
+	 * @throws NullPointerException     if {@code line} is null or holds null
+	 * @throws IllegalArgumentException if {@code line} is empty
+	 */
+	public static Set<String> findWindowsShellNames(List<String> line)
+	{
+		requireThat(line, "line").isNotEmpty();
+		List<Word> words = line.stream().
+			map(argument -> new Word(argument, 0, false)).
+			toList();
+		return toProgramNames(SimpleCommand.read(words, false).windowsShellWords());
+	}
+
+	/**
+	 * Returns the names that the words of a shell of Windows may give a program.
+	 *
+	 * @param words the words
+	 * @return the names
+	 */
+	private static Set<String> toProgramNames(List<String> words)
+	{
+		Set<String> names = new LinkedHashSet<>();
+		for (String word : words)
+		{
+			addNames(names, word, false);
+			FILE_NAME_PART.matcher(word).results().forEach(part -> addNames(names, part.group(), false));
+			QUOTED_TEXT.matcher(word).results().forEach(quoted -> addNames(names, quoted.group(2), false));
+		}
+		return names;
 	}
 
 	/**
@@ -523,6 +577,7 @@ public final class ShellCommand
 		List<ProgramWord> programs = new ArrayList<>();
 		List<String> documents = new ArrayList<>(reader.documents);
 		List<String> codes = new ArrayList<>();
+		List<String> windowsShellWords = new ArrayList<>();
 		boolean readsScriptFromInput = false;
 		boolean zshReadsScriptFromInput = false;
 		boolean readsCodeFromInput = false;
@@ -534,6 +589,7 @@ public final class ShellCommand
 			programs.addAll(found.words());
 			documents.addAll(found.documents());
 			codes.addAll(found.codes());
+			windowsShellWords.addAll(found.windowsShellWords());
 			readsScriptFromInput |= found.readsScriptFromInput();
 			zshReadsScriptFromInput |= found.zshReadsScriptFromInput();
 			readsCodeFromInput |= found.readsCodeFromInput();
@@ -542,16 +598,16 @@ public final class ShellCommand
 			else
 			{
 				addInput(simpleCommand, found.readsCodeFromInput(), found.readsScriptFromInput(),
-					found.zshReadsScriptFromInput(), programs, documents, codes);
+					found.zshReadsScriptFromInput(), programs, documents, codes, windowsShellWords);
 			}
 		}
 		for (CommandText closing : closingCommands)
 		{
 			addInput(closing, readsCodeFromInput, readsScriptFromInput, zshReadsScriptFromInput, programs,
-				documents, codes);
+				documents, codes, windowsShellWords);
 		}
 		return new Programs(programs, readsScriptFromInput, zshReadsScriptFromInput, readsCodeFromInput, documents,
-			codes);
+			codes, windowsShellWords);
 	}
 
 	/**
@@ -564,9 +620,11 @@ public final class ShellCommand
 	 * @param programs                the words that name programs and script files, which the input's words join
 	 * @param documents               the lines of here-documents, which those of a here-string's code join
 	 * @param codes                   the texts that shells receive as code, which the input's codes join
+	 * @param windowsShellWords       the words that follow {@code cmd} or PowerShell, which the input's words join
 	 */
 	private static void addInput(CommandText command, boolean readsCodeFromInput, boolean readsScriptFromInput,
-		boolean zshReadsScriptFromInput, List<ProgramWord> programs, List<String> documents, List<String> codes)
+		boolean zshReadsScriptFromInput, List<ProgramWord> programs, List<String> documents, List<String> codes,
+		List<String> windowsShellWords)
 	{
 		if (readsCodeFromInput)
 		{
@@ -589,6 +647,7 @@ public final class ShellCommand
 				documents.addAll(found.documents());
 				codes.add(script.text());
 				codes.addAll(found.codes());
+				windowsShellWords.addAll(found.windowsShellWords());
 			}
 		}
 	}
@@ -1305,9 +1364,10 @@ public final class ShellCommand
 	 *                                input
 	 * @param documents               the lines of each here-document of the command, without the line that ends it
 	 * @param codes                   the texts that shells of the command receive as code, apart from here-documents
+	 * @param windowsShellWords       the words that follow {@code cmd} or PowerShell, apart from those of here-documents
 	 */
 	record Programs(List<ProgramWord> words, boolean readsScriptFromInput, boolean zshReadsScriptFromInput,
-		boolean readsCodeFromInput, List<String> documents, List<String> codes)
+		boolean readsCodeFromInput, List<String> documents, List<String> codes, List<String> windowsShellWords)
 	{
 		/**
 		 * Creates what a command runs.
@@ -1321,13 +1381,17 @@ public final class ShellCommand
 		 * @param documents               the lines of each here-document of the command, without the line that ends it
 		 * @param codes                   the texts that shells of the command receive as code, apart from
 		 *                                here-documents
-		 * @throws NullPointerException if {@code words}, {@code documents} or {@code codes} are null
+		 * @param windowsShellWords       the words that follow {@code cmd} or PowerShell, apart from those of
+		 *                                here-documents
+		 * @throws NullPointerException if {@code words}, {@code documents}, {@code codes} or {@code windowsShellWords}
+		 *                              are null
 		 */
 		Programs
 		{
 			words = List.copyOf(words);
 			documents = List.copyOf(documents);
 			codes = List.copyOf(codes);
+			windowsShellWords = List.copyOf(windowsShellWords);
 		}
 	}
 

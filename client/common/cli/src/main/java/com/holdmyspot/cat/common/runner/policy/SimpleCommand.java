@@ -148,6 +148,10 @@ final class SimpleCommand
 	 */
 	private final List<String> codes = new ArrayList<>();
 	/**
+	 * The words that follow {@code cmd} or PowerShell.
+	 */
+	private final List<String> windowsShellWords = new ArrayList<>();
+	/**
 	 * Indicates whether a shell reads its script from its input.
 	 */
 	private boolean readsScriptFromInput;
@@ -189,7 +193,8 @@ final class SimpleCommand
 		reader.skipWordsBeforeProgram();
 		reader.readProgram();
 		return new ShellCommand.Programs(reader.programs, reader.readsScriptFromInput, reader.zshReadsScriptFromInput,
-			reader.readsCodeFromInput, reader.documents, reader.codes);
+			reader.readsCodeFromInput, reader.documents, reader.codes,
+			reader.windowsShellWords);
 	}
 
 	/**
@@ -718,6 +723,8 @@ final class SimpleCommand
 	 */
 	private void readWindowsShell(Pattern codeOption)
 	{
+		for (ShellCommand.Word word : words.subList(position, words.size()))
+			windowsShellWords.add(word.text());
 		for (int i = position; i < words.size(); ++i)
 		{
 			if (codeOption.matcher(words.get(i).text()).matches())
@@ -883,6 +890,7 @@ final class SimpleCommand
 		programs.addAll(held.words());
 		documents.addAll(held.documents());
 		codes.addAll(held.codes());
+		windowsShellWords.addAll(held.windowsShellWords());
 		readsScriptFromInput |= held.readsScriptFromInput();
 		zshReadsScriptFromInput |= held.zshReadsScriptFromInput();
 		readsCodeFromInput |= held.readsCodeFromInput();

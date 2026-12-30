@@ -1029,6 +1029,49 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Returns the shells of Windows and the options after which their words are a command.
+	 *
+	 * @return each shell and its option
+	 */
+	@DataProvider
+	public static Object[][] windowsShellsWithCodeOption()
+	{
+		return new Object[][]{{"cmd", "/c"}, {"powershell", "-c"}, {"pwsh", "-Command"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when code of {@code cmd} or
+	 * PowerShell names a program by a path without an extension, both {@code print-key} and {@code print-key.exe} exist,
+	 * and the session's commands may write only {@code print-key.exe}.
+	 *
+	 * @param shell  the shell
+	 * @param option the option after which the shell's words are a command
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "windowsShellsWithCodeOption")
+	public void refusesWritableExeOfShellCode(String shell, String option) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path folder = Files.createDirectories(source.resolve("bin"));
+			for (String name : List.of("print-key", "print-key.exe"))
+			{
+				// The exact file is no program word of the shell, so it must not look like a secret that others may read
+				Path program = CodexSourceHomes.ownerOnly(Files.writeString(folder.resolve(name), "native\0"));
+				requireThat(program.toFile().setExecutable(true), "executable").isTrue();
+			}
+			useTokenCommand(source, shell, option, "~/bin/print-key");
+			Path written = folder.resolve("print-key.exe");
+
+			String refusal = findWriterRefusal(root, source, shell, written, Platform.WINDOWS_X64);
+
+			requireThat(refusal, "refusal").contains(written.toString());
+		}
+	}
+
+	/**
 	 * Returns token commands that name a program by a path without an extension, followed by the files that exist under
 	 * that name, the one that links to a program that runs other code and the one that the requesting session's commands
 	 * may write.
