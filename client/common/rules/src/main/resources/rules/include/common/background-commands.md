@@ -53,9 +53,10 @@ when that limit passes, as the external waits rule describes. Do not end your tu
 reply needs is still running: not to wait for its completion notice, even when the tool that started it says that you
 will be notified and tells you not to poll, and not because it takes longer than the time limit of your shell tool. A
 session that runs a single prompt ends when your turn ends, and you cannot tell from inside whether yours does, so the
-result would reach no one. Start a command that may take longer than the longest limit your shell tool allows with the
-shell tool's own background operation, then wait on it in the foreground, one call after another, until it has ended.
-Any other command still runs in the foreground, as above. Do not detach it yourself, such as with `nohup` or a
+result would reach no one. Start a command whose result your reply needs and that may take longer than the longest limit your shell tool allows
+with the shell tool's own background operation, then wait on it in the foreground, one call after another, until it has
+ended. A command that the request asks you to start in the background, such as a server, stays there. Do not detach it
+yourself, such as with `nohup` or a
 trailing `&`: a process that you detach can end with the call that started it, and running the command again can repeat
 its effects. When the tool's limit moves a waiting call into the background, stop that call, not the command, and wait
 again, as often as it takes. A hand-back or a final reply is your report: it is never a way to pause.

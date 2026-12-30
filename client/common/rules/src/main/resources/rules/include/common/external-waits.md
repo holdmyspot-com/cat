@@ -139,9 +139,9 @@ the same command again in the foreground, with `--deadline` set to the time that
 This loses nothing: `wait-until` only watches the operation, and the new run exits at once when the operation has
 already finished. Move only `wait-until` itself, never the operation that you wait on or a script that does more than
 wait, and leave the wait where it is when the user asked for it in the background.
-When a script that does more than wait runs in the background, your reply needs its result and no operation of the
-harness blocks on a background process, wait in the foreground with one `wait-until` on the script's process ID until
-the script exits; this wait is not a second completion check.
+When a script that does more than wait runs in the background, your other work is done, your reply needs its result and
+no operation of the harness blocks on a background process, wait in the foreground with one `wait-until` on the
+script's process ID until the script exits; this wait is not a second completion check.
 
 Never leave a wait in the background in order to end your turn: when nothing resumes the session after that turn, the
 result reaches no one. Do not end your turn while your reply needs the result that the wait is for, as the background
