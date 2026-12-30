@@ -203,8 +203,10 @@ workspace file.
 - CAT refuses a link whose target is absolute, missing, outside the project or in a cycle of links, and a link that
 	reaches a prompt test's directory or a prompt file: every trial already receives the prompt files that it measures.
 	`workspace/` holds only regular files, directories and symbolic links.
-- No folder or file in a workspace file's path is named `.git`, at any folder level and in any letter case. The path
-	also must not name a file that every trial already receives, such as a prompt file.
+- No name in a workspace file's path, or in the path a link leads to, may be `.git` or `git~1` in any letter case,
+	even with trailing dots or spaces or invisible characters, checked after `{{name}}` placeholders are replaced. In a
+	link's target, `..` may appear only at the start, before every other name, also checked after placeholders are
+	replaced. A workspace file's path also must not name a file that every trial already receives, such as a prompt file.
 - A value inserted into a path or a link target must be a single name: not empty, not `.` or `..`, and without `/`,
 	`\`, control characters or any of `< > : " | ? *`. CAT refuses a test case that breaks this rule or whose
 	workspace paths collide.
