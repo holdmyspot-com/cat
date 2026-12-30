@@ -28,10 +28,6 @@ import java.util.regex.Pattern;
 public final class UnsandboxedCommandCheck
 {
 	/**
-	 * The start of a path on a share or a device.
-	 */
-	private static final Pattern TWO_SEPARATORS = Pattern.compile("[\\\\/]{2}");
-	/**
 	 * The environment of the command, whose {@code PATH} leads to the programs that it names without a folder.
 	 */
 	private final Map<String, String> environment;
@@ -309,9 +305,9 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
-	 * Refuses on Windows a folder that the command reads names in, its own or one of its {@code PATH}, whose path starts
-	 * with two separators, such as {@code \\localhost\C$\tools}: it leads to a share or a device, whose files the
-	 * rules on the sessions' own paths do not cover.
+	 * Refuses on Windows a folder that the command reads names in, such as the one that it runs in, its home or one of
+	 * its {@code PATH}, whose path starts with two separators, such as {@code \\localhost\C$\tools}: it leads to a share
+	 * or a device, whose files the rules on the sessions' own paths do not cover.
 	 *
 	 * @param folders  the folders, apart from those of {@code PATH}, in which the command reads names
 	 * @param platform the platform that the command runs on
@@ -328,11 +324,11 @@ public final class UnsandboxedCommandCheck
 
 		for (Path folder : folders)
 		{
-			requireNoTwoSeparators(folder.toString(),
-				"The command's relative paths are read from the folder " + folder);
+			CommandPaths.requireNoTwoSeparators(folder.toString(),
+				"The command reads relative or ~ paths from the folder " + folder);
 		}
 		for (String entry : searchPath())
-			requireNoTwoSeparators(entry, "PATH holds the folder " + entry);
+			CommandPaths.requireNoTwoSeparators(entry, "PATH holds the folder " + entry);
 	}
 
 	/**
@@ -460,23 +456,6 @@ public final class UnsandboxedCommandCheck
 		catch (InvalidPathException _)
 		{
 			return Optional.empty();
-		}
-	}
-
-	/**
-	 * Refuses a folder whose path starts with two separators.
-	 *
-	 * @param folder the folder's path
-	 * @param named  the words with which the refusal names the folder
-	 * @throws PolicyRefusal if the path starts with two separators
-	 */
-	private static void requireNoTwoSeparators(String folder, String named) throws PolicyRefusal
-	{
-		if (TWO_SEPARATORS.matcher(folder).lookingAt())
-		{
-			throw new PolicyRefusal(named + ", which starts with two separators, so it leads to a share or a device that " +
-				"the sessions' rules do not cover", "Name a folder on a drive instead, such as C:/Tools, then start a new " +
-				"session");
 		}
 	}
 

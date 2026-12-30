@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.test.NpmInstalls;
+import com.holdmyspot.cat.common.test.WindowsShares;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -905,6 +906,48 @@ public final class ParentPolicyTest
 
 			policy(List.of(writable)).requireTrustedWithParents(root.resolve("home/settings.json"), "Move it");
 			ParentPolicy.UNSANDBOXED.requireTrustedWithParents(writable.resolve("home/settings.json"), "Move it");
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed parent's commands are taken to reach a file that is named on a share, whose files its
+	 * write roots, which name paths on drives, do not cover.
+	 */
+	@Test
+	public void refusesFileOnShare()
+	{
+		// Requirement: R-I300
+		ParentPolicy parent = policy(List.of(Path.of("/written").toAbsolutePath()));
+		// Every platform keeps the backslashes of this path, while a Unix platform reads two slashes as one
+		Path file = Path.of("\\\\server\\share\\home");
+
+		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+			() -> parent.requireTrustedWithParents(file, "Move it"));
+
+		requireThat(refusal.reason(), "reason").contains(file.toString()).contains("starts with two separators");
+	}
+
+	/**
+	 * Verifies that on Windows, a sandboxed parent's commands are taken to reach a file that a symbolic link leads to on
+	 * a share.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesLinkToShare() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path home = WindowsShares.adminShare(Files.createDirectory(root.resolve("home")));
+			Path link = Files.createSymbolicLink(root.resolve("link"), home);
+			ParentPolicy parent = policy(List.of(root.resolve("written")));
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> parent.requireTrustedWithParents(link.resolve("settings.json"), "Move it"));
+
+			requireThat(refusal.reason(), "reason").contains("starts with two separators");
 		}
 	}
 

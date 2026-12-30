@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.test.OtherUsersFiles;
+import com.holdmyspot.cat.common.test.WindowsShares;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -1816,6 +1817,31 @@ public final class CodexAuthenticationTest
 			String refusal = findWriterRefusal(root, source, "cat", root.resolve("written"), Platform.WINDOWS_X64);
 
 			requireThat(refusal, "refusal").contains("\\\\server\\share").contains("starts with two separators");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the source home lies on a
+	 * share, although its token command runs in a folder on a drive.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesSourceHomeOnShare() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path share = WindowsShares.adminShare(source);
+			JsonMapper json = JsonMapper.builder().build();
+			CodexSourceHomes.configuration(source.resolve(".codex"),
+				tokenCommandConfiguration("cat") + "cwd = " + json.writeValueAsString(root.toString()) + "\n");
+
+			String refusal = findWriterRefusal(root, share, "cat", root.resolve("written"), Platform.current());
+
+			requireThat(refusal, "refusal").contains(share.toString()).contains("starts with two separators");
 		}
 	}
 

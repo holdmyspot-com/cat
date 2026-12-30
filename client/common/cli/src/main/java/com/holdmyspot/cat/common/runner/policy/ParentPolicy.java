@@ -702,18 +702,28 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	 * above the file, above what its path reaches or above a symbolic link on the way to it: they could move that
 	 * folder's entry away and put another file in the file's place, even where a write denial covers the file itself. The
 	 * file need not exist.
+	 * <p>
+	 * A sandboxed policy also refuses a file on a share or a device, whose files the policy's paths do not cover: one
+	 * whose path, what that path reaches, or a folder that holds a symbolic link on the way to it starts with two
+	 * separators. That refusal has no {@link PolicyRefusal#source()} and a fix of its own.
 	 *
 	 * @param file the absolute path of the file
-	 * @param fix  what the user does to fix the refusal, as one or more sentences without the last one's final period
+	 * @param fix  what the user does to fix the refusal of a file that the commands may change or replace, as one or more
+	 *             sentences without the last one's final period
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code file} is not absolute or {@code fix} is blank
 	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40
 	 *                                  links
-	 * @throws PolicyRefusal            if the parent's commands may change or replace the file
+	 * @throws PolicyRefusal            if the parent's commands may change or replace the file, or a sandboxed policy
+	 *                                  refuses it as one on a share or a device
 	 */
 	public void requireTrustedWithParents(Path file, String fix) throws IOException, PolicyRefusal
 	{
+		requireThat(file, "file").isNotNull();
 		requireThat(fix, "fix").isNotBlank();
+		// Ahead of the write checks: a path of a share matches no write root by its text, so they would pass it
+		if (sandboxed)
+			CommandPaths.requireNoTwoSeparators(file.toString(), "CAT reads " + file);
 		requireTrusted(file, fix);
 		if (!sandboxed)
 			return;
@@ -725,6 +735,7 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		reached.addAll(RealPaths.findLinkFolders(file));
 		for (Path path : reached)
 		{
+			CommandPaths.requireNoTwoSeparators(path.toString(), "CAT reads " + file + " through " + path);
 			for (Path folder = path.getParent(); folder != null; folder = folder.getParent())
 			{
 				if (writes.mayChange(folder))

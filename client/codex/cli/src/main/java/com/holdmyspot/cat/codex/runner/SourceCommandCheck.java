@@ -397,7 +397,8 @@ final class SourceCommandCheck
 	 * Windows, no argument may hold a path that starts with {@code /} and names no drive, as
 	 * {@link UnsandboxedCommandCheck#requireNamedDrives} reads it, and no word may hold a path that starts with two
 	 * separators, as {@link UnsandboxedCommandCheck#requireNoUncPaths} reads it, and neither may the folder that the
-	 * command runs in or an entry of {@code PATH}, as {@link UnsandboxedCommandCheck#requireNoUncFolders} reads them.
+	 * command runs in, its home or an entry of {@code PATH}, as {@link UnsandboxedCommandCheck#requireNoUncFolders} reads
+	 * them.
 	 * The folders in which the command looks up a pattern of file names must be unchangeable too, as
 	 * {@link UnsandboxedCommandCheck#requireUnchangeablePatterns} decides.
 	 *
@@ -411,7 +412,7 @@ final class SourceCommandCheck
 	 *                                 and a word that names a program or script file holds an expansion, {@code PATH}
 	 *                                 leads a bare name of the program to no file, or on Windows an argument holds a path
 	 *                                 that starts with {@code /} and names no drive, a word, the folder that the command
-	 *                                 runs in or an entry of {@code PATH} starts with two separators,
+	 *                                 runs in, its home or an entry of {@code PATH} starts with two separators,
 	 *                                 {@link CommandPaths#requireSameDrive} refuses a relative name of an argument, or
 	 *                                 {@link CommandPaths#toOpenedName} or
 	 *                                 {@link WildcardNames#requireNoMatchingFile} a name of one
@@ -434,7 +435,8 @@ final class SourceCommandCheck
 			check.requireNoUncPaths(words.stream().map(ShellCommand.ProgramWord::text).toList(), platform);
 			for (ShellCommand.ProgramWord word : words)
 				requireNoRelativePath(word);
-			check.requireNoUncFolders(List.of(command.directory().orElse(command.home())), platform);
+			// The command's ~ paths lead below the home, whichever folder it runs in
+			check.requireNoUncFolders(List.of(command.directory().orElse(command.home()), command.home()), platform);
 			check.requireAbsoluteSearchPath();
 			if (readings.stream().noneMatch(ParentPolicy::sandboxed))
 				return Optional.empty();

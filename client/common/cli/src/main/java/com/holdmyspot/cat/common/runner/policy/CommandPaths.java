@@ -47,6 +47,10 @@ public final class CommandPaths
 	private static final Pattern DEVICE_PATH =
 		Pattern.compile("(?:[\\\\/]{2,}[.?]|[\\\\/]+\\?\\?)[\\\\/]+[^\\\\/]");
 	/**
+	 * The start of a path on a share or a device.
+	 */
+	private static final Pattern TWO_SEPARATORS = Pattern.compile("[\\\\/]{2}");
+	/**
 	 * The type of the stream that holds a file's content, at the end of a name: {@code key::$DATA} and {@code key} open
 	 * the same content.
 	 */
@@ -306,6 +310,36 @@ public final class CommandPaths
 			", which Windows reads from the current folder of drive " + drive + ":, and CAT cannot know that folder. " +
 			"Name the file by a full path, such as " + drive + ":/Keys/key, then start the session again. " +
 			TWO_WORDS_ADVICE);
+	}
+
+	/**
+	 * Indicates whether a path starts with two separators, of either kind, as {@code \\server\share\key} and
+	 * {@code //localhost/C$} do: it leads to a share or a device, whose files the rules on the sessions' own paths do not
+	 * cover.
+	 *
+	 * @param path the path, as text
+	 * @return {@code true} if it does
+	 */
+	static boolean startsWithTwoSeparators(String path)
+	{
+		return TWO_SEPARATORS.matcher(path).lookingAt();
+	}
+
+	/**
+	 * Refuses a path that starts with two separators, as {@link #startsWithTwoSeparators} decides.
+	 *
+	 * @param path  the path, as text
+	 * @param named the words with which the refusal names the path, which begin it
+	 * @throws PolicyRefusal if the path starts with two separators
+	 */
+	static void requireNoTwoSeparators(String path, String named) throws PolicyRefusal
+	{
+		if (startsWithTwoSeparators(path))
+		{
+			throw new PolicyRefusal(named + ", which starts with two separators, so it leads to a share or a device that " +
+				"the sessions' rules do not cover", "Use a path on a drive instead, such as C:/Tools, then start a new " +
+				"session");
+		}
 	}
 
 	/**

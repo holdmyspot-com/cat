@@ -52,6 +52,9 @@ public final class HarnessHomeAccess
 	 * these, or a folder above the home or above what a link in it leads to, and, when the reading says that the
 	 * commands may write more than it holds, when no protected source holds the home or what a link in it leads to. The
 	 * check does not look for links in the folders where the harness keeps its history.
+	 * <p>
+	 * A sandboxed reading also refuses a home on a share or a device, whose files the policy's paths do not cover: one
+	 * whose path starts with two separators, or that a symbolic link leads there.
 	 *
 	 * @param harnessHome the absolute harness home
 	 * @param readings    the readings of the policies of the sessions whose commands the home must be safe from, or an
@@ -64,8 +67,17 @@ public final class HarnessHomeAccess
 	 */
 	public static void requireTrusted(Path harnessHome, List<ParentPolicy> readings) throws IOException
 	{
-		requireThat(harnessHome, "harnessHome").isNotNull().isAbsolute();
+		requireThat(harnessHome, "harnessHome").isNotNull();
 		requireThat(readings, "readings").isNotNull();
+		// Ahead of the write checks: a path of a share matches no write root by its text, so they would pass it
+		boolean anySandboxed = readings.stream().anyMatch(ParentPolicy::sandboxed);
+		if (anySandboxed && CommandPaths.startsWithTwoSeparators(harnessHome.toString()))
+		{
+			throw new SessionRefusedException("CAT does not start a session in the harness home " + harnessHome +
+				", which starts with two separators, so it leads to a share or a device that the sessions' rules do not " +
+				"cover. Name a harness home on a drive instead, then start a new session and launch again.");
+		}
+		requireThat(harnessHome, "harnessHome").isAbsolute();
 
 		for (ParentPolicy reading : readings)
 		{
@@ -155,9 +167,12 @@ public final class HarnessHomeAccess
 		}
 		catch (PolicyRefusal e)
 		{
-			// The check above passes, so only a folder that the commands may write is left to refuse, and it names it
-			Path folder = e.source().orElseThrow();
-			return Optional.of(refused + e.reason() + ". Deny the session's commands writes to " + folder +
+			// The checks above pass, so what is left to refuse is a folder that the commands may write, which the refusal
+			// names, or a path on a share or a device, whose refusal says how to fix it
+			Optional<Path> folder = e.source();
+			if (folder.isEmpty())
+				return Optional.of(refused + e.reason() + ". " + e.fix() + ".");
+			return Optional.of(refused + e.reason() + ". Deny the session's commands writes to " + folder.orElseThrow() +
 				", or move the harness home, then check that folder for changes, start a new session and launch again.");
 		}
 		return Optional.empty();

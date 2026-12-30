@@ -598,8 +598,10 @@ refuses to start a session in these cases. Each refusal names the settings file.
   two words, `-F C:/Keys/key`.
 - On Windows, the requesting session or the new session is sandboxed, and a program, a script or an argument's file is
   named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`, or an
-  entry of `PATH`, `--project` or `--workspace` starts with them, as in `--project \\server\share`. Such a path leads to
-  a share or a device, through which the command reaches files that your sandboxed sessions' rules do not cover.
+  entry of `PATH`, `--home`, `--project` or `--workspace` starts with them, as in `--project \\server\share`. Such a
+  path leads to a share or a device, through which the command reaches files that your sandboxed sessions' rules do not
+  cover. When a sandboxed session requests the launch, CAT also refuses a `--home` or `--harness-home` that starts with
+  two separators, or that a symbolic link leads to such a path, whether or not a command reads a file there.
 - On Windows, for every launch, the command names a file below the current folder of another drive than the new
   session's project, `--project` or `--workspace`, as in `D:key`, which CAT cannot know. Name the file by a full path,
   such as `D:/Keys/key`. CAT reads a parameter and its value in one word the same way, `-Method:Get` as `d:Get`: write
@@ -900,9 +902,12 @@ The request server treats every request as the session's and checks it before it
 	one of them refuses it.
 	The refusal has status 2, starts nothing and names a path; deny the session's commands writes to that path, then check
 	that folder for changes, start a new session and launch again. A resumed session keeps the harness home that it
-	started with, and its runner checks that folder by the same rule before it starts the harness. A session without a
-	sandbox has no such check. A runner that starts a session in a harness home refuses a folder whose own configuration
-	widens the session past the runner's policy, and never writes into the folder.
+	started with, and its runner checks that folder by the same rule before it starts the harness. On Windows, CAT also
+	refuses a sandboxed session a harness home that starts with two separators, as `\\server\share\home` does, or that a
+	symbolic link leads to such a path, because the session's rules do not cover a share or a device: name a harness home
+	on a drive instead. A session without a sandbox has neither check. A runner that starts a session in a harness home
+	refuses a folder whose own configuration widens the session past the runner's policy, and never writes into the
+	folder.
 	The folder's configuration can also name commands that run outside every sandbox: a key helper, Claude Code's
 	`apiKeyHelper` or the token or `credential_export` command of the provider that the folder's Codex configuration
 	selects, and Claude Code's other credential commands, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`,

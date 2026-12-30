@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.test.OtherUsersFiles;
+import com.holdmyspot.cat.common.test.WindowsShares;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -964,6 +965,36 @@ public final class ClaudeAuthenticationTest
 				authentication.withTrustedHelper(JSON, List.of(sandboxedRequester(root)), List.of(project)));
 
 			requireThat(refusal.getMessage(), "message").contains("\\\\server\\share").
+				contains("starts with two separators");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the source home lies on a
+	 * share, whose {@code apiKeyHelper} the session's commands could change.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesSourceHomeOnShare() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			Path share = WindowsShares.adminShare(source);
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "~/x.cmd"}
+				""");
+			Files.writeString(source.resolve("x.cmd"), "@echo key\r\n");
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(share), environment(root),
+				Platform.WINDOWS_X64, SourceHomes.PLUGIN);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedHelper(JSON, List.of(sandboxedRequester(root)), List.of(root)));
+
+			requireThat(refusal.getMessage(), "message").contains(share.toString()).
 				contains("starts with two separators");
 		}
 	}

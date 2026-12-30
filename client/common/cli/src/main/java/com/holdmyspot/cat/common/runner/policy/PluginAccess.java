@@ -117,8 +117,10 @@ public final class PluginAccess
 		}
 		catch (PolicyRefusal e)
 		{
-			// The checks above pass, so only a folder that the commands may write is left to refuse, and the refusal names it
-			throw refusal(plugin, e, "keep them from changing " + e.source().orElseThrow());
+			// The checks above pass, so what is left to refuse is a folder that the commands may write, which the refusal
+			// names, or a path on a share or a device
+			throw refusal(plugin, e, e.source().map(folder -> "keep them from changing " + folder).
+				orElse("copy the plugin to a folder on a drive"));
 		}
 	}
 
