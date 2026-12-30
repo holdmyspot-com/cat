@@ -26,8 +26,8 @@ import org.testng.annotations.Test;
 
 /**
  * Tests the bounds on resolving the targets of supplied links: how many symbolic links one resolution of a target may
- * follow, counting those that the targets of the followed links pass through, how many target names one operation may
- * visit over all the links that it is given, and how long a target may be.
+ * follow, counting those that the targets of the followed links pass through, how many names the targets that one
+ * operation resolves may hold in total, and how long a target may be.
  */
 public final class ProjectLinkLimitTest
 {
@@ -167,8 +167,8 @@ public final class ProjectLinkLimitTest
 	}
 
 	/**
-	 * Verifies that chains of links that are created over 40 rounds, whose resolutions visit 3,206,400 target names in
-	 * all, are accepted.
+	 * Verifies that chains of links that are created over 40 rounds, whose resolved targets hold 3,206,400 names in all,
+	 * are accepted.
 	 *
 	 * @throws IOException if the links are refused or fixture I/O fails
 	 */
@@ -179,32 +179,32 @@ public final class ProjectLinkLimitTest
 	}
 
 	/**
-	 * Verifies that a request is refused when the resolutions of its project's links visit more than 4,000,000 target
-	 * names over all links and rounds. The resolutions that create these links visit 2,464,920 names; the others, of
+	 * Verifies that a request is refused when the targets resolved for its project's links hold more than 4,000,000
+	 * names over all links and rounds. The resolutions that create these links count 2,464,920 names; the others, of
 	 * links that wait for a later round, take the total over the limit.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test(expectedExceptions = IOException.class,
-		expectedExceptionsMessageRegExp = ".*visits more than 4000000 target names in total")
+		expectedExceptionsMessageRegExp = ".*more than 4000000 names.*")
 	public void refusesArchiveOverNameLimit() throws IOException
 	{
 		createLinks(Links.ON_DISK, chains(6));
 	}
 
 	/**
-	 * Verifies that a draft's links are refused when checking them visits more than 4,000,000 target names in total,
-	 * although each link's resolution stays within the number of links that it may follow.
+	 * Verifies that a draft's links are refused when the targets resolved to check them hold more than 4,000,000 names
+	 * in total, although each link's resolution stays within the number of links that it may follow.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test(expectedExceptions = IOException.class,
-		expectedExceptionsMessageRegExp = ".*visits more than 4000000 target names in total")
+		expectedExceptionsMessageRegExp = ".*more than 4000000 names.*")
 	public void refusesDraftOverNameLimit() throws IOException
 	{
 		Map<String, String> links = new LinkedHashMap<>();
 		links.put("x", "./".repeat(500) + "d");
-		// Each resolution follows x 40 times and visits 20,119 names
+		// Each resolution follows x 40 times and counts 20,119 names
 		for (int i = 0; i < 220; ++i)
 			links.put("y" + i, "x/../".repeat(39) + "x");
 
@@ -212,9 +212,32 @@ public final class ProjectLinkLimitTest
 	}
 
 	/**
+	 * Verifies that all names of a target count toward the limit even when resolving it stops at its first name, as it
+	 * does here until the chain of 40 links that this name starts is complete. The names count before the target is
+	 * normalized, which can take time that grows with the square of their number.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*more than 4000000 names.*")
+	public void refusesTargetsStoppedAtFirstName() throws IOException
+	{
+		Map<String, String> links = new LinkedHashMap<>();
+		for (int i = 0; i < 39; ++i)
+			links.put("c" + i, "c" + (i + 1));
+		links.put("c39", "d");
+		// 1,983 names in 3,976 bytes, with few ".." so that normalizing the target stays fast enough for a test. The 40
+		// rounds that create the chain try each of these links again.
+		for (int i = 0; i < 100; ++i)
+			links.put("y" + i, "c0/" + "a/".repeat(1972) + "../".repeat(9) + "..");
+
+		createLinks(Links.ON_DISK, links);
+	}
+
+	/**
 	 * Returns chains of 40 links each, in which every link passes through the next one and has a target of 501 names,
 	 * and the last one leads to {@code d}. Each link comes before the one that it passes through, so that creating a
-	 * chain on disk takes 40 rounds, whose resolutions visit 801,600 names.
+	 * chain on disk takes 40 rounds, whose resolutions count 801,600 names.
 	 *
 	 * @param count the number of chains
 	 * @return the target of each link, by the link's name

@@ -49,10 +49,11 @@ final class ProjectTree
 	 */
 	static final int MAXIMUM_TARGET_BYTES = 4095;
 	/**
-	 * The most target names that one call of {@link #createLinks} or of {@link #validateDeclaredLinks} visits over all
-	 * of its links and every attempt to resolve them, the names in the targets of the followed links included. A
-	 * sandboxed session supplies these links, and without this bound, thousands of them with long targets that pass
-	 * through one another cost billions of file-status calls.
+	 * The most names that the targets that one call of {@link #createLinks} or of {@link #validateDeclaredLinks}
+	 * resolves may hold in total, counting a target each time that it is resolved, as that of a supplied link or of a
+	 * link that another target passes through. All names of a target are counted before it is normalized, which can take
+	 * time that grows with the square of their number. A sandboxed session supplies these links, and without this bound,
+	 * thousands of them with long targets that pass through one another cost billions of file-status calls.
 	 */
 	static final int MAXIMUM_TARGET_NAMES = 4_000_000;
 
@@ -279,8 +280,8 @@ final class ProjectTree
 	 *                     to {@value #MAXIMUM_TARGET_BYTES} bytes in UTF-8
 	 * @throws IOException if resolving any link would leave the draft, reach {@code ..} after a name that leads to no
 	 *                     existing directory, follow more than {@value #MAXIMUM_LINKS} links in total or encounter an
-	 *                     invalid link, or if resolving the links visits more than {@value #MAXIMUM_TARGET_NAMES} target
-	 *                     names in total
+	 *                     invalid link, or if the resolved targets hold more than {@value #MAXIMUM_TARGET_NAMES} names in
+	 *                     total, counting a target each time that it is resolved
 	 */
 	static void validateDeclaredLinks(Path root, Map<Path, Path> declarations) throws IOException
 	{
@@ -313,25 +314,25 @@ final class ProjectTree
 	 * @param target       the link's target
 	 * @param linkCount    counts the links that the resolution follows, shared by every call that resolves one target
 	 * @param declarations prospective links, or null to require targets already present on disk
-	 * @param nameCount    counts the target names that the resolution visits, shared by every resolution of one
-	 *                     operation
+	 * @param nameCount    counts the names of the resolved targets, shared by every resolution of one operation
 	 * @return the path that the target leads to, reached through no link, or empty if the target is absolute or leaves
 	 *   {@code root} as text or at any name
 	 * @throws IOException if {@code ..} follows a name that leads to no existing directory, a name that must already be
 	 *                     on disk is missing, the resolution follows more than {@value #MAXIMUM_LINKS} links in total,
-	 *                     the operation's resolutions visit more than {@value #MAXIMUM_TARGET_NAMES} target names in
+	 *                     the targets that the operation resolves hold more than {@value #MAXIMUM_TARGET_NAMES} names in
 	 *                     total, or a link cannot be read
 	 */
 	private static Optional<Path> resolveInside(Path root, Path directory, Path target, LinkCount linkCount,
 		Map<Path, Path> declarations, NameCount nameCount)
 		throws IOException
 	{
+		// Before normalize(), whose time can grow with the square of the number of names
+		nameCount.add(target.getNameCount());
 		if (target.getRoot() != null || !directory.resolve(target).normalize().startsWith(root))
 			return Optional.empty();
 		Path current = directory;
 		for (Path name : target)
 		{
-			nameCount.add();
 			switch (name.toString())
 			{
 				case "." ->
@@ -385,9 +386,9 @@ final class ProjectTree
 	 *                     leaves the directory, as text or through another link, if it does not exist, unless
 	 *                     {@code lenient}, or leads back to itself, if, for a link whose target does not exist,
 	 *                     {@code ..} in it follows a name that leads to no existing directory, if resolving a link's
-	 *                     target follows more than {@value #MAXIMUM_LINKS} links in total, if resolving the targets,
-	 *                     over all links and attempts, visits more than {@value #MAXIMUM_TARGET_NAMES} target names in
-	 *                     total, or if a link cannot be created
+	 *                     target follows more than {@value #MAXIMUM_LINKS} links in total, if the targets resolved
+	 *                     over all links and attempts hold more than {@value #MAXIMUM_TARGET_NAMES} names in total,
+	 *                     counting a target each time that it is resolved, or if a link cannot be created
 	 */
 	static void createLinks(Path project, String owner, Map<Path, Path> links, boolean lenient)
 		throws IOException
@@ -452,11 +453,11 @@ final class ProjectTree
 	 * @param owner     what the directory is, which a refusal names
 	 * @param links     the target of each link of the directory, by the link's absolute, normalized path
 	 * @param pending   the links to create
-	 * @param nameCount counts the target names that the creation of the directory's links visits
+	 * @param nameCount counts the names of the targets resolved to create the directory's links
 	 * @throws IOException if a link's target leaves the directory, as text or through another link, reaches {@code ..}
 	 *                     after a name that leads to no existing directory or follows more than
-	 *                     {@value #MAXIMUM_LINKS} links in total, if resolving the targets visits more than
-	 *                     {@value #MAXIMUM_TARGET_NAMES} target names in total, or a link cannot be created
+	 *                     {@value #MAXIMUM_LINKS} links in total, if the resolved targets hold more than
+	 *                     {@value #MAXIMUM_TARGET_NAMES} names in total, or a link cannot be created
 	 */
 	private static void createMissingTargetLinks(Path project, String owner, Map<Path, Path> links,
 		List<Entry<Path, Path>> pending, NameCount nameCount) throws IOException
@@ -511,30 +512,32 @@ final class ProjectTree
 	}
 
 	/**
-	 * The number of target names that the resolutions of one operation have visited, which may not pass
-	 * {@value #MAXIMUM_TARGET_NAMES}.
+	 * The number of names in the targets that one operation has resolved, counting a target each time that it is
+	 * resolved, which may not pass {@value #MAXIMUM_TARGET_NAMES}.
 	 */
 	private static final class NameCount
 	{
 		/**
-		 * The names visited so far.
+		 * The names counted so far.
 		 */
-		private int visited;
+		private int counted;
 
 		/**
-		 * Counts one more target name that a resolution visits.
+		 * Counts the names of one more target that is to be resolved.
 		 *
-		 * @throws IOException if the resolutions have already visited {@value #MAXIMUM_TARGET_NAMES} names
+		 * @param names the number of names in the target
+		 * @throws IOException if the count would pass {@value #MAXIMUM_TARGET_NAMES}
 		 */
-		void add() throws IOException
+		void add(int names) throws IOException
 		{
 			// Not a NoSuchFileException, which makes createLinks try the link again
-			if (visited == MAXIMUM_TARGET_NAMES)
+			int remaining = MAXIMUM_TARGET_NAMES - counted;
+			if (names > remaining)
 			{
-				throw new IOException("Resolving the targets of the symbolic links visits more than " +
-					MAXIMUM_TARGET_NAMES + " target names in total");
+				throw new IOException("The targets of the symbolic links hold more than " + MAXIMUM_TARGET_NAMES +
+					" names in total, counting a target each time that it is resolved");
 			}
-			++visited;
+			counted += names;
 		}
 	}
 
