@@ -612,6 +612,9 @@ refuses to start a session in these cases. Each refusal names the settings file.
   cover. When the requesting session or the new session is sandboxed, CAT also refuses a `--home` or `--harness-home`
   that starts with two separators, or that a symbolic link leads to such a path, whether or not a command reads a file
   there. This also covers your own home folder when a launch names no `--home`: pass `--home` with a folder on a drive.
+  CAT tells that a path leads to a share only from two separators at the start of the path, or of what a symbolic link
+  leads to, so it does not detect a drive letter that is mapped to a share. After `net use Z: \\server\share`, the path
+  `Z:\keys\key` passes this refusal and the other refusals of shares that this document describes.
 - On Windows, for every launch, the command names a file below the current folder of another drive than the new
   session's project, `--project` or `--workspace`, as in `D:key`, which CAT cannot know. Name the file by a full path,
   such as `D:/Keys/key`. CAT reads a parameter and its value in one word the same way, `-Method:Get` as `d:Get`: write
