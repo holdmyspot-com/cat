@@ -602,7 +602,7 @@ refuses to start a session in these cases. Each refusal names the settings file.
   path leads to a share or a device, through which the command reaches files that your sandboxed sessions' rules do not
   cover. When the requesting session or the new session is sandboxed, CAT also refuses a `--home` or `--harness-home`
   that starts with two separators, or that a symbolic link leads to such a path, whether or not a command reads a file
-  there.
+  there. This also covers your own home folder when a launch names no `--home`: pass `--home` with a folder on a drive.
 - On Windows, for every launch, the command names a file below the current folder of another drive than the new
   session's project, `--project` or `--workspace`, as in `D:key`, which CAT cannot know. Name the file by a full path,
   such as `D:/Keys/key`. CAT reads a parameter and its value in one word the same way, `-Method:Get` as `d:Get`: write
