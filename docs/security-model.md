@@ -598,8 +598,10 @@ refuses to start a session in these cases. Each refusal names the settings file.
   attached to a short option starts with `/` and names no drive, such as `/tmp/key`, a switch such as `/q`, or
   `/c/../tmp/key`, whose `..` leads above drive C. So is what follows the colon of an option's name, which refuses
   `-FC:/keys/key`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
-  it is. The one exception is `/dev/null`, the null device, which no session can change. Name a file by a path that
-  starts with its drive, such as `C:/Keys/key`, and write an option and its path as two words, `-F C:/Keys/key`.
+  it is. Name a file by a path that starts with its drive, such as `C:/Keys/key`, and write an option and its path as
+  two words, `-F C:/Keys/key`. The one exception is `/dev/null`, which passes unless your sandboxed sessions' commands
+  can create or write `\dev\null` on the drive of the home or a project folder: a program of Git for Windows reads the
+  null device under that name, another program reads that file, and CAT cannot tell reliably which of the two runs.
 - On Windows, the requesting session or the new session is sandboxed, and a program, a script or an argument's file is
   named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`, or an
   entry of `PATH`, `--home`, `--project` or `--workspace` starts with them, as in `--project \\server\share`. Such a
@@ -738,7 +740,8 @@ commands:
     refuses a file of that folder that does not exist yet, as for the `apiKeyHelper` command above. Within an argument
     that holds inline shell code, as in `sh -c 'cat ~/key'`, an unquoted `~/` path is in your home folder.
   - On Windows, the requesting session or the new session is sandboxed, and an argument holds a path that starts with
-    `/` and names no drive, or a program, a script or an argument's file is named by a path that starts with two
+    `/` and names no drive, other than a `/dev/null` that passes as for the `apiKeyHelper` command above, where the
+    drive is that of the command's working folder, or a program, a script or an argument's file is named by a path that starts with two
     separators, as for the `apiKeyHelper` command above, or the command's working folder or an entry of `PATH` starts
     with them. Name a file by a path such as `C:/Keys/key`.
   - On Windows, for every launch, the command names a file below the current folder of another drive than its working

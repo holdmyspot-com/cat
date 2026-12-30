@@ -1006,6 +1006,29 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the token command gives its
+	 * program {@code /dev/null} and the session's commands may create the file that a program reads under that name when
+	 * it is not of Git for Windows.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesNullDeviceOfCreatableFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			useTokenCommand(source, "cat", "/dev/null");
+			Path devices = root.getRoot().resolve("dev");
+
+			String refusal = findWriterRefusal(root, source, "cat", devices, Platform.WINDOWS_X64);
+
+			requireThat(refusal, "refusal").contains(devices.resolve("null").toString());
+		}
+	}
+
+	/**
 	 * Returns token commands that name a program by a path without an extension, followed by the files that exist under
 	 * that name, the one that links to a program that runs other code and the one that the requesting session's commands
 	 * may write.

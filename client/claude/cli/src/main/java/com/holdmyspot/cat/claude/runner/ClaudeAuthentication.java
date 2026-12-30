@@ -1119,8 +1119,9 @@ public final class ClaudeAuthentication
 	 * any construct of the shell that {@link ShellCommand#findShellConstruct} finds, and the program must be one that
 	 * {@link ApprovedKeyHelperPrograms} passes with those arguments, such as {@code cat}, {@code op read} or a script
 	 * file that the helper names by its path. On Windows, no argument may hold a path that starts with {@code /} and
-	 * names no drive, as {@link UnsandboxedCommandCheck#requireNamedDrives} reads it, and no word may hold a path that
-	 * starts with two separators, as {@link UnsandboxedCommandCheck#requireNoUncPaths} reads it.
+	 * names no drive, except {@code /dev/null} as {@link UnsandboxedCommandCheck#requireNamedDrives} allows it, and no
+	 * word may hold a path that starts with two separators, as {@link UnsandboxedCommandCheck#requireNoUncPaths} reads
+	 * it.
 	 * <p>
 	 * For every launch, a source's helper must name no program or script file by a relative path, and the runner's
 	 * {@code PATH}, on which the helpers' programs are found, must name no folder by a relative path or hold an empty
@@ -1333,7 +1334,7 @@ public final class ClaudeAuthentication
 				requireTrustedProgram(command, word, check);
 			requireUnchangeableNamedFiles(command, check);
 			List<String> arguments = findArgumentFileNames(command);
-			check.requireNamedDrives(arguments, programs.platform());
+			check.requireNamedDrives(arguments, homeAndProjectFolders(projectFolders), programs.platform());
 			Function<String, Optional<Path>> findNamed = word -> findNamedFile(word, source, programs.platform());
 			String recovery = SCRIPT_RECOVERY + ", then start a new session";
 			check.requireUnchangeableArguments(arguments, projectFolders, findNamed, recovery);

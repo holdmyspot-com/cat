@@ -337,23 +337,34 @@ public final class UnsandboxedCommandCheck
 	/**
 	 * Refuses on Windows an argument that names a path by a leading {@code /} without a drive, such as
 	 * {@code /tmp/key}: a program of Git for Windows reads such a path from folders that only it knows, so the file
-	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes, and so does {@code /dev/null},
-	 * the null device. An argument may hold such a
-	 * path as {@link #requireUnchangeableArguments} reads names, so a short option with a drive path, such as
-	 * {@code -FC:/keys/key}, is refused: what follows the drive's colon, {@code /keys/key}, names no drive. The refusal
-	 * of a path that follows an option's colon says to write the option and its value as two words. An argument that
-	 * {@link #requireNoUncPaths} refuses is refused too.
+	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes.
+	 * <p>
+	 * {@code /dev/null} passes too, as long as the covered sessions' commands can neither create nor write
+	 * {@code \dev\null} on the drive of each of {@code folders}. A program of Git for Windows reads the null device under
+	 * that name, but another program reads that file, and CAT cannot tell reliably which of the two a command starts.
+	 * <p>
+	 * An argument may hold such a path as {@link #requireUnchangeableArguments} reads names, so a short option with a
+	 * drive path, such as {@code -FC:/keys/key}, is refused: what follows the drive's colon, {@code /keys/key}, names no
+	 * drive. The refusal of a path that follows an option's colon says to write the option and its value as two words. An
+	 * argument that {@link #requireNoUncPaths} refuses is refused too.
 	 *
 	 * @param arguments the words of the command that may name files, without their quotes
+	 * @param folders   the absolute paths of the folders in which the command runs or reads its relative names
 	 * @param platform  the platform that the command runs on
-	 * @throws NullPointerException if any of the arguments are null
-	 * @throws PolicyRefusal        if the platform is Windows, a covered session has a sandbox, and an argument holds a
-	 *                              path other than {@code /dev/null} that starts with {@code /} and names no drive, or
-	 *                              one that starts with two separators
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a folder is relative
+	 * @throws PolicyRefusal            if the platform is Windows, a covered session has a sandbox, and an argument holds
+	 *                                  a path other than {@code /dev/null} that starts with {@code /} and names no drive,
+	 *                                  or one that starts with two separators, or holds {@code /dev/null} and a covered
+	 *                                  session's commands may create or write {@code \dev\null} on a folder's drive
+	 * @throws IOException              if a symbolic link in a path cannot be read
 	 */
-	public void requireNamedDrives(List<String> arguments, Platform platform) throws PolicyRefusal
+	public void requireNamedDrives(List<String> arguments, List<Path> folders, Platform platform)
+		throws IOException, PolicyRefusal
 	{
 		requireThat(arguments, "arguments").isNotNull();
+		for (Path folder : folders)
+			requireThat(folder, "folder").isAbsolute();
 		requireThat(platform, "platform").isNotNull();
 		requireNoUncPaths(arguments, platform);
 		if (policies.isEmpty() || !platform.isWindows())
@@ -364,8 +375,9 @@ public final class UnsandboxedCommandCheck
 			for (String name : ShellCommand.namesIn(argument))
 			{
 				boolean namesNoDrive = name.startsWith("/") && CommandPaths.findDrivePath(name).isEmpty();
-				// The null device is the one such path that no session can change
-				if (namesNoDrive && !name.equals(NULL_DEVICE))
+				if (name.equals(NULL_DEVICE))
+					requireUnchangeableNullDevice(folders);
+				else if (namesNoDrive)
 				{
 					String twoWordsAdvice = "";
 					// Of -FC:/Keys/key, the path /Keys/key is what follows the drive's colon: the path already names its drive
@@ -380,6 +392,25 @@ public final class UnsandboxedCommandCheck
 						". Then start a new session");
 				}
 			}
+		}
+	}
+
+	/**
+	 * Refuses a command whose {@code /dev/null} a program that is not of Git for Windows could read as a file that the
+	 * covered sessions' commands may create or write: {@code \dev\null} on the program's current drive.
+	 *
+	 * @param folders the absolute paths of the folders in which the command runs
+	 * @throws PolicyRefusal if a covered session's commands may create or write that file on a folder's drive
+	 * @throws IOException   if a symbolic link in a path cannot be read
+	 */
+	private void requireUnchangeableNullDevice(List<Path> folders) throws IOException, PolicyRefusal
+	{
+		for (Path folder : folders)
+		{
+			Path file = folder.getRoot().resolve("dev").resolve("null");
+			requireInPlace(file, "Keep the session's sandbox from letting its commands create or write " + file +
+				", which a program that is not of Git for Windows reads for " + NULL_DEVICE +
+				", then start a new session");
 		}
 	}
 

@@ -182,9 +182,9 @@ public final class UnsandboxedCommandCheckTest
 	 * @throws PolicyRefusal if the argument is refused
 	 */
 	@Test(dataProvider = "argumentsNamingNeededDrives")
-	public void acceptsPathWithNeededDrive(String argument, Platform platform) throws PolicyRefusal
+	public void acceptsPathWithNeededDrive(String argument, Platform platform) throws PolicyRefusal, IOException
 	{
-		drivesCheck(true).requireNamedDrives(List.of(argument), platform);
+		drivesCheck(true).requireNamedDrives(List.of(argument), driveFolders(), platform);
 	}
 
 	/**
@@ -194,12 +194,14 @@ public final class UnsandboxedCommandCheckTest
 	 * @throws PolicyRefusal if the session without a sandbox is refused
 	 */
 	@Test
-	public void refusesPathWithoutDrive() throws PolicyRefusal
+	public void refusesPathWithoutDrive() throws PolicyRefusal, IOException
 	{
-		drivesCheck(false).requireNamedDrives(List.of("--file=/tmp/key"), Platform.WINDOWS_X64);
+		drivesCheck(false).requireNamedDrives(List.of("--file=/tmp/key"), driveFolders(),
+				Platform.WINDOWS_X64);
 
 		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
-			() -> drivesCheck(true).requireNamedDrives(List.of("--file=/tmp/key"), Platform.WINDOWS_X64));
+			() -> drivesCheck(true).requireNamedDrives(List.of("--file=/tmp/key"), driveFolders(),
+				Platform.WINDOWS_X64));
 
 		requireThat(refusal.reason(), "reason").contains("--file=/tmp/key holds the path /tmp/key, which names no drive");
 		requireThat(refusal.getMessage(), "message").doesNotContain("two words");
@@ -223,12 +225,60 @@ public final class UnsandboxedCommandCheckTest
 	 * @param path the path
 	 */
 	@Test(dataProvider = "pathsResemblingNullDevice")
-	public void refusesPathResemblingNullDevice(String path)
+	public void refusesPathResemblingNullDevice(String path) throws IOException
 	{
 		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
-			() -> drivesCheck(true).requireNamedDrives(List.of(path), Platform.WINDOWS_X64));
+			() -> drivesCheck(true).requireNamedDrives(List.of(path), driveFolders(),
+				Platform.WINDOWS_X64));
 
 		requireThat(refusal.reason(), "reason").contains("holds the path " + path + ", which names no drive");
+	}
+
+	/**
+	 * Verifies that on Windows, an argument that names {@code /dev/null} is refused when a sandboxed session's commands
+	 * may create or write {@code \\dev\\null} on the drive that the command runs on, which a program that is not of
+	 * Git for Windows reads under that name, and accepted when they may not.
+	 *
+	 * @param argument the argument
+	 * @throws PolicyRefusal if the argument is refused where it must pass
+	 * @throws IOException   if a path cannot be read
+	 */
+	@Test(dataProvider = "argumentsNamingNullDevice")
+	public void refusesCreatableNullDeviceFile(String argument) throws PolicyRefusal, IOException
+	{
+		Path folder = driveFolders().getFirst();
+		Path devices = folder.getRoot().resolve("dev");
+		ParentPolicy session = new ParentPolicy(true, List.of(devices), List.of(), List.of(), List.of(), HostAccess.NONE,
+			false, List.of());
+		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(Map.of(), List.of(session), "the command");
+
+		drivesCheck(true).requireNamedDrives(List.of(argument), driveFolders(), Platform.WINDOWS_X64);
+		check.requireNamedDrives(List.of(argument), driveFolders(), Platform.LINUX_X64);
+		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+			() -> check.requireNamedDrives(List.of(argument), driveFolders(), Platform.WINDOWS_X64));
+
+		requireThat(refusal.getMessage(), "message").contains(devices.resolve("null").toString());
+	}
+
+	/**
+	 * Returns arguments that name the null device.
+	 *
+	 * @return each argument
+	 */
+	@DataProvider
+	public static Object[][] argumentsNamingNullDevice()
+	{
+		return new Object[][]{{"/dev/null"}, {"--config=/dev/null"}, {"-F/dev/null"}};
+	}
+
+	/**
+	 * Returns the folders of a command for the checks of drives.
+	 *
+	 * @return the current folder
+	 */
+	private static List<Path> driveFolders()
+	{
+		return List.of(Path.of("").toAbsolutePath());
 	}
 
 	/**
@@ -256,7 +306,7 @@ public final class UnsandboxedCommandCheckTest
 	 * @throws PolicyRefusal if the session without a sandbox or the other platform is refused
 	 */
 	@Test(dataProvider = "wordsHoldingUncPath")
-	public void refusesUncPathUnderSandbox(String word) throws PolicyRefusal
+	public void refusesUncPathUnderSandbox(String word) throws PolicyRefusal, IOException
 	{
 		drivesCheck(false).requireNoUncPaths(List.of(word), Platform.WINDOWS_X64);
 		drivesCheck(true).requireNoUncPaths(List.of(word), Platform.LINUX_X64);
@@ -265,7 +315,8 @@ public final class UnsandboxedCommandCheckTest
 		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
 			() -> drivesCheck(true).requireNoUncPaths(List.of(word), Platform.WINDOWS_X64));
 		PolicyRefusal argumentRefusal = expectThrows(PolicyRefusal.class,
-			() -> drivesCheck(true).requireNamedDrives(List.of(word), Platform.WINDOWS_X64));
+			() -> drivesCheck(true).requireNamedDrives(List.of(word), driveFolders(),
+				Platform.WINDOWS_X64));
 
 		requireThat(refusal.reason(), "reason").contains(word).contains("starts with two separators");
 		requireThat(argumentRefusal.reason(), "reason").contains(word).contains("starts with two separators");
@@ -277,10 +328,11 @@ public final class UnsandboxedCommandCheckTest
 	 * and its path so that they pass.
 	 */
 	@Test
-	public void refusesDrivePathOfShortOption()
+	public void refusesDrivePathOfShortOption() throws IOException
 	{
 		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
-			() -> drivesCheck(true).requireNamedDrives(List.of("-FC:/keys/key"), Platform.WINDOWS_X64));
+			() -> drivesCheck(true).requireNamedDrives(List.of("-FC:/keys/key"), driveFolders(),
+				Platform.WINDOWS_X64));
 
 		requireThat(refusal.getMessage(), "message").contains("holds the path /keys/key").
 			contains("write them as two words (-F C:/Keys/key)");

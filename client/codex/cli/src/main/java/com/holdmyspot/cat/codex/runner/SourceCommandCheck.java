@@ -431,8 +431,8 @@ final class SourceCommandCheck
 	 * names, as {@link UnsandboxedCommandCheck#requireUnchangeableArguments} reads it: every existing file or folder,
 	 * and, for a path that starts with {@code ~}, also the file of that name that does not exist yet in the folder that
 	 * the command runs in. A relative name of an argument is one in that folder. Under a session with a sandbox on
-	 * Windows, no argument may hold a path that starts with {@code /} and names no drive, as
-	 * {@link UnsandboxedCommandCheck#requireNamedDrives} reads it, and no word may hold a path that starts with two
+	 * Windows, no argument may hold a path that starts with {@code /} and names no drive, except {@code /dev/null} as
+	 * {@link UnsandboxedCommandCheck#requireNamedDrives} allows it, and no word may hold a path that starts with two
 	 * separators, as {@link UnsandboxedCommandCheck#requireNoUncPaths} reads it, and neither may the folder that the
 	 * command runs in, its home or an entry of {@code PATH}, as {@link UnsandboxedCommandCheck#requireNoUncFolders} reads
 	 * them.
@@ -448,7 +448,9 @@ final class SourceCommandCheck
 	 *                                 session's commands may change what the command uses; or if a session has a sandbox
 	 *                                 and a word that names a program or script file holds an expansion, {@code PATH}
 	 *                                 leads a bare name of the program to no file, or on Windows an argument holds a path
-	 *                                 that starts with {@code /} and names no drive, a word, the folder that the command
+	 *                                 that starts with {@code /} and names no drive, other than a {@code /dev/null} that
+	 *                                 {@link UnsandboxedCommandCheck#requireNamedDrives} allows, a word, the folder that
+	 *                                 the command
 	 *                                 runs in, its home or an entry of {@code PATH} starts with two separators,
 	 *                                 {@link CommandPaths#requireSameDrive} refuses a relative name of an argument, or
 	 *                                 {@link CommandPaths#toOpenedName} or
@@ -714,14 +716,15 @@ final class SourceCommandCheck
 	 * @param check the check of the command
 	 * @throws PolicyRefusal if a session's commands may change or replace one of them, or a folder in which a pattern of
 	 *                       file names is looked up, create the file of a {@code ~} path in the folder that the command
-	 *                       runs in, or a path names no drive
+	 *                       runs in, or {@link UnsandboxedCommandCheck#requireNamedDrives} refuses a path without a
+	 *                       drive
 	 * @throws IOException   if a path cannot be read
 	 */
 	private void requireUnchangeableArguments(UnsandboxedCommandCheck check) throws IOException, PolicyRefusal
 	{
 		List<String> candidates = findArgumentFileNames(command, environment, platform);
-		check.requireNamedDrives(candidates, platform);
 		Path folder = command.directory().orElse(command.home());
+		check.requireNamedDrives(candidates, List.of(folder), platform);
 		String recovery = SCRIPT_RECOVERY + ", then start a new session";
 		Function<String, Optional<Path>> findNamed = name -> findNamedFile(name, command.home(), platform);
 		check.requireUnchangeableArguments(candidates, List.of(folder), findNamed, recovery);
