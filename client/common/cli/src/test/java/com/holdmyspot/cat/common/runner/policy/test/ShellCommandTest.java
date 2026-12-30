@@ -182,6 +182,53 @@ public final class ShellCommandTest
 	}
 
 	/**
+	 * Returns commands in which a shell receives text of more than one word as code, each with that text.
+	 *
+	 * @return each command and the code
+	 */
+	@DataProvider
+	public static Object[][] commandsWithShellCode()
+	{
+		return new Object[][]
+		{
+			{"sh -c 'cat keys/*'", "cat keys/*"},
+			{"env bash -c 'cat keys/*'", "cat keys/*"},
+			{"eval 'cat keys/*'", "cat keys/*"},
+			{"trap 'rm keys/*' EXIT", "rm keys/*"},
+			{"cmd /c 'type keys/*'", "type keys/*"},
+			{"cmd.exe /K \"type keys/*\"", "type keys/*"},
+			{"powershell -NoProfile -Command 'Get-Content keys/*'", "Get-Content keys/*"},
+			{"pwsh -c 'Get-Content keys/*'", "Get-Content keys/*"},
+			{"bash <<< 'cat keys/*'", "cat keys/*"}
+		};
+	}
+
+	/**
+	 * Verifies that the text of more than one word that a shell receives as code is reported as such.
+	 *
+	 * @param command the command
+	 * @param code    the code
+	 */
+	@Test(dataProvider = "commandsWithShellCode")
+	public void findsCodeOfShell(String command, String code)
+	{
+		requireThat(ShellCommand.findShellCodes(command), "codes").contains(code);
+	}
+
+	/**
+	 * Verifies that an argument of a program that is no shell, and code of one word, are not reported as a shell's code.
+	 */
+	@Test
+	public void findsNoCodeInOtherArguments()
+	{
+		List<String> otherProgram = List.of("print-key", "cat keys/*");
+		List<String> oneWordCode = List.of("sh", "-c", "keys/*");
+
+		requireThat(ShellCommand.findShellCodes(otherProgram), "codes").isEmpty();
+		requireThat(ShellCommand.findShellCodes(oneWordCode), "codes").isEmpty();
+	}
+
+	/**
 	 * Returns commands in which a path is attached to a short option.
 	 *
 	 * @return each command, with the path

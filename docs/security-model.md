@@ -459,7 +459,9 @@ your own `/login` login, or a file that the `apiKeyHelper` command names by an a
 relative path of an existing file, also after `=`, after the colon of an option's name, as in `-Path:keys/api`, or
 attached to a short option, as in `-F/keys/api` or `-F~/keys/api`. On Windows, `~\` names your home folder as `~/`
 does, and a path without a drive, such as `\keys\api`, or with the drive of the folder that the helper runs in and no
-separator, such as `C:keys\api`, is a relative path.
+separator, such as `C:keys\api`, is a relative path. There CAT also reads each name as Windows opens it: it leaves out
+trailing blanks and a trailing `::$DATA`, and it reads `keys\api:token`, which names a stream of `keys\api`, as
+`keys\api`, the file that holds the stream.
 Your sessions can still read two kinds of file that the command names. The first is a program that the command runs and
 whose mode grants its group or other users access, such as `/usr/bin/cat`, which they can also run. The second, on Linux
 and macOS, is a file that another user owns and every user can read, such as a certificate file that `root` owns with
@@ -578,7 +580,9 @@ refuses to start a session in these cases. Each refusal names the settings file.
   folder that it runs in, so CAT checks both. In the folder named `~`, CAT also refuses a file that does not exist yet
   when your sandboxed sessions can create it: `cat "~/keys/api"` in a project that they can write is refused even
   without that file. Name such a file by its absolute path. An unsandboxed session adds no refusal here, because its
-  commands can write everything.
+  commands can write everything. On Windows, the folders that CAT searches for a pattern of file names count too, even
+  for a pattern that matches nothing, because a file created there later may match it: `jq .items[0]` is refused when
+  your sandboxed sessions can write the folder that the helper runs in.
 - The requesting session or the new session is sandboxed, and a relative path of the command names an existing file in
   a subfolder of `--project` or `--workspace`, also through a symbolic link, as in `cat keys/api.key` or
   `cat ./~/keys/api`. A sandbox hides a file by its path, which renaming a folder above the file changes: your sessions
@@ -587,21 +591,32 @@ refuses to start a session in these cases. Each refusal names the settings file.
   requesting session or the new session can change, still refuses it for a sandboxed Claude Code session, which can
   change the copy that its helper reads.
 - On Windows, the requesting session or the new session is sandboxed, and an argument, its part after `=` or a value
-  attached to a short option starts with `/` and names no drive, such as `/tmp/key` or a switch such as `/q`. A program
-  of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file it is. Name a file by a
-  path that starts with its drive, such as `C:/Keys/key`.
+  attached to a short option starts with `/` and names no drive, such as `/tmp/key`, a switch such as `/q`, or
+  `/c/../tmp/key`, whose `..` leads above drive C. So is what follows the colon of an option's name, which refuses
+  `-FC:/keys/key`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
+  it is. Name a file by a path that starts with its drive, such as `C:/Keys/key`, and write an option and its path as
+  two words, `-F C:/Keys/key`.
 - On Windows, the requesting session or the new session is sandboxed, and a program, a script or an argument's file is
-  named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`. Such a
-  path leads to a share or a device, through which the command reaches files that your sandboxed sessions' rules do not
-  cover.
+  named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`, or an
+  entry of `PATH` starts with them. Such a path leads to a share or a device, through which the command reaches files
+  that your sandboxed sessions' rules do not cover.
 - On Windows, for every launch, the command names a file below the current folder of another drive than the new
   session's project, `--project` or `--workspace`, as in `D:key`, which CAT cannot know. Name the file by a full path,
   such as `D:/Keys/key`. CAT reads a parameter and its value in one word the same way, `-Method:Get` as `d:Get`: write
   them as two words, `-Method Get`.
-- On Windows, for every launch, a word of the command starts with a drive or with two separators and names a device, as
-  `\\.\C:\keys\key` does, a file's content stream or a folder's index, as `C:\keys\key::$DATA` does, or a pattern of file
-  names, as `C:\keys\*` does. CAT cannot read such a word as the path of one file. CAT takes a word for a pattern when
-  its last part holds `*` or `?` and no blank, and it holds no colon after the drive's.
+- On Windows, for every launch, a word of the command, or a part of one, names a device, as `\\.\C:\keys\key` and
+  `\??\C:\keys\key` do, or a folder's index (`::$INDEX_ALLOCATION`). CAT also refuses a name that starts with a drive
+  and a separator, with two separators, or as `/c/` does, when it names a stream of a file that does not exist, as
+  `C:\keys\missing:token` does without a file `C:\keys\missing`, or a stream of another type, as
+  `C:\keys\key::$BITMAP` does. CAT cannot check the file of such a name.
+- On Windows, for every launch, a word of the command, or a part of one, is a pattern of file names that starts with a
+  drive or two separators, that matches a file in the folder that the command reads it from, or, for a pattern that
+  starts with `~/`, that matches a file below your home folder. A word is a pattern when any part of its path holds `*`,
+  `?` or a set of characters such as `[ab]`, and it holds no colon after its drive's and none of `< > | "`. CAT reads
+  the words of the text that a shell of the command receives as code one by one, not the whole text as one pattern. A
+  pattern that matches nothing otherwise, such as the filter `.items[0]`, passes. CAT reads a parameter and its value in
+  one word as above, `-Filter:*.txt` as the pattern `r:*.txt` on drive R: write them as two words, `-Filter *.txt`,
+  which this check passes when `*.txt` matches no file.
 
 To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and name
 that file by its absolute path. CAT neither checks a file that only the script names nor keeps your sessions from
@@ -686,8 +701,9 @@ commands:
     program or script holds an expansion, such as `sh -c '"$PWD/print-key"'`.
   - The requesting session or the new session is sandboxed, and its commands can change the command's program, a file
     or folder that its arguments name, or what a folder of `PATH` holds: by writing it, by writing the target of a
-    symbolic link, or by writing a folder on the way to it. An argument names a file or folder as a whole, with its part
-    after `=` or after the colon of an option's name, or with a path that is attached to a short option, as in
+    symbolic link, or by writing a folder on the way to it. On Windows, the folders that CAT searches for a pattern of
+    file names count too, as for the `apiKeyHelper` command above. An argument names a file or folder as a whole, with
+    its part after `=` or after the colon of an option's name, or with a path that is attached to a short option, as in
     `-K/path`, `-F~/path` or `-Fssh.cfg`. On Windows, a script that a program gets by a path such as `/c/tools/key.py`
     is checked both as `C:/tools/key.py` and as `\c\tools\key.py` on the drive of the command's working folder, where a
     native program opens it, also when no file is there yet. A relative
@@ -698,9 +714,11 @@ commands:
     that holds inline shell code, as in `sh -c 'cat ~/key'`, an unquoted `~/` path is in your home folder.
   - On Windows, the requesting session or the new session is sandboxed, and an argument holds a path that starts with
     `/` and names no drive, or a program, a script or an argument's file is named by a path that starts with two
-    separators, as for the `apiKeyHelper` command above. Name a file by a path such as `C:/Keys/key`.
+    separators, as for the `apiKeyHelper` command above, or the command's working folder or an entry of `PATH` starts
+    with them. Name a file by a path such as `C:/Keys/key`.
   - On Windows, for every launch, the command names a file below the current folder of another drive than its working
-    folder's, a device, a file's content stream or a pattern of file names, as for the `apiKeyHelper` command above.
+    folder's, or a name or a pattern of file names that CAT refuses for the `apiKeyHelper` command above, with the
+    pattern looked up in the command's working folder.
   - The requesting session or the new session is sandboxed, and a relative path of the command, read in its `cwd` or
     else the source home, names an existing file in a subfolder of `--project` or `--workspace`, also through a symbolic
     link, for the reason given for the `apiKeyHelper` command above. Move the key outside the project and name it by its
@@ -760,17 +778,18 @@ a path such as `/c/keys/key` in these arguments as `C:/keys/key`, as the shell o
 attached to a short option or inside shell code, and checks that file and denies reading it as it does for
 `C:/keys/key`. A native program opens `/c/keys/key` as `\c\keys\key` on the drive of the command's working folder, so
 when a program's argument names a file that exists there, CAT checks that file too and keeps your sessions from reading
-it. Which words of a command by which `security`, `secret-tool` or `op` reads a value name a file is as for the
-`apiKeyHelper` command above, and so is what the sessions can read of such a file that lies in `--project` or
-`--workspace`. The sessions can still read a program that the command runs and whose mode grants its group or other
-users access, such as `/usr/bin/cat`, and, on Linux and macOS, a named file that another user owns and every user can
-read, such as a certificate file that `root` owns with mode `0644`. Every user can read a file when its mode grants
-other users read access and every folder above it lets other users enter it. Every file that such an argument names must
-pass the same mode check, unless the command runs it as a program or script. On Linux and macOS, a named file that
-another user owns passes this check whatever its mode grants; unless every user can read it, the sessions cannot, and a
-symbolic link is still refused. On Windows the check reads a file's access list, whoever owns the file, so it refuses a
-file that other users may use, and its refusal names the same ways out as for the `apiKeyHelper` command above. Codex's
-`unelevated` Windows sandbox cannot deny reads, as Codex says, so CAT gives its sessions no denied reads there (see
+it. CAT also reads each name in these arguments as Windows opens it, as for the `apiKeyHelper` command above. Which
+words of a command by which `security`, `secret-tool` or `op` reads a value name a file is as for the `apiKeyHelper`
+command above, and so is what the sessions can read of such a file that lies in `--project` or `--workspace`. The
+sessions can still read a program that the command runs and whose mode grants its group or other users access, such as
+`/usr/bin/cat`, and, on Linux and macOS, a named file that another user owns and every user can read, such as a
+certificate file that `root` owns with mode `0644`. Every user can read a file when its mode grants other users read
+access and every folder above it lets other users enter it. Every file that such an argument names must pass the same
+mode check, unless the command runs it as a program or script. On Linux and macOS, a named file that another user owns
+passes this check whatever its mode grants; unless every user can read it, the sessions cannot, and a symbolic link is
+still refused. On Windows the check reads a file's access list, whoever owns the file, so it refuses a file that other
+users may use, and its refusal names the same ways out as for the `apiKeyHelper` command above. Codex's `unelevated`
+Windows sandbox cannot deny reads, as Codex says, so CAT gives its sessions no denied reads there (see
 [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 Before it starts the session, and with status 2, `codex-runner` refuses a source home that holds no login that CAT can

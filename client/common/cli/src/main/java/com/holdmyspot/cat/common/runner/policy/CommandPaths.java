@@ -1,10 +1,16 @@
 package com.holdmyspot.cat.common.runner.policy;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import com.holdmyspot.cat.common.Platform;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.regex.Matcher;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -12,14 +18,51 @@ import java.util.regex.Pattern;
  */
 public final class CommandPaths
 {
-	private static final Pattern UNC_PATH = Pattern.compile("[\\\\/]{2,}[^\\\\/]+[\\\\/]+[^\\\\/]");
-	private static final Pattern DRIVE_LETTER = Pattern.compile("[A-Za-z]:");
-	private static final Pattern DRIVE_OR_SEPARATORS = Pattern.compile("[A-Za-z]:|[\\\\/]{2}");
-	private static final Pattern DEVICE_PATH = Pattern.compile("[\\\\/]{2,}[.?][\\\\/]+[^\\\\/]");
+	/**
+	 * The advice that ends a refusal of a name that may be a parameter and its value in one word, as
+	 * {@code -Method:Get} is, from which CAT takes names such as {@code d:Get}.
+	 */
+	static final String TWO_WORDS_ADVICE = "If the argument is a parameter and its value, such as -Method:Get, you can " +
+		"write them as two words (-Method Get).";
+	/**
+	 * The drive letter and colon that start a name.
+	 */
+	static final Pattern DRIVE_LETTER = Pattern.compile("[A-Za-z]:");
 	/**
 	 * The characters that Windows allows in no file's name and that no pattern of file names holds.
 	 */
-	private static final Pattern NEVER_IN_NAMES = Pattern.compile("[<>|\"\\p{Cntrl}]");
+	static final Pattern NEVER_IN_NAMES = Pattern.compile("[<>|\"\\p{Cntrl}]");
+	/**
+	 * The start of a path through a share or a device: two separators, a host and more.
+	 */
+	private static final Pattern UNC_PATH = Pattern.compile("[\\\\/]{2,}[^\\\\/]+[\\\\/]+[^\\\\/]");
+	/**
+	 * The start of a name on a drive, with or without a separator after it, or on a share or a device.
+	 */
+	private static final Pattern DRIVE_OR_SEPARATORS = Pattern.compile("[A-Za-z]:|[\\\\/]{2}");
+	/**
+	 * The start of a name from which Windows reads a file without a current folder: a drive letter, a colon and a
+	 * separator, or two separators.
+	 */
+	private static final Pattern FULL_PATH_START = Pattern.compile("[A-Za-z]:[\\\\/]|[\\\\/]{2}");
+	/**
+	 * The start of a device path: two separators, {@code .} or {@code ?} and a separator, or {@code \??\}.
+	 */
+	private static final Pattern DEVICE_PATH =
+		Pattern.compile("(?:[\\\\/]{2,}[.?]|[\\\\/]+\\?\\?)[\\\\/]+[^\\\\/]");
+	/**
+	 * The type of the stream that holds a file's content, at the end of a name: {@code key::$DATA} and {@code key} open
+	 * the same content.
+	 */
+	private static final Pattern DATA_STREAM_TYPE = Pattern.compile("(?i):\\$DATA$");
+	/**
+	 * The blanks at the end of a name, which Windows leaves out of the file's name.
+	 */
+	private static final Pattern TRAILING_BLANKS = Pattern.compile(" +$");
+	/**
+	 * The separators between the parts of a path, of either kind.
+	 */
+	private static final Pattern SEPARATORS = Pattern.compile("[\\\\/]+");
 
 	/**
 	 * Prevents instances.
@@ -35,13 +78,14 @@ public final class CommandPaths
 	 * @param shellPath a path as a shell command writes it
 	 * @return the path with its drive letter in upper case, such as {@code C:/tools}, or empty if {@code shellPath}
 	 *   names no drive in this way, as {@code /tmp/key}, {@code /c}, {@code //server/share}, {@code C:/tools} and
-	 *   {@code keys/key} do not
+	 *   {@code keys/key} do not, or if its {@code ..} parts lead above the drive, as those of {@code /c/../tmp/key} do
 	 */
 	public static Optional<String> findDrivePath(String shellPath)
 	{
 		boolean namesDrive = shellPath.length() > 2 && shellPath.startsWith("/") &&
 			Character.isLetter(shellPath.charAt(1)) && shellPath.charAt(2) == '/';
-		if (!namesDrive)
+		// Git for Windows reads /c/../tmp as its own /tmp, not as a folder of drive C
+		if (!namesDrive || climbsAboveStart(shellPath.substring(2)))
 			return Optional.empty();
 		return Optional.of(Character.toUpperCase(shellPath.charAt(1)) + ":" + shellPath.substring(2));
 	}
@@ -121,40 +165,82 @@ public final class CommandPaths
 	}
 
 	/**
-	 * Refuses on Windows a name by which Windows may open a file while Java reads it as no path. Such a name starts with
-	 * a drive letter and a colon, or with two separators, and names one of these:
-	 * <ul>
-	 * <li>a device, as {@code \\.\C:\keys\key} does</li>
-	 * <li>a file's content stream or a folder's index, as {@code C:\keys\key::$DATA} does</li>
-	 * <li>a pattern of file names, as {@code C:/keys/*} does: its last part holds {@code *} or {@code ?} and no blank,
-	 * and it holds no colon after the drive's. Code of a shell, such as {@code C:/x.exe -v *}, is not such a name.</li>
-	 * </ul>
+	 * Returns the name of the file whose content a name opens. Outside Windows, that is the name itself. So is a name
+	 * that holds a character that no file's name does, such as {@code |}. On Windows, the trailing blanks and a trailing
+	 * {@code ::$DATA} are left out, and so is the alternate stream of a file, as in {@code keys\key:token}: the result
+	 * names the file that holds the stream. A stream is named by the one colon that the name holds after its drive, in
+	 * its last part.
 	 *
 	 * @param name     a word or a part of a word of a command
 	 * @param platform the platform that reads the name
-	 * @throws SessionRefusedException if the name is one of these on Windows
+	 * @return the file's name, which need not name an existing file
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if on Windows the name is one that CAT cannot check: a device, such as
+	 *                                 {@code \\.\C:\key} or {@code \??\C:\key}; a folder's index
+	 *                                 ({@code ::$INDEX_ALLOCATION}); another {@code ::$} stream type on a path with a
+	 *                                 drive or two separators; or a stream of a path that starts with a drive and a
+	 *                                 separator, or with two separators, or as {@code /c/} does, and whose file does not
+	 *                                 exist
 	 */
-	public static void requireOpenableName(String name, Platform platform) throws SessionRefusedException
+	public static String toOpenedName(String name, Platform platform) throws SessionRefusedException
 	{
-		if (!platform.isWindows())
-			return;
-		Matcher start = DRIVE_OR_SEPARATORS.matcher(name);
-		if (!start.lookingAt() || NEVER_IN_NAMES.matcher(name).find())
-			return;
+		requireThat(name, "name").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		if (!platform.isWindows() || NEVER_IN_NAMES.matcher(name).find())
+			return name;
+		String trimmed = TRAILING_BLANKS.matcher(name).replaceFirst("");
+		if (trimmed.isEmpty())
+			return name;
 
-		boolean namesDevice = DEVICE_PATH.matcher(name).lookingAt();
-		boolean namesStream = name.contains("::$") || name.toUpperCase(Locale.ROOT).contains(":$INDEX_ALLOCATION");
-		String path = name.substring(start.end());
-		String lastPart = path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-		boolean holdsWildcard = lastPart.contains("*") || lastPart.contains("?");
-		// A blank or a colon marks the code of a shell or the pattern of an editing program
-		boolean namesPattern = holdsWildcard && !lastPart.contains(" ") && !path.contains(":");
-		if (namesDevice || namesStream || namesPattern)
+		boolean namesDevice = DEVICE_PATH.matcher(trimmed).lookingAt();
+		boolean namesIndex = trimmed.toUpperCase(Locale.ROOT).contains(":$INDEX_ALLOCATION");
+		if (namesDevice || namesIndex)
+			throw refuseUncheckable(name);
+		String file = DATA_STREAM_TYPE.matcher(trimmed).replaceFirst("");
+		if (DRIVE_OR_SEPARATORS.matcher(file).lookingAt() && file.contains("::$"))
+			throw refuseUncheckable(name);
+
+		int start = 0;
+		if (DRIVE_LETTER.matcher(file).lookingAt())
+			start = 2;
+		int lastPart = Math.max(start, Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
+		int colon = file.indexOf(':', start);
+		// Two colons, as in the pattern s:a:b: of an editing program, or one in a folder's part name no stream
+		boolean namesStream = colon > lastPart && colon == file.lastIndexOf(':');
+		if (!namesStream)
+			return file;
+		String holder = TRAILING_BLANKS.matcher(file.substring(0, colon)).replaceFirst("");
+		boolean isFullPath = FULL_PATH_START.matcher(holder).lookingAt() || findDrivePath(holder).isPresent();
+		if (isFullPath && !isExistingFile(holder))
+			throw refuseUncheckable(name);
+		return holder;
+	}
+
+	/**
+	 * Returns the names of the files whose content the names of a command open, as {@link #toOpenedName} reads each. A
+	 * name that a shell of the command receives as code is not one name of a file, so it stays as it is.
+	 *
+	 * @param names      the words and parts of words of the command that may name files
+	 * @param shellCodes the texts among them that shells receive as code, as {@link ShellCommand} finds them
+	 * @param platform   the platform that reads the names
+	 * @return the names, each once, in the order of {@code names}
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if {@link #toOpenedName} refuses a name
+	 */
+	public static List<String> toOpenedNames(List<String> names, Set<String> shellCodes, Platform platform)
+		throws SessionRefusedException
+	{
+		requireThat(names, "names").isNotNull();
+		requireThat(shellCodes, "shellCodes").isNotNull();
+		Set<String> opened = new LinkedHashSet<>();
+		for (String name : names)
 		{
-			throw new SessionRefusedException("CAT does not start the session: a credential command names " + name +
-				", which CAT cannot read as the path of one file, so it cannot check it. Name the file by a path such as " +
-				"C:/Keys/key, then start the session again.");
+			if (shellCodes.contains(name))
+				opened.add(name);
+			else
+				opened.add(toOpenedName(name, platform));
 		}
+		return List.copyOf(opened);
 	}
 
 	/**
@@ -180,7 +266,63 @@ public final class CommandPaths
 		String drive = name.substring(0, 1).toUpperCase(Locale.ROOT);
 		throw new SessionRefusedException("CAT does not start the session: a credential command names " + name +
 			", which Windows reads from the current folder of drive " + drive + ":, and CAT cannot know that folder. " +
-			"Name the file by a full path, such as " + drive + ":/Keys/key, then start the session again. If the argument " +
-			"is a parameter and its value, such as -Method:Get, you can write them as two words (-Method Get).");
+			"Name the file by a full path, such as " + drive + ":/Keys/key, then start the session again. " +
+			TWO_WORDS_ADVICE);
+	}
+
+	/**
+	 * Indicates whether the {@code ..} parts of a path lead above the folder that the path starts in.
+	 *
+	 * @param path the path below that folder
+	 * @return {@code true} if they do at any point of the path
+	 */
+	private static boolean climbsAboveStart(String path)
+	{
+		int depth = 0;
+		for (String part : SEPARATORS.split(path))
+		{
+			switch (part)
+			{
+				case "", "." ->
+				{
+				}
+				case ".." -> --depth;
+				default -> ++depth;
+			}
+			if (depth < 0)
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Indicates whether a path that starts with a drive or two separators names an existing file.
+	 *
+	 * @param path the path, as a command of Windows writes it
+	 * @return {@code true} if it does
+	 */
+	private static boolean isExistingFile(String path)
+	{
+		try
+		{
+			return Files.isRegularFile(Path.of(findDrivePath(path).orElse(path)));
+		}
+		catch (InvalidPathException _)
+		{
+			return false;
+		}
+	}
+
+	/**
+	 * Creates the refusal of a name whose file CAT cannot tell.
+	 *
+	 * @param name the name
+	 * @return the refusal
+	 */
+	private static SessionRefusedException refuseUncheckable(String name)
+	{
+		return new SessionRefusedException("CAT does not start the session: a credential command names " + name +
+			", which CAT cannot read as the path of one file, so it cannot check it. Name the file by a path such as " +
+			"C:/Keys/key, then start the session again.");
 	}
 }

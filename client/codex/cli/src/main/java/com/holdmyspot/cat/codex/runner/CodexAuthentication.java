@@ -25,6 +25,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.CommandPaths;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.WildcardNames;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -329,9 +330,9 @@ public final class CodexAuthentication
 	 *                                 login; if {@code cli_auth_credentials_store} names no store; if the source holds
 	 *                                 no login; if a base URL names no host; if a file that must hold its secret safely
 	 *                                 does not; or if on Windows the command names a drive-relative path of another
-	 *                                 drive than its working folder, or a name that
-	 *                                 {@link CommandPaths#requireOpenableName} refuses. The reason names the files or the
-	 *                                 setting and never quotes a secret.
+	 *                                 drive than its working folder, or a name that {@link CommandPaths#toOpenedName} or
+	 *                                 {@link WildcardNames#requireNoMatchingFile} refuses. The reason names the files or
+	 *                                 the setting and never quotes a secret.
 	 * @throws IOException             if a source file cannot be read
 	 */
 	public static CodexAuthentication read(AuthenticationOptions options, Map<String, String> environment,
@@ -788,7 +789,11 @@ public final class CodexAuthentication
 			{
 				try
 				{
-					directory = Optional.of(source.directory().resolve(cwd));
+					// A share's path is whole by itself, and only as it stands does it show that it leads to a share
+					if (platform.isWindows() && CommandPaths.isUncPath(cwd))
+						directory = Optional.of(Path.of(cwd));
+					else
+						directory = Optional.of(source.directory().resolve(cwd));
 				}
 				catch (InvalidPathException e)
 				{

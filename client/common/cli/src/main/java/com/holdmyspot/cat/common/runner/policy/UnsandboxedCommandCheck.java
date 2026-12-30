@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -26,6 +27,10 @@ import java.util.regex.Pattern;
  */
 public final class UnsandboxedCommandCheck
 {
+	/**
+	 * The start of a path on a share or a device.
+	 */
+	private static final Pattern TWO_SEPARATORS = Pattern.compile("[\\\\/]{2}");
 	/**
 	 * The environment of the command, whose {@code PATH} leads to the programs that it names without a folder.
 	 */
@@ -241,8 +246,7 @@ public final class UnsandboxedCommandCheck
 	 * @throws IllegalArgumentException if a folder is relative or {@code recovery} is blank
 	 * @throws PolicyRefusal            if a covered session's commands may change or replace a file or folder that an
 	 *                                  argument names, or create the file of a name that starts with {@code ./~}
-	 * @throws SessionRefusedException  if on Windows {@link CommandPaths#requireSameDrive} or
-	 *                                  {@link CommandPaths#requireOpenableName} refuses a relative name
+	 * @throws SessionRefusedException  if on Windows {@link CommandPaths#requireSameDrive} refuses a relative name
 	 * @throws IOException              if a symbolic link in a path cannot be read
 	 */
 	public void requireUnchangeableArguments(List<String> arguments, List<Path> folders,
@@ -267,12 +271,80 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
+	 * Checks on Windows the folders in which the command looks up the names that a pattern of file names among its words
+	 * matches, such as {@code conf} for {@code conf/*.none}: the covered sessions' commands can neither write nor
+	 * replace any of them, because a file that they create in one may match the pattern when the command runs. Patterns
+	 * that {@link WildcardNames#requireNoMatchingFile} refuses are refused too.
+	 *
+	 * @param names         the words and parts of words of the command that may name files
+	 * @param shellCodes    the texts among them that shells receive as code, which are not read as one pattern
+	 * @param folders       the absolute paths of the folders in which the command reads a relative name
+	 * @param findNamedFile returns the file that a name stands for; of {@code ~/}, it returns the home folder
+	 * @param platform      the platform that runs the command
+	 * @param recovery      what the user does to fix a refusal, as one or more sentences without the last one's final
+	 *                      period
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code recovery} is blank
+	 * @throws PolicyRefusal            if a covered session's commands may change or replace such a folder
+	 * @throws SessionRefusedException  if {@link WildcardNames#requireNoMatchingFile} refuses a pattern
+	 * @throws IOException              if a folder cannot be listed or a symbolic link cannot be read
+	 */
+	public void requireUnchangeablePatterns(List<String> names, Set<String> shellCodes, List<Path> folders,
+		Function<String, Optional<Path>> findNamedFile, Platform platform, String recovery)
+		throws IOException, PolicyRefusal
+	{
+		requireThat(names, "names").isNotNull();
+		requireThat(shellCodes, "shellCodes").isNotNull();
+		requireThat(folders, "folders").isNotNull();
+		requireThat(findNamedFile, "findNamedFile").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		requireThat(recovery, "recovery").isNotBlank();
+		if (policies.isEmpty())
+			return;
+
+		for (String name : names)
+		{
+			if (shellCodes.contains(name))
+				continue;
+			for (Path folder : WildcardNames.findSearchedFolders(name, folders, findNamedFile, platform))
+			{
+				requireInPlace(folder, "The argument " + name + " holds a pattern of file names that a file of " +
+					folder + " may match. " + recovery);
+			}
+		}
+	}
+
+	/**
+	 * Refuses on Windows a folder that the command reads names in, its own or one of its {@code PATH}, whose path starts
+	 * with two separators, such as {@code \\localhost\C$\tools}: it leads to a share or a device, whose files the
+	 * rules on the sessions' own paths do not cover.
+	 *
+	 * @param folders  the folders, apart from those of {@code PATH}, in which the command reads names
+	 * @param platform the platform that the command runs on
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws PolicyRefusal        if the platform is Windows, a covered session has a sandbox, and such a folder or an
+	 *                              entry of {@code PATH} starts with two separators
+	 */
+	public void requireNoUncFolders(List<Path> folders, Platform platform) throws PolicyRefusal
+	{
+		requireThat(folders, "folders").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		if (policies.isEmpty() || !platform.isWindows())
+			return;
+
+		for (Path folder : folders)
+			requireNoTwoSeparators(folder.toString(), "The command runs in the folder " + folder);
+		for (String entry : searchPath())
+			requireNoTwoSeparators(entry, "PATH holds the folder " + entry);
+	}
+
+	/**
 	 * Refuses on Windows an argument that names a path by a leading {@code /} without a drive, such as
 	 * {@code /tmp/key}: a program of Git for Windows reads such a path from folders that only it knows, so the file
-	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes, as does the drive path of a
-	 * short option, such as {@code -FC:/keys/key}. An argument may hold such a path as
-	 * {@link #requireUnchangeableArguments} reads names. An argument that {@link #requireNoUncPaths} refuses is refused
-	 * too.
+	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes. An argument may hold such a
+	 * path as {@link #requireUnchangeableArguments} reads names, so a short option with a drive path, such as
+	 * {@code -FC:/keys/key}, is refused: what follows the drive's colon, {@code /keys/key}, names no drive. An argument
+	 * that {@link #requireNoUncPaths} refuses is refused too.
 	 *
 	 * @param arguments the words of the command that may name files, without their quotes
 	 * @param platform  the platform that the command runs on
@@ -293,7 +365,7 @@ public final class UnsandboxedCommandCheck
 		{
 			for (String name : ShellCommand.namesIn(argument))
 			{
-				if (name.startsWith("/") && CommandPaths.findDrivePath(name).isEmpty() && !followsDrive(argument, name))
+				if (name.startsWith("/") && CommandPaths.findDrivePath(name).isEmpty())
 				{
 					throw new PolicyRefusal("The argument " + argument + " holds the path " + name + ", which names no " +
 						"drive, so CAT cannot tell which file a program of Git for Windows reads from it", "Name the file by " +
@@ -336,22 +408,6 @@ public final class UnsandboxedCommandCheck
 	}
 
 	/**
-	 * Indicates whether a part of an argument is a path below the drive letter and colon of a short option's value, as
-	 * {@code /keys/key} is in {@code -FC:/keys/key}.
-	 *
-	 * @param argument the argument
-	 * @param name     a part of the argument
-	 * @return {@code true} if it is
-	 */
-	private static boolean followsDrive(String argument, String name)
-	{
-		int colon = argument.length() - name.length() - 1;
-		boolean isShortOption = argument.startsWith("-") && !argument.startsWith("--");
-		return isShortOption && argument.endsWith(":" + name) && colon > 1 &&
-			Character.isLetter(argument.charAt(colon - 1));
-	}
-
-	/**
 	 * Returns the files and folders that a name stands for and that commands must not change.
 	 *
 	 * @param name          the name
@@ -387,15 +443,13 @@ public final class UnsandboxedCommandCheck
 	 * @param folder the folder's absolute path
 	 * @param name   the name
 	 * @return the path, which need not exist, or empty if the platform cannot read the name as a path
-	 * @throws SessionRefusedException if {@link CommandPaths#requireSameDrive} or
-	 *                                 {@link CommandPaths#requireOpenableName} refuses the name
+	 * @throws SessionRefusedException if {@link CommandPaths#requireSameDrive} refuses the name
 	 * @throws IOException             if a symbolic link in the folder's path cannot be read
 	 */
 	private static Optional<Path> findRelative(Path folder, String name) throws IOException
 	{
-		// Both readings refuse a name that would otherwise fail or pass as no path below
+		// A name of another drive would otherwise pass as a path below this folder
 		CommandPaths.requireSameDrive(name, folder, Platform.current());
-		CommandPaths.requireOpenableName(name, Platform.current());
 		try
 		{
 			Path relative = Path.of(name);
@@ -409,6 +463,23 @@ public final class UnsandboxedCommandCheck
 		catch (InvalidPathException _)
 		{
 			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Refuses a folder whose path starts with two separators.
+	 *
+	 * @param folder the folder's path
+	 * @param named  the words with which the refusal names the folder
+	 * @throws PolicyRefusal if the path starts with two separators
+	 */
+	private static void requireNoTwoSeparators(String folder, String named) throws PolicyRefusal
+	{
+		if (TWO_SEPARATORS.matcher(folder).lookingAt())
+		{
+			throw new PolicyRefusal(named + ", which starts with two separators, so it leads to a share or a device that " +
+				"the sessions' rules do not cover", "Name a folder on a drive instead, such as C:/Tools, then start a new " +
+				"session");
 		}
 	}
 

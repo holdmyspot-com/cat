@@ -1,11 +1,15 @@
 package com.holdmyspot.cat.common.runner.policy.test;
 
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.CommandPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -30,6 +34,8 @@ public final class CommandPathsTest
 		{
 			{"/c/keys/key", "C:/keys/key"},
 			{"/D/keys/my key", "D:/keys/my key"},
+			// The .. leads back to the drive's root and not above it
+			{"/c/keys/../key", "C:/keys/../key"},
 			{"/c/", "C:/"}
 		};
 	}
@@ -65,7 +71,11 @@ public final class CommandPathsTest
 			// Not written as a path from the root
 			{"C:/x"},
 			{"keys/key"},
-			{"ac/key"}
+			{"ac/key"},
+			// A .. that climbs above the drive's root leads out of the drive
+			{"/c/../tmp/key"},
+			{"/c/keys/../../tmp/key"},
+			{"/c/./.."}
 		};
 	}
 
@@ -210,46 +220,105 @@ public final class CommandPathsTest
 	}
 
 	/**
-	 * Returns names that Windows may open a file by while Java reads them as no path, or that name a device.
+	 * Returns names by which CAT cannot tell which file Windows opens.
 	 *
 	 * @return each name
 	 */
 	@DataProvider
-	public static Object[][] namesJavaCannotReadAsFile()
+	public static Object[][] namesCatCannotCheck()
 	{
 		return new Object[][]
 		{
 			// A device path
 			{"\\\\.\\C:\\keys\\key"},
 			{"//?/C:/keys/key"},
-			// The name of a file's content stream, or of the index through which a folder's files are read
+			{"\\??\\C:\\keys\\key"},
+			// The index through which a folder's files are read
+			{"C:\\keys::$INDEX_ALLOCATION\\key"},
+			{"keys::$INDEX_ALLOCATION\\key"},
+			// A content stream of a file on a drive or a share that does not exist
 			{"C:\\keys\\key::$DATA"},
 			{"c:/keys/key::$data"},
-			{"C:key::$DATA"},
 			{"C:\\My Keys\\secret key::$DATA"},
 			{"\\\\server\\share\\key::$DATA"},
-			{"C:\\keys::$INDEX_ALLOCATION\\key"},
-			// A pattern, which a program may match against the names of files
-			{"C:/keys/*"},
-			{"C:\\keys\\ke?"},
-			{"C:\\My Keys\\*.key"},
-			{"C:*.key"},
-			{"\\\\server\\share\\*"}
+			{"C:\\keys\\key:token"},
+			{"C:\\keys\\key:token:$DATA"},
+			{"/c/keys/key:token"}
 		};
 	}
 
 	/**
-	 * Verifies that on Windows, a name that Windows may open a file by while Java reads it as no path is refused.
+	 * Verifies that on Windows, a name by which CAT cannot tell which file is opened is refused.
 	 *
 	 * @param name the name
 	 */
-	@Test(dataProvider = "namesJavaCannotReadAsFile")
-	public void refusesNameThatMayOpenFile(String name)
+	@Test(dataProvider = "namesCatCannotCheck")
+	public void refusesNameThatCannotBeChecked(String name)
 	{
 		SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-			() -> CommandPaths.requireOpenableName(name, Platform.WINDOWS_X64));
+			() -> CommandPaths.toOpenedName(name, Platform.WINDOWS_X64));
 
 		requireThat(refusal.getMessage(), "refusal").contains(name).contains("C:/Keys/key");
+	}
+
+	/**
+	 * Returns names by which Windows opens a file although Java reads them as no path, each with the file's name.
+	 *
+	 * @return each name and the name of the file that it opens
+	 */
+	@DataProvider
+	public static Object[][] namesOpeningAnotherName()
+	{
+		return new Object[][]
+		{
+			// The content stream of a file
+			{"keys\\key::$DATA", "keys\\key"},
+			{"\\keys\\key::$DATA", "\\keys\\key"},
+			{"~/keys/key::$DATA", "~/keys/key"},
+			{"C:key::$DATA", "C:key"},
+			// Windows drops the blanks at a name's end
+			{"C:\\My Keys\\key ", "C:\\My Keys\\key"},
+			{"keys/key ::$DATA", "keys/key"},
+			// Another stream of a file
+			{"keys\\key:token", "keys\\key"},
+			{"keys/key:token:$DATA", "keys/key"},
+			{"C:key:token", "C:key"},
+			{"D:key:token", "D:key"}
+		};
+	}
+
+	/**
+	 * Verifies that on Windows, a name by which a file is opened although Java reads it as no path is read as the name of
+	 * that file, so that the file is checked.
+	 *
+	 * @param name   the name
+	 * @param opened the name of the file that it opens
+	 * @throws IOException if the name is refused
+	 */
+	@Test(dataProvider = "namesOpeningAnotherName")
+	public void readsNameOfOpenedFile(String name, String opened) throws IOException
+	{
+		requireThat(CommandPaths.toOpenedName(name, Platform.WINDOWS_X64), "opened").isEqualTo(opened);
+	}
+
+	/**
+	 * Verifies that on Windows, another stream of an existing file that is named from a drive is read as that file.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void readsStreamOfExistingFileOnWindows() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows names a file from a drive and reads its streams");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-command-")).toRealPath();
+			Path key = Files.writeString(root.resolve("key"), "key");
+
+			requireThat(CommandPaths.toOpenedName(key + ":token", Platform.WINDOWS_X64), "opened").
+				isEqualTo(key.toString());
+		}
 	}
 
 	/**
@@ -265,18 +334,15 @@ public final class CommandPathsTest
 			// Ordinary paths
 			{"C:\\keys\\key"},
 			{"C:key"},
+			{"D:"},
 			{"\\\\server\\share\\key"},
-			// No drive or share at the start, so a relative path or a word that is no path
-			{"keys\\*"},
 			{"https://example.com/token?scope=a"},
-			// A pattern of an editing program, which holds colons that no file name has
+			// A pattern of an editing program, which holds more colons than a file's stream does
 			{"s:a:b:"},
 			{"s:.*::"},
-			// Code of a shell, whose own words are checked
-			{"C:/tools/print-key.exe --url https://example.com"},
-			{"C:/tools/print-key.exe \"a?\""},
-			{"C:/tools/print-key.exe -v *"},
+			// Code of a shell, which no file's name holds
 			{"C:/tools/print-key.exe | jq ."},
+			{"C:/tools/print-key.exe \"a?\""},
 			// Two separators with nothing that names a file
 			{"//"},
 			{"//0"},
@@ -285,28 +351,43 @@ public final class CommandPathsTest
 	}
 
 	/**
-	 * Verifies that on Windows, a name that needs no other reading is accepted.
+	 * Verifies that on Windows, a name that needs no other reading stays as it is.
 	 *
 	 * @param name the name
 	 * @throws IOException if the name is refused
 	 */
 	@Test(dataProvider = "namesCheckedAsTheyStand")
-	public void acceptsNameCheckedAsItStands(String name) throws IOException
+	public void keepsNameCheckedAsItStands(String name) throws IOException
 	{
-		CommandPaths.requireOpenableName(name, Platform.WINDOWS_X64);
+		requireThat(CommandPaths.toOpenedName(name, Platform.WINDOWS_X64), "opened").isEqualTo(name);
 	}
 
 	/**
-	 * Verifies that outside Windows, where each of its characters is part of a file's name, a name is accepted.
+	 * Verifies that outside Windows, where each of its characters is part of a file's name, a name stays as it is.
 	 *
 	 * @param name the name
 	 * @throws IOException if the name is refused
 	 */
-	@Test(dataProvider = "namesJavaCannotReadAsFile")
-	public void acceptsEveryNameOutsideWindows(String name) throws IOException
+	@Test(dataProvider = "namesCatCannotCheck")
+	public void keepsEveryNameOutsideWindows(String name) throws IOException
 	{
-		CommandPaths.requireOpenableName(name, Platform.LINUX_X64);
+		requireThat(CommandPaths.toOpenedName(name, Platform.LINUX_X64), "opened").isEqualTo(name);
 		CommandPaths.requireSameDrive(name, Path.of("/work"), Platform.LINUX_X64);
+	}
+
+	/**
+	 * Verifies that on Windows, the text that a shell receives as code stays as it is, while another name is read as the
+	 * file that it opens.
+	 *
+	 * @throws IOException if a name is refused
+	 */
+	@Test
+	public void keepsShellCodeAsItStands() throws IOException
+	{
+		String code = "C:/tools/print-key.exe --port host:443";
+
+		requireThat(CommandPaths.toOpenedNames(List.of(code, "keys\\key:token"), Set.of(code), Platform.WINDOWS_X64),
+			"opened").isEqualTo(List.of(code, "keys\\key"));
 	}
 
 	/**

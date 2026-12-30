@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -240,15 +241,69 @@ public final class UnsandboxedCommandCheckTest
 	}
 
 	/**
-	 * Verifies that on Windows, a short option's drive path passes the check of named drives, although the text after its
-	 * colon also reads as the value of an option named by the letters ahead of it.
-	 *
-	 * @throws PolicyRefusal if the argument is refused
+	 * Verifies that on Windows, the drive path of a short option is refused as a path that names no drive, because a
+	 * program may read the text after the option's colon by itself.
 	 */
 	@Test
-	public void acceptsDrivePathOfShortOption() throws PolicyRefusal
+	public void refusesDrivePathOfShortOption()
 	{
-		drivesCheck(true).requireNamedDrives(List.of("-FC:/keys/key"), Platform.WINDOWS_X64);
+		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+			() -> drivesCheck(true).requireNamedDrives(List.of("-FC:/keys/key"), Platform.WINDOWS_X64));
+
+		requireThat(refusal.getMessage(), "message").contains("holds the path /keys/key");
+	}
+
+	/**
+	 * Returns patterns whose files the session's commands may create: the pattern's leading folder, or a folder that it
+	 * matches, lies in the project.
+	 *
+	 * @return each pattern
+	 */
+	@DataProvider
+	public static Object[][] patternsOfWritableFolders()
+	{
+		return new Object[][]{{"*.none"}, {".items[0]"}, {"conf/*.none"}, {"missing/*"}, {"../shared/../project/?x"},
+			{"../*/none"}, {"~/conf/*"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a pattern that matches nothing is refused when the session's commands may create a file
+	 * that it matches.
+	 *
+	 * @param pattern the pattern
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "patternsOfWritableFolders")
+	public void refusesPatternOfWritableFolder(String pattern) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = createFolders(cleanup);
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> checkPattern(project, pattern, Set.of()));
+
+			requireThat(refusal.getMessage(), "message").contains(pattern).contains(RECOVERY);
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a pattern that matches nothing passes when the session's commands may create no file that
+	 * it matches, and that the text that a shell receives as code passes.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if a word is refused
+	 */
+	@Test
+	public void acceptsPatternOfProtectedFolder() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = createFolders(cleanup);
+
+			checkPattern(project, "../shared/*.none", Set.of());
+			checkPattern(project, "cat keys *", Set.of("cat keys *"));
+		}
 	}
 
 	/**
@@ -270,31 +325,6 @@ public final class UnsandboxedCommandCheckTest
 				() -> check(project, List.of(project), "Q:key"));
 
 			requireThat(refusal.getMessage(), "message").contains("Q:key").contains("Q:/Keys/key");
-		}
-	}
-
-	/**
-	 * A name of a file's content stream or of a device, which Java reads as no path on Windows, is refused instead of
-	 * being taken to name no file.
-	 *
-	 * @throws IOException if the fixture cannot be created
-	 */
-	@Test
-	public void refusesUnreadableNameOnWindows() throws IOException
-	{
-		if (!Platform.current().isWindows())
-			throw new SkipException("Only Windows opens a stream or a device by such a name");
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path project = createFolders(cleanup);
-
-			for (String name : List.of("C:\\keys\\key::$DATA", "\\\\.\\C:\\keys\\key"))
-			{
-				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-					() -> check(project, List.of(project), name));
-
-				requireThat(refusal.getMessage(), "message").contains(name).contains("C:/Keys/key");
-			}
 		}
 	}
 
@@ -352,6 +382,27 @@ public final class UnsandboxedCommandCheckTest
 		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(Map.of(), List.of(session), "the command");
 
 		check.requireUnchangeableArguments(List.of(argument), folders, name -> findNamedFile(name, project), RECOVERY);
+	}
+
+	/**
+	 * Checks the pattern of one word of a command that runs in the project on Windows, for a session whose commands may
+	 * write the project.
+	 *
+	 * @param project    the project, which is also the home folder
+	 * @param word       the word
+	 * @param shellCodes the texts that shells of the command receive as code
+	 * @throws IOException   if a path cannot be resolved
+	 * @throws PolicyRefusal if the word is refused
+	 */
+	private static void checkPattern(Path project, String word, Set<String> shellCodes)
+		throws IOException, PolicyRefusal
+	{
+		ParentPolicy session = new ParentPolicy(true, List.of(project), List.of(), List.of(), List.of(),
+			HostAccess.NONE, false, List.of());
+		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(Map.of(), List.of(session), "the command");
+
+		check.requireUnchangeablePatterns(List.of(word), shellCodes, List.of(project),
+			name -> findNamedFile(name, project), Platform.WINDOWS_X64, RECOVERY);
 	}
 
 	/**

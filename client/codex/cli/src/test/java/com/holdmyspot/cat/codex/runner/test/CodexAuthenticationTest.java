@@ -26,6 +26,7 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.test.OtherUsersFiles;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.InetAddress;
@@ -1662,6 +1663,195 @@ public final class CodexAuthenticationTest
 			return expectThrows(SessionRefusedException.class, () ->
 				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), environment,
 					Platform.WINDOWS_X64));
+		}
+	}
+
+	/**
+	 * Returns names by which Windows opens the file {@code keys\key} although Java reads them as no path.
+	 *
+	 * @return each name
+	 */
+	@DataProvider
+	public static Object[][] streamsOfKey()
+	{
+		return new Object[][]{{"keys\\key::$DATA"}, {"keys\\key:token"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a key file is checked when the token command names one of its streams.
+	 *
+	 * @param name the name of the stream
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "streamsOfKey")
+	public void checksKeyNamedByStream(String name) throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			// Windows reads the backslash as a separator, and this test's platform may read it as a letter of the name
+			Path key = source.resolve("keys\\key");
+			Files.createDirectories(key.getParent());
+			CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(key));
+			useTokenCommand(source, "cat", name);
+			Map<String, String> environment = Map.of("PATH", root.toString(), Platform.WINDOWS_X64.homeVariable(),
+				root.resolve("runner").toString());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), environment,
+					Platform.WINDOWS_X64));
+
+			requireThat(refusal.getMessage(), "refusal").contains(key + ", which a command names, may hold a secret").
+				doesNotContain(CodexSourceHomes.SECRET);
+		}
+	}
+
+	/**
+	 * Returns token commands that name files by a pattern, each with a part of the refusal.
+	 *
+	 * @return the words of each command and the part
+	 */
+	@DataProvider
+	public static Object[][] commandsNamingPattern()
+	{
+		return new Object[][]{
+			{List.of("cat", "keys/*"), "a pattern of file names that matches"},
+			{List.of("cat", "C:/keys/*"), "a pattern of file names on a drive or a share"},
+			{List.of("cat", "-Filter:*.txt"), "you can write them as two words"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a source home is refused when its token command names files by a pattern that CAT cannot
+	 * check.
+	 *
+	 * @param words  the words of the token command
+	 * @param reason a part of the refusal
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "commandsNamingPattern")
+	public void refusesKeyNamedByPattern(List<String> words, String reason) throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Files.createDirectories(source.resolve("keys"));
+			CodexSourceHomes.secret(source.resolve("keys/key"));
+			useTokenCommand(source, words.getFirst(), words.subList(1, words.size()).toArray(String[]::new));
+			Map<String, String> environment = Map.of("PATH", root.toString(), Platform.WINDOWS_X64.homeVariable(),
+				root.resolve("runner").toString());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), environment,
+					Platform.WINDOWS_X64));
+
+			requireThat(refusal.getMessage(), "refusal").contains(reason);
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when that session may create a
+	 * file that a pattern of the token command matches.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesPatternOfWritableFolder() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			useTokenCommand(source, "cat", "../written/*");
+
+			String refusal = findWriterRefusal(root, source, "cat", root.resolve("written"), Platform.WINDOWS_X64);
+
+			requireThat(refusal, "refusal").contains("holds a pattern of file names");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the text after the colon of
+	 * a short option's drive, such as {@code -FC:/keys/key}, is a path that names no drive.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesDrivePathOfShortOption() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			useTokenCommand(source, "cat", "-FC:/keys/key");
+
+			String refusal = findWriterRefusal(root, source, "cat", root.resolve("written"), Platform.WINDOWS_X64);
+
+			requireThat(refusal, "refusal").contains("holds the path /keys/key");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the token command runs in a
+	 * folder on a share.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesFolderOnShare() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			CodexSourceHomes.configuration(source.resolve(".codex"),
+				tokenCommandConfiguration("cat") + "cwd = \"\\\\\\\\server\\\\share\"\n");
+
+			String refusal = findWriterRefusal(root, source, "cat", root.resolve("written"), Platform.WINDOWS_X64);
+
+			requireThat(refusal, "refusal").contains("\\\\server\\share").contains("starts with two separators");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when {@code PATH} names a folder
+	 * on a share, while a session without a sandbox goes on.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesSearchPathFolderOnShare() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			useTokenCommand(source, "cat");
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			// The .exe name is what Windows starts
+			for (String name : List.of("cat.exe", "cat"))
+				requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
+					"executable").isTrue();
+			Map<String, String> environment = Map.of("PATH", "//server/share" + File.pathSeparator + programs,
+				Platform.WINDOWS_X64.homeVariable(), root.resolve("runner").toString());
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), environment, Platform.WINDOWS_X64);
+			JsonMapper json = JsonMapper.builder().build();
+			ParentPolicy requester = new ParentPolicy(true, List.of(root.resolve("written")), List.of(), List.of(),
+				List.of(), HostAccess.NONE, false, List.of());
+
+			authentication.withTrustedCommand(json, List.of(ParentPolicy.UNSANDBOXED), false, List.of(), environment);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedCommand(json, List.of(requester), false, List.of(), environment));
+
+			requireThat(refusal.getMessage(), "refusal").contains("starts with two separators");
 		}
 	}
 

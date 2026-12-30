@@ -225,6 +225,39 @@ public final class ShellCommand
 	}
 
 	/**
+	 * Returns the texts that shells of a command, such as {@code sh}, {@code cmd} or PowerShell, receive as code: the
+	 * code of {@code -c}, of {@code eval} or of a here-string, and what follows {@code cmd /c} or PowerShell's
+	 * {@code -Command}. Each comes as {@link #fileNameCandidates(String)} spells such a part. A text that holds no blank,
+	 * operator or quote may name a file as it stands, so it is left out.
+	 *
+	 * @param command the command, as {@code sh -c} receives it
+	 * @return the texts
+	 * @throws NullPointerException if {@code command} is null
+	 */
+	public static Set<String> findShellCodes(String command)
+	{
+		return toCodeNames(read(command, false).codes());
+	}
+
+	/**
+	 * Returns the texts that shells of a program and its arguments, which start without a shell, receive as code, as
+	 * {@link #findShellCodes(String)} returns those of a command.
+	 *
+	 * @param line the program, followed by its arguments
+	 * @return the texts
+	 * @throws NullPointerException     if {@code line} is null or holds null
+	 * @throws IllegalArgumentException if {@code line} is empty
+	 */
+	public static Set<String> findShellCodes(List<String> line)
+	{
+		requireThat(line, "line").isNotEmpty();
+		List<Word> words = line.stream().
+			map(argument -> new Word(argument, 0, false)).
+			toList();
+		return toCodeNames(SimpleCommand.read(words, false).codes());
+	}
+
+	/**
 	 * Returns every part of a command that may name a file, whatever the command does with it: each word, the targets of
 	 * redirections included; the parts into which blanks, operators and quotes split each word and the whole command,
 	 * which reaches the words of inline code, comments and here-documents; what follows the first {@code =} of each of
@@ -317,6 +350,21 @@ public final class ShellCommand
 			addParts(candidates, argument.text(), !argument.startsWithHomeTilde());
 		}
 		return List.copyOf(candidates);
+	}
+
+	/**
+	 * Returns the names under which codes may appear among the parts of a command that may name a file.
+	 *
+	 * @param codes the codes
+	 * @return the names that hold a blank, an operator or a quote
+	 */
+	private static Set<String> toCodeNames(List<String> codes)
+	{
+		Set<String> names = new LinkedHashSet<>();
+		for (String code : codes)
+			addNames(names, code, false);
+		names.removeIf(name -> FILE_NAME_PART.matcher(name).matches());
+		return names;
 	}
 
 	/**
@@ -474,6 +522,7 @@ public final class ShellCommand
 
 		List<ProgramWord> programs = new ArrayList<>();
 		List<String> documents = new ArrayList<>(reader.documents);
+		List<String> codes = new ArrayList<>();
 		boolean readsScriptFromInput = false;
 		boolean zshReadsScriptFromInput = false;
 		boolean readsCodeFromInput = false;
@@ -484,6 +533,7 @@ public final class ShellCommand
 			Programs found = SimpleCommand.read(simpleCommand.words(), isZsh);
 			programs.addAll(found.words());
 			documents.addAll(found.documents());
+			codes.addAll(found.codes());
 			readsScriptFromInput |= found.readsScriptFromInput();
 			zshReadsScriptFromInput |= found.zshReadsScriptFromInput();
 			readsCodeFromInput |= found.readsCodeFromInput();
@@ -492,15 +542,16 @@ public final class ShellCommand
 			else
 			{
 				addInput(simpleCommand, found.readsCodeFromInput(), found.readsScriptFromInput(),
-					found.zshReadsScriptFromInput(), programs, documents);
+					found.zshReadsScriptFromInput(), programs, documents, codes);
 			}
 		}
 		for (CommandText closing : closingCommands)
 		{
 			addInput(closing, readsCodeFromInput, readsScriptFromInput, zshReadsScriptFromInput, programs,
-				documents);
+				documents, codes);
 		}
-		return new Programs(programs, readsScriptFromInput, zshReadsScriptFromInput, readsCodeFromInput, documents);
+		return new Programs(programs, readsScriptFromInput, zshReadsScriptFromInput, readsCodeFromInput, documents,
+			codes);
 	}
 
 	/**
@@ -512,9 +563,10 @@ public final class ShellCommand
 	 * @param zshReadsScriptFromInput indicates whether zsh is such a shell
 	 * @param programs                the words that name programs and script files, which the input's words join
 	 * @param documents               the lines of here-documents, which those of a here-string's code join
+	 * @param codes                   the texts that shells receive as code, which the input's codes join
 	 */
 	private static void addInput(CommandText command, boolean readsCodeFromInput, boolean readsScriptFromInput,
-		boolean zshReadsScriptFromInput, List<ProgramWord> programs, List<String> documents)
+		boolean zshReadsScriptFromInput, List<ProgramWord> programs, List<String> documents, List<String> codes)
 	{
 		if (readsCodeFromInput)
 		{
@@ -535,6 +587,8 @@ public final class ShellCommand
 				Programs found = read(script.text(), zshReadsScriptFromInput);
 				programs.addAll(found.words());
 				documents.addAll(found.documents());
+				codes.add(script.text());
+				codes.addAll(found.codes());
 			}
 		}
 	}
@@ -1250,9 +1304,10 @@ public final class ShellCommand
 	 * @param readsCodeFromInput      indicates whether a shell or an interpreter of the command reads its code from its
 	 *                                input
 	 * @param documents               the lines of each here-document of the command, without the line that ends it
+	 * @param codes                   the texts that shells of the command receive as code, apart from here-documents
 	 */
 	record Programs(List<ProgramWord> words, boolean readsScriptFromInput, boolean zshReadsScriptFromInput,
-		boolean readsCodeFromInput, List<String> documents)
+		boolean readsCodeFromInput, List<String> documents, List<String> codes)
 	{
 		/**
 		 * Creates what a command runs.
@@ -1264,12 +1319,15 @@ public final class ShellCommand
 		 * @param readsCodeFromInput      indicates whether a shell or an interpreter of the command reads its code from
 		 *                                its input
 		 * @param documents               the lines of each here-document of the command, without the line that ends it
-		 * @throws NullPointerException if {@code words} or {@code documents} are null
+		 * @param codes                   the texts that shells of the command receive as code, apart from
+		 *                                here-documents
+		 * @throws NullPointerException if {@code words}, {@code documents} or {@code codes} are null
 		 */
 		Programs
 		{
 			words = List.copyOf(words);
 			documents = List.copyOf(documents);
+			codes = List.copyOf(codes);
 		}
 	}
 

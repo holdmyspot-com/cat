@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.test.OtherUsersFiles;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -801,6 +802,118 @@ public final class ClaudeAuthenticationTest
 					SourceHomes.PLUGIN));
 
 			requireThat(refusal.getMessage(), "message").contains(key.toString());
+		}
+	}
+
+	/**
+	 * Returns helpers that name files by a name that CAT must read as Windows does, each with a part of the refusal.
+	 *
+	 * @return each helper and the part
+	 */
+	@DataProvider
+	public static Object[][] helpersNamingFilesAsWindowsDoes()
+	{
+		return new Object[][]{
+			{"cat 'keys\\key::$DATA'", "keys\\key"},
+			{"cat 'keys\\key:token'", "keys\\key"},
+			{"cat 'keys/*'", "a pattern of file names that matches"},
+			{"cat '~/keys/*'", "a pattern of file names that matches"},
+			{"cat 'C:/keys/*'", "a pattern of file names on a drive or a share"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a launch is refused when the helper names a key file that other users may read by one of
+	 * its streams, or names files by a pattern that CAT cannot check.
+	 *
+	 * @param command the helper
+	 * @param reason  a part of the refusal
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "helpersNamingFilesAsWindowsDoes")
+	public void readsHelperNamesAsWindowsDoes(String command, String reason) throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(command)));
+			Path project = Files.createDirectories(root.resolve("project"));
+			// Windows reads the backslash as a separator, and this test's platform may read it as a letter of the name
+			for (Path key : List.of(project.resolve("keys\\key"), project.resolve("keys/key"), source.resolve("keys/key")))
+			{
+				Files.createDirectories(key.getParent());
+				SourceHomes.readableByOthers(SourceHomes.secret(key));
+			}
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				ClaudeAuthentication.read(JSON, named(source), windowsEnvironment(root), Platform.WINDOWS_X64,
+					SourceHomes.PLUGIN).withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of(project)));
+
+			requireThat(refusal.getMessage(), "message").contains(reason).doesNotContain(SourceHomes.SECRET);
+		}
+	}
+
+	/**
+	 * Returns helpers that a launch under a sandboxed requesting session refuses on Windows, each with whether
+	 * {@code PATH} names a folder on a share ahead of the programs and a part of the refusal.
+	 *
+	 * @return each helper, whether {@code PATH} names a share, and the part
+	 */
+	@DataProvider
+	public static Object[][] helpersRefusedUnderSandbox()
+	{
+		return new Object[][]{
+			{"cat '../written/*'", false, "holds a pattern of file names"},
+			{"cat", true, "starts with two separators"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when that session may create a
+	 * file that a pattern of the helper matches, or {@code PATH} names a folder on a share, while a session without a
+	 * sandbox goes on.
+	 *
+	 * @param command        the helper
+	 * @param pathNamesShare indicates whether {@code PATH} names a folder on a share ahead of the programs
+	 * @param reason         a part of the refusal
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "helpersRefusedUnderSandbox")
+	public void refusesHelperUnderSandboxOnWindows(String command, boolean pathNamesShare, String reason)
+		throws IOException
+	{
+		// Requirement: R-I300
+		if (pathNamesShare && Platform.current().isWindows())
+			throw new SkipException("No folder of this machine has a path that starts with two separators on every setup");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString(command)));
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			// The .exe names are what Windows starts and the others what this test's platform starts
+			for (String name : List.of("env.exe", "sh.exe", "cat.exe", "env", "sh", "cat"))
+				requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
+					"executable").isTrue();
+			Path project = Files.createDirectories(root.resolve("project"));
+			String searchPath = programs.toString();
+			// A folder spelled with two separators stands for a share: Claude Code receives only the folders that exist
+			if (pathNamesShare)
+				searchPath = "/" + Files.createDirectories(root.resolve("share")) + File.pathSeparator + searchPath;
+			Map<String, String> environment = Map.of("PATH", searchPath, Platform.WINDOWS_X64.homeVariable(),
+				root.resolve("runner").toString());
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
+				Platform.WINDOWS_X64, SourceHomes.PLUGIN);
+
+			authentication.withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of(project));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedHelper(JSON, List.of(sandboxedRequester(root)), List.of(project)));
+
+			requireThat(refusal.getMessage(), "message").contains(reason);
 		}
 	}
 

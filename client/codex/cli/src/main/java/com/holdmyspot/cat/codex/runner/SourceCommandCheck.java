@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.ShellCommand;
 import com.holdmyspot.cat.common.runner.policy.SubfolderFileCheck;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
+import com.holdmyspot.cat.common.runner.policy.WildcardNames;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -162,7 +164,9 @@ final class SourceCommandCheck
 	 * On Windows, a path such as {@code /c/keys/key} names {@code C:/keys/key}, as {@link CommandPaths#findDrivePath}
 	 * reads it. A native program opens a path whose root names no drive, such as {@code /c/keys/key} or
 	 * {@code \keys\key}, on the drive of the folder that the command runs in, so the file there is returned too. A
-	 * drive-relative path of that folder's drive, such as {@code C:keys\key}, is a relative path.
+	 * drive-relative path of that folder's drive, such as {@code C:keys\key}, is a relative path. Each part of an
+	 * argument is read as {@link CommandPaths#toOpenedNames} reads it, so on Windows {@code keys\key::$DATA} names
+	 * {@code keys\key}.
 	 *
 	 * @param command     the command, whose home folder {@code ~/} names and whose working folder, or else that home
 	 *                    folder, a relative path starts at
@@ -170,15 +174,18 @@ final class SourceCommandCheck
 	 *                    folder
 	 * @param platform    the platform that the runner runs on
 	 * @return the files, each once
-	 * @throws SessionRefusedException if on Windows {@link CommandPaths#requireOpenableName} refuses a part of the
-	 *                                 command, or {@link CommandPaths#requireSameDrive} one that an argument names
+	 * @throws SessionRefusedException if on Windows {@link CommandPaths#toOpenedName} or
+	 *                                 {@link WildcardNames#requireNoMatchingFile} refuses a part of the command, or
+	 *                                 {@link CommandPaths#requireSameDrive} one that an argument names
 	 * @throws IOException             if the metadata of a program cannot be read, or a symbolic link
 	 */
 	static List<Path> findCommandSources(CodexLoginPlan.Command command, Map<String, String> environment,
 		Platform platform) throws IOException
 	{
-		for (String candidate : ShellCommand.fileNameCandidates(line(command)))
-			CommandPaths.requireOpenableName(candidate, platform);
+		Set<String> codes = ShellCommand.findShellCodes(line(command));
+		List<String> names = CommandPaths.toOpenedNames(ShellCommand.fileNameCandidates(line(command)), codes, platform);
+		WildcardNames.requireNoMatchingFile(names, codes, List.of(command.directory().orElse(command.home())),
+			name -> findNamedFile(name, command.home(), platform), platform);
 		Set<Path> publicPrograms = new HashSet<>();
 		for (ShellCommand.ProgramWord word : programWords(command))
 		{
@@ -287,20 +294,22 @@ final class SourceCommandCheck
 	/**
 	 * Returns the parts of a command that may name a file: the parts that
 	 * {@link ShellCommand#fileNameCandidates(List)} reads, narrowed as {@link ApprovedKeyHelperPrograms#findFileNames}
-	 * decides.
+	 * decides. Each part is read as {@link CommandPaths#toOpenedNames} reads it.
 	 *
 	 * @param command     the command
 	 * @param environment the runner's environment
 	 * @param platform    the platform that the runner runs on
 	 * @return the parts
-	 * @throws IOException if the file of the command's program cannot be read
+	 * @throws SessionRefusedException if {@link CommandPaths#toOpenedNames} refuses a part
+	 * @throws IOException             if the file of the command's program cannot be read
 	 */
 	private static List<String> findArgumentFileNames(CodexLoginPlan.Command command, Map<String, String> environment,
 		Platform platform) throws IOException
 	{
-		return ApprovedKeyHelperPrograms.findFileNames(platform, line(command),
+		List<String> parts = ApprovedKeyHelperPrograms.findFileNames(platform, line(command),
 			findProgramFile(command, environment, platform).orElse(null),
 			ShellCommand.fileNameCandidates(line(command)));
+		return CommandPaths.toOpenedNames(parts, ShellCommand.findShellCodes(line(command)), platform);
 	}
 
 	/**
@@ -387,7 +396,10 @@ final class SourceCommandCheck
 	 * the command runs in. A relative name of an argument is one in that folder. Under a session with a sandbox on
 	 * Windows, no argument may hold a path that starts with {@code /} and names no drive, as
 	 * {@link UnsandboxedCommandCheck#requireNamedDrives} reads it, and no word may hold a path that starts with two
-	 * separators, as {@link UnsandboxedCommandCheck#requireNoUncPaths} reads it.
+	 * separators, as {@link UnsandboxedCommandCheck#requireNoUncPaths} reads it, and neither may the folder that the
+	 * command runs in or an entry of {@code PATH}, as {@link UnsandboxedCommandCheck#requireNoUncFolders} reads them.
+	 * The folders in which the command looks up a pattern of file names must be unchangeable too, as
+	 * {@link UnsandboxedCommandCheck#requireUnchangeablePatterns} decides.
 	 *
 	 * @param readings what the commands of each session that must not change what the command uses may write: the
 	 *                 sessions above the launched one, or the launched session itself
@@ -398,9 +410,11 @@ final class SourceCommandCheck
 	 *                                 session's commands may change what the command uses; or if a session has a sandbox
 	 *                                 and a word that names a program or script file holds an expansion, {@code PATH}
 	 *                                 leads a bare name of the program to no file, or on Windows an argument holds a path
-	 *                                 that starts with {@code /} and names no drive, a word holds one that starts with
-	 *                                 two separators, or {@link CommandPaths#requireSameDrive} or
-	 *                                 {@link CommandPaths#requireOpenableName} refuses a relative name of an argument
+	 *                                 that starts with {@code /} and names no drive, a word, the folder that the command
+	 *                                 runs in or an entry of {@code PATH} starts with two separators,
+	 *                                 {@link CommandPaths#requireSameDrive} refuses a relative name of an argument, or
+	 *                                 {@link CommandPaths#toOpenedName} or
+	 *                                 {@link WildcardNames#requireNoMatchingFile} a name of one
 	 * @throws IOException             if a path cannot be read
 	 */
 	Optional<Path> requireUnchangeable(List<ParentPolicy> readings) throws IOException
@@ -420,6 +434,7 @@ final class SourceCommandCheck
 			check.requireNoUncPaths(words.stream().map(ShellCommand.ProgramWord::text).toList(), platform);
 			for (ShellCommand.ProgramWord word : words)
 				requireNoRelativePath(word);
+			check.requireNoUncFolders(List.of(command.directory().orElse(command.home())), platform);
 			check.requireAbsoluteSearchPath();
 			if (readings.stream().noneMatch(ParentPolicy::sandboxed))
 				return Optional.empty();
@@ -502,12 +517,16 @@ final class SourceCommandCheck
 	 * @param command  the command
 	 * @param platform the platform that the runner runs on
 	 * @return the files, which need not exist, in the order of the arguments, each once
+	 * @throws SessionRefusedException if {@link CommandPaths#toOpenedNames} refuses a part
 	 */
 	private static Set<Path> namedFiles(CodexLoginPlan.Command command, Platform platform)
+		throws SessionRefusedException
 	{
 		Set<Path> files = new LinkedHashSet<>();
-		for (String candidate : ShellCommand.fileNameCandidates(line(command)))
-			findNamedFile(candidate, command.home(), platform).ifPresent(files::add);
+		List<String> names = CommandPaths.toOpenedNames(ShellCommand.fileNameCandidates(line(command)),
+			ShellCommand.findShellCodes(line(command)), platform);
+		for (String name : names)
+			findNamedFile(name, command.home(), platform).ifPresent(files::add);
 		return files;
 	}
 
@@ -648,8 +667,9 @@ final class SourceCommandCheck
 	 * {@code /c/keys/key}, {@code \c\keys\key} on the drive of the folder that the command runs in, is checked too.
 	 *
 	 * @param check the check of the command
-	 * @throws PolicyRefusal if a session's commands may change or replace one of them, create the file of a {@code ~}
-	 *                       path in the folder that the command runs in, or a path names no drive
+	 * @throws PolicyRefusal if a session's commands may change or replace one of them, or a folder in which a pattern of
+	 *                       file names is looked up, create the file of a {@code ~} path in the folder that the command
+	 *                       runs in, or a path names no drive
 	 * @throws IOException   if a path cannot be read
 	 */
 	private void requireUnchangeableArguments(UnsandboxedCommandCheck check) throws IOException, PolicyRefusal
@@ -658,8 +678,10 @@ final class SourceCommandCheck
 		check.requireNamedDrives(candidates, platform);
 		Path folder = command.directory().orElse(command.home());
 		String recovery = SCRIPT_RECOVERY + ", then start a new session";
-		check.requireUnchangeableArguments(candidates, List.of(folder),
-			name -> findNamedFile(name, command.home(), platform), recovery);
+		Function<String, Optional<Path>> findNamed = name -> findNamedFile(name, command.home(), platform);
+		check.requireUnchangeableArguments(candidates, List.of(folder), findNamed, recovery);
+		check.requireUnchangeablePatterns(candidates, ShellCommand.findShellCodes(line(command)), List.of(folder),
+			findNamed, platform, recovery);
 		if (platform.isWindows())
 		{
 			// The check above reads /c/keys/key as the shell of Git for Windows does, as C:/keys/key. A native program opens

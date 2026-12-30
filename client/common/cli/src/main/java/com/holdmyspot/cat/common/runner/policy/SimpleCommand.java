@@ -42,6 +42,16 @@ final class SimpleCommand
 	 */
 	private static final Set<String> STANDARD_INPUT_FILES = Set.of("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0");
 	/**
+	 * The option of {@code cmd} after which its words are a command: {@code /c} or {@code /k}, which Git for Windows
+	 * also spells with two slashes.
+	 */
+	private static final Pattern CMD_CODE_OPTION = Pattern.compile("(?i)//?[ck]");
+	/**
+	 * PowerShell's {@code -Command} option, after which its words are a command, in any of the abbreviations that start
+	 * with {@code -c}.
+	 */
+	private static final Pattern POWERSHELL_CODE_OPTION = Pattern.compile("(?i)[-/]c(o(m(m(a(n(d)?)?)?)?)?)?");
+	/**
 	 * How Python reads its options.
 	 */
 	private static final Options PYTHON = new Options(Set.of(), Set.of("--check-hash-based-pycs"), "cm", "WXQ", "");
@@ -134,6 +144,10 @@ final class SimpleCommand
 	 */
 	private final List<String> documents = new ArrayList<>();
 	/**
+	 * The texts that the shells of this command receive as code, apart from here-documents.
+	 */
+	private final List<String> codes = new ArrayList<>();
+	/**
 	 * Indicates whether a shell reads its script from its input.
 	 */
 	private boolean readsScriptFromInput;
@@ -175,7 +189,7 @@ final class SimpleCommand
 		reader.skipWordsBeforeProgram();
 		reader.readProgram();
 		return new ShellCommand.Programs(reader.programs, reader.readsScriptFromInput, reader.zshReadsScriptFromInput,
-			reader.readsCodeFromInput, reader.documents);
+			reader.readsCodeFromInput, reader.documents, reader.codes);
 	}
 
 	/**
@@ -407,6 +421,8 @@ final class SimpleCommand
 			case "script" -> readScriptProgram();
 			case "flock" -> readFlock();
 			case "setarch" -> readSetarch();
+			case "cmd" -> readWindowsShell(CMD_CODE_OPTION);
+			case "powershell", "pwsh" -> readWindowsShell(POWERSHELL_CODE_OPTION);
 			case String shell when SHELLS.contains(shell) -> readShell(shell.equals("zsh"));
 			case String interpreter when INTERPRETERS.containsKey(interpreter) ->
 				readScript(INTERPRETERS.get(interpreter));
@@ -695,6 +711,27 @@ final class SimpleCommand
 	}
 
 	/**
+	 * Reads the words of a shell of Windows: records what follows the option that gives it code, and reads them as
+	 * {@link #readScriptWord} does.
+	 *
+	 * @param codeOption the option after which the remaining words are the code
+	 */
+	private void readWindowsShell(Pattern codeOption)
+	{
+		for (int i = position; i < words.size(); ++i)
+		{
+			if (codeOption.matcher(words.get(i).text()).matches())
+			{
+				codes.add(words.subList(i + 1, words.size()).stream().
+					map(ShellCommand.Word::text).
+					collect(Collectors.joining(" ")));
+				break;
+			}
+		}
+		readScriptWord();
+	}
+
+	/**
 	 * Reads what follows {@code time}, as a word of the shell or as a program.
 	 */
 	private void readTime()
@@ -832,6 +869,7 @@ final class SimpleCommand
 	 */
 	private void readInlineCode(String code, boolean byZsh)
 	{
+		codes.add(code);
 		addAll(ShellCommand.read(code, byZsh));
 	}
 
@@ -844,6 +882,7 @@ final class SimpleCommand
 	{
 		programs.addAll(held.words());
 		documents.addAll(held.documents());
+		codes.addAll(held.codes());
 		readsScriptFromInput |= held.readsScriptFromInput();
 		zshReadsScriptFromInput |= held.zshReadsScriptFromInput();
 		readsCodeFromInput |= held.readsCodeFromInput();

@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.ShellCommand;
 import com.holdmyspot.cat.common.runner.policy.SubfolderFileCheck;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
+import com.holdmyspot.cat.common.runner.policy.WildcardNames;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -37,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -392,9 +394,9 @@ public final class ClaudeAuthentication
 	 *                                 login that Claude Code's login command stores alone included; if CAT's
 	 *                                 credential file is unusable, as {@link ClaudeCredentialFile#read} decides; if its
 	 *                                 base URL names no host; if a source file that must hold its secret safely does not;
-	 *                                 or if on Windows {@link CommandPaths#requireOpenableName} refuses a part of the
-	 *                                 helper's command. The reason names the files or the setting and never quotes a
-	 *                                 secret.
+	 *                                 or if on Windows {@link CommandPaths#toOpenedName} or
+	 *                                 {@link WildcardNames#requireNoMatchingFile} refuses a part of the helper's
+	 *                                 command. The reason names the files or the setting and never quotes a secret.
 	 * @throws IOException             if a source file cannot be read
 	 */
 	public static ClaudeAuthentication read(JsonMapper json, AuthenticationOptions options,
@@ -745,8 +747,8 @@ public final class ClaudeAuthentication
 	 * @param helper          the source's {@code apiKeyHelper}, or {@code null} if it sets none
 	 * @param platform        the platform of the source home
 	 * @return the files, each once
-	 * @throws SessionRefusedException if on Windows {@link CommandPaths#requireOpenableName} refuses a part of the
-	 *                                 helper's command
+	 * @throws SessionRefusedException if on Windows {@link CommandPaths#toOpenedName} or
+	 *                                 {@link WildcardNames#requireNoMatchingFile} refuses a part of the helper's command
 	 * @throws IOException             if the metadata of a program cannot be read
 	 */
 	private static List<Path> findCredentialSources(SourceHome source, List<Path> credentialFiles, String helper,
@@ -765,9 +767,13 @@ public final class ClaudeAuthentication
 			if (program.isPresent() && SecretFile.isOpenToOthers(program.get()))
 				publicPrograms.add(program.get().normalize());
 		}
-		for (String candidate : ShellCommand.fileNameCandidates(helper))
+		Set<String> codes = ShellCommand.findShellCodes(helper);
+		List<String> names = CommandPaths.toOpenedNames(ShellCommand.fileNameCandidates(helper), codes, platform);
+		// The helper reads a relative pattern from a folder of its run, which findRelativeFiles checks
+		WildcardNames.requireNoMatchingFile(names, codes, List.of(), word -> findNamedFile(word, source, platform),
+			platform);
+		for (String candidate : names)
 		{
-			CommandPaths.requireOpenableName(candidate, platform);
 			Optional<Path> named = findNamedFile(candidate, source, platform);
 			if (named.isPresent() && Files.isRegularFile(named.get()) && !publicPrograms.contains(named.get().normalize()))
 				files.add(named.get().normalize());
@@ -1274,6 +1280,7 @@ public final class ClaudeAuthentication
 		UnsandboxedCommandCheck check = newCheck(HELPER, readings);
 		try
 		{
+			check.requireNoUncFolders(List.of(), programs.platform());
 			check.requireAbsoluteSearchPath();
 			requireTrustedWrapper("cat", check, programsMustBeFound);
 		}
@@ -1300,6 +1307,8 @@ public final class ClaudeAuthentication
 		UnsandboxedCommandCheck check = newCheck(command.setting(), readings);
 		try
 		{
+			// Ahead of the relative folders of PATH, so that a share's name is refused as one on every platform
+			check.requireNoUncFolders(List.of(), programs.platform());
 			check.requireAbsoluteSearchPath();
 			List<ShellCommand.ProgramWord> words = ShellCommand.programWords(command.text());
 			// Ahead of the relative paths, so that a share's name is refused as one on every platform
@@ -1317,8 +1326,11 @@ public final class ClaudeAuthentication
 			requireUnchangeableNamedFiles(command, check);
 			List<String> arguments = findArgumentFileNames(command);
 			check.requireNamedDrives(arguments, programs.platform());
-			check.requireUnchangeableArguments(arguments, projectFolders,
-				word -> findNamedFile(word, source, programs.platform()), SCRIPT_RECOVERY + ", then start a new session");
+			Function<String, Optional<Path>> findNamed = word -> findNamedFile(word, source, programs.platform());
+			String recovery = SCRIPT_RECOVERY + ", then start a new session";
+			check.requireUnchangeableArguments(arguments, projectFolders, findNamed, recovery);
+			check.requireUnchangeablePatterns(arguments, ShellCommand.findShellCodes(command.text()), projectFolders,
+				findNamed, programs.platform(), recovery);
 		}
 		catch (PolicyRefusal e)
 		{
@@ -1463,14 +1475,20 @@ public final class ClaudeAuthentication
 	 *
 	 * @param folder the absolute folder
 	 * @return the files, normalized
-	 * @throws SessionRefusedException if {@link CommandPaths#requireSameDrive} refuses a name
+	 * @throws SessionRefusedException if {@link CommandPaths#requireSameDrive} refuses a name, or
+	 *                                 {@link WildcardNames#requireNoMatchingFile} a pattern
 	 * @throws IOException             if the file of the helper's program cannot be read
 	 */
 	private List<Path> findRelativeFiles(Path folder) throws IOException
 	{
 		List<String> names = new ArrayList<>();
 		for (CredentialCommand command : commands)
-			names.addAll(findArgumentFileNames(command));
+		{
+			List<String> commandNames = findArgumentFileNames(command);
+			WildcardNames.requireNoMatchingFile(commandNames, ShellCommand.findShellCodes(command.text()),
+				List.of(folder), word -> findNamedFile(word, source, programs.platform()), programs.platform());
+			names.addAll(commandNames);
+		}
 		List<Path> files = new ArrayList<>();
 		for (String name : names)
 		{
@@ -1512,21 +1530,25 @@ public final class ClaudeAuthentication
 	/**
 	 * Returns the parts of a command's arguments that may name a file: the parts that
 	 * {@link ShellCommand#argumentCandidates(String)} reads, narrowed for a command that is one program followed by its
-	 * arguments as {@link ApprovedKeyHelperPrograms#findFileNames} decides.
+	 * arguments as {@link ApprovedKeyHelperPrograms#findFileNames} decides. Each part is read as
+	 * {@link CommandPaths#toOpenedNames} reads it.
 	 *
 	 * @param command the command
 	 * @return the parts
-	 * @throws IOException if the file of the command's program cannot be read
+	 * @throws SessionRefusedException if {@link CommandPaths#toOpenedNames} refuses a part
+	 * @throws IOException             if the file of the command's program cannot be read
 	 */
 	private List<String> findArgumentFileNames(CredentialCommand command) throws IOException
 	{
 		List<String> candidates = ShellCommand.argumentCandidates(command.text());
 		// Only in a command without a construct of the shell are all the words those of one program
-		if (ShellCommand.findShellConstruct(command.text()).isPresent())
-			return candidates;
-		List<String> words = ShellCommand.wordTexts(command.text());
-		return ApprovedKeyHelperPrograms.findFileNames(programs.platform(), words,
-			findProgramFile(words.getFirst()).orElse(null), candidates);
+		if (ShellCommand.findShellConstruct(command.text()).isEmpty())
+		{
+			List<String> words = ShellCommand.wordTexts(command.text());
+			candidates = ApprovedKeyHelperPrograms.findFileNames(programs.platform(), words,
+				findProgramFile(words.getFirst()).orElse(null), candidates);
+		}
+		return CommandPaths.toOpenedNames(candidates, ShellCommand.findShellCodes(command.text()), programs.platform());
 	}
 
 	/**
@@ -1736,7 +1758,9 @@ public final class ClaudeAuthentication
 	private void requireUnchangeableNamedFiles(CredentialCommand command, UnsandboxedCommandCheck check)
 		throws IOException, PolicyRefusal
 	{
-		for (String candidate : ShellCommand.fileNameCandidates(command.text()))
+		List<String> names = CommandPaths.toOpenedNames(ShellCommand.fileNameCandidates(command.text()),
+			ShellCommand.findShellCodes(command.text()), programs.platform());
+		for (String candidate : names)
 		{
 			Optional<Path> named = findNamedFile(candidate, source, programs.platform());
 			if (named.isEmpty())
