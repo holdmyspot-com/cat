@@ -1243,6 +1243,85 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the helper names its
+	 * program by a path without an extension and the file that Windows runs for it, {@code print-key.exe}, is a link to a
+	 * program that runs other code.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesLinkedHelperNamedWithoutExtension() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			Path target = Files.writeString(Files.createDirectories(root.resolve("programs")).resolve("python3.exe"),
+				"native\0");
+			Files.createSymbolicLink(Files.createDirectories(source.resolve("bin")).resolve("print-key.exe"), target);
+
+			String refusal = findExtensionlessHelperRefusal(root, source, root.resolve("written"));
+
+			requireThat(refusal, "refusal").contains("which links to " + target);
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the helper names its
+	 * program by a path without an extension and the session's commands may write the file that Windows runs for it,
+	 * {@code print-key.exe}, although they may not write its folder.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesWritableHelperWithoutExtension() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			// A script file that the helper names by its path passes as a program, so only its being writable refuses it
+			Path program = Files.writeString(Files.createDirectories(source.resolve("bin")).resolve("print-key.exe"),
+				"#!/bin/sh\n");
+
+			String refusal = findExtensionlessHelperRefusal(root, source, program);
+
+			requireThat(refusal, "refusal").contains(program.toString());
+		}
+	}
+
+	/**
+	 * Returns why a launch on Windows under a sandboxed requesting session refuses the helper {@code ~/bin/print-key}.
+	 *
+	 * @param root     the test's folder
+	 * @param source   the source home, whose {@code bin} folder holds the helper's program
+	 * @param writable the folder or file that the requesting session's commands may write
+	 * @return the refusal's message
+	 * @throws IOException if the fixture cannot be written
+	 */
+	private static String findExtensionlessHelperRefusal(Path root, Path source, Path writable) throws IOException
+	{
+		SourceHomes.settings(source, """
+			{"apiKeyHelper": "~/bin/print-key"}
+			""");
+		Path programs = Files.createDirectories(root.resolve("programs"));
+		// The .exe names are what Windows starts and the others what this test's platform starts
+		for (String name : List.of("env.exe", "sh.exe", "cat.exe", "env", "sh", "cat"))
+			requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
+				"executable").isTrue();
+		Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
+			root.resolve("runner").toString());
+		ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
+			Platform.WINDOWS_X64, SourceHomes.PLUGIN);
+		ParentPolicy requester = new ParentWrites(List.of(writable), List.of(), List.of(), Set.of()).asParentPolicy();
+
+		authentication.withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of());
+		SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+			authentication.withTrustedHelper(JSON, List.of(requester), List.of()));
+		return refusal.getMessage();
+	}
+
+	/**
 	 * Returns a sandboxed requesting session whose commands may write one folder of the test's.
 	 *
 	 * @param root the test's folder

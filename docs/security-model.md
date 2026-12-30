@@ -566,7 +566,9 @@ refuses to start a session in these cases. Each refusal names the settings file.
 
   When the program is a symbolic link, the name of its final target must pass too: a `print-key` that links to
   `python3` is refused, unless it is a script file that links to another script file. The refusal names the program,
-  the file to add it to and that an added program runs outside every sandbox.
+  the file to add it to and that an added program runs outside every sandbox. On Windows, a program that the command
+  names by a path such as `~/bin/print-key` is `print-key.exe` when no file has the exact path, so CAT checks that file
+  and its link, and refuses a session whose commands can write either path.
 - The requesting session or the new session is sandboxed, and a word that names a program or script holds an
   expansion, such as `"$PWD/print-key"` or `~+/print-key`, so that CAT cannot know which file runs.
 - The requesting session or the new session is sandboxed, and its commands can change a program, file or folder that

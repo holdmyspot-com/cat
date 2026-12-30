@@ -1666,8 +1666,8 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Finds the file of the helper's program: the one that the word names by an absolute path or a path under {@code ~/},
-	 * or the one that the runner's {@code PATH} leads to from a name without a folder.
+	 * Finds the file of the helper's program: the one that runs for an absolute path or a path under {@code ~/}, as
+	 * {@link #shellPrograms} lists them, or the one that the runner's {@code PATH} leads to from a name without a folder.
 	 *
 	 * @param program the word that names the program
 	 * @return the file's absolute path, or empty if the word leads to none in one of these ways
@@ -1678,7 +1678,7 @@ public final class ClaudeAuthentication
 			return Optional.empty();
 		Optional<Path> named = findNamedFile(program, source, programs.platform());
 		if (named.isPresent())
-			return named;
+			return shellPrograms(named.get()).stream().filter(Files::isRegularFile).findFirst().or(() -> named);
 		try
 		{
 			// A search that finds nothing returns the name itself
@@ -1690,6 +1690,20 @@ public final class ClaudeAuthentication
 			// A word that the platform cannot read as a path names no file
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * Returns the files that the shell that runs the helper looks for when a command names a program by its path. The
+	 * shell of Git for Windows runs {@code print-key.exe} for {@code print-key} when no file has the exact path.
+	 *
+	 * @param program the program's absolute path, as the command names it
+	 * @return the files, which need not exist, in the order in which the shell takes the first one that exists
+	 */
+	private List<Path> shellPrograms(Path program)
+	{
+		if (!programs.platform().isWindows())
+			return List.of(program);
+		return List.of(program, Path.of(program + ".exe"));
 	}
 
 	/**
@@ -1779,17 +1793,31 @@ public final class ClaudeAuthentication
 			throw helperRefusal(command, "names a program or script through an expansion");
 		if (text.isBlank())
 			return;
+		Path file;
 		if (word.startsWithTilde())
+			file = source.directory().resolve(text.substring(1).replaceFirst("^/+", ""));
+		else if (isAbsolute(text))
+			file = programPath(command, text);
+		else
 		{
-			check.requireTrustedFile(source.directory().resolve(text.substring(1).replaceFirst("^/+", "")));
+			if (word.lookup() == ShellCommand.Lookup.SOURCED_FILE)
+				check.requireTrustedSourcedName(text);
+			else
+				check.requireTrustedBareName(text);
 			return;
 		}
-		if (isAbsolute(text))
-			check.requireTrustedFile(programPath(command, text));
-		else if (word.lookup() == ShellCommand.Lookup.SOURCED_FILE)
-			check.requireTrustedSourcedName(text);
-		else
-			check.requireTrustedBareName(text);
+		if (word.lookup() != ShellCommand.Lookup.PROGRAM)
+		{
+			check.requireTrustedFile(file);
+			return;
+		}
+		for (Path candidate : shellPrograms(file))
+		{
+			// A file that the commands may create here would run in place of the one that the shell takes later
+			check.requireTrustedFile(candidate);
+			if (Files.isRegularFile(candidate))
+				return;
+		}
 	}
 
 	/**

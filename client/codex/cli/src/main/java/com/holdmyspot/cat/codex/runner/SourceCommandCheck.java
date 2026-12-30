@@ -362,7 +362,9 @@ final class SourceCommandCheck
 
 	/**
 	 * Finds the file of the command's program: the one that the command names by an absolute path or a path under
-	 * {@code ~/}, or the one that {@code PATH} leads to from a name without a folder.
+	 * {@code ~/}, or the one that {@code PATH} leads to from a name without a folder. When no file has the exact path, it
+	 * is the file that {@link Platform#findProgram} finds for that path, such as {@code print-key.exe} for
+	 * {@code print-key} on Windows.
 	 *
 	 * @param command     the command
 	 * @param environment the runner's environment
@@ -374,7 +376,12 @@ final class SourceCommandCheck
 	{
 		Optional<Path> named = findNamedFile(command.program(), command.home(), platform);
 		if (named.isPresent())
-			return named;
+		{
+			Path file = named.get();
+			if (Files.isRegularFile(file))
+				return named;
+			return Optional.of(Path.of(platform.findProgram(file.toString(), environment)));
+		}
 		try
 		{
 			// A search that finds nothing returns the name itself

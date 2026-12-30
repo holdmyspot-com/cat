@@ -966,6 +966,46 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the token command names its
+	 * program by a path without an extension and the file that Windows runs for it, {@code print-key.exe}, is a link to a
+	 * program that runs other code.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesLinkedCommandWithoutExtension() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			Path target = Files.writeString(programs.resolve("python3.exe"), "native\0");
+			requireThat(target.toFile().setExecutable(true), "executable").isTrue();
+			Path folder = Files.createDirectories(root.resolve("bin"));
+			Files.createSymbolicLink(folder.resolve("print-key.exe"), target);
+			useTokenCommand(source, folder.resolve("print-key").toString(), "token");
+			Path runner = Files.createDirectories(root.resolve("runner"));
+			Files.writeString(Files.createDirectories(runner.resolve(".cat")).resolve("key_helper_programs.json"), """
+				{"format_version": 1, "programs": ["print-key"]}
+				""");
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
+				runner.toString());
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), environment, Platform.WINDOWS_X64);
+			JsonMapper json = JsonMapper.builder().build();
+			ParentPolicy requester = new ParentPolicy(true, List.of(root.resolve("written")), List.of(), List.of(),
+				List.of(), HostAccess.NONE, false, List.of());
+
+			authentication.withTrustedCommand(json, List.of(ParentPolicy.UNSANDBOXED), false, List.of(), environment);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedCommand(json, List.of(requester), false, List.of(), environment));
+
+			requireThat(refusal.getMessage(), "refusal").contains("which links to " + target);
+		}
+	}
+
+	/**
 	 * Returns the words of token commands that name a key file by its path as the shell of Git for Windows writes it,
 	 * with {@code %s} where the path stands.
 	 *
