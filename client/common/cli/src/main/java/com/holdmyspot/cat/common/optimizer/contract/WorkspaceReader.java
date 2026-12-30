@@ -47,10 +47,11 @@ import java.util.stream.Stream;
 final class WorkspaceReader
 {
 	/**
-	 * The most characters of a path below {@value PromptTestFiles#WORKSPACE}, with its {@code /} separators. Links can
-	 * make such a path longer than any path on disk, and the read holds each one.
+	 * The most characters of a path below {@value PromptTestFiles#WORKSPACE}, with its {@code /} separators, as read and
+	 * with a test case's values filled in, and of a link target with them filled in. Links can make such a path longer
+	 * than any path on disk, and the read holds each one. It is the longest path that Linux accepts.
 	 */
-	private static final int MAXIMUM_PATH_LENGTH = 4096;
+	static final int MAXIMUM_PATH_LENGTH = 4096;
 	/**
 	 * The most directories, linked ones included, that nest below {@value PromptTestFiles#WORKSPACE}. It bounds how
 	 * deep the read recurses, which links can otherwise increase until the thread's stack overflows.

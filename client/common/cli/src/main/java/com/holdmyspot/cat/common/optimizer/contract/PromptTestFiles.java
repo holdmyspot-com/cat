@@ -72,6 +72,11 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * The characters that a file name segment may not contain on some operating system.
 	 */
 	private static final String RESERVED_CHARACTERS = "/\\:*?\"<>|";
+	/**
+	 * The most characters of a test case's value that a workspace file's name or link target uses. Such a value is one
+	 * name or part of one, and common file systems hold no more in a name.
+	 */
+	private static final int MAXIMUM_NAME_VALUE_LENGTH = 255;
 
 	/**
 	 * One entry that each trial's workspace receives: a file of {@value #WORKSPACE}, a project file that a link there
@@ -773,7 +778,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	}
 
 	/**
-	 * Returns why a test case is not valid for this prompt test.
+	 * Returns why a test case is not valid for this prompt test. A value of more than 255 characters that a workspace
+	 * file's name or link target uses is a problem, as is a path or link target of more than 4096 characters with the
+	 * values filled in.
 	 *
 	 * @param testCase the test case
 	 * @return the problems, or an empty list if the test case is valid
@@ -838,16 +845,37 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 			if (!inContents.contains(name))
 				problems.add("the generated value of " + name + " appears in no workspace file's content");
 		}
+		Map<String, String> textByName = textByName(testCase.values(), testCase.expectedOutcome());
 		for (String name : inNames)
 		{
-			if (testCase.values().get(name) instanceof TestValue.Text text)
+			String text = textByName.get(name);
+			if (text == null)
+				continue;
+			if (text.length() > MAXIMUM_NAME_VALUE_LENGTH)
 			{
-				String segmentProblem = segmentProblem(text.text());
+				problems.add("the value of " + name + " appears in a workspace file's name or link target, but it has " +
+					text.length() + " characters, and the limit is " + MAXIMUM_NAME_VALUE_LENGTH + "; use a shorter value");
+			}
+			// The characters of the expected outcome are checked in the filled paths and link targets below
+			else if (!name.equals(TestCase.EXPECTED_OUTCOME))
+			{
+				String segmentProblem = segmentProblem(text);
 				if (segmentProblem != null)
 				{
-					problems.add("the value '" + text.text() + "' of " + name + " appears in a workspace file's name, but it " +
+					problems.add("the value '" + text + "' of " + name + " appears in a workspace file's name, but it " +
 						segmentProblem);
 				}
+			}
+		}
+		// Measured before anything is filled in, so that a filled path or link target too long to hold is never built
+		for (WorkspaceEntry workspaceFile : workspaceFiles)
+		{
+			requireShortFill(problems, "the path of the workspace file " + workspaceFile.path(), workspaceFile.path(),
+				textByName);
+			if (workspaceFile.link().isPresent())
+			{
+				requireShortFill(problems, "the target of the link " + workspaceFile.path(), workspaceFile.link().get(),
+					textByName);
 			}
 		}
 		if (!problems.isEmpty())
@@ -868,7 +896,6 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 				}
 			}
 		}
-		Map<String, String> textByName = textByName(testCase.values(), testCase.expectedOutcome());
 		for (WorkspaceEntry workspaceFile : workspaceFiles)
 		{
 			if (workspaceFile.link().isEmpty())
@@ -923,6 +950,25 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 			}
 		}
 		return problems;
+	}
+
+	/**
+	 * Reports a path or link target that is too long once a test case's values are filled in.
+	 *
+	 * @param problems   receives the problem
+	 * @param subject    what {@code text} is, to start the problem with
+	 * @param text       the path or link target, with its placeholders
+	 * @param textByName the replacement text of each name
+	 */
+	private static void requireShortFill(List<String> problems, String subject, String text,
+		Map<String, String> textByName)
+	{
+		long length = Placeholders.filledLength(text, textByName);
+		if (length > WorkspaceReader.MAXIMUM_PATH_LENGTH)
+		{
+			problems.add(subject + " has " + length + " characters with the test case's values filled in, and the limit " +
+				"is " + WorkspaceReader.MAXIMUM_PATH_LENGTH + "; use shorter values");
+		}
 	}
 
 	/**

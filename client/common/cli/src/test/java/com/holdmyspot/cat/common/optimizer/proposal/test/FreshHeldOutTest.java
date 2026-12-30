@@ -705,7 +705,9 @@ public final class FreshHeldOutTest
 		requireThat(passes(before.contract(), "before"), "before").isTrue();
 		Fresh fresh = fresh(before, "formatting");
 		List<ObjectNode> added = formattingCases(1);
-		added.set(0, formattingCase("a" + "x".repeat(300), "a manager", "a formal summary shortened for a manager reader",
+		// The value is within the limit of a value in a file name, but with ".md" the file name is longer than a file
+		// system accepts, so only staging finds it
+		added.set(0, formattingCase("a" + "x".repeat(252), "a manager", "a formal summary shortened for a manager reader",
 			"formal_tone"));
 		Result result = result(session(fresh, Map.of("formatting", added)), fresh);
 

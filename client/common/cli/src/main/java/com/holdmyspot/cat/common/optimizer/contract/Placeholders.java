@@ -74,6 +74,26 @@ final class Placeholders
 	}
 
 	/**
+	 * Returns the length of the text that {@link #fillScenario(String, Map)} returns, without building that text.
+	 *
+	 * @param text       the text
+	 * @param textByName the replacement text of each name
+	 * @return the number of characters
+	 */
+	static long filledLength(String text, Map<String, String> textByName)
+	{
+		long length = text.length();
+		Matcher placeholder = SCENARIO_PLACEHOLDER.matcher(text);
+		while (placeholder.find())
+		{
+			String value = textByName.get(placeholder.group(1));
+			if (value != null)
+				length += value.length() - placeholder.group().length();
+		}
+		return length;
+	}
+
+	/**
 	 * Replaces each scenario placeholder in a regular expression that names a given text, matched literally, leaving
 	 * every other placeholder unchanged.
 	 *
