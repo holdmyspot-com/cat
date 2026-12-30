@@ -52,6 +52,9 @@ delegated its work, then continues only work that does not depend on the correct
 Before starting another run of an operation that failed and that is expensive to run in full, such as a hosted build,
 a long local build, or a long probe, lazy load `../diagnostic-runs.md`.
 
+When work that you or an agent you started ran is killed or fails for lack of memory, lazy load
+`../memory-headroom/killed-work.md` before you retry it.
+
 ### External Defects and Limits
 
 Before classifying a failure or other behavior as an external or upstream defect, accepting it in a baseline, or
