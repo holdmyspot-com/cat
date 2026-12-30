@@ -482,14 +482,17 @@ a word of it as a file, for the mode check, the read denial and the refusals bel
 Windows `\`) or starts with `~`, is the value of `op --config`, or is a keychain that `security` searches. Of `cat`, a
 script file and every other program, any argument may name a file.
 
-One of the files that your sessions cannot read can lie in `--project` or `--workspace`, such as a key file
-`api.key` that the helper reads. When the helper names the file only by an absolute path or a `~/` path, the new
-session's project holds no copy of it, and neither does the copy of the project as the session received it, which CAT
-keeps with the session's results: the helper reads the original. When the helper names it by a relative path, the new
-session's project holds a copy, so that the helper can read it there, but the session's commands and file tools can read
-neither that copy nor the original. The first commit of the Git repository that CAT creates for that project leaves the
-file out, so `git show HEAD:api.key` fails there. The copy of the project as the session received it holds the
-file, and the session cannot read it. A resume of the session hides every copy that an earlier start of it hid, also
+One of the files that your sessions cannot read can lie in `--project` or `--workspace`, such as a key file `api.key`
+that the helper reads. When the helper names the file only by an absolute path or a `~/` path, the new session's
+project holds no copy of it, and neither does the copy of the project as the session received it, which CAT keeps with
+the session's results: the helper reads the original. When the helper names it by a relative path, the new session's
+project holds a copy. The session's file tools can read neither that copy nor the original, and a sandboxed session's
+commands cannot read them either. Claude Code runs the `apiKeyHelper` in the new session's project, where it reads the
+copy, so CAT does not start a sandboxed session with such a helper, whose commands could change that copy, as the list
+of refusals below says. It starts only an unsandboxed one, whose commands run without a sandbox, so CAT cannot keep
+them from reading the copy or the original. The first commit of the Git repository that CAT creates for that project
+leaves the file out, so `git show HEAD:api.key` fails there. The copy of the project as the session received it holds
+the file, with the same read denial. A resume of the session hides every copy that an earlier start of it hid, also
 when the original file or its folder has since been removed or renamed.
 
 The new session takes its login from the source home or the harness home, so when that folder lies in `--project` or
@@ -553,11 +556,13 @@ refuses to start a session in these cases. Each refusal names the settings file.
   when your sandboxed sessions can create it: `cat "~/keys/api"` in a project that they can write is refused even
   without that file. Name such a file by its absolute path. An unsandboxed session adds no refusal here, because its
   commands can write everything.
-- The requesting session or the new session is sandboxed, and a relative path of the command names an existing file in a
-  subfolder of `--project` or `--workspace`, also through a symbolic link, as in `cat keys/api.key` or
+- The requesting session or the new session is sandboxed, and a relative path of the command names an existing file in
+  a subfolder of `--project` or `--workspace`, also through a symbolic link, as in `cat keys/api.key` or
   `cat ./~/keys/api`. A sandbox hides a file by its path, which renaming a folder above the file changes: your sessions
   could rename `keys` and read the key. Move the key outside the project and name it by its full path. A file directly
-  in `--project` or `--workspace`, as in `cat api.key`, passes this check.
+  in `--project` or `--workspace`, as in `cat api.key`, passes this check. The case above, of a file that the
+  requesting session or the new session can change, still refuses it for a sandboxed Claude Code session, which can
+  change the copy that its helper reads.
 - On Windows, the requesting session or the new session is sandboxed, and an argument, its part after `=` or a value
   attached to a short option starts with `/` and names no drive, such as `/tmp/key`, `//server/share/key` or a switch
   such as `/q`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
@@ -571,7 +576,9 @@ These checks have limits, which your sandboxed sessions could use to change what
 - CAT cannot tell a relative name of a file that does not exist from another word of the command, such as
   `op://vault/item`. A relative name, also one attached to a short option as in `-Fssh.cfg` or one in a subfolder as
   in `keys/token`, that names no file or folder when CAT starts the session therefore passes, although your sessions may
-  create one there afterwards. The exception is a file in a folder named `~`, described above.
+  create one there afterwards. A file created there later gets neither the owner-only check nor the read denial, so
+  what the command then reads from it can come from your sandboxed sessions, and they can read what you put in it. The
+  exception is a file in a folder named `~`, described above.
 - CAT reads the words of the command as they are written and runs none of its shell code. It therefore does not find a
   file whose path the code builds as it runs, as in `cd keys && cat token` or `cat "$PWD/keys/token"`: neither the
   mode check, the read denial nor the refusal of a file in a subfolder applies to it. A command that a sandboxed session
