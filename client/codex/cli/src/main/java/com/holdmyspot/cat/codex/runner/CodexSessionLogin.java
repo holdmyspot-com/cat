@@ -56,6 +56,11 @@ public final class CodexSessionLogin implements AutoCloseable
 	 */
 	private final List<Path> absoluteKeys;
 	/**
+	 * The files of the source's or the harness home's Codex folder that hold the login, which the session takes from
+	 * that folder, so that its project needs no copy of them.
+	 */
+	private final List<Path> folderLoginFiles;
+	/**
 	 * The check of the source's token command that the login service runs, or {@code null} if it runs none.
 	 */
 	private final SourceCommandCheck commandCheck;
@@ -98,17 +103,19 @@ public final class CodexSessionLogin implements AutoCloseable
 		this.evidence = evidence;
 		this.secretFiles = List.copyOf(secretFiles);
 		this.absoluteKeys = List.of();
+		this.folderLoginFiles = List.of();
 		this.commandCheck = commandCheck;
 		this.harnessSettings = harnessSettings;
 	}
 
 	/**
-	 * Creates a copy of a login whose token command names key files by absolute paths.
+	 * Creates a copy of a login that names the files of which the session's project needs no copy.
 	 *
-	 * @param login        the login, which is not closed and which the copy replaces
-	 * @param absoluteKeys the key files
+	 * @param login            the login, which is not closed and which the copy replaces
+	 * @param absoluteKeys     the key files that the token command names only by absolute paths
+	 * @param folderLoginFiles the files of the source's or the harness home's Codex folder that hold the login
 	 */
-	private CodexSessionLogin(CodexSessionLogin login, List<Path> absoluteKeys)
+	private CodexSessionLogin(CodexSessionLogin login, List<Path> absoluteKeys, List<Path> folderLoginFiles)
 	{
 		this.providerId = login.providerId;
 		this.provider = login.provider;
@@ -122,6 +129,7 @@ public final class CodexSessionLogin implements AutoCloseable
 		this.evidence = login.evidence;
 		this.secretFiles = login.secretFiles;
 		this.absoluteKeys = List.copyOf(absoluteKeys);
+		this.folderLoginFiles = List.copyOf(folderLoginFiles);
 		this.commandCheck = login.commandCheck;
 		this.harnessSettings = login.harnessSettings;
 	}
@@ -263,15 +271,17 @@ public final class CodexSessionLogin implements AutoCloseable
 	}
 
 	/**
-	 * Returns this login with the key files that its token command names only by absolute paths or paths under
-	 * {@code ~/}.
+	 * Returns this login with the files of which the session's project needs no copy.
 	 *
-	 * @param absoluteKeys the key files
+	 * @param absoluteKeys     the key files that its token command names only by absolute paths or paths under
+	 *                         {@code ~/}
+	 * @param folderLoginFiles the files of the source's or the harness home's Codex folder that hold the login
 	 * @return the login that replaces this one
+	 * @throws NullPointerException if any argument is null
 	 */
-	CodexSessionLogin withAbsoluteKeys(List<Path> absoluteKeys)
+	CodexSessionLogin withSourceFiles(List<Path> absoluteKeys, List<Path> folderLoginFiles)
 	{
-		return new CodexSessionLogin(this, absoluteKeys);
+		return new CodexSessionLogin(this, absoluteKeys, folderLoginFiles);
 	}
 
 	/**
@@ -283,6 +293,17 @@ public final class CodexSessionLogin implements AutoCloseable
 	List<Path> absoluteKeys()
 	{
 		return absoluteKeys;
+	}
+
+	/**
+	 * Returns the files of the source's or the harness home's Codex folder that hold the login, which the session takes
+	 * from that folder, so that its project needs no copy of them. A file need not exist.
+	 *
+	 * @return the files, empty for a login that no authentication opened
+	 */
+	List<Path> folderLoginFiles()
+	{
+		return folderLoginFiles;
 	}
 
 	/**

@@ -492,6 +492,13 @@ file out, so `git show HEAD:api.key` fails there. The copy of the project as the
 file, and the session cannot read it. A resume of the session hides every copy that an earlier start of it hid, also
 when the original file or its folder has since been removed or renamed.
 
+The new session takes its login from the source home or the harness home, so when that folder lies in `--project` or
+`--workspace`, the new session's project holds no copy of the folder's login files, neither does the copy of the project
+as the session received it, and no commit of the new session's project holds them. A resume removes such a copy that an
+earlier start left. For Codex, the login files are `auth.json`, the keyring file `secrets/codex_auth.age` and a
+`config.toml` that holds a token or headers. For Claude Code, they are `.credentials.json`, a `settings.json` whose
+`env` holds a token, and the source home's `.cat/claude/.credentials.json`.
+
 A launch through the [request server](#the-request-server) carries copies of `--project` and `--workspace`, which the
 server unpacks into its response folder. CAT matches the absolute and `~/` paths that the helper names against your own
 folders, and the new session's commands cannot read the copies of the file that the server unpacked. A relative path
@@ -820,9 +827,6 @@ The request server treats every request as the session's and checks it before it
 	no `env`, when the session's commands can change `env`, or when the path of the command's program holds `=`. On
 	Windows, a program of CAT's sets the `PATH`, and CAT refuses a batch-file token command with an argument that holds
 	any of `% " & | < > ^`, because `cmd.exe` reads a batch file's command line again.
-	A sandboxed session of a Codex harness home also cannot read the copies that `--project` or `--workspace` holds of
-	the folder's `auth.json`, of its keyring file `secrets/codex_auth.age`, or of a `config.toml` that holds a token or
-	headers.
 - It refuses, with status 2, a launch with a plugin, such as a prompt optimizer's trial, when the session's sandbox lets
 	its commands change the plugin's original files. The new session runs the plugin's hooks outside the sandbox of the
 	session that asks, so a session that could change them would choose what runs there. A plugin's original files are in

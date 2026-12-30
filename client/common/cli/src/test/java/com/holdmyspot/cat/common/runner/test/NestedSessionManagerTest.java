@@ -1241,6 +1241,134 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that removing copies deletes them from the session's project and from the copy that the session's
+	 * changes are compared with, also when the copied file no longer exists, as a resumed session's may, while a kept
+	 * file stays in both and the files themselves stay.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void removesCopiesFromBothProjects() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path keys = Files.createDirectories(project.resolve("keys"));
+			Path login = Files.writeString(keys.resolve("login.json"), "secret");
+			Path removed = Files.writeString(keys.resolve("removed.json"), "secret");
+			Path kept = Files.writeString(keys.resolve("kept.key"), "secret");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			manager.snapshotProject(nestedSession);
+			Files.delete(removed);
+
+			manager.removeProjectCopies(nestedSession, List.of(project), List.of(login, removed, kept), List.of(kept));
+
+			for (String folder : List.of("project", "initial-project"))
+			{
+				Path copy = nestedSession.directory().resolve(folder).resolve("keys");
+				requireThat(Files.exists(copy.resolve("login.json")), folder + "Login").isFalse();
+				requireThat(Files.exists(copy.resolve("removed.json")), folder + "Removed").isFalse();
+				requireThat(copy.resolve("kept.key"), folder + "Kept").isRegularFile();
+			}
+			requireThat(login, "login").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that removing copies from a session that has run, as a resume does, keeps a file that the session made
+	 * where the removed copy lay.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void keepsFileSessionMade() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path login = Files.writeString(project.resolve("login.json"), "secret");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			manager.removeProjectCopies(nestedSession, List.of(project), List.of(login), List.of());
+			manager.snapshotProject(nestedSession);
+			Path made = Files.writeString(nestedSession.directory().resolve("project/login.json"), "made");
+
+			manager.removeProjectCopies(nestedSession, List.of(project), List.of(login), List.of());
+
+			requireThat(Files.readString(made), "made").isEqualTo("made");
+		}
+	}
+
+	/**
+	 * Verifies that removing copies finds them by the project that the nested session records from its launch, so that a
+	 * resume that runs in another folder, as a requested session's does, still removes them.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void removesCopiesOfRecordedProject() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path login = Files.writeString(project.resolve("login.json"), "secret");
+			Path elsewhere = Files.createDirectories(root.resolve("elsewhere"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			manager.snapshotProject(nestedSession);
+			manager.initialize(nestedSession, root.resolve("artifact"), project, "transport", List.of("harness"));
+
+			manager.removeProjectCopies(nestedSession, List.of(elsewhere), List.of(login), List.of());
+
+			requireThat(Files.exists(nestedSession.directory().resolve("project/login.json")), "copyRemains").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that removing copies follows no link that leads out of the session's project, so a session that replaced a
+	 * folder of its project with a link to the user's folder does not get the user's file deleted.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void keepsFileBehindSessionsLink() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path keys = Files.createDirectories(project.resolve("keys"));
+			Path login = Files.writeString(keys.resolve("login.json"), "secret");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			Path copies = nestedSession.directory().resolve("project/keys");
+			Files.delete(copies.resolve("login.json"));
+			Files.delete(copies);
+			Files.createSymbolicLink(copies, keys);
+
+			manager.removeProjectCopies(nestedSession, List.of(project), List.of(login), List.of());
+
+			requireThat(login, "login").isRegularFile();
+		}
+	}
+
+	/**
 	 * Verifies that a symbolic link among the workspace files is copied as a link with the same target, so that a
 	 * draft's link reaches the project file it names, and that a link whose target lies outside the project is refused.
 	 *

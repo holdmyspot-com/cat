@@ -130,6 +130,10 @@ public final class ClaudeAuthentication
 	 */
 	private static final String OAUTH_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN";
 	/**
+	 * The {@code env} entries of a token. A settings file that sets one holds a secret.
+	 */
+	private static final List<String> TOKEN_VARIABLES = List.of(AUTH_TOKEN, API_KEY, OAUTH_TOKEN);
+	/**
 	 * The {@code env} entries that select a credential that the runner does not copy, a cloud provider or a profile.
 	 * A source that sets one is refused: the session would otherwise bill another credential than the user's own Claude
 	 * Code.
@@ -209,30 +213,36 @@ public final class ClaudeAuthentication
 	 * {@link #findRelativeSecrets} finds.
 	 */
 	private final List<Path> relativeSecrets;
+	/**
+	 * The files of the source home or the harness home that hold the session's login, which the session takes from that
+	 * home, so that its project needs no copy of them. A file that does not exist is listed too.
+	 */
+	private final List<Path> folderLoginFiles;
 
 	/**
 	 * Creates authentication.
 	 *
-	 * @param source          the source home
-	 * @param settings        the settings file of the source home's Claude folder
-	 * @param baseUrl         the source's {@code ANTHROPIC_BASE_URL}, or {@code null} if it sets none
-	 * @param selected        the name of the part that Claude Code's order selects
-	 * @param token           the selected token, or {@code null} if the source's helper is selected
-	 * @param commands        the source's {@code apiKeyHelper} when it is selected, or no command
-	 * @param harnessCommands the credential commands of a harness home's settings
-	 * @param helperLifetime  the source's {@code CLAUDE_CODE_API_KEY_HELPER_TTL_MS} when the helper is selected, or
-	 *                        {@code null}
-	 * @param programs        the programs of the session's credential commands
-	 * @param modelHost       the host of the session's model provider
-	 * @param secretFiles     the source files that hold a secret
-	 * @param sourceFiles     the source files that the runner reads
-	 * @param sourceHomeFiles the files that the runner reads from a home that the launch names
-	 * @param deniedFiles     the source files that the session and every session that it requests must not read
+	 * @param source           the source home
+	 * @param settings         the settings file of the source home's Claude folder
+	 * @param baseUrl          the source's {@code ANTHROPIC_BASE_URL}, or {@code null} if it sets none
+	 * @param selected         the name of the part that Claude Code's order selects
+	 * @param token            the selected token, or {@code null} if the source's helper is selected
+	 * @param commands         the source's {@code apiKeyHelper} when it is selected, or no command
+	 * @param harnessCommands  the credential commands of a harness home's settings
+	 * @param helperLifetime   the source's {@code CLAUDE_CODE_API_KEY_HELPER_TTL_MS} when the helper is selected, or
+	 *                         {@code null}
+	 * @param programs         the programs of the session's credential commands
+	 * @param modelHost        the host of the session's model provider
+	 * @param secretFiles      the source files that hold a secret
+	 * @param sourceFiles      the source files that the runner reads
+	 * @param sourceHomeFiles  the files that the runner reads from a home that the launch names
+	 * @param deniedFiles      the source files that the session and every session that it requests must not read
+	 * @param folderLoginFiles the files of the source home or the harness home that hold the session's login
 	 */
 	private ClaudeAuthentication(SourceHome source, Path settings, String baseUrl, String selected, String token,
 		List<CredentialCommand> commands, List<CredentialCommand> harnessCommands, String helperLifetime,
 		HelperPrograms programs, String modelHost, List<Path> secretFiles, List<Path> sourceFiles,
-		List<Path> sourceHomeFiles, List<Path> deniedFiles)
+		List<Path> sourceHomeFiles, List<Path> deniedFiles, List<Path> folderLoginFiles)
 	{
 		this.source = source;
 		this.settings = settings;
@@ -250,6 +260,7 @@ public final class ClaudeAuthentication
 		this.sourceHomeFiles = sourceHomeFiles;
 		this.deniedFiles = deniedFiles;
 		this.relativeSecrets = List.of();
+		this.folderLoginFiles = folderLoginFiles;
 	}
 
 	/**
@@ -277,6 +288,7 @@ public final class ClaudeAuthentication
 		this.sourceHomeFiles = authentication.sourceHomeFiles;
 		this.deniedFiles = authentication.deniedFiles;
 		this.relativeSecrets = authentication.relativeSecrets;
+		this.folderLoginFiles = authentication.folderLoginFiles;
 	}
 
 	/**
@@ -305,6 +317,7 @@ public final class ClaudeAuthentication
 		this.sourceHomeFiles = authentication.sourceHomeFiles;
 		this.deniedFiles = union(authentication.deniedFiles, relativeSecrets);
 		this.relativeSecrets = relativeSecrets;
+		this.folderLoginFiles = authentication.folderLoginFiles;
 	}
 
 	/**
@@ -333,6 +346,7 @@ public final class ClaudeAuthentication
 		this.sourceHomeFiles = authentication.sourceHomeFiles;
 		this.deniedFiles = union(authentication.deniedFiles, commandSecrets);
 		this.relativeSecrets = authentication.relativeSecrets;
+		this.folderLoginFiles = authentication.folderLoginFiles;
 	}
 
 	/**
@@ -405,7 +419,7 @@ public final class ClaudeAuthentication
 			}
 		}
 		Map<String, String> tokens = new LinkedHashMap<>();
-		for (String variable : List.of(AUTH_TOKEN, API_KEY, OAUTH_TOKEN))
+		for (String variable : TOKEN_VARIABLES)
 		{
 			String value = text(env.path(variable));
 			if (value != null)
@@ -473,9 +487,28 @@ public final class ClaudeAuthentication
 			selectedCommands = List.of(new CredentialCommand(HELPER, helper));
 			selectedLifetime = helperLifetime;
 		}
+		List<Path> folderLoginFiles = new ArrayList<>(findFolderLoginFiles(folder, document));
+		folderLoginFiles.add(ClaudeCredentialFile.path(source.directory()));
 		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedCommands, List.of(),
 			selectedLifetime, HelperPrograms.find(environment, platform), modelHost, secretFiles,
-			List.copyOf(sourceFiles), sourceHomeFiles, List.copyOf(deniedFiles));
+			List.copyOf(sourceFiles), sourceHomeFiles, List.copyOf(deniedFiles), List.copyOf(folderLoginFiles));
+	}
+
+	/**
+	 * Returns the files of a Claude folder that hold its login.
+	 *
+	 * @param folder   the Claude folder
+	 * @param document the values of the folder's settings file
+	 * @return {@code .credentials.json}, whether or not it exists, and the settings file if its {@code env} holds a token
+	 */
+	private static List<Path> findFolderLoginFiles(Path folder, JsonNode document)
+	{
+		List<Path> files = new ArrayList<>(List.of(folder.resolve(STORED_LOGIN)));
+		boolean settingsHoldToken = TOKEN_VARIABLES.stream().
+			anyMatch(variable -> text(document.path("env").path(variable)) != null);
+		if (settingsHoldToken)
+			files.add(folder.resolve(SETTINGS));
+		return List.copyOf(files);
 	}
 
 	/**
@@ -586,7 +619,8 @@ public final class ClaudeAuthentication
 		SourceHome source = new SourceHome(harnessHome, true);
 		return new ClaudeAuthentication(source, settings, baseUrl, HARNESS_HOME_PART, null, List.of(),
 			findCommands(document, source, platform), null, HelperPrograms.find(environment, platform),
-			modelHost(settings, baseUrl), List.of(), List.of(), List.of(), List.copyOf(denied));
+			modelHost(settings, baseUrl), List.of(), List.of(), List.of(), List.copyOf(denied),
+			findFolderLoginFiles(harnessHome, document));
 	}
 
 	/**
@@ -1335,6 +1369,18 @@ public final class ClaudeAuthentication
 	List<Path> deniedFiles()
 	{
 		return deniedFiles;
+	}
+
+	/**
+	 * Returns the files of the source home or the harness home that hold the session's login, which the session takes
+	 * from that home, so that its project needs no copy of them: {@code .credentials.json}, the settings file when its
+	 * {@code env} holds a token and, for a source home, the CAT credential file. A file need not exist.
+	 *
+	 * @return the files
+	 */
+	List<Path> folderLoginFiles()
+	{
+		return folderLoginFiles;
 	}
 
 	/**

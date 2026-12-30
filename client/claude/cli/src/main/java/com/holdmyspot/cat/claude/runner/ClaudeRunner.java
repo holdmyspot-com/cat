@@ -561,12 +561,18 @@ public final class ClaudeRunner
 						caller = bound.asParentPolicy();
 					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks);
 				}
-				// The helper reads a key that it names by an absolute path where the path leads, so the session's project
-				// needs no copy of it, apart from a key that a relative path names too
-				manager.removeProjectCopies(nestedSession, sourceFolders, authentication.findAbsoluteKeys(),
-					authentication.findRelativeSecrets(worktree));
-				manager.snapshotProject(nestedSession);
 			}
+			// The session takes its login from the source home or the harness home, so its project needs no copy of that
+			// folder's login files, and a resume removes a copy that an earlier launch left. The helper reads a key that it
+			// names by an absolute path where the path leads, so a new project needs no copy of it either, apart from a
+			// key that a relative path names too
+			List<Path> filesNeedingNoCopy = new ArrayList<>(authentication.folderLoginFiles());
+			if (!resumes)
+				filesNeedingNoCopy.addAll(authentication.findAbsoluteKeys());
+			manager.removeProjectCopies(nestedSession, sourceFolders, filesNeedingNoCopy,
+				authentication.findRelativeSecrets(worktree));
+			if (!resumes)
+				manager.snapshotProject(nestedSession);
 			// The project and the workspace can hold files with the session's secrets, and the session must read no copy of
 			// one
 			List<Path> secretCopies = new ArrayList<>(manager.findProjectCopies(nestedSession, sourceFolders,
@@ -1164,10 +1170,10 @@ public final class ClaudeRunner
 	private static void requireNoWidening(AbstractHarnessRunnerScope scope, Platform platform, Path project,
 		ChildPolicy policy, Path home, Path harnessHome) throws IOException
 	{
-		List<Path> files = new ArrayList<>(ClaudeConnectionSettings.managedSettings(platform));
-		files.add(project.resolve(".claude/settings.json"));
-		files.add(project.resolve(".claude/settings.local.json"));
-		Optional<String> widening = ClaudeConnectionSettings.findWidening(scope.json(), files, policy, home);
+		Optional<String> widening = ClaudeConnectionSettings.findWidening(scope.json(),
+			ClaudeConnectionSettings.managedSettings(platform), policy, home);
+		if (widening.isEmpty())
+			widening = ClaudeConnectionSettings.findProjectWidening(scope.json(), project, policy, home);
 		if (widening.isEmpty() && harnessHome != null)
 		{
 			widening = ClaudeConnectionSettings.findHarnessHomeWidening(scope.json(),

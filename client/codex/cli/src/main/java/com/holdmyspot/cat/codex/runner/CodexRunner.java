@@ -510,17 +510,23 @@ public final class CodexRunner
 				manager.copyProject(project, nestedSession);
 				if (workspace != null)
 					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks);
-				// The token command reads a key that it names only by an absolute path where the path leads, so the
-				// session's project needs no copy of it
-				manager.removeProjectCopies(nestedSession, sourceFolders, login.absoluteKeys(), List.of());
-				manager.snapshotProject(nestedSession);
 			}
+			// The session takes its login from the source home or the harness home, so its project needs no copy of that
+			// folder's login files, and a resume removes a copy that an earlier launch left. The token command reads a key
+			// that it names only by an absolute path where the path leads, so a new project needs no copy of it either
+			List<Path> filesNeedingNoCopy = new ArrayList<>(login.folderLoginFiles());
+			if (!resumes)
+				filesNeedingNoCopy.addAll(login.absoluteKeys());
+			manager.removeProjectCopies(nestedSession, sourceFolders, filesNeedingNoCopy, List.of());
+			if (!resumes)
+				manager.snapshotProject(nestedSession);
 			Path worktree = nestedSession.directory().resolve("project");
 			// The project and the workspace can hold files with the login's secrets, and the session must read no copy
-			// of one. A harness home's session takes its login from that folder, so the login lists none of its files
+			// of one. A harness home's session takes its login from that folder, so the login's secret files list none of
+			// them, and a copy that stays, such as a link that leads out of the project, is denied
 			List<Path> secretFiles = new ArrayList<>(login.secretFiles());
 			if (harnessHome != null)
-				secretFiles.addAll(CodexAuthentication.harnessHomeLoginFiles(harnessHome));
+				secretFiles.addAll(login.folderLoginFiles());
 			List<Path> secretCopies = manager.findProjectCopies(nestedSession, sourceFolders, secretFiles);
 			if (!resumes)
 			{

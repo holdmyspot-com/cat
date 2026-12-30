@@ -2052,35 +2052,122 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Removes from the project of an owned nested session its copies of files that the session needs no copy of, such as
-	 * a key that the session's token command reads by an absolute path. Only an entry inside the project is removed: the
-	 * files themselves and copies in other folders stay. Call this before {@link #snapshotProject(NestedSession)}, so
-	 * that the copy that the session's changes are compared with does not hold the files either.
+	 * Removes from an owned nested session its copies of files that the session needs no copy of, such as its login's
+	 * files, which it takes from the folder that holds them. A copy is an entry of the session's project, and of the copy
+	 * that {@link #snapshotProject(NestedSession)} made of it, at the path that the file has in one of the folders that
+	 * the project was copied from. Those folders are {@code sourceFolders}, their origins as
+	 * {@link #withFolderOrigins(Map)} names them, and the project that the nested session records from its latest launch,
+	 * so that a resume that runs in another folder still finds the copies. A file need not exist any more.
+	 * <p>
+	 * Once the session's project has been snapshotted, only an entry that the snapshot holds is removed: a file that the
+	 * session made at such a path stays. Only entries inside the session's two copies are removed, so the files
+	 * themselves and copies in other folders stay.
 	 *
 	 * @param nestedSession the owned nested session
-	 * @param sourceFolders the folders that the session's project was copied from, as
-	 *                      {@link #findProjectCopies(NestedSession, List, List)} takes them
-	 * @param files         the files whose copies to remove
+	 * @param sourceFolders the folders that the session's project was copied from, such as its project and workspace; a
+	 *                      folder that no longer exists, as a resumed session's may, names no copy
+	 * @param files         the files whose copies to remove; a whole source folder has none
 	 * @param keptFiles     files whose copies stay, even where one is also a copy of one of {@code files}; a file in the
 	 *                      session's project stays itself
 	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if a file or a copy cannot be resolved or removed
+	 * @throws IOException          if the manifest cannot be read, or a folder, a file or a copy cannot be resolved or
+	 *                              removed
 	 */
 	public void removeProjectCopies(NestedSession nestedSession, List<Path> sourceFolders, List<Path> files,
 		List<Path> keptFiles) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(sourceFolders, "sourceFolders").isNotNull();
+		requireThat(files, "files").isNotNull();
 		requireThat(keptFiles, "keptFiles").isNotNull();
 		Path project = nestedSession.directory().resolve("project").toRealPath();
-		Set<Path> kept = new HashSet<>(findProjectCopies(nestedSession, sourceFolders, keptFiles));
+		List<Path> folders = new ArrayList<>(sourceFolders);
+		String recordedProject = readManifest(nestedSession).projectPath();
+		if (!recordedProject.isEmpty())
+			folders.add(Path.of(recordedProject));
+
+		Set<Path> keptNames = findCopyNames(folders, keptFiles);
 		for (Path file : keptFiles)
 		{
 			if (Files.exists(file))
-				kept.add(file.toRealPath());
+				addName(keptNames, project, file.toRealPath());
 		}
-		for (Path copy : findProjectCopies(nestedSession, sourceFolders, files))
+		Set<Path> names = findCopyNames(folders, files);
+		names.removeAll(keptNames);
+
+		Path snapshot = nestedSession.directory().resolve("initial-project");
+		if (Files.isDirectory(snapshot))
 		{
-			if (copy.startsWith(project) && !kept.contains(copy))
+			Path snapshotRoot = snapshot.toRealPath();
+			names.removeIf(name -> !Files.exists(snapshotRoot.resolve(name)));
+			// The project first: the snapshot says which of its entries to remove, until both are gone
+			removeEntries(project, names, keptNames);
+			removeEntries(snapshotRoot, names, keptNames);
+		}
+		else
+			removeEntries(project, names, keptNames);
+	}
+
+	/**
+	 * Finds the paths, relative to a session's project, that its copies of files have: the path that each file has in a
+	 * folder that the project was copied from, or in that folder's origin.
+	 *
+	 * @param sourceFolders the folders that the project was copied from
+	 * @param files         the files
+	 * @return the relative paths, in a set that the caller may change
+	 * @throws IOException if a folder or a file cannot be resolved
+	 */
+	private Set<Path> findCopyNames(List<Path> sourceFolders, List<Path> files) throws IOException
+	{
+		Set<Path> names = new LinkedHashSet<>();
+		for (Path file : files)
+		{
+			Path target = RealPaths.resolve(file.toAbsolutePath());
+			for (Path folder : sourceFolders)
+			{
+				if (Files.isDirectory(folder))
+					addName(names, folder.toRealPath(), target);
+				Path original = folderOrigins.get(folder);
+				if (original != null && Files.isDirectory(original))
+					addName(names, original.toRealPath(), target);
+			}
+		}
+		return names;
+	}
+
+	/**
+	 * Adds the path that a file has in a folder, if the file lies in the folder.
+	 *
+	 * @param names  the relative paths found so far
+	 * @param root   the real path of the folder
+	 * @param target the file's resolved path
+	 */
+	private static void addName(Set<Path> names, Path root, Path target)
+	{
+		boolean liesInFolder = target.startsWith(root) && !target.equals(root);
+		if (liesInFolder)
+			names.add(root.relativize(target));
+	}
+
+	/**
+	 * Removes a folder's entries at relative paths. An entry that its links lead out of the folder, or to a kept path,
+	 * stays.
+	 *
+	 * @param root      the real path of the folder
+	 * @param names     the relative paths of the entries to remove
+	 * @param keptNames the relative paths of the entries that stay
+	 * @throws IOException if an entry cannot be resolved or removed
+	 */
+	private static void removeEntries(Path root, Set<Path> names, Set<Path> keptNames) throws IOException
+	{
+		for (Path name : names)
+		{
+			Path entry = root.resolve(name);
+			if (!Files.exists(entry))
+				continue;
+			Path copy = entry.toRealPath();
+			boolean isRemovable = copy.startsWith(root) && !keptNames.contains(root.relativize(copy));
+			if (isRemovable)
 			{
 				// Windows refuses to delete a file whose read-only attribute the copy took over
 				PortableFiles.clearReadOnly(copy);

@@ -449,36 +449,6 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * Returns the files of a harness home that hold its login, which the authentication of the home does not list, as the
-	 * runner reads none of them: {@code auth.json}, the keyring's age-encrypted file, and {@code config.toml} when a
-	 * provider's table in it holds a token or headers. {@code auth.json} and the keyring's file are listed whether or not
-	 * they exist.
-	 *
-	 * @param harnessHome the harness home
-	 * @return the files
-	 * @throws NullPointerException    if {@code harnessHome} is null
-	 * @throws SessionRefusedException if the folder's configuration cannot be parsed
-	 * @throws IOException             if the folder's configuration cannot be read
-	 */
-	public static List<Path> harnessHomeLoginFiles(Path harnessHome) throws IOException
-	{
-		requireThat(harnessHome, "harnessHome").isNotNull();
-		Path configuration = harnessHome.resolve(CONFIGURATION);
-		List<Path> files = new ArrayList<>(List.of(harnessHome.resolve(LOGIN), keyringFile(harnessHome)));
-		for (JsonNode provider : readConfiguration(configuration).path("model_providers"))
-		{
-			boolean holdsToken = !provider.path("experimental_bearer_token").asString("").isBlank();
-			boolean holdsHeaders = !provider.path("http_headers").isEmpty();
-			if (holdsToken || holdsHeaders)
-			{
-				files.add(configuration);
-				break;
-			}
-		}
-		return List.copyOf(files);
-	}
-
-	/**
 	 * Returns the file in which Codex keeps a keyring login of a Codex folder, encrypted with a key that the keyring
 	 * holds.
 	 *
@@ -1173,7 +1143,33 @@ public final class CodexAuthentication
 		List<Path> absoluteKeys = List.of();
 		if (sourceCommand != null)
 			absoluteKeys = SourceCommandCheck.findAbsoluteKeys(sourceCommand, environment, platform);
-		return openRoute(environment).withAbsoluteKeys(absoluteKeys);
+		List<Path> folderLoginFiles = findFolderLoginFiles();
+		return openRoute(environment).withSourceFiles(absoluteKeys, folderLoginFiles);
+	}
+
+	/**
+	 * Returns the files of the authentication's Codex folder, a source's or a harness home's, that hold its login:
+	 * {@code auth.json}, the keyring's age-encrypted file, and {@code config.toml} when a provider's table in it holds a
+	 * token or headers. {@code auth.json} and the keyring's file are listed whether or not they exist.
+	 *
+	 * @return the files
+	 * @throws SessionRefusedException if the folder's configuration cannot be parsed
+	 * @throws IOException             if the folder's configuration cannot be read
+	 */
+	private List<Path> findFolderLoginFiles() throws IOException
+	{
+		List<Path> files = new ArrayList<>(List.of(folder.resolve(LOGIN), keyringFile(folder)));
+		for (JsonNode table : readConfiguration(configuration).path("model_providers"))
+		{
+			boolean holdsToken = !table.path("experimental_bearer_token").asString("").isBlank();
+			boolean holdsHeaders = !table.path("http_headers").isEmpty();
+			if (holdsToken || holdsHeaders)
+			{
+				files.add(configuration);
+				break;
+			}
+		}
+		return List.copyOf(files);
 	}
 
 	/**
