@@ -274,11 +274,11 @@ public final class UnsandboxedCommandCheckTest
 	/**
 	 * Returns the folders of a command for the checks of drives.
 	 *
-	 * @return the current folder
+	 * @return the temporary folder
 	 */
 	private static List<Path> driveFolders()
 	{
-		return List.of(Path.of("").toAbsolutePath());
+		return List.of(Path.of(System.getProperty("java.io.tmpdir")));
 	}
 
 	/**
