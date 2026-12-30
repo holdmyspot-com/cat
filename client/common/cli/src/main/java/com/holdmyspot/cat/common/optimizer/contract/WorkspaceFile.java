@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.PortableFiles;
+import com.holdmyspot.cat.common.git.GitDirectoryName;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,6 +20,11 @@ import java.util.List;
 /**
  * A file or link that a prompt test places in each trial's workspace: a text file that the contract author wrote, or
  * a file or link of a recorded scenario that the test cites, which CAT copies from the scenario's file.
+ * <p>
+ * No segment of a workspace file's path, or of the path of the entry that a link leads to, may be a Git directory name:
+ * a name by which a file system can open {@code .git}, Git's own directory. These are {@code .git} and {@code git~1} in
+ * any letter case, also with trailing dots or spaces, or with characters that HFS+ ignores (U+200C to U+200F, U+202A to
+ * U+202E, U+206A to U+206F and U+FEFF).
  *
  * @param path       the path relative to the workspace root, with {@code /} separators, which may contain
  *                   {@code {{name}}} placeholders
@@ -45,8 +51,7 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 * @param content the UTF-8 content, which may contain {@code {{name}}} placeholders
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
-	 *                                  or has a segment that is empty, {@code .}, {@code ..} or, in any letter case,
-	 *                                  {@code .git}
+	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name
 	 */
 	public WorkspaceFile(String path, String content)
 	{
@@ -63,8 +68,7 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 *                or empty if the contract author wrote the workspace file
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
-	 *                                  or has a segment that is empty, {@code .}, {@code ..} or, in any letter case,
-	 *                                  {@code .git}
+	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name
 	 */
 	public WorkspaceFile(String path, String content, String source)
 	{
@@ -83,10 +87,10 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 * @param link    {@code true} if the workspace file is a link to another entry of the workspace
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
-	 *                                  or has a segment that is empty, {@code .}, {@code ..} or, in any letter case,
-	 *                                  {@code .git}, or a link's target contains {@code \}, has an empty or {@code .}
-	 *                                  segment, or names the workspace root, a place outside the workspace, or an entry
-	 *                                  whose path has a {@code .git} segment in any letter case
+	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name, or
+	 *                                  a link's target contains {@code \}, has an empty or {@code .} segment, or names
+	 *                                  the workspace root, a place outside the workspace, or an entry whose path has a
+	 *                                  Git directory name as a segment
 	 */
 	public WorkspaceFile(String path, String content, String source, boolean link)
 	{
@@ -124,8 +128,7 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 * @return the workspace file
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
-	 *                                  or has a segment that is empty, {@code .}, {@code ..} or, in any letter case,
-	 *                                  {@code .git}
+	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name
 	 */
 	public static WorkspaceFile binary(String path, byte[] bytes, String source)
 	{
@@ -144,8 +147,7 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 * @return the workspace file
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
-	 *                                  or has a segment that is empty, {@code .}, {@code ..} or, in any letter case,
-	 *                                  {@code .git}
+	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name
 	 * @throws IOException              if {@code file} cannot be read
 	 */
 	public static WorkspaceFile copied(String path, Path file, String source) throws IOException
@@ -176,13 +178,12 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 *                          copied it from is, so that delivery removes the recorded file's execute bits
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
-	 *                                  or has a segment that is empty, {@code .}, {@code ..} or, in any letter case,
-	 *                                  {@code .git}, or a link's target contains {@code \}, has an empty or {@code .}
-	 *                                  segment, or names the workspace root, a place outside the workspace, or an entry
-	 *                                  whose path has a {@code .git} segment in any letter case, or the workspace file
-	 *                                  is both a link and not text or executable, or the content of a file that is not
-	 *                                  text is not Base64, or a link or an executable file is said to have had its
-	 *                                  execute bit removed
+	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name, or
+	 *                                  a link's target contains {@code \}, has an empty or {@code .} segment, or names
+	 *                                  the workspace root, a place outside the workspace, or an entry whose path has a
+	 *                                  Git directory name as a segment, or the workspace file is both a link and not
+	 *                                  text or executable, or the content of a file that is not text is not Base64, or a
+	 *                                  link or an executable file is said to have had its execute bit removed
 	 */
 	public WorkspaceFile
 	{
@@ -205,8 +206,8 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 		}
 		if (hasGitSegment(segments))
 		{
-			throw new IllegalArgumentException("The workspace file path '" + path + "' has a segment that is '.git', " +
-				"ignoring letter case, which is reserved for Git. Rename that segment.");
+			throw new IllegalArgumentException("The workspace file path '" + path + "' has a segment that a file system " +
+				"can open as '.git', the directory that Git reserves. Rename that segment.");
 		}
 		if (link)
 			requireLinkTarget(path, content);
@@ -267,16 +268,16 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	}
 
 	/**
-	 * Rejects a link's target that does not name an entry of the workspace, or names one whose path has a
-	 * {@code .git} segment in any letter case.
+	 * Rejects a link's target that does not name an entry of the workspace, or names one whose path has a Git directory
+	 * name as a segment.
 	 *
 	 * @param path   the link's path relative to the workspace root, with {@code /} separators
 	 * @param target the link's target relative to the link's directory
 	 * @throws IllegalArgumentException if {@code target} contains {@code \}, has an empty or {@code .} segment, or
 	 *                                  names the workspace root, a place outside the workspace, or an entry whose path
-	 *                                  has a {@code .git} segment in any letter case
+	 *                                  has a Git directory name as a segment
 	 */
-	private static void requireLinkTarget(String path, String target)
+	static void requireLinkTarget(String path, String target)
 	{
 		if (target.indexOf('\\') != -1)
 		{
@@ -308,20 +309,19 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 		if (hasGitSegment(resolved))
 		{
 			throw new IllegalArgumentException("The target '" + target + "' of the workspace link '" + path +
-				"' leads to an entry whose path has a '.git' segment, ignoring letter case, which is reserved for Git. " +
-				"Link to another entry.");
+				"' leads to an entry whose path has a segment that a file system can open as '.git', the directory that " +
+				"Git reserves. Link to another entry.");
 		}
 	}
 
 	/**
-	 * Indicates whether a segment of a path is {@code .git} in any letter case. Git reserves that name for its own
-	 * folder, and a file system that ignores letter case opens {@code .git} when asked for {@code .GIT}.
+	 * Indicates whether a segment of a path is a Git directory name.
 	 *
 	 * @param segments the names that make up the path
-	 * @return {@code true} if one of the segments is {@code .git} in any letter case
+	 * @return {@code true} if a file system can open {@code .git} by the name of one of the segments
 	 */
 	private static boolean hasGitSegment(Collection<String> segments)
 	{
-		return segments.stream().anyMatch(segment -> segment.equalsIgnoreCase(".git"));
+		return segments.stream().anyMatch(GitDirectoryName::matches);
 	}
 }

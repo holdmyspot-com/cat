@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.StubDirectory;
+import com.holdmyspot.cat.common.git.GitDirectoryName;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -738,6 +739,8 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 			for (String segment : target.split("/", -1))
 			{
 				String segmentProblem = segmentProblem(segment);
+				if (segmentProblem == null && GitDirectoryName.matches(segment))
+					segmentProblem = "a file system can open as '.git', the directory that Git reserves";
 				if (segmentProblem != null)
 				{
 					problems.add("the workspace file path '" + target + "' has the segment '" + segment + "', which " +
@@ -751,6 +754,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 			if (workspaceFile.link().isEmpty())
 				continue;
 			String link = Placeholders.fillScenario(workspaceFile.link().get(), textByName);
+			int earlierProblems = problems.size();
 			for (String segment : link.split("/", -1))
 			{
 				if (segment.equals(".."))
@@ -760,6 +764,18 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 				{
 					problems.add("the target '" + link + "' of the link " + workspaceFile.path() + " has the segment '" +
 						segment + "', which " + segmentProblem);
+				}
+			}
+			// The segments are valid file names, so check where the filled target leads
+			if (problems.size() == earlierProblems)
+			{
+				try
+				{
+					WorkspaceFile.requireLinkTarget(targets.get(workspaceFile), link);
+				}
+				catch (IllegalArgumentException e)
+				{
+					problems.add(e.getMessage());
 				}
 			}
 		}

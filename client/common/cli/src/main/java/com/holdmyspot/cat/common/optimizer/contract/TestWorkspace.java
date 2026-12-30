@@ -47,9 +47,10 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 	 * @param expectedOutcome the test case's expected outcome, or an empty string if there are no files
 	 * @param stubDirectory   the stub directory, or empty if the trial keeps the agent's command search path
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code expectedOutcome} is blank while there are files, or
+	 * @throws IllegalArgumentException if {@code expectedOutcome} is blank while there are files,
 	 *                                  {@code stubDirectory} is not a relative path of directory names that holds a
-	 *                                  file
+	 *                                  file, or a link's target with its placeholders replaced is one that a link
+	 *                                  {@link WorkspaceFile} rejects
 	 */
 	public TestWorkspace
 	{
@@ -70,6 +71,15 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 			requireThat(expectedOutcome, "expectedOutcome").isNotBlank();
 		files = Collections.unmodifiableMap(new LinkedHashMap<>(files));
 		values = Collections.unmodifiableMap(new LinkedHashMap<>(values));
+
+		// A link's WorkspaceFile checked its target with the placeholders in place, so check the text that a trial writes
+		Map<String, String> textByName = PromptTestFiles.textByName(values, expectedOutcome);
+		for (Map.Entry<String, WorkspaceFile> entry : files.entrySet())
+		{
+			WorkspaceFile file = entry.getValue();
+			if (file.link())
+				WorkspaceFile.requireLinkTarget(entry.getKey(), Placeholders.fillScenario(file.content(), textByName));
+		}
 	}
 
 	/**
@@ -80,7 +90,8 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 	 * @param values          the test case's value of each variable, by name
 	 * @param expectedOutcome the test case's expected outcome, or an empty string if there are no files
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code expectedOutcome} is blank while there are files
+	 * @throws IllegalArgumentException if {@code expectedOutcome} is blank while there are files, or a link's target
+	 *                                  with its placeholders replaced is one that a link {@link WorkspaceFile} rejects
 	 */
 	public TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestValue> values, String expectedOutcome)
 	{

@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -383,5 +384,141 @@ public final class TestWorkspaceTest
 			requireThat(new WorkspaceFile(path, "content").path(), "path").isEqualTo(path);
 			requireThat(new WorkspaceFile("latest", path, "", true).content(), "target").isEqualTo(path);
 		}
+	}
+
+	/**
+	 * Verifies that a fixture path is refused when a file system can read one of its names as {@code .git} although it
+	 * is spelled another way.
+	 */
+	@Test
+	public void refusesPathSpelledLikeGit()
+	{
+		for (String path : List.of("a/.git./config", "a/.git.", "a/.git ", "a/GIT~1/x", "a/.g\u200Cit/config"))
+		{
+			try
+			{
+				new WorkspaceFile(path, "content");
+				throw new AssertionError("The fixture path " + path + " was accepted");
+			}
+			catch (IllegalArgumentException e)
+			{
+				requireThat(e.getMessage(), "message").contains(path);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a link fixture is refused when a file system can read a name of the entry that it leads to as
+	 * {@code .git} although it is spelled another way.
+	 */
+	@Test
+	public void refusesLinkSpelledLikeGit()
+	{
+		for (String target : List.of("GIT~1/config", "../.git./config", "sub/.g\u200Cit"))
+		{
+			try
+			{
+				new WorkspaceFile("docs/link.md", target, "", true);
+				throw new AssertionError("The link target " + target + " was accepted");
+			}
+			catch (IllegalArgumentException e)
+			{
+				requireThat(e.getMessage(), "message").contains(target);
+			}
+		}
+	}
+
+	/**
+	 * Returns fixtures that are accepted with their placeholders in place, each with the text that the test case puts in
+	 * them and the path or link target that results, which names Git's directory.
+	 *
+	 * @return the fixture, the value of {@code part}, the expected outcome and the resulting path or link target
+	 */
+	@DataProvider
+	public Object[][] substitutionsThatNameGit()
+	{
+		return new Object[][]
+		{
+			{new WorkspaceFile("a/{{part}}", "content"), ".git", "red", "a/.git"},
+			{new WorkspaceFile("a/{{part}}/config", "content"), ".git", "red", "a/.git/config"},
+			{new WorkspaceFile("a/.g{{part}}/config", "content"), "it", "red", "a/.git/config"},
+			{new WorkspaceFile("a/{{expected_outcome}}/config", "content"), "red", ".git", "a/.git/config"},
+			{new WorkspaceFile("docs/link.md", "{{part}}/config", "", true), ".git", "red", ".git/config"},
+			{new WorkspaceFile("docs/link.md", "../.g{{part}}/config", "", true), "it", "red", "../.git/config"},
+			{new WorkspaceFile("docs/link.md", "{{part}}~1/config", "", true), "git", "red", "git~1/config"},
+			{new WorkspaceFile("docs/link.md", "{{expected_outcome}}", "", true), "red", ".git/config", ".git/config"}
+		};
+	}
+
+	/**
+	 * Verifies that a test case is refused when its texts make a fixture's path or a link's target name Git's
+	 * directory.
+	 *
+	 * @param fixture         the fixture
+	 * @param part            the value of {@code part}
+	 * @param expectedOutcome the expected outcome
+	 * @param substituted     the resulting path or link target
+	 */
+	@Test(dataProvider = "substitutionsThatNameGit")
+	public void refusesValuesThatFormGitNames(WorkspaceFile fixture, String part, String expectedOutcome,
+		String substituted)
+	{
+		IllegalArgumentException refused = expectThrows(IllegalArgumentException.class,
+			() -> testWithPart(fixture, part, expectedOutcome));
+		requireThat(refused.getMessage(), "message").contains("'" + substituted + "'");
+	}
+
+	/**
+	 * Verifies that values whose resulting names only contain {@code .git} stay accepted, as does a value that is
+	 * itself a short name of {@code .git} when the resulting name is longer.
+	 */
+	@Test
+	public void acceptsValuesThatOnlyContainGit()
+	{
+		testWithPart(new WorkspaceFile("a/{{part}}/config", "content"), ".github", "red");
+		testWithPart(new WorkspaceFile("a/{{part}}.md", "content"), "git~1", "red");
+		testWithPart(new WorkspaceFile("docs/link.md", "../{{part}}", "", true), ".gitignore", "red");
+	}
+
+	/**
+	 * Verifies that a test case is refused when its expected outcome, which unlike a variable's value need not be a
+	 * file name, leads a link out of the workspace.
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class,
+		expectedExceptionsMessageRegExp = ".*'\\.\\./\\.\\./outside'.*")
+	public void refusesOutcomeThatLeavesWorkspace()
+	{
+		testWithPart(new WorkspaceFile("docs/link.md", "{{expected_outcome}}", "", true), "red", "../../outside");
+	}
+
+	/**
+	 * Verifies that a trial's workspace, which a peer harness's trial request supplies as unfilled fixtures and values,
+	 * refuses a link whose filled target names Git's directory.
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class,
+		expectedExceptionsMessageRegExp = ".*'\\.git/config'.*")
+	public void refusesFilledLinkToGit()
+	{
+		new TestWorkspace(Map.of("docs/link.md", new WorkspaceFile("docs/link.md", "{{dir}}/config", "", true)),
+			Map.of("dir", new TestValue.Text(".git")), "red");
+	}
+
+	/**
+	 * Returns a prompt test with one fixture and one test case, which gives the variable {@code part} a text.
+	 *
+	 * @param fixture         the fixture
+	 * @param part            the value of {@code part}
+	 * @param expectedOutcome the test case's expected outcome
+	 * @return the prompt test
+	 * @throws IllegalArgumentException if the test case does not fit the fixture
+	 */
+	private static PromptTest testWithPart(WorkspaceFile fixture, String part, String expectedOutcome)
+	{
+		return new PromptTest("substitution", new RiskRank(1), List.of("r1"), List.of(), "The user asks for a color.",
+			List.of("Name a color."), Duration.ofMinutes(2), "The reply names a color.", List.of(),
+			List.of(new VariableDeclaration("part", "Part of a name.")), List.of(),
+			List.of(new TestCase(Map.of("part", new TestValue.Text(part)), expectedOutcome)),
+			List.of(ContractFixtures.evaluated("names_color", AssertionKind.EFFECT, "The reply names a color.", "r1")),
+			List.of(), List.of(fixture));
 	}
 }
