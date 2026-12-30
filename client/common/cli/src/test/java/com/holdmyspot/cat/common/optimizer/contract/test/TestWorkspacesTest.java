@@ -776,6 +776,119 @@ public final class TestWorkspacesTest
 	}
 
 	/**
+	 * Verifies that a link into the test root of another module does not reach a file that the test root leads to
+	 * outside the project.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesOutsideFileThroughOtherRoot() throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "outside"));
+			Files.writeString(outside.resolve("secret.md"), "Secret");
+			linkThroughOtherRoot(project, outside, "secret.md");
+
+			requireRefused(project, "workspace/other.md: ", "through a link to a place outside the project");
+		}
+	}
+
+	/**
+	 * Verifies that a link into the test root of another module does not reach Git's data when the test root leads
+	 * into a {@code .git} directory outside the project.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesGitDataThroughOtherRoot() throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "outside"));
+			Path git = Files.createDirectory(outside.resolve(".git"));
+			Files.writeString(git.resolve("config"), "[core]");
+			linkThroughOtherRoot(project, git, "config");
+
+			requireRefused(project, "workspace/other.md: ", "through a link to a place outside the project");
+		}
+	}
+
+	/**
+	 * Verifies that a link into the test root of another module does not reach the files of a prompt test whose test
+	 * root is a link to a directory outside the project.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesOtherTestThroughOtherRoot() throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "tests"));
+			Path moved = Files.move(project.resolve(".cat/tests"), outside.resolve("tests"));
+			Files.createSymbolicLink(project.resolve(".cat/tests"), moved);
+			Path other = Files.createDirectories(moved.resolve("guidance/other/workspace"));
+			Files.writeString(other.resolveSibling(PromptTestFiles.SCENARIO), SCENARIO);
+			Files.writeString(other.resolve("notes.md"), "Another test's file");
+			linkThroughOtherRoot(project, other, "notes.md");
+
+			requireRefused(project, "workspace/other.md: ", "through a link to a place outside the project");
+		}
+	}
+
+	/**
+	 * Verifies that a prompt test whose test root is a link into a {@code .git} directory outside the project does not
+	 * read its links to files of that test root.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesOwnRootLinkedIntoGit() throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "outside"));
+			Path git = Files.createDirectory(outside.resolve(".git"));
+			Path moved = Files.move(project.resolve(".cat/tests"), git.resolve("tests"));
+			Files.createSymbolicLink(project.resolve(".cat/tests"), moved);
+
+			requireRefused(project, "workspace/AGENTS.md: ",
+				"through a link to a name that a file system can open as '.git'");
+		}
+	}
+
+	/**
+	 * Links the {@code src/test/resources} directory of a module, which is a test root other than the one of the
+	 * prompt test of {@link #linkedProject(TemporaryDirectories)}, to a directory, and links the prompt test's
+	 * {@code workspace/other.md} to a file below that test root.
+	 *
+	 * @param project   the project
+	 * @param directory the directory that the test root leads to
+	 * @param file      the name of the file in {@code directory}
+	 * @throws IOException if a link cannot be created
+	 */
+	private static void linkThroughOtherRoot(Path project, Path directory, String file) throws IOException
+	{
+		Path tests = Files.createDirectories(project.resolve("module/src/test"));
+		Files.createSymbolicLink(tests.resolve("resources"), directory);
+		link(linkedTest(project).resolve(PromptTestFiles.WORKSPACE).resolve("other.md"),
+			"../../../../../module/src/test/resources/" + file);
+	}
+
+	/**
 	 * Requires that reading the prompt test of {@link #linkedProject(TemporaryDirectories)} is refused.
 	 *
 	 * @param project  the project

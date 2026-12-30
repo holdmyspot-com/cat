@@ -464,9 +464,10 @@ final class WorkspaceReader
 	 * Returns where the file that a target's path leads to lies, following every link among the path's directories.
 	 *
 	 * @param target a path relative to the project, which exists
-	 * @return the file's path relative to the draft directory or the project that holds it, or below the target's test
-	 *   root when the project's test root is a link to a directory elsewhere that holds the file; empty if the file lies
-	 *   in none of these directories
+	 * @return the file's path relative to the draft directory or the project that holds it, or below the prompt test's
+	 *   own test root when the project's test root is a link to a directory elsewhere that holds the file; the file's
+	 *   absolute real path when the directory that such a test root leads to has a name that a file system can open as
+	 *   {@code .git}; empty if the file lies in none of these directories
 	 * @throws IOException if a real path cannot be determined
 	 */
 	private Optional<Path> findRealPath(Path target) throws IOException
@@ -479,13 +480,17 @@ final class WorkspaceReader
 			if (real.startsWith(realDirectory))
 				return Optional.of(realDirectory.relativize(real));
 		}
+		// Only the prompt test's own test root may lead elsewhere: a link at another test root could reach any directory
 		Optional<Path> testRoot = PromptTestLocations.rootOf(target).
-			filter(path -> Files.isDirectory(project.resolve(path)));
+			filter(path -> path.equals(root) && Files.isDirectory(project.resolve(path)));
 		if (testRoot.isEmpty())
 			return Optional.empty();
 		Path realTestRoot = project.resolve(testRoot.get()).toRealPath();
 		if (!real.startsWith(realTestRoot))
 			return Optional.empty();
+		// The names below the test root would hide that the files are Git's
+		if (hasGitName(realTestRoot))
+			return Optional.of(real);
 		return Optional.of(testRoot.get().resolve(realTestRoot.relativize(real)));
 	}
 
