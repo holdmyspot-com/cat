@@ -13410,7 +13410,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Step 3, native Windows probe:** map a drive to a share and check whether the JDK alone tells it from a local drive, for example by the real path or the file store. If it does, add the refusal, starting with a failing test, and replace D395. If it does not, record the result in D395 and keep the limit, because native code is left out until it is absolutely needed.
 - **Dependencies:** steps 1 and 2: nothing. Step 3: a Windows runner.
 - **Exit:** the tests pass in a hosted Windows Build whose report shows that they ran, and D395 records step 3's result.
-- **Status:** steps 1 and 2 are merged; no refusal was missing. The exit still needs a hosted Windows Build that runs the three tests. Step 3 is not started.
+- **Status:** steps 1 and 2 are merged; no refusal was missing. The three tests ran and passed on windows-x64 and windows-arm64 in hosted Build 52810186282 of `9d91928a4a` (2026-12-30). Step 3 is not started.
 
 ### WI-475 — Every file that a prompt test draft reads has a size limit (D399)
 
