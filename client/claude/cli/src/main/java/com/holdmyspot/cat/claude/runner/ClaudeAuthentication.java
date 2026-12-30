@@ -1844,13 +1844,13 @@ public final class ClaudeAuthentication
 	/**
 	 * Returns the {@code PATH} on which the helper's programs were found, as a POSIX shell reads it.
 	 *
-	 * @return the folders, separated by colons
+	 * @return the folders, separated by colons, or {@code null} without a {@code PATH}
 	 */
 	private String shellSearchPath()
 	{
 		Platform platform = programs.platform();
 		String path = platform.environment(programs.searchEnvironment()).get("PATH");
-		if (!platform.isWindows())
+		if (path == null || !platform.isWindows())
 			return path;
 		return Arrays.stream(path.split(";")).
 			map(ClaudeAuthentication::shellFolder).
