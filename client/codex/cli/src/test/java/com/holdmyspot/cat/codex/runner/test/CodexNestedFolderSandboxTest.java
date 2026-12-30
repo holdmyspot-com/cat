@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -217,8 +218,9 @@ public final class CodexNestedFolderSandboxTest
 
 	/**
 	 * Returns the ways in which Codex denies a session reading: the platform, how Codex denies reads there, whether the
-	 * caller's {@code PATH} has bubblewrap, whether the session may request sessions, and whether the denial also holds
-	 * for folders that are created after the session starts.
+	 * caller's {@code PATH} has bubblewrap, how many sessions the session may request, empty for a session that has no
+	 * access to requested sessions, and whether the denial also holds for folders that are created after the session
+	 * starts.
 	 *
 	 * @return the combinations
 	 */
@@ -228,13 +230,13 @@ public final class CodexNestedFolderSandboxTest
 		return new Object[][]
 		{
 			// A whole folder is denied, which also covers what is created in it later
-			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, false, true},
-			{Platform.MACOS_ARM64, ReadDenials.WHOLE_FOLDERS, false, true, true},
+			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.empty(), true},
+			{Platform.MACOS_ARM64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.of(1), true},
 			// The mounts of bubblewrap hide the folder
-			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, true, true, true},
-			// The session reads a folder inside the denied one, so the profile denies each other entry that exists
-			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, true, false},
-			{Platform.WINDOWS_X64, ReadDenials.BESIDE_THE_CHAIN, false, true, false}
+			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, true, OptionalInt.of(1), true},
+			// The session reads its responses inside the denied folder, so the profile denies each other entry that exists
+			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.of(0), false},
+			{Platform.WINDOWS_X64, ReadDenials.BESIDE_THE_CHAIN, false, OptionalInt.of(1), false}
 		};
 	}
 
@@ -246,13 +248,14 @@ public final class CodexNestedFolderSandboxTest
 	 * @param platform           the session's platform
 	 * @param denials            how Codex denies reads there
 	 * @param hasBubblewrap      {@code true} if the caller's {@code PATH} has bubblewrap
-	 * @param requestsSessions   {@code true} if the session may request sessions
+	 * @param sessionRequests    how many sessions the session may request, or empty if it has no access to requested
+	 *                           sessions
 	 * @param coversLaterFolders {@code true} if folders created after the session starts are denied too
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test(dataProvider = "readDenialMethods")
 	public void nestedFolderOfOtherSessionsIsDenied(Platform platform, ReadDenials denials, boolean hasBubblewrap,
-		boolean requestsSessions, boolean coversLaterFolders) throws IOException
+		OptionalInt sessionRequests, boolean coversLaterFolders) throws IOException
 	{
 		// Requirement: R-I261
 		try (TestJvmScope jvm = new TestJvmScope();
@@ -273,10 +276,10 @@ public final class CodexNestedFolderSandboxTest
 			List<Path> readable = new ArrayList<>(List.of(write(project.resolve("notes.md")),
 				write(folder.resolve("home/notes.md"))));
 			SessionRequestAccess requestAccess = null;
-			if (requestsSessions)
+			if (sessionRequests.isPresent())
 			{
-				requestAccess = SessionRequestAccess.allowing(nestedSession, userHome.resolve("artifact"), 1, platform,
-					SessionRequestAccess.Shell.POSIX).orElseThrow();
+				requestAccess = SessionRequestAccess.allowing(nestedSession, userHome.resolve("artifact"),
+					sessionRequests.getAsInt(), platform, SessionRequestAccess.Shell.POSIX).orElseThrow();
 				readable.add(write(requestAccess.responses().resolve("response.json")));
 			}
 			Path programs = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-programs-")).

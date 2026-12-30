@@ -904,6 +904,74 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that on Linux without bubblewrap a sandboxed session that may request sessions, and whose folder lies
+	 * below the folder of requested sessions, neither starts nor is continued, and that with bubblewrap it does both.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void requestingSessionNeedsBubblewrap() throws IOException
+	{
+		// Requirement: R-I261
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.sandboxed = true;
+			launch.sessionRequests = 1;
+			launch.results = launch.root.resolve(".cat/nested/codex/requester/slots");
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			useToolsFolder(launch, outside, true);
+			Path programs = launch.programs;
+
+			launch.programs = null;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			requireRefusedWithoutBubblewrap(launch);
+
+			launch.programs = programs;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				sessionDirectory = session.nestedSession().directory();
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = THREAD;
+
+			launch.programs = null;
+			requireRefusedWithoutBubblewrap(launch);
+			// The runner of the refused launch has ended
+			Launch.endOwner(sessionDirectory);
+
+			// The refusal keeps the nested session, so a later runner continues it
+			launch.programs = programs;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				requireThat(session.nestedSession().directory(), "directory").isEqualTo(sessionDirectory);
+			}
+		}
+	}
+
+	/**
+	 * Requires that a launch is refused because the caller's command search path has no bubblewrap.
+	 *
+	 * @param launch the fixture, set to start or continue a session that may request sessions
+	 */
+	private static void requireRefusedWithoutBubblewrap(Launch launch)
+	{
+		IOException refusal = expectThrows(IOException.class, () ->
+		{
+			try (LiveNestedSession _ = launch.start(launch.fakeCodex(true)))
+			{
+				// The launch must be refused before this point
+			}
+		});
+		requireThat(refusal.getMessage(), "message").contains("a Codex session that may request sessions needs " +
+			"bubblewrap").contains("Install your distribution's bubblewrap package");
+	}
+
+	/**
 	 * Gives the sessions that start a command search path that holds the programs of
 	 * {@link #toolsWithoutBubblewrap(Path)} and, if requested, a stand-in for bubblewrap.
 	 *
@@ -2048,7 +2116,7 @@ public final class CodexHarnessHomeLaunchTest
 		private final Path root;
 		private Path home;
 		private final Path project;
-		private final Path results;
+		private Path results;
 		private final Path pathLog;
 		/**
 		 * The file to which the stand-in for the {@code codex} program adds a line each time it runs.
@@ -2103,6 +2171,10 @@ public final class CodexHarnessHomeLaunchTest
 		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
 		 */
 		private String slot;
+		/**
+		 * How many sessions each session that starts may request.
+		 */
+		private int sessionRequests;
 		/**
 		 * The session that the next start continues, or {@code null} to start a new one.
 		 */
@@ -2299,7 +2371,7 @@ public final class CodexHarnessHomeLaunchTest
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
 				start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
-				launchDeniedReads, 0, false, 0, bound, _ ->
+				launchDeniedReads, 0, false, sessionRequests, bound, _ ->
 				{
 				}, ExtraPermissions.NONE, resumedSession, login, false, harnessHome, stubDirectory);
 		}

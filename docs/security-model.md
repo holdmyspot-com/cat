@@ -1058,12 +1058,13 @@ CAT applies these rules to a new session whose own folder lies under `~/.cat/nes
 	or resumes:
 	- Its sandbox denies `~/.cat/nested` as a whole, so that the denial covers what is created there later, except in the
 		two cases below.
-	- On Linux without bubblewrap, a session that reads something under `~/.cat/nested` besides its project and home,
-		such as the responses to its requests, is denied each other file and folder that is there when it starts or
-		resumes, and can read what is created there later. CAT refuses to start such a session when its launch names
-		evidence there.
+	- On Linux without bubblewrap, the sandbox cannot show the session the responses to its requests, or evidence, inside
+		a folder that it denies as a whole. CAT therefore refuses to start or continue a session there that may request
+		sessions, or whose launch names evidence under `~/.cat/nested`. Install your distribution's `bubblewrap` package to
+		run it. A session that may request no sessions does start: it is denied each other file and folder that is there
+		when it starts or resumes, and can read what is created there later.
 	- Under Codex's `elevated` sandbox on native Windows, the session is also denied only what is there when it starts or
-		resumes. Codex's `unelevated` sandbox there denies no reading.
+		resumes, so it can read what is created there later. Codex's `unelevated` sandbox there denies no reading.
 - When the asking session has a sandbox, for a new Claude Code or Codex session:
 	- The request server refuses a request of the new session whose project links to something under `~/.cat/nested`
 		outside the new session's own folder, or that names a plugin there, also in a folder that is created after the new
@@ -1103,7 +1104,8 @@ a message that begins "CAT cannot start the request server:" and names each caus
 A Codex session whose sandbox has network access off cannot start runner sessions, because a session that it started
 could not reach its model either. CAT then starts no session for it. On Linux, `codex-runner` needs bubblewrap
 (`bwrap`) on `PATH` to start a session that reads earlier sessions' results, such as a prompt optimizer's judge: it
-lets that session read those results while it hides the rest of the project.
+lets that session read those results while it hides the rest of the project. It needs it too to start or continue a
+session that may request sessions and whose folder lies under `~/.cat/nested`.
 
 ### Which sandbox a session gets
 

@@ -1585,7 +1585,9 @@ public final class CodexRunner
 	 * is the app-server command itself.
 	 * <p>
 	 * A Linux session whose {@code readOnlyEvidence} lies inside a directory that it is denied, such as the results
-	 * folder, cannot start without that bubblewrap, so the method refuses it before it changes the configuration.
+	 * folder, cannot start without that bubblewrap, so the method refuses it before it changes the configuration. It
+	 * refuses likewise a Linux session that may request sessions and whose folder lies below the folder of requested
+	 * sessions: without bubblewrap, that session could read what other sessions create there later.
 	 *
 	 * @param configuration    the session's isolated Codex configuration, which holds the CAT runner profile
 	 * @param manager          the nested-session manager
@@ -1599,10 +1601,10 @@ public final class CodexRunner
 	 * @param appServer        the command that starts the app-server
 	 * @return the session's sandbox
 	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} are null
-	 * @throws IOException          if the session runs on Linux, its {@code readOnlyEvidence} lies inside a directory
-	 *                              that it is denied and the caller's {@code PATH} has no bubblewrap; if an evidence
-	 *                              path does not exist, a denied directory cannot be listed, or the configuration
-	 *                              cannot be updated
+	 * @throws IOException          if the session runs on Linux without bubblewrap, and either its evidence lies inside
+	 *                              a directory that it is denied or it may request sessions while its folder lies below
+	 *                              the folder of requested sessions; if an evidence path does not exist, a denied
+	 *                              directory cannot be listed, or the configuration cannot be updated
 	 */
 	public static SessionSandbox sessionSandbox(Path configuration, NestedSessionManager manager,
 		NestedSession nestedSession,
@@ -1718,6 +1720,7 @@ public final class CodexRunner
 		if (denials == ReadDenials.NONE)
 			launchDenials = List.of();
 		requireBubblewrapForEvidence(manager, readOnlyEvidence, launchDenials, platform, environment);
+		requireBubblewrapForRequests(nestedSession, requestAccess, platform, environment);
 		ParentPolicy bound = ParentPolicy.UNSANDBOXED;
 		if (policy != null)
 			bound = policy.asParentPolicy();
@@ -1795,16 +1798,57 @@ public final class CodexRunner
 		List<Path> holding = deniedDirectoriesHolding(manager, readOnlyEvidence, deniedReads);
 		if (holding.isEmpty())
 			return;
+		throw new IOException("On Linux, a Codex session that reads evidence needs bubblewrap (bwrap) to let it read " +
+			readOnlyEvidence + " while it hides the rest of " + holding + ", but " + missingBubblewrap(environment));
+	}
+
+	/**
+	 * Refuses a Linux session that may request sessions, and whose folder lies below the folder of requested sessions,
+	 * when the caller's {@code PATH} has no bubblewrap. The session reads the responses to its requests inside that
+	 * folder, which the Linux sandbox of Codex hides when the folder is denied as a whole. Without bubblewrap, only the
+	 * entries that are there when the session starts can be denied, so it could read what another requester creates
+	 * there later, such as a key file.
+	 *
+	 * @param nestedSession the session's nested session
+	 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
+	 * @param platform      the platform that the session runs on
+	 * @param environment   the caller's environment, whose {@code PATH} names bubblewrap
+	 * @throws IOException if the session must be refused, or a symbolic link in a path cannot be read
+	 */
+	private static void requireBubblewrapForRequests(NestedSession nestedSession, SessionRequestAccess requestAccess,
+		Platform platform, Map<String, String> environment) throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		boolean mayRequestSessions = requestAccess != null && requestAccess.allowsRequests();
+		if (!platform.isLinux() || !mayRequestSessions || bubblewrap(environment).isPresent())
+			return;
+		List<Path> nestedRoots = nestedRootsAbove(nestedSession);
+		if (nestedRoots.isEmpty())
+			return;
+		throw new IOException("On Linux, a Codex session that may request sessions needs bubblewrap (bwrap) to keep it " +
+			"from reading what other sessions create later in " + nestedRoots + " while it reads the responses to its " +
+			"requests, but " + missingBubblewrap(environment));
+	}
+
+	/**
+	 * Returns the end of a refusal of a session that needs bubblewrap: where the runner searched for it, and how to
+	 * install it.
+	 *
+	 * @param environment the caller's environment, whose {@code PATH} has no bubblewrap
+	 * @return the text, which continues a sentence
+	 */
+	private static String missingBubblewrap(Map<String, String> environment)
+	{
 		String path = environment.getOrDefault("PATH", "");
 		String searched;
 		if (path.isBlank())
 			searched = "the PATH is empty";
 		else
 			searched = "none of the PATH directories " + path + " holds an executable bwrap file";
-		throw new IOException("On Linux, a Codex session that reads evidence needs bubblewrap (bwrap) to let it read " +
-			readOnlyEvidence + " while it hides the rest of " + holding + ", but " + searched + ". Install your " +
-			"distribution's bubblewrap package, for example with \"sudo apt install bubblewrap\" or \"sudo dnf install " +
-			"bubblewrap\", then start the session again.");
+		return searched + ". Install your distribution's bubblewrap package, for example with " +
+			"\"sudo apt install bubblewrap\" or \"sudo dnf install bubblewrap\", then start the session again.";
 	}
 
 	/**
