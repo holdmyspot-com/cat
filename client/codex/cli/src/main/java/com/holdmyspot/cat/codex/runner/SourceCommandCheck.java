@@ -649,7 +649,8 @@ final class SourceCommandCheck
 	 * {@code /c/print-key} is checked as {@code C:/print-key}, and a path that starts with {@code /} and names no drive,
 	 * such as {@code /tmp/print-key}, passes unchecked, because only the shell knows where it leads. A script file that
 	 * a program gets under a path such as {@code /c/print-key} is also checked where a native program opens it: on the
-	 * drive of the folder that the command runs in.
+	 * drive of the folder that the command runs in. For a program that a word names by its path, every file that may run
+	 * is checked, as {@link #findFilesRunFor} lists them.
 	 *
 	 * @param word  the word that names the program or script file, which is no relative path
 	 * @param check the check of the command
