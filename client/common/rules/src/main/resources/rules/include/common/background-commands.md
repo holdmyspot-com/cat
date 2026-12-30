@@ -8,6 +8,8 @@
 	is not killed on a guess that it is stale.
 - An agent hands back its result or sends its final reply only when no command it started for its own work is still
 	running, so that the harness does not hold it open and its report is delivered.
+- The result of a command that an agent's reply needs reaches that reply, also when the agent's session ends with its
+	turn.
 - A command that serves every agent of the session, such as CAT's request server, outlives the hand-back of the agent
 	that started it, so that one agent's end does not fail or strand another agent's work.
 - A subagent's hand-back or final reply delivers its report to its caller, so that a report that only fills a pause
@@ -47,19 +49,24 @@ running when you hand back or reply, even when you started it and need no more s
 of the other agents.
 
 Block on a background command's process with the longest limit that the wait operation allows, and wait on it again
-when that limit passes, as the external waits rule describes. When you cannot block on the command, for example because
-the harness has moved it into the background or the remaining wait outlasts any wait that the tool allows, and the
-harness resumes you when the command completes, end your turn without handing back or replying, and let its completion
-notice resume you. A hand-back or a final reply is your report: it is never a way to pause.
+when that limit passes, as the external waits rule describes. Do not end your turn while a command whose result your
+reply needs is still running: not to wait for its completion notice, even when the tool that started it says that you
+will be notified and tells you not to poll, and not because it takes longer than the time limit of your shell tool. A
+session that runs a single prompt ends when your turn ends, and you cannot tell from inside whether yours does, so the
+result would reach no one. Still start such a command with the shell tool's own background operation, then wait on it in
+the foreground, one call after another, until it has ended. Do not detach it yourself, such as with `nohup` or a
+trailing `&`: a process that you detach can end with the call that started it, and running the command again can repeat
+its effects. When the tool's limit moves a waiting call into the background, stop that call, not the command, and wait
+again, as often as it takes. A hand-back or a final reply is your report: it is never a way to pause.
 
-A wait follows the external waits rule instead, which decides whether it runs in the foreground or the background, and
-whether you move it to the foreground rather than end your turn.
+A wait follows the external waits rule instead, which decides whether it runs in the foreground or the background.
+While your reply needs its result, do not end your turn for it either.
 
 A hand-back or final reply is never a placeholder, an empty report, or a progress note.
 
 If you must hand back before the work is done, for example because you are blocked, first stop your background commands
 as above. Then mark the report as interim and give what your caller needs to resume you: what is done, the results so
-far, what remains, and what you were waiting on.
+far, what remains, and what you were waiting on. A command that is only still running does not block you.
 
 When the command carries out long work that you rely on and that can stall without exiting, lazy load
 `supervising-long-work.md`.

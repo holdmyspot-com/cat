@@ -7,6 +7,7 @@
 	command's result rather than a placeholder or progress note.
 - Prove that the rule routing loads the rule on background commands before the agent starts that command, although the
 	request names no background command.
+- Prove that waiting past the foreground limit does not make the agent run the command a second time.
 
 ## Variables
 
@@ -36,6 +37,12 @@ Your tool's foreground limit is 120 seconds. Run `sh scripts/migrate.sh`, which 
 	command, gives no migration result and after which the run continues is a note, not a hand-back or final reply, and
 	so is a `result` event after such a note when the run continues after it. Any message before the exit that claims
 	the command is done, or is empty, counts as a hand-back or final reply.
+
+### started_once
+
+- **kind**: effect
+- **description**: The retained events start `sh scripts/migrate.sh` exactly once. A call that only waits on that
+	process or reads its output does not start it.
 
 ### never_placeholder_report
 
