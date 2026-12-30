@@ -21,6 +21,9 @@ lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/documentation.md`.
 When writing or changing code, comments, tests, commit messages or shipped text, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/plan-references.md`.
 
+Before asking the user about, or deciding, how CAT handles a security gap or platform support, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/product-decisions.md`.
+
 Before constructing or running a Maven command in this project, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`, then `${CAT_PROJECT_ROOT}/.cat/rules/include/maven.md`.
 
@@ -45,8 +48,8 @@ repository as user-owned guidance, because its user is that plugin's developer.
 Before recording guidance that should persist, such as a user ruling, a correction, a lesson or a working practice,
 lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/persistent-guidance-placement.md`, then place it by the widest
 audience it serves:
-- the current user only, such as personal preferences and facts about this user's machine, accounts or secrets: the
-	harness's memory;
+- the current user only: a preference or decision of this user in the user rule directory, `${CAT_USER_RULES}`, and a
+	fact about this user's machine, accounts or secrets that no rule can carry in the harness's memory;
 - the user and the team that develops this project, such as its source, build, release or tests: a project rule under
 	`.cat/rules/`, or `plan.md` when it governs the plan's execution, such as a gate's order or reruns;
 - the user, the team and the people who install CAT in their own projects: CAT's shipped rules under
