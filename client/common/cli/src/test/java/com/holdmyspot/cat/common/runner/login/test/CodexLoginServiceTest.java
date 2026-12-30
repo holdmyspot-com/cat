@@ -12,9 +12,11 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginClient;
 import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
+import com.holdmyspot.cat.common.runner.login.LoginFolderRefusal;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.test.WindowsShares;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -535,6 +537,26 @@ public final class CodexLoginServiceTest
 			{
 				requireThat(service.folder().getParent(), "parent").isEqualTo(fallback);
 			}
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a candidate that is a symbolic link to a folder on a share does not qualify when the
+	 * top-level session is sandboxed, although its commands may write no folder, so that no login service starts.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(expectedExceptions = LoginFolderRefusal.class, expectedExceptionsMessageRegExp =
+		".*starts with two separators.*")
+	public void refusesParentLinkedToShare() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			// The path of a share can be too long to hold the socket, so the candidate is a short link that leads to one
+			Path link = Files.createSymbolicLink(shortFolder(cleanup).resolve("l"),
+				WindowsShares.adminShare(shortFolder(cleanup)));
+
+			startBelow(List.of(link), CodexLoginServiceTest::writing).close();
 		}
 	}
 

@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
+import com.holdmyspot.cat.common.test.WindowsShares;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -871,6 +872,30 @@ public final class RequesterProjectFilesTest
 
 			requireThat(message, "message").
 				contains("can change or replace " + projects.requester.resolve(".claude/skills/reviewer.md") + ":");
+		}
+	}
+
+	/**
+	 * Verifies that a compared file of the requester's project that is a link to a share is refused when the requester's
+	 * commands are sandboxed, because CAT takes them to be able to change what is on a share.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesLinkToShare() throws IOException
+	{
+		try (Projects projects = new Projects())
+		{
+			Path share = WindowsShares.pathOnShare(Files.createDirectory(projects.root.resolve("share")));
+			Projects.write(projects.child, ".claude/settings.json", "{}");
+			Files.createDirectories(projects.requester.resolve(".claude"));
+			Path link = Files.createSymbolicLink(projects.requester.resolve(".claude/settings.json"),
+				share.resolve("settings.json"));
+
+			String message = projects.refusal();
+
+			requireThat(message, "message").contains(link + " leads through a symbolic link to ").
+				contains("the requesting session's commands can change").contains("starts with two separators");
 		}
 	}
 

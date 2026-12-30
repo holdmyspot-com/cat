@@ -9,8 +9,9 @@ import java.nio.file.attribute.BasicFileAttributes;
 import org.testng.SkipException;
 
 /**
- * Names a folder of a Windows drive by the path through which Windows reaches it over the drive's administrative share,
- * such as {@code \\localhost\C$\Users} for {@code C:\Users}, so that a test can use a share that exists.
+ * Names folders of a test by paths that lead to a share. On Windows, such a path reaches a folder of a drive over the
+ * drive's administrative share, such as {@code \\localhost\C$\Users} for {@code C:\Users}, so that a test can use a
+ * share that exists.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -21,6 +22,26 @@ public final class WindowsShares
 	 */
 	private WindowsShares()
 	{
+	}
+
+	/**
+	 * Returns a path that starts with two separators, so that a test of a refusal of shares also runs where there is no
+	 * share. On Windows, the path leads to a folder through the administrative share of its drive. Another platform has
+	 * no path that names a share, so the path there is {@code /\server\share/} followed by the folder's name, and it
+	 * names nothing: a Unix platform reads two slashes as one, while it keeps the backslash.
+	 *
+	 * @param folder an existing folder below the root of a drive or of the file system, named by its absolute path
+	 * @return the path
+	 * @throws NullPointerException if {@code folder} is null
+	 * @throws SkipException        if the platform is Windows and the account may not open the drive's administrative
+	 *                              share
+	 * @throws IOException          if the folder cannot be read through the share for another reason
+	 */
+	public static Path pathOnShare(Path folder) throws IOException
+	{
+		if (Platform.current().isWindows())
+			return adminShare(folder);
+		return Path.of("/\\server\\share").resolve(folder.getFileName());
 	}
 
 	/**
