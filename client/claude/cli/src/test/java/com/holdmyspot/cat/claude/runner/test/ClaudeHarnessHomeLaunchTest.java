@@ -1243,6 +1243,32 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a sandboxed session does not start when the settings of its project name a command that prints a
+	 * credential, and that the refusal names the file and the setting.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesProjectSettingsCommand() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path folder = Files.createDirectories(launch.project.resolve(".claude"));
+			Files.writeString(folder.resolve("settings.json"), """
+				{"awsCredentialExport": "printf value"}
+				""");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude()));
+
+			requireThat(refusal.getMessage(), "message").contains("/project/.claude/settings.json").
+				contains("awsCredentialExport");
+			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that the sandboxed session of a harness home runs each credential command of the folder's own settings
 	 * with the folder as its home folder and the runner's {@code PATH}, through settings that lie outside the folder,
 	 * that the session can read neither through its sandbox nor through its file tools the key file that the command
