@@ -161,7 +161,7 @@ scenarios' outcome assertions were not measured.
 
 Rule triggers still missed on Claude Haiku (not part of that round):
 
-- Hang investigation is never delegated (0 of 10); unassigned CI runner 1 and Windows-only CI failure 0 of 10.
+- Unassigned CI runner 1 and Windows-only CI failure 0 of 10, counting all assertions.
 
 ## 1. Working rules for implementers
 
