@@ -17,6 +17,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -53,6 +54,14 @@ public final class StagedSources
 				files.requireResolvable();
 				return files.placements().stream().map(placement -> new StagedSourcesAccess.Source(placement.destination(),
 					placement.source())).toList();
+			}
+
+			@Override
+			public Map<Path, Path> findLinkedCopies(FileInventory inventory, Predicate<Path> kept, Set<Path> readOnly)
+				throws IOException
+			{
+				Dereferenced.of(inventory).requireResolvable();
+				return LinkedTree.findLinkedCopies(inventory, kept, readOnly);
 			}
 		});
 	}

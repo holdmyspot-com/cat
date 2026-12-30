@@ -13167,6 +13167,217 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} links to a file of
+	 * {@code docs/rules/}, which every trial receives because the rules directory {@code .claude/rules} is a link to
+	 * it, and that the refusal names that link.
+	 * <p>
+	 * The input includes a recorded scenario, an actual directory link and an actual workspace link. Public start records
+	 * that scenario before confirmation checks its captured workspace. Preparing and validating these files can exceed
+	 * one second during a parallel build.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException for the expected confirmation refusal
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(expectedExceptions = CommandRefusedException.class)
+	public void confirmRefusesLinkedRulesDirTarget() throws IOException, CommandRefusedException, InterruptedException
+	{
+		String input = "docs/rules/style.md, reached through the linked directory .claude/rules -> ../docs/rules";
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryCitingScenario(scope, Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"),
+				Path.of("docs/rules/style.md")));
+			Path rules = Files.createDirectories(repository.root().resolve("docs/rules"));
+			Files.writeString(rules.resolve("style.md"), "Keep summaries short.\n");
+			Files.createDirectory(repository.root().resolve(".claude"));
+			Files.createSymbolicLink(repository.root().resolve(".claude/rules"), Path.of("../docs/rules"));
+
+			try
+			{
+				confirmWithWorkspaceLink(repository, "docs/rules/style.md");
+			}
+			catch (CommandRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").withContext(input, "input").contains("`formatting` copies " +
+					"`docs/rules/style.md`, which every trial receives through the link `.claude/rules`, to " +
+					"`docs/guide.md`");
+				throw e;
+			}
+			throw new AssertionError("Confirmation accepted a copy of " + input);
+		}
+	}
+
+	/**
+	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} links to
+	 * {@code docs/claude.md}, which every trial receives because the instruction file {@code packages/CLAUDE.md} is a
+	 * link to it, and that the refusal names that link.
+	 * <p>
+	 * The input includes a recorded scenario, an actual file link and an actual workspace link. Public start records that
+	 * scenario before confirmation checks its captured workspace. Preparing and validating these files can exceed
+	 * one second during a parallel build.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException for the expected confirmation refusal
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(expectedExceptions = CommandRefusedException.class)
+	public void confirmRefusesLinkedClaudeMdTarget() throws IOException, CommandRefusedException, InterruptedException
+	{
+		String input = "docs/claude.md, reached through the linked file packages/CLAUDE.md -> ../docs/claude.md";
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryCitingScenario(scope, Set.of(Path.of("CLAUDE.md"),
+				Path.of("packages/CLAUDE.md"), Path.of("docs/claude.md")));
+			Path docs = Files.createDirectory(repository.root().resolve("docs"));
+			Files.writeString(docs.resolve("claude.md"), "Keep summaries short.\n");
+			Path packages = Files.createDirectory(repository.root().resolve("packages"));
+			Files.createSymbolicLink(packages.resolve("CLAUDE.md"), Path.of("../docs/claude.md"));
+
+			try
+			{
+				confirmWithWorkspaceLink(repository, "docs/claude.md");
+			}
+			catch (CommandRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").withContext(input, "input").contains("`formatting` copies " +
+					"`docs/claude.md`, which every trial receives through the link `packages/CLAUDE.md`, to " +
+					"`docs/guide.md`");
+				throw e;
+			}
+			throw new AssertionError("Confirmation accepted a copy of " + input);
+		}
+	}
+
+	/**
+	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} links to
+	 * {@code docs/rules.md}, which every trial receives because the contract's referenced file
+	 * {@code docs/linked-rules.md} is a link to it, and that the refusal names that link.
+	 * <p>
+	 * The input includes a recorded scenario, an actual file link and an actual workspace link. Public start records that
+	 * scenario before confirmation checks its captured workspace. Preparing and validating these files can exceed
+	 * one second during a parallel build.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException for the expected confirmation refusal
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(expectedExceptions = CommandRefusedException.class)
+	public void confirmRefusesTargetOfLinkedReference() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		String input = "docs/rules.md, reached through the linked referenced file docs/linked-rules.md -> rules.md";
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output ->
+			{
+				((ObjectNode) output.get("tests").get(0)).putArray("regression_scenarios").
+					add(".cat/tests/CLAUDE/formatting/scenario.md");
+				output.putArray("referenced_files").add("docs/linked-rules.md");
+			}), Set.of(Path.of("CLAUDE.md"), Path.of("docs/rules.md"), Path.of("docs/linked-rules.md")));
+			Path docs = Files.createDirectory(repository.root().resolve("docs"));
+			Files.writeString(docs.resolve("rules.md"), "Keep summaries short.\n");
+			Files.createSymbolicLink(docs.resolve("linked-rules.md"), Path.of("rules.md"));
+
+			try
+			{
+				confirmWithWorkspaceLink(repository, "docs/rules.md");
+			}
+			catch (CommandRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").withContext(input, "input").contains("`formatting` copies " +
+					"`docs/rules.md`, which every trial receives through the link `docs/linked-rules.md`, to " +
+					"`docs/guide.md`");
+				throw e;
+			}
+			throw new AssertionError("Confirmation accepted a copy of " + input);
+		}
+	}
+
+	/**
+	 * Verifies that a recorded prompt test whose {@code workspace/} links to a project file beside the directory that a
+	 * linked rules directory leads to is confirmed, because no trial receives that file.
+	 * <p>
+	 * The input includes a recorded scenario, an actual directory link and an actual workspace link. Preparing and
+	 * validating these files can exceed one second during a parallel build.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if the project cannot start or confirm a campaign
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void confirmAcceptsFileBesideLinkedRules() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryCitingScenario(scope, Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"),
+				Path.of("docs/rules/style.md"), Path.of("docs/guide.md")));
+			Path rules = Files.createDirectories(repository.root().resolve("docs/rules"));
+			Files.writeString(rules.resolve("style.md"), "Keep summaries short.\n");
+			Files.writeString(repository.root().resolve("docs/guide.md"), "Ship on Fridays.\n");
+			Files.createDirectory(repository.root().resolve(".claude"));
+			Files.createSymbolicLink(repository.root().resolve(".claude/rules"), Path.of("../docs/rules"));
+
+			confirmWithWorkspaceLink(repository, "docs/guide.md");
+		}
+	}
+
+	/**
+	 * Creates a repository whose contract author cites the recorded scenario
+	 * {@code .cat/tests/CLAUDE/formatting/scenario.md} in its one prompt test.
+	 *
+	 * @param scope removes the repository
+	 * @param tracked the files, relative to the project, that Git tracks
+	 * @return the repository
+	 * @throws IOException if the repository cannot be written
+	 */
+	private static Repository repositoryCitingScenario(TemporaryDirectories scope, Set<Path> tracked)
+		throws IOException
+	{
+		return repository(scope, _ -> derivation(output -> ((ObjectNode) output.get("tests").get(0)).
+			putArray("regression_scenarios").add(".cat/tests/CLAUDE/formatting/scenario.md")), tracked);
+	}
+
+	/**
+	 * Writes the scenario that {@link #repositoryCitingScenario} cites, links its {@code workspace/docs/guide.md} to a
+	 * file of the project, then starts and confirms the campaign of {@code CLAUDE.md}.
+	 *
+	 * @param repository the repository
+	 * @param source the file that the workspace link leads to, relative to the project
+	 * @throws IOException if the scenario cannot be written
+	 * @throws CommandRefusedException if the project cannot start or confirm a campaign
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	private static void confirmWithWorkspaceLink(Repository repository, String source)
+		throws IOException, CommandRefusedException, InterruptedException
+	{
+		Path test = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE/formatting"));
+		Files.writeString(test.resolve("scenario.md"), """
+			# Formatting
+
+			## Variables
+
+			- **tone**: The tone of the summary.
+
+			## Scenario
+
+			Summarize the guide in {{tone}} style.
+
+			## Assertions
+
+			### keeps_tone
+
+			- **kind**: effect
+			- **description**: The summary keeps the {{tone}} tone.
+			""");
+		Path workspace = Files.createDirectories(test.resolve("workspace/docs"));
+		Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../..").resolve(source));
+
+		String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+		repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+	}
+
+	/**
 	 * Verifies that a recorded prompt test whose {@code workspace/} links to a project file at the file's own path is
 	 * confirmed, because trials do not receive that project file, so its copy replaces nothing.
 	 *

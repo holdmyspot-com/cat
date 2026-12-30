@@ -62,6 +62,11 @@ final class LinkedTree
 	private final Map<Path, Placed> projectFiles = new LinkedHashMap<>();
 	private final Map<Path, Placed> copyFiles = new LinkedHashMap<>();
 	private final Map<Path, Path> links = new LinkedHashMap<>();
+	/**
+	 * The key of each recorded file whose content the tree copies for a recorded symbolic link, mapped to the key of the
+	 * first such link that the computation reaches.
+	 */
+	private final Map<Path, Path> linkedCopies = new LinkedHashMap<>();
 	private final Set<Path> directories = new HashSet<>();
 	private final Set<Path> visited = new HashSet<>();
 
@@ -124,6 +129,24 @@ final class LinkedTree
 	}
 
 	/**
+	 * Finds the recorded files whose content the tree of an inventory copies for a recorded symbolic link, such as the
+	 * files of a directory that a link leads to and that the tree does not hold at their own paths.
+	 *
+	 * @param inventory the candidate's inventory, whose links can all be dereferenced
+	 * @param kept      accepts the path, relative to the project, of each file that the tree holds
+	 * @param readOnly  the project files that the session receives as read-only copies
+	 * @return the key of each such file, mapped to the key of a link for which the tree copies it
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a link cannot be resolved
+	 */
+	static Map<Path, Path> findLinkedCopies(FileInventory inventory, Predicate<Path> kept, Set<Path> readOnly)
+		throws IOException
+	{
+		// The tree is computed without touching the file system, so these paths only say where each file would go
+		return Map.copyOf(of(inventory, Path.of(PROJECT), Path.of("copies"), kept, readOnly).linkedCopies);
+	}
+
+	/**
 	 * Adds the entry at a key and what it leads to.
 	 *
 	 * @param key a key of the inventory
@@ -157,7 +180,10 @@ final class LinkedTree
 					return;
 				}
 				if (copy && inventory.entries().get(target) instanceof RegularFile file)
+				{
+					linkedCopies.putIfAbsent(target, key);
 					copyOf(key, target, file);
+				}
 				else
 				{
 					stageTarget(target);
@@ -250,6 +276,7 @@ final class LinkedTree
 				found = true;
 				Path copy = copies.resolve(PROJECT).resolve(key);
 				copyFiles.put(copies.relativize(copy), new Placed(source, file));
+				linkedCopies.putIfAbsent(source, path);
 			}
 		}
 		// A directory without files still has to exist for the link to lead somewhere

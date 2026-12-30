@@ -5,7 +5,7 @@ import java.lang.invoke.MethodHandles;
 import com.holdmyspot.cat.common.optimizer.workspace.StagedSources;
 
 /**
- * Exposes narrowly scoped {@link StagedSources} access required by tests.
+ * Exposes the narrowly scoped {@link StagedSources} access that other classes of this project require.
  */
 public final class StagedSourcesSecrets
 {

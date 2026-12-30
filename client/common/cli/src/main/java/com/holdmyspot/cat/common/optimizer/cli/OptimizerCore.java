@@ -182,6 +182,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.ReferencedFiles;
 import com.holdmyspot.cat.common.optimizer.workspace.StagedSources;
 import com.holdmyspot.cat.common.optimizer.workspace.WorkspaceException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
+import com.holdmyspot.cat.common.secrets.StagedSourcesSecrets;
 import com.holdmyspot.cat.common.runner.PluginManifest;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
 import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
@@ -4179,19 +4180,20 @@ public final class OptimizerCore implements Core
 	 * Requires that the fork holds the derived prompt sources of the proposal that the user confirms, which presenting
 	 * the proposal recorded, so that trials never read a live file.
 	 *
-	 * @param root the project root
-	 * @param fork the fork that the confirmed contract runs on
-	 * @param derived the proposal that the user confirms
-	 * @param selection the files of the candidate that every trial receives
+	 * @param root      the project root
+	 * @param fork      the fork that the confirmed contract runs on
+	 * @param derived   the proposal that the user confirms
+	 * @param selection the files of the candidate that every trial receives at their own paths
 	 * @throws CommandRefusedException if the fork lacks a file that the proposal needs, a workspace file of a prompt
 	 *   test would replace a file of the fork that every trial receives, or a workspace file is a copy of a file that
 	 *   every trial receives
-	 * @throws IOException if the file that a workspace file's source leads to cannot be determined
+	 * @throws IOException             if the file that a workspace file's source leads to cannot be determined, or a link
+	 *                                 of the fork cannot be resolved
 	 */
 	private static void requireParticipantsHeld(Path root, ForkView fork, DerivedProposal derived,
 		SourceSelection selection) throws IOException, CommandRefusedException
 	{
-		Set<String> promptCopies = promptFileCopies(root, derived.contract(), selection);
+		Set<String> promptCopies = promptFileCopies(root, fork.inventory(), derived.contract(), selection);
 		if (!promptCopies.isEmpty())
 		{
 			throw new CommandRefusedException("These workspace files of the proposal's prompt tests are copies of files " +
@@ -4216,21 +4218,27 @@ public final class OptimizerCore implements Core
 
 	/**
 	 * Returns the workspace files of a contract's prompt tests that are copies of a file that every trial receives from
-	 * its candidate. The file is found at the source's path, or at the path that the source leads to through the
-	 * project's links, such as a linked directory. A file of a test root is never one, because trials do not receive the
-	 * test roots.
+	 * its candidate. A trial receives such a file at the file's own path, or through a symbolic link of the project that
+	 * leads to a copy of it, such as a link to the file's directory. The file is found at the source's path, or at the
+	 * path that the source leads to through the project's links. A file of a test root is never one, because trials do
+	 * not receive the test roots.
 	 *
-	 * @param root the project root
-	 * @param contract the contract
-	 * @param selection the files of the candidate that every trial receives
-	 * @return one description of each copy, naming its prompt test, path, source and, when the source leads elsewhere,
-	 *   the file that every trial receives
-	 * @throws IOException if the file that a source leads to cannot be determined
+	 * @param root      the project root
+	 * @param inventory the files of the fork
+	 * @param contract  the contract
+	 * @param selection the files of the candidate that every trial receives at their own paths
+	 * @return one description of each copy, naming its prompt test, path and source; the file that every trial receives,
+	 *   when the source leads elsewhere; and the symbolic link, when trials receive the file only through one
+	 * @throws IOException if the file that a source leads to cannot be determined, or a link of the fork cannot be
+	 *                     resolved
 	 */
-	private static Set<String> promptFileCopies(Path root, Contract contract, SourceSelection selection)
-		throws IOException
+	private static Set<String> promptFileCopies(Path root, FileInventory inventory, Contract contract,
+		SourceSelection selection) throws IOException
 	{
 		Path realRoot = root.toRealPath();
+		// A trial also receives copies of files that it does not hold at their own paths, behind the links that it holds
+		Map<Path, Path> linkedCopies = StagedSourcesSecrets.getStagedSourcesAccess().findLinkedCopies(inventory,
+			file -> isReceivedAtItsPath(file, selection), selection.copies());
 		Set<String> copies = new TreeSet<>();
 		for (PromptTest test : contract.tests())
 		{
@@ -4241,14 +4249,18 @@ public final class OptimizerCore implements Core
 				Path source = Path.of(workspaceFile.source()).normalize();
 				if (EditableFiles.isExternal(source))
 					continue;
-				Optional<Path> received = findReceivedFile(realRoot, source, selection);
+				Optional<Path> received = findReceivedFile(realRoot, source, selection, linkedCopies.keySet());
 				if (received.isEmpty())
 					continue;
+				Path file = received.get();
+				StringJoiner howReceived = new StringJoiner(" and ", ", ", ",").setEmptyValue("");
 				// A link can lead the source to a file at another path
-				String leadsTo = "";
-				if (!received.get().equals(source))
-					leadsTo = ", which is `" + PortablePaths.text(received.get()) + "`,";
-				copies.add("`" + test.id() + "` copies `" + workspaceFile.source() + "`" + leadsTo + " to `" +
+				if (!file.equals(source))
+					howReceived.add("which is `" + PortablePaths.text(file) + "`");
+				if (!isReceivedAtItsPath(file, selection))
+					howReceived.add("which every trial receives through the link `" +
+						PortablePaths.text(linkedCopies.get(file)) + "`");
+				copies.add("`" + test.id() + "` copies `" + workspaceFile.source() + "`" + howReceived + " to `" +
 					workspaceFile.path() + "`");
 			}
 		}
@@ -4259,16 +4271,17 @@ public final class OptimizerCore implements Core
 	 * Finds the file that every trial receives from its candidate among a source's path and the path of the project
 	 * file that it leads to through links, in that order.
 	 *
-	 * @param realRoot the project root's real path
-	 * @param source a normalized path relative to the project root
-	 * @param selection the files of the candidate that every trial receives
+	 * @param realRoot     the project root's real path
+	 * @param source       a normalized path relative to the project root
+	 * @param selection    the files of the candidate that every trial receives at their own paths
+	 * @param linkedCopies the files of the candidate that every trial receives through a symbolic link
 	 * @return the path, relative to the project root, or empty if no trial receives the file at either path
 	 * @throws IOException if the file that the source leads to cannot be determined
 	 */
-	private static Optional<Path> findReceivedFile(Path realRoot, Path source, SourceSelection selection)
-		throws IOException
+	private static Optional<Path> findReceivedFile(Path realRoot, Path source, SourceSelection selection,
+		Set<Path> linkedCopies) throws IOException
 	{
-		if (isReceivedByEveryTrial(source, selection))
+		if (isReceivedAtItsPath(source, selection))
 			return Optional.of(source);
 		Path file = realRoot.resolve(source);
 		if (!Files.exists(file))
@@ -4276,18 +4289,19 @@ public final class OptimizerCore implements Core
 		Path real = file.toRealPath();
 		if (!real.startsWith(realRoot))
 			return Optional.empty();
-		return Optional.of(realRoot.relativize(real)).filter(path -> isReceivedByEveryTrial(path, selection));
+		return Optional.of(realRoot.relativize(real)).filter(path -> isReceivedAtItsPath(path, selection) ||
+			(PromptTestLocations.rootOf(path).isEmpty() && linkedCopies.contains(path)));
 	}
 
 	/**
-	 * Indicates whether every trial receives the file at a path from its candidate.
+	 * Indicates whether every trial receives the file at a path from its candidate at that path.
 	 *
-	 * @param file a path relative to the project root
-	 * @param selection the files of the candidate that every trial receives
+	 * @param file      a path relative to the project root
+	 * @param selection the files of the candidate that every trial receives at their own paths
 	 * @return {@code true} if the selection holds the path and no test root does, because trials do not receive the test
 	 *   roots
 	 */
-	private static boolean isReceivedByEveryTrial(Path file, SourceSelection selection)
+	private static boolean isReceivedAtItsPath(Path file, SourceSelection selection)
 	{
 		return PromptTestLocations.rootOf(file).isEmpty() && selection.selects(file);
 	}
