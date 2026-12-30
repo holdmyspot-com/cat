@@ -123,7 +123,14 @@ public final class WildcardNamesTest
 			{"keys/a_*", "keys/a;b"},
 			{"keys/a_*", "keys/a=b"},
 			{"keys/a_*", "keys/a[b"},
-			{"keys/a_*", "keys/a]b"}
+			{"keys/a_*", "keys/a]b"},
+			// A short name may hold _ for a character outside ASCII, one for each of the character's UTF-16 units
+			{"keys/a_*", "keys/a\u00e9"},
+			{"keys/__*", "keys/\ud83d\ude00"},
+			// After the one character ahead of a file's extension, a short name holds ~ or a hex digit
+			{"keys\\k~*", "keys/k.key2"},
+			{"keys/k~*", "keys/.k .key2"},
+			{"keys/_~*", "keys/\u00e9.key2"}
 		};
 	}
 
@@ -293,6 +300,8 @@ public final class WildcardNamesTest
 			// No name starts with the two characters ahead of the first wildcard
 			{".items[0]"},
 			{"keys/x*"},
+			// A name with more than one character ahead of its extension is compared with both characters
+			{"keys/kx*"},
 			{"keys/xey.???"},
 			{"missing/*"},
 			// A bracket that nothing closes, and expansions of a shell, are no pattern

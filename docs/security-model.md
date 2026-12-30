@@ -623,9 +623,13 @@ refuses to start a session in these cases. Each refusal names the settings file.
   counts more matches than Windows finds. In each part of the path that is a pattern, it takes the text ahead of the
   first `*`, `?` or set of characters, drops the periods and blanks at the end of that text and keeps at most its first
   two characters. A name matches if it starts with those characters, in any letter case. A short name drops blanks and
-  periods and holds `_` for each of `+ , ; = [ ]`, so a name also matches if it starts with those characters once its
-  blanks and periods are removed and each of `+ , ; = [ ]` is replaced by `_`: `keys\ke*` may match `keys\.key`, and
-  `cr*` may match `.credentials.json`. When no character remains, every name matches. So `keys\key.???` may match each
+  periods and may hold `_` for each of `+ , ; = [ ]` and for a character outside ASCII, so a name also matches if it
+  starts with those characters once its blanks and periods are removed and each such character is replaced by `_` (by
+  two for a character such as an emoji, which Windows stores as two units): `keys\ke*` may match `keys\.key`, and `cr*`
+  may match `.credentials.json`. Of a name with one character ahead of its extension, CAT compares only the first of
+  the pattern's characters with that spelling, because the short name holds `~` or a hex digit after that character:
+  `keys\k~*` may match `keys\k.key2`, whose short name is such as `K~1.KEY`. When no character remains, every name
+  matches. So `keys\key.???` may match each
   name of `keys` that starts with `ke`, and `*.txt` may match every file. A pattern that matches nothing this way, such
   as the filter `.items[0]` in a folder where no name starts with `.i`, passes. CAT also refuses the launch when
   checking the command's patterns makes it read more than 10,000 entries of folders: name the files by their paths.

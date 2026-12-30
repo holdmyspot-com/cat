@@ -33,10 +33,13 @@ import java.util.regex.Pattern;
  * {@code API~1.KEY} of {@code api.key2}, and lets a period in a pattern match a name without one. This class therefore
  * counts more matches than Windows finds. A pattern matches every name that starts with the text ahead of its first
  * wildcard, without the periods and blanks at that text's end. A short name drops blanks and periods of a long name and
- * holds {@code _} for each of {@code + , ; = [ ]}, so a name also matches if it starts with that text once its blanks
- * and periods are removed and each of those characters is replaced by {@code _}: {@code ke*} matches {@code .key}. At
- * most two characters of the text are compared, because a short name may keep only the first two characters of a long
- * name. A pattern that starts with a wildcard matches every name.
+ * may hold {@code _} for each of {@code + , ; = [ ]} and for a character outside ASCII, so a name also matches if it
+ * starts with that text once its blanks and periods are removed and each of those characters is replaced by {@code _},
+ * one for each of the character's UTF-16 units: {@code ke*} matches {@code .key}. At most two characters of the text
+ * are compared, because a short name may keep only the first two characters of a long name. Of a name with one
+ * character ahead of its extension, only the first is compared with that spelling, because a short name holds {@code ~}
+ * or a hex digit after that character: {@code k~*} matches {@code k.key2}, whose short name is such as
+ * {@code K~1.KEY}. A pattern that starts with a wildcard matches every name.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -59,10 +62,6 @@ public final class WildcardNames
 	 */
 	private static final Pattern SEPARATORS = Pattern.compile("[\\\\/]+");
 	/**
-	 * The start of a path on a share or a device.
-	 */
-	private static final Pattern TWO_SEPARATORS = Pattern.compile("[\\\\/]{2}");
-	/**
 	 * How many characters at the start of a name are compared with a pattern. A short name, which a pattern also matches,
 	 * may keep only this many characters of a long name.
 	 */
@@ -72,9 +71,15 @@ public final class WildcardNames
 	 */
 	private static final Pattern DROPPED_FROM_SHORT_NAMES = Pattern.compile("[. ]");
 	/**
-	 * The characters of a file's name in whose place its short name holds {@code _}.
+	 * The characters of a file's name in whose place its short name may hold {@code _}: {@code + , ; = [ ]} and each
+	 * character outside ASCII.
 	 */
-	private static final Pattern UNDERSCORED_IN_SHORT_NAMES = Pattern.compile("[+,;=\\[\\]]");
+	private static final Pattern UNDERSCORED_IN_SHORT_NAMES = Pattern.compile("[+,;=\\[\\]\\P{ASCII}]");
+	/**
+	 * The periods and blanks at the start of a file's name, which its short name leaves out, so that such a period starts
+	 * no extension.
+	 */
+	private static final Pattern LEADING_PERIODS_AND_BLANKS = Pattern.compile("^[. ]+");
 	/**
 	 * The most entries of folders that the patterns of one command may make this class read. A folder can hold links that
 	 * lead a pattern of several parts through more folders than can be read in the time that a launch takes.
@@ -170,7 +175,7 @@ public final class WildcardNames
 			return;
 		boolean startsWithDrive = CommandPaths.DRIVE_LETTER.matcher(name).lookingAt() ||
 			CommandPaths.findDrivePath(name).isPresent();
-		if (startsWithDrive || TWO_SEPARATORS.matcher(name).lookingAt())
+		if (startsWithDrive || CommandPaths.startsWithTwoSeparators(name))
 		{
 			throw new SessionRefusedException("CAT does not start the session: a credential command names " + name +
 				", a pattern of file names on a drive or a share, so CAT cannot tell which files it stands for. Name " +
@@ -254,20 +259,42 @@ public final class WildcardNames
 	}
 
 	/**
-	 * Indicates whether a file's name counts as a match of the start that a pattern compares.
+	 * Indicates whether a file's name counts as a match of the start that a pattern compares: the name, or the name
+	 * spelled as a short name does, starts with it. Of a name with one character ahead of its extension, only the first
+	 * character of the start is compared with that spelling.
 	 *
 	 * @param fileName the file's name
 	 * @param start    what the pattern's matches start with, as {@link #findComparedStart} returns it
-	 * @return {@code true} if the name, or the name spelled as a short name does, starts with {@code start} in any
-	 *   letter case
+	 * @return {@code true} if it counts as a match, in any letter case
 	 */
 	private static boolean matchesStart(String fileName, String start)
 	{
-		String kept = DROPPED_FROM_SHORT_NAMES.matcher(fileName).replaceAll("");
-		String shortSpelling = UNDERSCORED_IN_SHORT_NAMES.matcher(kept).replaceAll("_");
+		if (fileName.regionMatches(true, 0, start, 0, start.length()))
+			return true;
 
-		return fileName.regionMatches(true, 0, start, 0, start.length()) ||
-			shortSpelling.regionMatches(true, 0, start, 0, start.length());
+		String name = LEADING_PERIODS_AND_BLANKS.matcher(fileName).replaceFirst("");
+		String base = name;
+		int extension = name.lastIndexOf('.');
+		if (extension >= 0)
+			base = name.substring(0, extension);
+		// A short name holds ~ or a hex digit after a base of one character, not the next character of the long name
+		int comparedLength = start.length();
+		if (spellAsShortName(base).length() == 1)
+			comparedLength = Math.min(comparedLength, 1);
+		return spellAsShortName(fileName).regionMatches(true, 0, start, 0, comparedLength);
+	}
+
+	/**
+	 * Returns a name as its short name may spell it: without blanks and periods, and with {@code _} for each UTF-16 unit
+	 * of a character in whose place a short name may hold {@code _}.
+	 *
+	 * @param name a file's name, or the part of it ahead of its extension
+	 * @return the spelling, which keeps every other character in its letter case
+	 */
+	private static String spellAsShortName(String name)
+	{
+		String kept = DROPPED_FROM_SHORT_NAMES.matcher(name).replaceAll("");
+		return UNDERSCORED_IN_SHORT_NAMES.matcher(kept).replaceAll(match -> "_".repeat(match.group().length()));
 	}
 
 	/**
