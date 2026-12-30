@@ -27,6 +27,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessProcess;
@@ -1850,7 +1851,7 @@ public final class CodexRunnerTest
 				policy);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
-				List.of(secretCopy, parentDenied), List.of(), List.of(), List.of(secretCopy), Platform.LINUX_X64,
+				List.of(secretCopy, parentDenied), List.of(), CatDenials.NONE, List.of(secretCopy), Platform.LINUX_X64,
 				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
 				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
 
@@ -1937,7 +1938,7 @@ public final class CodexRunnerTest
 				policy);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
-				List.of(evidence), List.of(held), List.of(held), List.of(), platform,
+				List.of(evidence), List.of(held), new CatDenials(List.of(held), List.of(held)), List.of(), platform,
 				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
 				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
 
@@ -1974,7 +1975,7 @@ public final class CodexRunnerTest
 			manager.copyProject(source, nestedSession);
 
 			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession,
-				List.of(denied, base.resolve("held")), List.of(), List.of(), Platform.LINUX_X64, Map.of(), null,
+				List.of(denied, base.resolve("held")), CatDenials.NONE, List.of(), Platform.LINUX_X64, Map.of(), null,
 				ParentPolicy.UNSANDBOXED, null);
 
 			requireThat(granted, "granted").containsExactly(List.of(shared));
@@ -2123,7 +2124,8 @@ public final class CodexRunnerTest
 					List.of(), Set.of(), false);
 			}
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
-				List.of(base), List.of(base), List.of(), Platform.LINUX_X64, Map.of("PATH", bin.toString()), null,
+				List.of(base), new CatDenials(List.of(base), List.of()), List.of(),
+				Platform.LINUX_X64, Map.of("PATH", bin.toString()), null,
 				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
 
 			List<String> command = sandbox.command();
@@ -2473,8 +2475,9 @@ public final class CodexRunnerTest
 				Platform.LINUX_X64, environment);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, nestedManager, nested,
-				access.readOnlyEvidence(), access.deniedReads(), access.deniedReads(), List.of(), Platform.LINUX_X64,
-				environment, nestedAccess, CodexRunner.appServerCommand("codex", false), null, ReadDenials.WHOLE_FOLDERS, null);
+				access.readOnlyEvidence(), access.deniedReads(),
+				new CatDenials(access.deniedReads(), access.deniedReads()), List.of(), Platform.LINUX_X64, environment,
+				nestedAccess, CodexRunner.appServerCommand("codex", false), null, ReadDenials.WHOLE_FOLDERS, null);
 
 			List<String> command = sandbox.command();
 			int separator = command.indexOf("--");

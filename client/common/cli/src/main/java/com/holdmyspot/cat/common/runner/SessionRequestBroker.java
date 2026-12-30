@@ -1614,12 +1614,11 @@ public final class SessionRequestBroker implements Closeable
 			arguments.add(RunnerArguments.READ_ONLY_LINKS_OPTION);
 		if (request.skipGitignored())
 			arguments.add(RunnerArguments.SKIP_GITIGNORED_OPTION);
-		// A prompt optimizer's sessions read their evidence below the folders that their own launch hides for the campaign
-		String requestDenial = "--deny-read";
-		if (request.optimizerSession())
-			requestDenial = RunnerArguments.CAT_DENY_READ_OPTION;
+		// The requesting session writes its request, so no denial of the request may loosen another
 		for (Path denied : request.deniedReads())
-			arguments.addAll(List.of(requestDenial, denied.toString()));
+			arguments.addAll(List.of("--deny-read", denied.toString()));
+		for (Path denied : request.catDeniedReads())
+			arguments.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, denied.toString()));
 		request.workspace().ifPresent(workspace -> arguments.addAll(List.of("--workspace", workspace.toString())));
 		request.originalProject().ifPresent(original ->
 			arguments.addAll(List.of(RunnerArguments.ORIGINAL_PROJECT_OPTION, original.toString())));
@@ -3407,7 +3406,7 @@ public final class SessionRequestBroker implements Closeable
 		public Optional<Path> launchDenial(Path path) throws IOException
 		{
 			Path sessionFolder = RealPaths.resolve(nestedSession.directory().toAbsolutePath().normalize());
-			LaunchDenials denials = LaunchDenials.of(options.deniedReads(), options.catDeniedReads(),
+			LaunchDenials denials = LaunchDenials.of(options.deniedReads(), options.catDenials(),
 				ParentPolicy.UNSANDBOXED, sessionFolder);
 			Optional<Path> named = denials.findOverlapping(path);
 			if (named.isPresent())
@@ -3422,7 +3421,7 @@ public final class SessionRequestBroker implements Closeable
 			if (isSessionFile || RealPaths.isInsideAny(path, RealPaths.resolveAll(open)))
 				return Optional.empty();
 
-			List<Path> hiddenByCat = new ArrayList<>(options.catDeniedReads());
+			List<Path> hiddenByCat = new ArrayList<>(options.catDenials().paths());
 			hiddenByCat.add(options.resultsFolder());
 			return RealPaths.resolveAll(hiddenByCat).stream().
 				filter(folder -> path.startsWith(folder) || folder.startsWith(path)).
@@ -3552,14 +3551,16 @@ public final class SessionRequestBroker implements Closeable
 			for (Path denied : options.deniedReads())
 			{
 				String option = denialOption;
-				if (options.catDeniedReads().contains(denied))
+				if (options.catDenials().folders().contains(denied))
+					option = RunnerArguments.CAT_FOLDER_DENY_READ_OPTION;
+				else if (options.catDenials().paths().contains(denied))
 					option = RunnerArguments.CAT_DENY_READ_OPTION;
 				arguments.addAll(List.of(option, denied.toString()));
 			}
 			ResultsAccess results = resultsAccess(options.resultsFolder(), catPlugin, request.harness(),
 				Platform.current(), environment);
 			for (Path denied : results.deniedReads())
-				arguments.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, denied.toString()));
+				arguments.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, denied.toString()));
 			// A resumed session keeps the evidence that its start fixed, which its runner refuses to be given again
 			if (request.resume().isEmpty())
 			{

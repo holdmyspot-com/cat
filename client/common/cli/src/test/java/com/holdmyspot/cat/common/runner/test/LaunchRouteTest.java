@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.LaunchRoute;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.CheckedProgramFile;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import java.nio.file.Path;
@@ -176,6 +177,24 @@ public final class LaunchRouteTest
 		requireThat(route, "route").isInstanceOf(LaunchRoute.Refused.class);
 		requireThat(((LaunchRoute.Refused) route).reason(), "reason").contains("only CAT itself passes " + option).
 			contains("without " + option);
+	}
+
+	/**
+	 * Verifies that a launch from a command that a harness runs is refused when it names
+	 * {@code --cat-folder-deny-read}, because a session that passes it could open a folder that another denial covers.
+	 */
+	@Test
+	public void refusesFolderDenialFromHarness()
+	{
+		List<String> launch = new ArrayList<>(LAUNCH);
+		launch.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, "/held-out/part"));
+
+		LaunchRoute route = LaunchRoute.decide("harness-a", "harness-a", Set.of("harness-a"),
+			launch.toArray(String[]::new), Map.of());
+
+		requireThat(route, "route").isInstanceOf(LaunchRoute.Refused.class);
+		requireThat(((LaunchRoute.Refused) route).reason(), "reason").
+			contains(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION);
 	}
 
 	/**

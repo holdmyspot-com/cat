@@ -1051,8 +1051,15 @@ leads to, and the session starts anyway.
 
 The launch's read denials are the paths that its `--deny-read` names and, when the asking session has a sandbox, the
 paths that this sandbox denies it reading. Each one covers everything below it, and no permission that CAT adds undoes
-it. Claude Code enforces them with or without a sandbox. A Codex session that has no sandbox, or that runs under Codex's
-`unelevated` sandbox on native Windows, is denied no reading.
+it. The only exceptions are what lies in the session's own folder, what lies under `~/.cat/nested`, which the rules
+below govern, and what lies in a folder that CAT chose itself when it started the session, such as the one with the
+responses to the session's requests or one with the results of earlier sessions. Claude Code enforces the denials with
+or without a sandbox. A Codex session that has no sandbox, or that runs under Codex's `unelevated` sandbox on native
+Windows, is denied no reading.
+
+A sandboxed session writes its own session requests, so nothing in a request loosens a launch read denial. A path that a
+requested launch names with `--deny-read`, such as a folder of held-out files, is a launch read denial of the requested
+session.
 
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
@@ -1064,9 +1071,10 @@ it. Claude Code enforces them with or without a sandbox. A Codex session that ha
 	names a plugin folder, or is for a Claude Code session whose project holds a link, that leads to a denied path, into
 	one or to a folder that holds one.
 
-The folders that CAT hides from a session for its own purposes, such as a results folder or the host project of a prompt
-optimizer's trial, are not among these denials. The session still reads the evidence that the launch names inside them
-and the other files that it needs from them.
+CAT also hides folders from a session for its own purposes, such as a results folder or the host project of a prompt
+optimizer's trial. Those are not launch read denials: the session still reads the evidence that the launch names inside
+them and the other files that it needs from them. Hiding a folder that way opens nothing below a launch read denial,
+also when it names the denied folder, a folder inside it or a symbolic link to either.
 
 A resume of a session permits only the link targets that its first start permitted. A link that is added or pointed
 elsewhere afterwards, such as one that the session creates, opens nothing more. The runner records those targets in the

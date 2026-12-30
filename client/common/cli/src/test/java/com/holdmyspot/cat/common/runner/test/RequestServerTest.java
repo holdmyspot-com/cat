@@ -961,6 +961,51 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the paths that a request's launch names with {@code --deny-read} reach the runner that the server
+	 * starts as {@code --deny-read}, the paths that it names with {@code --cat-deny-read} reach it as
+	 * {@code --cat-deny-read}, and the folders that the server chose, which hold the responses, as
+	 * {@code --cat-folder-deny-read}.
+	 *
+	 * @throws IOException if the fixture cannot be created or the request cannot be served
+	 */
+	@Test(timeOut = 60_000)
+	public void keepsRequestDenialKindsApart() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path heldOut = Files.createDirectories(fixture.root.resolve("held-out")).toRealPath();
+			Path hostProject = Files.createDirectories(fixture.root.resolve("host-project")).toRealPath();
+			Child child = slotChild(fixture, new CopyOnWriteArrayList<>());
+			AtomicReference<List<String>> started = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				started.set(List.copyOf(arguments));
+				return child.start(arguments);
+			};
+			Path resultsFolder = fixture.root.resolve("optimizer-nested-sessions");
+			Path ownArtifact = Files.createDirectories(fixture.root.resolve("artifact"));
+			try (Fixture.Running server = fixture.start())
+			{
+				SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "The prompt optimizer", "claude",
+					ownArtifact, List.of("--project", fixture.project.toString(), "--results", resultsFolder.toString(),
+						"--model", "haiku", "--effort", "low", "--deny-read", heldOut.toString(),
+						RunnerArguments.CAT_DENY_READ_OPTION, hostProject.toString()),
+					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), server.requests(),
+					server.pause());
+			}
+
+			List<String> arguments = started.get();
+			requireThat(values(arguments, "--deny-read"), "denied").withContext(arguments, "arguments").
+				isEqualTo(List.of(heldOut));
+			requireThat(values(arguments, RunnerArguments.CAT_DENY_READ_OPTION), "catDenied").
+				withContext(arguments, "arguments").isEqualTo(List.of(hostProject));
+			requireThat(covers(values(arguments, RunnerArguments.CAT_FOLDER_DENY_READ_OPTION),
+				fixture.sessionDirectory().resolve("responses")), "deniesResponses").
+				withContext(arguments, "arguments").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that a requested session of a sandboxed session is denied the responses of every request, so it cannot
 	 * read the copy of a file, such as a key file, that another request's inputs hold, and that resuming a session
 	 * still completes and denies them too.
@@ -1016,7 +1061,7 @@ public final class RequestServerTest
 				JsonNode second = server.request("2a7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f", fixture.manifest());
 				requireThat(second.path("status").asString(), "secondStatus").withContext(second, "response").
 					isEqualTo("completed");
-				requireThat(covers(values(started.get(1), RunnerArguments.CAT_DENY_READ_OPTION), firstCopy),
+				requireThat(covers(values(started.get(1), RunnerArguments.CAT_FOLDER_DENY_READ_OPTION), firstCopy),
 					"secondDeniesFirstCopy").
 					withContext(started.get(1), "arguments").isTrue();
 
@@ -1025,7 +1070,7 @@ public final class RequestServerTest
 				JsonNode resumed = server.request("3a7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f", request);
 				requireThat(resumed.path("status").asString(), "resumedStatus").withContext(resumed, "response").
 					isEqualTo("completed");
-				requireThat(covers(values(started.get(2), RunnerArguments.CAT_DENY_READ_OPTION), firstCopy),
+				requireThat(covers(values(started.get(2), RunnerArguments.CAT_FOLDER_DENY_READ_OPTION), firstCopy),
 					"resumeDeniesFirstCopy").withContext(started.get(2), "arguments").isTrue();
 				fixture.processes.end(fixture.harness);
 				requireThat(server.end(), "exit").isEqualTo(0);

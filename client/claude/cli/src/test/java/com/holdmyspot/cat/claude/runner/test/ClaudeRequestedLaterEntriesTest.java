@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
@@ -110,7 +111,8 @@ public final class ClaudeRequestedLaterEntriesTest
 		// The request server passes the results folders as folders that CAT hides
 		ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), nestedSettings,
 			nested.directory().resolve("claude"), nested.directory().resolve("home"), List.of(cache), nested.directory(),
-			access.deniedReads(), access.deniedReads(), launchDeniedReads, List.of(), access.readOnlyEvidence(), "",
+			access.deniedReads(), new CatDenials(access.deniedReads(), access.deniedReads()), launchDeniedReads, List.of(),
+			access.readOnlyEvidence(), "",
 			nestedAccess, nestedProject, nested.directory(), firstPolicy, ExtraPermissions.NONE, "api.example", "", true,
 			List.of(), null, false, false);
 		JsonNode written = scope.json().readTree(Files.readString(nestedSettings));

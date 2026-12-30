@@ -7,6 +7,7 @@ import com.holdmyspot.cat.claude.runner.ClaudeRunner;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
@@ -81,8 +82,8 @@ public final class ClaudeLaterEntriesTest
 			Path settingsFile = home.resolve(".claude/settings.json");
 			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile, temporary,
-				home, List.of(), directory, List.of(), List.of(), launchDeniedReads, List.of(), List.of(evidence), "", null,
-				project, directory, null, ExtraPermissions.NONE, "api.example", "", true, List.of(), null, false, false);
+				home, List.of(), directory, List.of(), CatDenials.NONE, launchDeniedReads, List.of(), List.of(evidence), "",
+				null, project, directory, null, ExtraPermissions.NONE, "api.example", "", true, List.of(), null, false, false);
 			JsonNode settings = scope.json().readTree(Files.readString(settingsFile));
 			List<String> rules = new ArrayList<>();
 			for (JsonNode rule : settings.path("permissions").path("deny"))

@@ -283,8 +283,8 @@ public final class ServedSessionTest
 				SessionRequestForwarder.serve(COMMAND, "claude", inputs.ownArtifact, inputs.arguments(),
 					new StringReader(records), new StringWriter(), parent.requests(), bounded());
 
-				List<Path> denied = values(parent.launches().getFirst(), RunnerArguments.CAT_DENY_READ_OPTION).stream().
-					map(Path::of).toList();
+				List<Path> denied = values(parent.launches().getFirst(), RunnerArguments.CAT_FOLDER_DENY_READ_OPTION).
+					stream().map(Path::of).toList();
 				List<Path> evidence = values(parent.launches().getFirst(), "--read-only-evidence").stream().
 					map(Path::of).toList();
 				// The launcher is readable through the plugin that the launch names as read-only evidence, and the

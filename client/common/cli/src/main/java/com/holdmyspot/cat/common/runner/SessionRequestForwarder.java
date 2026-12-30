@@ -989,9 +989,11 @@ public final class SessionRequestForwarder
 				case Conversation.OPTION -> conversation = Path.of(value).toAbsolutePath();
 				case "--output" -> transcript = Path.of(value);
 				case "--receipt" -> receipt = Path.of(value);
-				// The broker that serves the request chooses the option that names these paths to the requested session
-				case "--deny-read", RunnerArguments.CAT_DENY_READ_OPTION ->
-					request.withArray("deny_read").add(Path.of(value).toAbsolutePath().toString());
+				// The requested session's denials keep their two kinds apart, so that a path that the launch denies is a launch
+				// denial of the requested session too
+				case "--deny-read" -> request.withArray("deny_read").add(Path.of(value).toAbsolutePath().toString());
+				case RunnerArguments.CAT_DENY_READ_OPTION ->
+					request.withArray("cat_deny_read").add(Path.of(value).toAbsolutePath().toString());
 				case "--read-only-evidence" ->
 					request.withArray("read_only_evidence").add(Path.of(value).toAbsolutePath().toString());
 				case "--workspace" -> request.put("workspace", Path.of(value).toAbsolutePath().toString());

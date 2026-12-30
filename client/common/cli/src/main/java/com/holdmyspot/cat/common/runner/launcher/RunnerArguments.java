@@ -31,10 +31,17 @@ public final class RunnerArguments
 	public static final String INHERITED_DENY_READ_OPTION = "--inherited-deny-read";
 	/**
 	 * The launch option that denies the session reading a file or directory that CAT hides for its own purposes, such as
-	 * a results folder. The session still reads what the launch gives it from inside such a path, such as its evidence,
-	 * which no path that {@code --deny-read} names allows.
+	 * the host project of a prompt optimizer's trial. The session still reads what the launch gives it from inside such a
+	 * path, such as its evidence. A session request can name such a path, so it only adds a restriction: it never opens
+	 * anything that {@code --deny-read} or the asking session's sandbox denies.
 	 */
 	public static final String CAT_DENY_READ_OPTION = "--cat-deny-read";
+	/**
+	 * The launch option that denies the session reading a folder that CAT's request server or broker chose, such as a
+	 * results folder, except for what CAT gives the session from inside it, such as its evidence, even where another
+	 * denial covers the folder. The server and broker alone name it: no session request and no harness session may.
+	 */
+	public static final String CAT_FOLDER_DENY_READ_OPTION = "--cat-folder-deny-read";
 	/**
 	 * The launch option that resumes a harness session that an interrupted nested session of the launch's server
 	 * recorded.

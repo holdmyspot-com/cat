@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
@@ -31,8 +32,9 @@ import tools.jackson.databind.JsonNode;
 /**
  * Verifies that a session that the optimizer starts with {@code --read-only-evidence} paths and a denied host project
  * can read that evidence and its own nested session, while the rest of the host project stays denied. The host project
- * holds the optimizer's owner session, whose responses directory holds the evidence, so the denial of the host project
- * that the request server's policy carries must not cover the evidence.
+ * holds the optimizer's owner session, whose responses directory holds the evidence. The sandbox of the session that
+ * asks for the launch hides the host project, and the launch also carries the denial of the responses directory that
+ * the request server chose, so neither denial may cover the evidence.
  */
 public final class ClaudeReadOnlyEvidenceAccessTest
 {
@@ -136,6 +138,7 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 		private final Path root;
 		private final Path hostProject;
 		private final Path owner;
+		private final Path responses;
 		private final List<Path> evidence = new ArrayList<>();
 		private final List<Path> evidenceFiles = new ArrayList<>();
 		private final List<Path> deniedAround = new ArrayList<>();
@@ -161,7 +164,8 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			root = cleanup.add(Files.createTempDirectory(temporary, "cat-evidence-read-")).toRealPath();
 			hostProject = Files.createDirectories(root.resolve("project"));
 			owner = Files.createDirectories(hostProject.resolve(".cat/sessions/owner"));
-			Path response = Files.createDirectories(owner.resolve("responses/evaluator-response"));
+			responses = owner.resolve("responses");
+			Path response = Files.createDirectories(responses.resolve("evaluator-response"));
 			for (String name : List.of("0", "1"))
 			{
 				Path directory = Files.createDirectories(response.resolve("inputs/read_only_evidence").resolve(name));
@@ -171,7 +175,7 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			deniedAround.add(Files.createDirectories(response.resolve("inputs/project")));
 			deniedAround.add(Files.writeString(response.resolve("inputs/request.json"), "{}"));
 			deniedAround.add(Files.writeString(response.resolve("runner.stdout"), ""));
-			Path sibling = Files.createDirectories(owner.resolve("responses/sibling-response"));
+			Path sibling = Files.createDirectories(responses.resolve("sibling-response"));
 			deniedAround.add(Files.writeString(Files.createDirectories(sibling.resolve("inputs/read_only_evidence/0")).
 				resolve("transcript.jsonl"), "{}"));
 			deniedAround.add(Files.writeString(Files.createDirectories(owner.resolve("requests")).resolve("request.json"),
@@ -204,7 +208,8 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			{
 				requestAccess = null;
 			}
-			// The request server bounds a nested session by a policy that carries the launch's denial of the host project
+			// The sandbox of the session that asks for this one hides the host project, so the policy that the request
+			// server bounds this session by carries that denial
 			bound = new ChildPolicy(List.of(owner.resolve("slots/h4")), List.of(), List.of(hostProject),
 				List.of(), Set.of("api.anthropic.com"), false);
 		}
@@ -222,13 +227,15 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 		{
 			Path destination = root.resolve("settings.json");
 			// The runner passes the paths that the session must not read, which leave its evidence and nested session out.
-			// The optimizer denies the host project as a folder that CAT hides
-			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(hostProject),
-				Map.of());
+			// The optimizer denies the host project as a folder that CAT hides, and the request server denies the responses
+			// directory, which it chose itself, so that the evidence under it stays readable
+			List<Path> deniedReads = List.of(hostProject, responses);
+			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, deniedReads, Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				nestedSession.directory().resolve("claude"), nestedSession.directory().resolve("home"), List.of(),
-				nestedSession.directory(), List.of(hostProject), List.of(hostProject), launchDeniedReads, List.of(), evidence,
-				"", requestAccess, nestedSession.directory().resolve("project"), nestedSession.directory(), bound,
+				nestedSession.directory(), deniedReads, new CatDenials(deniedReads, List.of(responses)),
+				launchDeniedReads, List.of(), evidence, "", requestAccess, nestedSession.directory().resolve("project"),
+				nestedSession.directory(), bound,
 				ExtraPermissions.NONE, "api.anthropic.com", "", sandboxed, tools, null, false, false);
 			return strings(scope.json().readTree(Files.readString(destination)).path("permissions").path("deny"));
 		}

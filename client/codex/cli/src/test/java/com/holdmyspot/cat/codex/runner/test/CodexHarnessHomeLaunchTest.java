@@ -1054,6 +1054,155 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns each way a session request can name, with {@code --cat-deny-read}, a path of a folder that its launch is
+	 * denied: a subfolder, the folder itself, or a symbolic link to it, with the folder denied by the launch's
+	 * {@code --deny-read} or by the asking session's sandbox.
+	 *
+	 * @return for each case, what the path is and whether the asking session's sandbox denies the folder
+	 */
+	@DataProvider
+	public Object[][] requestDenials()
+	{
+		return new Object[][]
+		{
+			{"subfolder", false}, {"subfolder", true}, {"folder", false}, {"folder", true}, {"link", false},
+			{"link", true}
+		};
+	}
+
+	/**
+	 * Verifies that a {@code --cat-deny-read} path inside or leading to a denied folder opens nothing: a write inside
+	 * it is refused, and neither evidence there nor the target of a project link there is readable.
+	 *
+	 * @param kind     what the {@code --cat-deny-read} path is: {@code subfolder}, {@code folder} or {@code link}
+	 * @param byPolicy {@code true} if the asking session's sandbox denies the folder, {@code false} if the launch's
+	 *                 {@code --deny-read} names it
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "requestDenials", timeOut = 60_000)
+	public void requestDenialOpensNothing(String kind, boolean byPolicy) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.sandboxed = true;
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			useToolsFolder(launch, outside, true);
+			Path deniedFolder = Files.createDirectories(launch.root.resolve("host")).toRealPath();
+			Path named = switch (kind)
+			{
+				case "subfolder" -> Files.createDirectories(deniedFolder.resolve("part"));
+				case "link" -> Files.createSymbolicLink(outside.resolve("alias"), deniedFolder);
+				default -> deniedFolder;
+			};
+			Path inside = named.toRealPath();
+			Path written = Files.createDirectories(inside.resolve("output"));
+			Path evidence = Files.writeString(inside.resolve("evidence.md"), "evidence");
+			Path copy = Files.writeString(inside.resolve("copy.txt"), "copy");
+			Files.createSymbolicLink(launch.project.resolve("copy"), copy);
+			Path openEvidence = Files.writeString(outside.resolve("open-evidence.md"), "evidence");
+			if (byPolicy)
+				launch.policyDenials = List.of(deniedFolder);
+			else
+				launch.deniedReads = List.of(deniedFolder);
+			launch.catDeniedReads = List.of(named);
+			launch.extraPermissions = new ExtraPermissions(List.of(written), Set.of());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true)));
+
+			requireThat(refusal.getMessage(), "message").contains(written.toString()).contains("--extra-permissions");
+			launch.extraPermissions = ExtraPermissions.NONE;
+			launch.readOnlyEvidence = List.of(evidence, openEvidence);
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				Path sessionDirectory = session.nestedSession().directory();
+				requireAccess(launch, sessionDirectory, "thread/start", List.of(evidence, copy), "deny");
+				requireAccess(launch, sessionDirectory, "thread/start", List.of(openEvidence), "read");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a prompt optimizer's session that a sandboxed session requests is refused a write inside the folder
+	 * that its {@code --deny-read} names, also when its launch names the folder, a subfolder of it or a symbolic link to
+	 * it with {@code --cat-deny-read}.
+	 *
+	 * @param kind what the {@code --cat-deny-read} path is: {@code subfolder}, {@code folder} or {@code link}
+	 * @throws IOException if a fixture cannot be created, or the request fails
+	 */
+	@Test(dataProvider = "requestDenialKinds", timeOut = 60_000)
+	public void requestedDenialOpensNothing(String kind) throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path deniedFolder = Files.createDirectories(launch.root.resolve("held-out")).toRealPath();
+			Path named = switch (kind)
+			{
+				case "subfolder" -> Files.createDirectories(deniedFolder.resolve("part"));
+				case "link" -> Files.createSymbolicLink(launch.root.resolve("alias"), deniedFolder);
+				default -> deniedFolder;
+			};
+			Path written = Files.createDirectories(named.toRealPath().resolve("output"));
+			Path permissions = launch.root.resolve("extra-permissions.json");
+			new ExtraPermissions(List.of(written), Set.of()).write(launch.jvm.json(), permissions);
+			Path sourceHome = launch.gatewayHome();
+			List<String> requested = launch.requestedLaunch(
+				Files.createDirectories(launch.root.resolve("requested-project")),
+				Files.createDirectories(launch.root.resolve("requested-workspace")),
+				List.of("--deny-read", deniedFolder.toString(), RunnerArguments.CAT_DENY_READ_OPTION, named.toString(),
+					ExtraPermissions.OPTION, permissions.toString(), RunnerArguments.OPTIMIZER_SESSION_OPTION));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.serveRequested(requested, sourceHome));
+
+			requireThat(refusal.getMessage(), "message").contains(written.toString()).contains("--extra-permissions");
+		}
+	}
+
+	/**
+	 * Returns what a path that a launch names with {@code --cat-deny-read} is to a denied folder.
+	 *
+	 * @return a subfolder of the folder, the folder itself and a symbolic link to it
+	 */
+	@DataProvider
+	public Object[][] requestDenialKinds()
+	{
+		return new Object[][]{{"subfolder"}, {"folder"}, {"link"}};
+	}
+
+	/**
+	 * Verifies that a prompt optimizer's session that a sandboxed session requests reads its evidence, the request's
+	 * copy, although its launch names with {@code --cat-deny-read} a folder that holds the copy.
+	 *
+	 * @throws IOException if a fixture cannot be created, or the request or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void requestedOptimizerReadsItsEvidence() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path heldOut = Files.createDirectories(launch.root.resolve("held-out"));
+			Path evidence = Files.writeString(launch.root.resolve("trial-output.md"), "output");
+			// The requester's folder holds its broker's results folder, and so the request's copy of the evidence
+			Path requester = Files.createDirectories(launch.root.resolve("requester"));
+			Path sourceHome = launch.gatewayHome();
+			List<String> requested = launch.requestedLaunch(
+				Files.createDirectories(launch.root.resolve("requested-project")),
+				Files.createDirectories(launch.root.resolve("requested-workspace")),
+				List.of("--deny-read", heldOut.toString(), RunnerArguments.CAT_DENY_READ_OPTION, requester.toString(),
+					"--read-only-evidence", evidence.toString(), RunnerArguments.OPTIMIZER_SESSION_OPTION));
+
+			launch.serveRequested(requested, sourceHome);
+
+			Path copy = Path.of(requested.get(requested.indexOf("--read-only-evidence") + 1));
+			requireThat(copy.startsWith(requester), "copyUnderDenial").withContext(copy, "copy").isTrue();
+			requireConfiguredAccess(launch, launch.configurationCopy, "thread/start", List.of(copy), "read");
+		}
+	}
+
+	/**
 	 * Verifies that a continued session is granted only link targets that its start was granted: not the target of a
 	 * link that the session's project gained afterwards, neither inside a folder that the launch denies reading nor
 	 * elsewhere, while the target of a link that the start granted stays granted.
@@ -1117,9 +1266,25 @@ public final class CodexHarnessHomeLaunchTest
 	private static void requireAccess(Launch launch, Path sessionDirectory, String method, List<Path> files,
 		String access) throws IOException
 	{
-		JsonNode permissions = TomlMapper.builder().build().
-			readTree(Files.readString(sessionDirectory.resolve("home/.codex/config.toml"))).
-			path("permissions");
+		requireConfiguredAccess(launch, sessionDirectory.resolve("home/.codex/config.toml"), method, files, access);
+	}
+
+	/**
+	 * Requires what {@link #requireAccess} requires, of the profiles that a configuration file defines, such as the
+	 * fixture's copy of the configuration of a session that has ended.
+	 *
+	 * @param launch        the fixture
+	 * @param configuration the Codex configuration file
+	 * @param method        the request that started or continued the thread
+	 * @param files         the real paths
+	 * @param access        {@code read}, {@code write} or {@code deny}, or an empty string if no profile may name a path
+	 *                      that holds the file
+	 * @throws IOException if the configuration or the request cannot be read
+	 */
+	private static void requireConfiguredAccess(Launch launch, Path configuration, String method, List<Path> files,
+		String access) throws IOException
+	{
+		JsonNode permissions = TomlMapper.builder().build().readTree(Files.readString(configuration)).path("permissions");
 		String profile = launch.requestedParameters(method).path("permissions").asString("");
 		for (Path file : files)
 		{
@@ -1316,10 +1481,10 @@ public final class CodexHarnessHomeLaunchTest
 				args = ["%s", "%s"]
 				""".formatted(projectKey, workspaceKey));
 
-			List<String> requested = new ArrayList<>(launch.requestedLaunch(project, workspace));
+			List<String> requested = new ArrayList<>(launch.requestedLaunch(project, workspace, List.of()));
 			// The broker of a requesting session denies that session's results folder, which holds the request's copies.
 			// A request server denies no folder that holds them, so the runner serves the launch without that denial
-			int denial = requested.indexOf(RunnerArguments.CAT_DENY_READ_OPTION);
+			int denial = requested.indexOf(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION);
 			requested.subList(denial, denial + 2).clear();
 			Path sessionDirectory = launch.serveRequested(requested, sourceHome);
 
@@ -2466,6 +2631,10 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private List<Path> readOnlyEvidence = List.of();
 		/**
+		 * The files and folders that the launch of the sessions that start names with {@code --cat-deny-read}.
+		 */
+		private List<Path> catDeniedReads = List.of();
+		/**
 		 * The extra permissions of the sessions that start.
 		 */
 		private ExtraPermissions extraPermissions = ExtraPermissions.NONE;
@@ -2598,9 +2767,11 @@ public final class CodexHarnessHomeLaunchTest
 				"--results", results.toString(), "--model", "gpt-6-luna", "--effort", "low"));
 			for (Path path : deniedReads)
 				commandLine.addAll(List.of("--deny-read", path.toString()));
+			for (Path path : catDeniedReads)
+				commandLine.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, path.toString()));
 			// The command line also denies every launch's session the files that its authentication names
-			List<Path> launchDeniedReads = authentication.withDeniedReads(CodexRunnerCli.options(
-				commandLine.toArray(String[]::new), HarnessTemporaryRoot.withoutSession("no session"))).deniedReads();
+			HarnessRunnerOptions options = authentication.withDeniedReads(CodexRunnerCli.options(
+				commandLine.toArray(String[]::new), HarnessTemporaryRoot.withoutSession("no session")));
 			login = authentication.open(environment);
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), policyDenials, List.of(), login.modelHosts(),
 				false).withParentWrites(parentWrites);
@@ -2616,9 +2787,10 @@ public final class CodexHarnessHomeLaunchTest
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
 				start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, readOnlyEvidence,
-				launchDeniedReads, 0, false, sessionRequests, bound, _ ->
+				options.deniedReads(), 0, false, sessionRequests, bound, _ ->
 				{
-				}, extraPermissions, resumedSession, login, false, harnessHome, stubDirectory);
+				}, extraPermissions, resumedSession, login, false, harnessHome, stubDirectory, null,
+				options.catDenials());
 		}
 
 		/**
@@ -2627,20 +2799,23 @@ public final class CodexHarnessHomeLaunchTest
 		 *
 		 * @param requestedProject   the project of the requested session
 		 * @param requestedWorkspace the workspace of the requested session
+		 * @param further            the launch's further options
 		 * @return the options that the broker gave the requested session's runner
 		 * @throws IOException if the request fails
 		 */
-		List<String> requestedLaunch(Path requestedProject, Path requestedWorkspace) throws IOException
+		List<String> requestedLaunch(Path requestedProject, Path requestedWorkspace, List<String> further)
+			throws IOException
 		{
 			Path folder = root.resolve("requester");
 			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1))
 			{
 				// The requested session reads the CAT that the requester runs
 				Files.createDirectories(requester.plugin());
-				SessionRequestForwarder.serve("The test", "codex", Files.createDirectories(root.resolve("own")),
-					List.of("--project", requestedProject.toString(), "--workspace", requestedWorkspace.toString(),
-						"--results", root.resolve("requester-results").toString(), "--model", "gpt-6-luna", "--effort",
-						"low"),
+				List<String> launch = new ArrayList<>(List.of("--project", requestedProject.toString(), "--workspace",
+					requestedWorkspace.toString(), "--results", root.resolve("requester-results").toString(), "--model",
+					"gpt-6-luna", "--effort", "low"));
+				launch.addAll(further);
+				SessionRequestForwarder.serve("The test", "codex", Files.createDirectories(root.resolve("own")), launch,
 					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), requester.requests(), Thread::yield);
 				return requester.launches().getFirst();
 			}
@@ -2687,6 +2862,26 @@ public final class CodexHarnessHomeLaunchTest
 			{
 				return sessions.filter(Files::isDirectory).findFirst().orElseThrow();
 			}
+		}
+
+		/**
+		 * Returns a new source home of the fixture whose Codex provider signs in with a token that its configuration holds,
+		 * and names the model host that the bound of {@link #serveRequested} allows.
+		 *
+		 * @return the home folder
+		 * @throws IOException if a file cannot be written
+		 */
+		Path gatewayHome() throws IOException
+		{
+			Path sourceHome = CodexSourceHomes.create(root, "helper-home");
+			Path configuration = CodexSourceHomes.configuration(sourceHome.resolve(".codex"), """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				experimental_bearer_token = "test-token"
+				""");
+			CodexSourceHomes.ownerOnly(configuration);
+			return sourceHome;
 		}
 
 		/**

@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkTree;
 import com.holdmyspot.cat.common.optimizer.workspace.StagedSources;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
@@ -109,7 +110,8 @@ public final class ClaudeTrialLinkReadTest
 			Path destination = root.resolve("settings.json");
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, callerDeniedReads,
-				catDeniedReads, launchDeniedReads, List.of(), List.of(), "", null, project, directory, bound,
+				new CatDenials(catDeniedReads, List.of()), launchDeniedReads, List.of(), List.of(), "", null, project,
+				directory, bound,
 				ExtraPermissions.NONE, "api.anthropic.com", "", true, List.of(), null, true, false);
 			JsonNode settings = scope.json().readTree(Files.readString(destination));
 			List<String> allow = strings(settings.path("permissions").path("allow"));

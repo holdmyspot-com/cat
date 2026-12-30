@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.installation.NestedSessionFolders;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.LaunchDenials;
@@ -678,7 +679,7 @@ public final class ClaudeConnectionSettings
 		throws IOException
 	{
 		return writeIsolatedSettings(scope, source, destination, claudeTemporaryDirectory, claudeHome, dependencyCaches,
-			isolationRoot, deniedReads, List.of(), List.of(), List.of(), readOnlyEvidence, instructionFilesMode,
+			isolationRoot, deniedReads, CatDenials.NONE, List.of(), List.of(), readOnlyEvidence, instructionFilesMode,
 			requestAccess, project, sessionFolder, bound, extraPermissions, modelHost, promptCacheTtl, sandboxed, tools,
 			authentication, readOnlyLinks, false);
 	}
@@ -689,7 +690,7 @@ public final class ClaudeConnectionSettings
 	 * {@code --settings} instead of from its configuration directory. The settings also deny the instance's commands and
 	 * file tools writing each directory in {@code deniedWrites}.
 	 * <p>
-	 * A launch denial is a path of {@code deniedReads} that {@code catDeniedReads} does not hold, or one that
+	 * A launch denial is a path of {@code deniedReads} that {@code catDenials} does not hold, or one that
 	 * {@code bound} denies reading. It covers everything below it, as {@link LaunchDenials} describes: evidence, a
 	 * dependency cache or a link target there stays closed, and extra permissions that let the instance write there
 	 * refuse the session. The first launch of {@code sessionFolder} with a project records the link targets that it
@@ -709,8 +710,9 @@ public final class ClaudeConnectionSettings
 	 * @param isolationRoot            the directory above which the isolated instance loads no instruction file
 	 * @param deniedReads              the existing files and directories that the caller denies the isolated instance
 	 *                                 reading
-	 * @param catDeniedReads           the paths of {@code deniedReads} that CAT hides for its own purposes, below which
-	 *                                 the instance still reads its evidence and what its links lead to
+	 * @param catDenials               the paths of {@code deniedReads} that only CAT's own options name; the instance
+	 *                                 still reads its evidence and what its links lead to below them, unless a launch
+	 *                                 denial covers these
 	 * @param launchDeniedReads        the existing files and directories that the launch itself hides from the isolated
 	 *                                 instance, such as login folders and copies of secrets, which no link of the
 	 *                                 instance's project opens
@@ -740,7 +742,7 @@ public final class ClaudeConnectionSettings
 	 * @param inHarnessHome            {@code true} if {@code destination} is passed to Claude Code through
 	 *                                 {@code --settings} and lies outside its configuration directory
 	 * @return the instance's sandbox policy
-	 * @throws NullPointerException     if {@code catDeniedReads}, {@code launchDeniedReads}, {@code deniedWrites},
+	 * @throws NullPointerException     if {@code catDenials}, {@code launchDeniedReads}, {@code deniedWrites},
 	 *                                  {@code readOnlyEvidence}, {@code instructionFilesMode}, {@code sessionFolder},
 	 *                                  {@code extraPermissions}, {@code modelHost}, {@code promptCacheTtl} or
 	 *                                  {@code tools} are null
@@ -756,13 +758,13 @@ public final class ClaudeConnectionSettings
 	 */
 	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
 		Path claudeTemporaryDirectory, Path claudeHome, List<Path> dependencyCaches, Path isolationRoot,
-		List<Path> deniedReads, List<Path> catDeniedReads, List<Path> launchDeniedReads, List<Path> deniedWrites,
+		List<Path> deniedReads, CatDenials catDenials, List<Path> launchDeniedReads, List<Path> deniedWrites,
 		List<Path> readOnlyEvidence, String instructionFilesMode, SessionRequestAccess requestAccess, Path project,
 		Path sessionFolder, ChildPolicy bound, ExtraPermissions extraPermissions, String modelHost, String promptCacheTtl,
 		boolean sandboxed, List<String> tools, ClaudeAuthentication authentication, boolean readOnlyLinks,
 		boolean inHarnessHome) throws IOException
 	{
-		requireThat(catDeniedReads, "catDeniedReads").isNotNull();
+		requireThat(catDenials, "catDenials").isNotNull();
 		requireThat(launchDeniedReads, "launchDeniedReads").isNotNull();
 		requireThat(deniedWrites, "deniedWrites").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
@@ -808,7 +810,7 @@ public final class ClaudeConnectionSettings
 		ParentPolicy linkBound = ParentPolicy.UNSANDBOXED;
 		if (sandboxBound != null)
 			linkBound = sandboxBound.asParentPolicy();
-		LaunchDenials launchDenials = LaunchDenials.of(deniedReads, catDeniedReads, linkBound,
+		LaunchDenials launchDenials = LaunchDenials.of(deniedReads, catDenials, linkBound,
 			sessionFolder.toAbsolutePath());
 		// A session reads what it may write, so no write of the launch's reaches into what it is denied reading
 		launchDenials.requireWritesOutside(extraPermissions.writes());

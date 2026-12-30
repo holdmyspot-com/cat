@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.ArchiveLinkTarget;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
@@ -948,9 +949,9 @@ public final class ClaudeNestedFolderSettingsTest
 			{
 				ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 					userHome.resolve("settings.json"), destination, sessionFolder.resolve("claude"),
-					sessionFolder.resolve("home"), List.of(), sessionFolder, List.of(), List.of(), hidden, List.of(), List.of(),
-					"", requestAccess, sessionFolder.resolve("project"), sessionFolder, parent, extra, "api.anthropic.com", "",
-					true, List.of(), null, false, false);
+					sessionFolder.resolve("home"), List.of(), sessionFolder, List.of(), CatDenials.NONE, hidden, List.of(),
+					List.of(), "", requestAccess, sessionFolder.resolve("project"), sessionFolder, parent, extra,
+					"api.anthropic.com", "", true, List.of(), null, false, false);
 				return new Session(policy, scope.json().readTree(Files.readString(destination)));
 			}
 		}

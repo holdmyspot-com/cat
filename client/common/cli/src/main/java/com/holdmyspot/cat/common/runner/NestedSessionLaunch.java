@@ -42,8 +42,8 @@ public final class NestedSessionLaunch
 	 * The options that the nested session's start fixed and that take a value.
 	 */
 	public static final Set<String> FIXED_VALUE_OPTIONS = Set.of("--project", "--plugin", "--workspace",
-		"--read-only-evidence", "--deny-read", RunnerArguments.CAT_DENY_READ_OPTION, "--instruction-files",
-		"--session-role", "--tool-output-token-limit",
+		"--read-only-evidence", "--deny-read", RunnerArguments.CAT_DENY_READ_OPTION,
+		RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, "--instruction-files", "--session-role", "--tool-output-token-limit",
 		"--agent", TrialPluginInput.ID_OPTION, RunnerArguments.RESULT_PROJECT_LINKS_OPTION,
 		RunnerArguments.HARNESS_HOME_OPTION, RunnerArguments.STUB_DIRECTORY_OPTION,
 		RunnerArguments.ORIGINAL_PROJECT_OPTION, RunnerArguments.ORIGINAL_WORKSPACE_OPTION);
@@ -101,7 +101,8 @@ public final class NestedSessionLaunch
 	 * @throws InvalidArgumentsException if the runner resumes a nested session but names no {@code --results} or
 	 *                                   {@value RunnerArguments#SLOT_ID_OPTION}, or names an option that the nested
 	 *                                   session fixed at its start other than
-	 *                                   {@value RunnerArguments#CAT_DENY_READ_OPTION}
+	 *                                   {@value RunnerArguments#CAT_DENY_READ_OPTION} and
+	 *                                   {@value RunnerArguments#CAT_FOLDER_DENY_READ_OPTION}
 	 * @throws SessionRefusedException   if the nested session's {@value #FILE_NAME} is not a regular file, such as a
 	 *                                   symbolic link, or records anything but the options that a start fixes, each with
 	 *                                   its value
@@ -117,8 +118,11 @@ public final class NestedSessionLaunch
 			return args;
 		for (String argument : fixedArguments(args))
 		{
-			// A resume hides what its starter hides for CAT, such as a results folder, which only narrows its reads
-			boolean changesStart = argument.startsWith("--") && !argument.equals(RunnerArguments.CAT_DENY_READ_OPTION);
+			// A resume hides what its starter hides for CAT, such as a results folder. A session request can name only the
+			// paths of the first option, which only narrow the session's reads, and only CAT's request server and broker
+			// pass the second
+			boolean changesStart = argument.startsWith("--") && !argument.equals(RunnerArguments.CAT_DENY_READ_OPTION) &&
+				!argument.equals(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION);
 			if (changesStart)
 			{
 				throw new InvalidArgumentsException(RunnerArguments.RESUME_SLOT_OPTION +

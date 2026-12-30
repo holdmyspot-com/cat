@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -137,7 +138,7 @@ public final class ClaudeHarnessHomeTest
 				Map.of("PATH", ""), Platform.current());
 
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, home.resolve("settings.json"), settings,
-				root.resolve("session/claude"), sessionHome, List.of(), root.resolve("session"), List.of(), List.of(),
+				root.resolve("session/claude"), sessionHome, List.of(), root.resolve("session"), List.of(), CatDenials.NONE,
 				List.of(), List.of(), List.of(), "", null, root.resolve("session/project"), root.resolve("session"), null,
 				ExtraPermissions.NONE, "gateway.example", "", true, List.of(), authentication, false, true);
 

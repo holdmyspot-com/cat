@@ -678,6 +678,25 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Verifies that {@code --cat-folder-deny-read} and {@code --cat-deny-read} deny reading what they name, that only
+	 * the former names a folder of CAT's, and that a path that {@code --deny-read} also names counts as neither.
+	 */
+	@Test
+	public void parsesCatFolderDeniedRead()
+	{
+		HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION,
+			absolute("responses"), RunnerArguments.CAT_DENY_READ_OPTION, absolute("host-project"),
+			RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, absolute("held-out"), "--deny-read", absolute("held-out")),
+			"harness", SESSION);
+
+		requireThat(result.deniedReads(), "deniedReads").
+			containsExactly(List.of(path("responses"), path("host-project"), path("held-out")));
+		requireThat(result.catDenials().paths(), "catPaths").
+			containsExactly(List.of(path("responses"), path("host-project")));
+		requireThat(result.catDenials().folders(), "catFolders").containsExactly(List.of(path("responses")));
+	}
+
+	/**
 	 * Verifies that a relative {@code --deny-read} path is rejected, because the harness could resolve it against
 	 * a directory other than the one that holds the content.
 	 */

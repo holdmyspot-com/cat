@@ -1468,7 +1468,7 @@ public final class RequestServer
 					session.projectRoot().toString()));
 				// Each response directory holds its request's copies of the requester's files, key files among them, which
 				// no other requested session may read
-				options.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, responses.toString()));
+				options.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, responses.toString()));
 			}
 			String withheldReason = null;
 			if (codexRefusal.get() == null)

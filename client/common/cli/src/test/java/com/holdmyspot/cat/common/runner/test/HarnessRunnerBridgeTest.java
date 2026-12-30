@@ -43,6 +43,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.Conversation;
 import com.holdmyspot.cat.common.runner.HarnessProcess;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
@@ -507,7 +508,7 @@ public final class HarnessRunnerBridgeTest
 			HarnessRunnerOptions options = new HarnessRunnerOptions(root.resolve("artifact"), source, root, "model-a",
 				"effort-a", null, null, false, false, 1, List.of(), List.of(), null, 0, null, 0, null, null, null,
 				null, null, false, null, null, List.of(), null, AuthenticationOptions.DEFAULT, false, null, null, null,
-				skip, null, null, Map.of(), List.of());
+				skip, null, null, Map.of(), CatDenials.NONE);
 
 			HarnessRunnerBridge.serve(() ->
 			{

@@ -55,8 +55,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @param deniedReads               the files and directories that the harness sandbox denies the session reading, each
  *   with everything below it
  * @param readOnlyEvidence          the completed evidence files and directories that the session may read but not
- *   change. Evidence that a path in {@code deniedReads} names or holds is denied, unless {@code catDeniedReads} names
- *   that path and the evidence lies below it.
+ *   change. Evidence that a path in {@code deniedReads} names or holds is denied, unless {@code catDenials} names that
+ *   path and the evidence lies below it.
  * @param workspace                 the optional directory whose files are copied into the project on top of
  *   {@code project}, refusing any path that the project holds already
  * @param sessionRequests           how many sessions the session may request over the nested session; {@code 0} allows
@@ -112,8 +112,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @param folderOrigins             the folder that {@code project} or {@code workspace} is a copy of, by the copy, for
  *   each of them that a request carried to this runner; a key file that lies in an original folder has a copy in its
  *   copy
- * @param catDeniedReads            the paths of {@code deniedReads} that CAT hides for its own purposes, below which
- *   the session reads what the launch gives it, such as its evidence
+ * @param catDenials                the paths of {@code deniedReads} that only CAT's own options name
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -123,7 +122,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
 	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
 	Path answerSchema, boolean skipGitignored, String withheldRequestsReason, Path sandboxedRequesterProject,
-	Map<Path, Path> folderOrigins, List<Path> catDeniedReads)
+	Map<Path, Path> folderOrigins, CatDenials catDenials)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -160,6 +159,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 */
 	private static final Set<String> VALUE_OPTIONS = Set.of("--artifact", "--project", "--results", "--model",
 		"--effort", "--output", "--receipt", "--deny-read", RunnerArguments.CAT_DENY_READ_OPTION,
+		RunnerArguments.CAT_FOLDER_DENY_READ_OPTION,
 		"--read-only-evidence", "--workspace", "--plugin", "--input",
 		"--session-requests", "--request-depth", "--capacity-wait", "--policy-bound",
 		ExtraPermissions.OPTION, Conversation.OPTION, "--turn-copy", TrialPluginInput.ID_OPTION,
@@ -296,7 +296,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
 			input, conversation, policyBound, extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot,
 			pluginInputs, resultProjectLinks, authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema,
-			false, null, null, Map.of(), List.of());
+			false, null, null, Map.of(), CatDenials.NONE);
 	}
 
 	/**
@@ -480,6 +480,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 				options.denyRead(Path.of(value));
 			else if (option.equals(RunnerArguments.CAT_DENY_READ_OPTION))
 				options.denyReadForCat(Path.of(value));
+			else if (option.equals(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION))
+				options.denyReadForCatFolder(Path.of(value));
 			else if (option.equals(RunnerArguments.INHERITED_DENY_READ_OPTION))
 			{
 				inheritsDeniedReads = true;
@@ -596,7 +598,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
 			options.stubDirectory, options.answerSchema, options.skipGitignored, null,
-			options.sandboxedRequesterProject, folderOrigins(project, options), options.catDeniedReads());
+			options.sandboxedRequesterProject, folderOrigins(project, options), options.catDenials());
 	}
 
 	/**
@@ -1418,8 +1420,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>" +
 			"\n\n--deny-read <path>: a file or directory that the session, and every session that it requests, must not " +
 			"read, with everything below it. No --read-only-evidence or project link gives the session anything below it." +
-			"\n--cat-deny-read <path>: the same for a path that CAT hides for its own purposes, such as a results folder, " +
-			"below which the session reads the evidence that the launch names." +
+			"\n--cat-deny-read <path>: a path that CAT hides for its own purposes, which the session does not read either. " +
+			"It takes nothing from what a --deny-read path denies, and the session still reads the evidence that the " +
+			"launch names below it." +
 			"\n\n--input <file>: a JSON Lines file with one record per line, one " +
 			"{\"type\":\"turn\",\"prompt\":\"<text>\"} record for each prompt, then {\"type\":\"complete\"}. " +
 			"A plain-text file is refused." +
@@ -1499,7 +1502,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 *   {@code null} if none did
 	 * @param folderOrigins             the absolute folder that {@code project} or {@code workspace} is a copy of, by
 	 *   that copy
-	 * @param catDeniedReads            the paths of {@code deniedReads} that CAT hides for its own purposes
+	 * @param catDenials                the paths of {@code deniedReads} that only CAT's own options name
 	 * @throws NullPointerException     if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
 	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId},
@@ -1511,7 +1514,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 *   capacityWait} is not positive, {@code slotId} is not a slot ID, or {@code resumeSlot} is not a harness
 	 *   session identifier or is named without {@code slotId}, or {@code withheldRequestsReason} is blank or
 	 *   {@code sessionRequests} is positive beside it, or {@code sandboxedRequesterProject} or an original folder of
-	 *   {@code folderOrigins} is not absolute, or {@code catDeniedReads} holds a path that {@code deniedReads} does not
+	 *   {@code folderOrigins} is not absolute, or {@code catDenials} holds a path that {@code deniedReads} does not
 	 */
 	public HarnessRunnerOptions
 	{
@@ -1529,13 +1532,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 				throw new IllegalArgumentException("Each denied read must be absolute: " + deniedRead);
 		}
 		deniedReads = List.copyOf(deniedReads);
-		requireThat(catDeniedReads, "catDeniedReads").isNotNull();
-		if (!deniedReads.containsAll(catDeniedReads))
+		requireThat(catDenials, "catDenials").isNotNull();
+		if (!deniedReads.containsAll(catDenials.paths()))
 		{
 			throw new IllegalArgumentException("Each of CAT's denied reads must be one of the denied reads: " +
-				catDeniedReads);
+				catDenials.paths());
 		}
-		catDeniedReads = List.copyOf(catDeniedReads);
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		for (Path evidence : readOnlyEvidence)
 		{
@@ -1603,14 +1605,13 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(denied, "denied").isNotNull();
 		Set<Path> all = new LinkedHashSet<>(deniedReads);
 		all.addAll(denied);
-		List<Path> cat = new ArrayList<>(catDeniedReads);
-		cat.removeAll(denied);
 		return new HarnessRunnerOptions(artifact, project, resultsFolder, model, effort, output, receipt,
 			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
 			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored,
-			withheldRequestsReason, sandboxedRequesterProject, folderOrigins, cat);
+			withheldRequestsReason, sandboxedRequesterProject, folderOrigins,
+			catDenials.without(denied));
 	}
 
 	/**
@@ -1636,7 +1637,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
 			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored, reason.get(),
-			sandboxedRequesterProject, folderOrigins, catDeniedReads);
+			sandboxedRequesterProject, folderOrigins, catDenials);
 	}
 
 	/**
@@ -1758,13 +1759,17 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private Path originalWorkspace;
 		private final List<Path> deniedReads = new ArrayList<>();
 		/**
-		 * The denied reads that an option other than {@code --cat-deny-read} names, which keep no exception of CAT's.
+		 * The denied reads that an option other than CAT's own names, which are launch denials.
 		 */
 		private final Set<Path> namedDeniedReads = new HashSet<>();
 		/**
 		 * The denied reads that {@code --cat-deny-read} names.
 		 */
 		private final Set<Path> catReads = new LinkedHashSet<>();
+		/**
+		 * The denied reads that {@code --cat-folder-deny-read} names.
+		 */
+		private final Set<Path> catFolderReads = new LinkedHashSet<>();
 		private final List<Path> readOnlyEvidence = new ArrayList<>();
 		private Path workspace;
 		private final List<TrialPluginInput> plugins = new ArrayList<>();
@@ -1804,13 +1809,25 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		}
 
 		/**
-		 * Returns the denied reads that only CAT denies.
+		 * Records a folder that CAT's request server or broker chose and denies reading.
 		 *
-		 * @return the paths that {@code --cat-deny-read} names and that no other option names
+		 * @param path the denied folder
 		 */
-		private List<Path> catDeniedReads()
+		private void denyReadForCatFolder(Path path)
 		{
-			return catReads.stream().filter(path -> !namedDeniedReads.contains(path)).toList();
+			denyReadForCat(path);
+			catFolderReads.add(path);
+		}
+
+		/**
+		 * Returns the denied reads that only CAT's options name.
+		 *
+		 * @return the denials
+		 */
+		private CatDenials catDenials()
+		{
+			CatDenials named = new CatDenials(List.copyOf(catReads), List.copyOf(catFolderReads));
+			return named.without(List.copyOf(namedDeniedReads));
 		}
 	}
 }

@@ -828,7 +828,7 @@ public final class CodexRunnerCli
 							launchOptions.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),
 							options.sessionRequests(), bound, policy::set, extraPermissions, options.resumeSlot(), login,
 							options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema,
-							launchOptions.catDeniedReads()),
+							launchOptions.catDenials()),
 							manager, launchOptions, scope.json(), replacer, input, output,
 							requestedStarter(scope, options.artifact(), environment, checkedProgram, policy::get));
 					}

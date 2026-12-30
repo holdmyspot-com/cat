@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessProcess;
@@ -1151,7 +1152,7 @@ public final class ClaudeRunnerTest
 
 			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(heldOut), Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile,
-				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(heldOut), List.of(),
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(heldOut), CatDenials.NONE,
 				deniedReads, List.of(), List.of(evidenceArtifacts), "", null, project, directory, null, ExtraPermissions.NONE,
 				"api.example", "", true, List.of(), null, false, false);
 
@@ -1218,7 +1219,8 @@ public final class ClaudeRunnerTest
 			// The user's project is denied as a folder that CAT hides, so the evidence inside it stays readable
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, userProject.resolve("missing.json"), settingsFile,
 				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(userProject),
-				List.of(userProject), deniedReads, List.of(), List.of(evidenceArtifacts), "", null, project, directory, null,
+				new CatDenials(List.of(userProject), List.of()), deniedReads, List.of(), List.of(evidenceArtifacts), "",
+				null, project, directory, null,
 				ExtraPermissions.NONE, "api.example", "", true, List.of(), null, false, false);
 
 			requireThat(deniedReads.size(), "deniedReads.size()").isEqualTo(Set.copyOf(deniedReads).size());

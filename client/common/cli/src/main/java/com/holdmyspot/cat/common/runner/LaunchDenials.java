@@ -19,9 +19,9 @@ import java.util.stream.Stream;
  * {@code --deny-read} names, and those that the sandbox of the session that asks for the launch denies reading. Each
  * one covers everything below it, so that no evidence, link target or writable folder there opens what it denies.
  * <p>
- * The folders that CAT hides for its own purposes, such as a results folder, are not among them, as the session needs
- * files from inside those. A file that lies in such a folder below one of these denials stays open for the same reason:
- * the folder is the session's own, or one that CAT reads for it.
+ * The denials that only CAT's options name are not among them, as {@link CatDenials} describes. A file that lies below
+ * one of these denials stays open only in the session's own folder and in the folders of
+ * {@link CatDenials#folders()}.
  * <p>
  * The paths are compared as the files that they reach through symbolic links.
  */
@@ -38,7 +38,7 @@ public final class LaunchDenials
 	 * @param namedDenials       the real paths that the launch's {@code --deny-read} names
 	 * @param policyDenials      the real paths that the asking session's sandbox denies reading
 	 * @param policyReallowances the real paths inside {@code policyDenials} that the asking session reads nonetheless
-	 * @param catFolders         the real paths of the folders whose files the session needs, which these denials do not
+	 * @param catFolders         the real paths of the session's folders and of CAT's folders, which these denials do not
 	 *                           cover when such a folder lies below them
 	 */
 	private LaunchDenials(List<Path> namedDenials, List<Path> policyDenials, List<Path> policyReallowances,
@@ -54,26 +54,29 @@ public final class LaunchDenials
 	 * Returns the denials of a launch.
 	 *
 	 * @param deniedReads    the files and directories that the launch denies the session reading
-	 * @param catDeniedReads the paths of {@code deniedReads} that CAT hides for its own purposes
+	 * @param catDenials     the denials that only CAT's options name; their paths in {@code deniedReads} are no launch
+	 *                       denials
 	 * @param bound          the policy of the session that asks for the launch
 	 * @param sessionFolder  the folder of the launch's session
 	 * @return the denials
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a symbolic link in a path cannot be read
 	 */
-	public static LaunchDenials of(List<Path> deniedReads, List<Path> catDeniedReads, ParentPolicy bound,
+	public static LaunchDenials of(List<Path> deniedReads, CatDenials catDenials, ParentPolicy bound,
 		Path sessionFolder) throws IOException
 	{
 		requireThat(deniedReads, "deniedReads").isNotNull();
-		requireThat(catDeniedReads, "catDeniedReads").isNotNull();
+		requireThat(catDenials, "catDenials").isNotNull();
 		requireThat(bound, "bound").isNotNull();
 		requireThat(sessionFolder, "sessionFolder").isNotNull();
 
-		List<Path> hiddenByCat = resolve(catDeniedReads);
-		List<Path> namedDenials = new ArrayList<>(resolve(deniedReads));
-		namedDenials.removeAll(hiddenByCat);
+		// The paths are compared as written, so that no link or other name that a session request gives for a path
+		// removes the denial of that path
+		List<Path> named = new ArrayList<>(deniedReads);
+		named.removeAll(catDenials.paths());
+		List<Path> namedDenials = resolve(named);
 		Path folder = sessionFolder.toAbsolutePath().normalize();
-		List<Path> catFolders = new ArrayList<>(hiddenByCat);
+		List<Path> catFolders = new ArrayList<>(resolve(catDenials.folders()));
 		catFolders.add(RealPaths.resolve(folder));
 		catFolders.addAll(RealPaths.resolveAll(NestedSessionFolders.rootsAbove(folder)));
 

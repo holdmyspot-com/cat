@@ -808,7 +808,7 @@ public final class ClaudeRunnerCli
 				options.sessionTranscripts(), options.sessionRequests(), bound, policy::set,
 				extraPermissions, role.orElse(null), options.resumeSlot(), authentication,
 				options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema,
-				options.catDeniedReads());
+				options.catDenials());
 			HarnessRunnerBridge.serve(starter, manager, options, scope.json(), replacer, input, output,
 				requestedStarter(scope, options.artifact(), environment, checkedProgram, policy::get));
 		}

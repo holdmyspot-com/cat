@@ -7,6 +7,7 @@ import com.holdmyspot.cat.claude.runner.ClaudeRunner;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
@@ -81,8 +82,8 @@ public final class ClaudeLinkedCopyAccessTest
 				Set.of("api.anthropic.com"), false);
 			Path destination = root.resolve("settings.json");
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
-				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads, deniedReads,
-				hidden, List.of(), List.of(), "", null, project, directory,
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads,
+				new CatDenials(deniedReads, List.of()), hidden, List.of(), List.of(), "", null, project, directory,
 					bound, ExtraPermissions.NONE, "api.anthropic.com", "", true,
 				List.of(), null, true, false);
 			JsonNode settings = scope.json().readTree(Files.readString(destination));

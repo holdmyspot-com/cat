@@ -47,6 +47,7 @@ import com.holdmyspot.cat.common.runner.WorktreeRequest;
 import com.holdmyspot.cat.common.runner.WorktreeRequestClient;
 import com.holdmyspot.cat.common.runner.WorktreeResponse;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedProcess;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
@@ -1214,6 +1215,48 @@ public final class SessionRequestBrokerTest
 					startsWith("The request's project holds a symbolic link to " + target.toRealPath()).
 					contains("denies it reading " + denial.toRealPath());
 			}
+		}
+	}
+
+	/**
+	 * Verifies that when a sandboxed session requests a prompt optimizer's session, the paths that its launch names with
+	 * {@code --deny-read}, such as held-out folders, reach the runner that the broker starts as {@code --deny-read}, the
+	 * paths that it names with {@code --cat-deny-read} reach it as {@code --cat-deny-read}, and the folders that the
+	 * broker chose, in the requesting session's results folder, as {@code --cat-folder-deny-read}.
+	 *
+	 * @throws IOException if fixture or request I/O fails
+	 */
+	@Test(timeOut = 60_000)
+	public void keepsRequestDenialKindsApart() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path heldOut = Files.createDirectories(fixture.root.resolve("held-out")).toRealPath();
+			Path hostProject = Files.createDirectories(fixture.root.resolve("host-project")).toRealPath();
+			Path folder = fixture.root.toRealPath().resolve("requester");
+			List<String> arguments;
+			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, new FileLocks(), 1))
+			{
+				Files.createDirectories(requester.plugin());
+				SessionRequestForwarder.serve("The test", "claude", Files.createDirectories(fixture.root.resolve("own")),
+					List.of("--project", fixture.project.toString(), "--results",
+						fixture.root.resolve("requester-results").toString(), "--model", "haiku", "--effort", "low",
+						"--deny-read", heldOut.toString(), RunnerArguments.CAT_DENY_READ_OPTION, hostProject.toString(),
+						RunnerArguments.OPTIMIZER_SESSION_OPTION),
+					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), requester.requests(),
+					Thread::yield);
+				arguments = requester.launches().getFirst();
+			}
+
+			requireThat(optionValues(arguments, "--deny-read"), "denied").withContext(arguments, "arguments").
+				isEqualTo(List.of(heldOut));
+			requireThat(optionValues(arguments, RunnerArguments.CAT_DENY_READ_OPTION), "catDenied").
+				withContext(arguments, "arguments").isEqualTo(List.of(hostProject));
+			List<Path> brokerFolders = optionValues(arguments, RunnerArguments.CAT_FOLDER_DENY_READ_OPTION);
+			requireThat(brokerFolders, "brokerFolders").withContext(arguments, "arguments").isNotEmpty();
+			Path requesterResults = folder.resolve("requesting-results");
+			requireThat(brokerFolders.stream().allMatch(path -> path.startsWith(requesterResults)),
+				"brokerFoldersInResults").withContext(brokerFolders, "brokerFolders").isTrue();
 		}
 	}
 
@@ -5731,6 +5774,7 @@ public final class SessionRequestBrokerTest
 			}
 			List<Path> denied = new ArrayList<>(optionValues(arguments.get(), "--deny-read"));
 			denied.addAll(optionValues(arguments.get(), RunnerArguments.CAT_DENY_READ_OPTION));
+			denied.addAll(optionValues(arguments.get(), RunnerArguments.CAT_FOLDER_DENY_READ_OPTION));
 			List<Path> evidence = optionValues(arguments.get(), "--read-only-evidence");
 			if (onePath)
 			{

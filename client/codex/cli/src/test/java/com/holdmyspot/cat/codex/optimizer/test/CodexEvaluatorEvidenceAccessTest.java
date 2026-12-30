@@ -30,6 +30,7 @@ import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 
 import java.io.IOException;
@@ -37,6 +38,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -242,7 +244,14 @@ public final class CodexEvaluatorEvidenceAccessTest
 		CodexSessions sessions = CodexSessionsSecrets.getCodexSessionsAccess().
 			newCodexSessions(settings, (arguments, input, output) ->
 		{
-			HarnessRunnerOptions options = CodexRunnerCli.options(arguments.toArray(String[]::new),
+			// The sandbox of the session that asks for the evaluator hides the host project, so the evaluator's launch
+			// also gets what the request broker of that session adds: the denial of the results folder, which the broker
+			// chose itself, so that the trial's evidence under it stays readable
+			boolean askerHidesProject = platform.isLinux() && bubblewrap;
+			List<String> launch = new ArrayList<>(arguments);
+			if (askerHidesProject)
+				launch.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, resultsFolder.toString()));
+			HarnessRunnerOptions options = CodexRunnerCli.options(launch.toArray(String[]::new),
 				HarnessTemporaryRoot.withoutSession("The evaluator runs outside a harness session"));
 			NestedSessionManager evaluators = new NestedSessionManager(jvm.fileLocks(), options.resultsFolder(),
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -251,7 +260,7 @@ public final class CodexEvaluatorEvidenceAccessTest
 			Path project = evaluator.directory().resolve("project");
 			Path source = evaluator.directory().resolve("missing.toml");
 			ChildPolicy inherited = null;
-			if (platform.isLinux() && bubblewrap)
+			if (askerHidesProject)
 			{
 				Path reserved = Files.writeString(trialArtifacts.resolve("reserved.txt"), "reserved");
 				inherited = new ChildPolicy(List.of(evaluator.directory()), List.of(),
@@ -263,7 +272,7 @@ public final class CodexEvaluatorEvidenceAccessTest
 			else
 				CodexConnectionConfiguration.copy(source, configuration, project);
 			sandboxes.add(CodexRunner.sessionSandbox(configuration, evaluators, evaluator, options.readOnlyEvidence(),
-				options.deniedReads(), options.catDeniedReads(), List.of(), platform, Map.of("PATH", bin.toString()), null,
+				options.deniedReads(), options.catDenials(), List.of(), platform, Map.of("PATH", bin.toString()), null,
 				CodexRunner.appServerCommand("codex", false), inherited, ReadDenials.WHOLE_FOLDERS, null));
 			configurations.add(configuration);
 			evaluatorFolders.add(evaluator.directory());

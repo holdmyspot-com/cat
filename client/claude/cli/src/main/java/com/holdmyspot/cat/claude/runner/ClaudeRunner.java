@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
+import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
 import com.holdmyspot.cat.common.runner.HarnessCommand;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCache;
@@ -448,7 +449,7 @@ public final class ClaudeRunner
 		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort, agent,
 			installCat, readOnlyEvidence, deniedReads, instructionFilesMode, sessionTranscripts, sessionRequests, bound,
 			policyListener, extraPermissions, role, resumedSession, authentication, readOnlyLinks, harnessHome,
-			stubDirectory, null, List.of());
+			stubDirectory, null, CatDenials.NONE);
 	}
 
 	/**
@@ -487,8 +488,8 @@ public final class ClaudeRunner
 	 *   whose programs the session's commands find first, or {@code null} to leave the command search path as it is
 	 * @param answerSchema         the JSON schema that Claude Code holds each final answer to, as JSON text, or
 	 *   {@code null} if the answers follow no schema
-	 * @param catDeniedReads       the paths of {@code deniedReads} that CAT hides for its own purposes, below which the
-	 *   session still reads its evidence and what its links lead to
+	 * @param catDenials           the paths of {@code deniedReads} that only CAT's own options name; the session still
+	 *   reads its evidence and what its links lead to below them, unless a launch denial covers these
 	 * @return the live nested session
 	 * @throws SessionRefusedException  as the overload without {@code readOnlyLinks} does, or if
 	 *   {@code extraPermissions} lets the session write inside a path that its launch denies it reading
@@ -503,9 +504,9 @@ public final class ClaudeRunner
 		ChildPolicy bound, Consumer<ChildPolicy> policyListener,
 		ExtraPermissions extraPermissions, ClaudeSessionRole role, String resumedSession,
 		ClaudeAuthentication authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
-		String answerSchema, List<Path> catDeniedReads) throws IOException
+		String answerSchema, CatDenials catDenials) throws IOException
 	{
-		requireThat(catDeniedReads, "catDeniedReads").isNotNull();
+		requireThat(catDenials, "catDenials").isNotNull();
 		requireThat(policyListener, "policyListener").isNotNull();
 		requireThat(authentication, "authentication").isNotNull();
 		requireThat(extraPermissions, "extraPermissions").isNotNull();
@@ -663,7 +664,7 @@ public final class ClaudeRunner
 			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 				hostConfiguration.resolve("settings.json"), settingsFile,
 				claudeTemporaryDirectory, isolatedProcessHome, caches.directories(), nestedSession.directory(),
-				deniedReads, catDeniedReads,
+				deniedReads, catDenials,
 				sessionDeniedReads(manager, nestedSession, hiddenFiles, environment, harnessHome != null),
 				CodexLoginService.findFolder(environment).stream().toList(), readOnlyEvidence, instructionFilesMode,
 				requestAccess, worktree, nestedSession.directory(), bound, extraPermissions, authentication.modelHost(),
