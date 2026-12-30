@@ -300,4 +300,88 @@ public final class TestWorkspaceTest
 			}
 		}
 	}
+
+	/**
+	 * Verifies that a fixture path with a {@code .git} segment in any letter case is refused, at the workspace root and
+	 * below a directory.
+	 */
+	@Test
+	public void refusesPathWithGitSegmentInAnyLetterCase()
+	{
+		for (String path : List.of(".GIT/config", ".Git", "a/.git/x", "a/.Git/x", "a/b/.gIt"))
+		{
+			try
+			{
+				new WorkspaceFile(path, "content");
+				throw new AssertionError("The fixture path " + path + " was accepted");
+			}
+			catch (IllegalArgumentException e)
+			{
+				requireThat(e.getMessage(), "message").contains(path);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a link fixture is refused when its target leads to an entry whose path has a {@code .git} segment
+	 * in any letter case.
+	 */
+	@Test
+	public void refusesLinkToGitSegmentInAnyLetterCase()
+	{
+		for (String target : List.of("../.GIT/config", "../.Git", ".git/x", "sub/.Git/x", "../a/.gIT"))
+		{
+			try
+			{
+				new WorkspaceFile("docs/link.md", target, "", true);
+				throw new AssertionError("The link target " + target + " was accepted");
+			}
+			catch (IllegalArgumentException e)
+			{
+				requireThat(e.getMessage(), "message").contains(target);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the factory of a file that is not text refuses a path with a {@code .git} segment in another letter
+	 * case.
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class, expectedExceptionsMessageRegExp = ".*a/\\.Git/x.*")
+	public void binaryRefusesGitSegmentInAnyLetterCase()
+	{
+		WorkspaceFile.binary("a/.Git/x", new byte[]{0}, "");
+	}
+
+	/**
+	 * Verifies that the factory of a copied file refuses a path with a {@code .git} segment in another letter case.
+	 *
+	 * @throws IOException if the file to copy cannot be written or read
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class, expectedExceptionsMessageRegExp = ".*a/\\.Git/x.*")
+	public void copiedRefusesGitSegmentInAnyLetterCase() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path file = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "recorded")).resolve("config");
+			Files.writeString(file, "content");
+			WorkspaceFile.copied("a/.Git/x", file, "");
+		}
+	}
+
+	/**
+	 * Verifies that names that only start or end with {@code .git} stay accepted, in a fixture path and in a link's
+	 * target.
+	 */
+	@Test
+	public void acceptsNamesThatOnlyContainGit()
+	{
+		for (String path : List.of(".github/workflows/build.yml", ".gitignore", "a/.gitignore", "a/.GitHub",
+			"tool.git/config"))
+		{
+			requireThat(new WorkspaceFile(path, "content").path(), "path").isEqualTo(path);
+			requireThat(new WorkspaceFile("latest", path, "", true).content(), "target").isEqualTo(path);
+		}
+	}
 }
