@@ -1260,7 +1260,7 @@ public final class ClaudeAuthenticationTest
 				"native\0");
 			Files.createSymbolicLink(Files.createDirectories(source.resolve("bin")).resolve("print-key.exe"), target);
 
-			String refusal = findExtensionlessHelperRefusal(root, source, root.resolve("written"));
+			String refusal = findExtensionlessHelperRefusal(root, source, root.resolve("written")).orElseThrow();
 
 			requireThat(refusal, "refusal").contains("which links to " + target);
 		}
@@ -1284,9 +1284,68 @@ public final class ClaudeAuthenticationTest
 			Path program = Files.writeString(Files.createDirectories(source.resolve("bin")).resolve("print-key.exe"),
 				"#!/bin/sh\n");
 
-			String refusal = findExtensionlessHelperRefusal(root, source, program);
+			String refusal = findExtensionlessHelperRefusal(root, source, program).orElseThrow();
 
 			requireThat(refusal, "refusal").contains(program.toString());
+		}
+	}
+
+	/**
+	 * Returns which of the files {@code print-key} and {@code print-key.exe} links to a program that runs other code and
+	 * which the requesting session's commands may write.
+	 *
+	 * @return the linked file and the writable file, a blank name standing for none, and whether the launch is refused
+	 */
+	@DataProvider
+	public static Object[][] helpersWithAndWithoutExtension()
+	{
+		return new Object[][]{
+			{"", "", false},
+			{"print-key", "", true},
+			{"print-key.exe", "", false},
+			{"", "print-key", true},
+			{"", "print-key.exe", false}};
+	}
+
+	/**
+	 * Verifies that on Windows, when both {@code print-key} and {@code print-key.exe} exist, the file under the exact
+	 * path decides a launch under a sandboxed requesting session, because the shell of Git for Windows that runs the
+	 * helper takes it.
+	 *
+	 * @param linked   the file that is a link to a program that runs other code, or blank for none
+	 * @param writable the file that the requesting session's commands may write, or blank for none
+	 * @param refused  whether the launch is refused
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "helpersWithAndWithoutExtension")
+	public void checksExactHelperFile(String linked, String writable, boolean refused) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			Path target = Files.writeString(Files.createDirectories(root.resolve("programs")).resolve("python3.exe"),
+				"native\0");
+			Path folder = Files.createDirectories(source.resolve("bin"));
+			for (String name : List.of("print-key", "print-key.exe"))
+			{
+				if (name.equals(linked))
+					Files.createSymbolicLink(folder.resolve(name), target);
+				else
+					Files.writeString(folder.resolve(name), "#!/bin/sh\n");
+			}
+			// A blank name leads to a folder that holds none of the helper's files
+			Path written = root.resolve("written");
+			if (!writable.isEmpty())
+				written = folder.resolve(writable);
+
+			Optional<String> refusal = findExtensionlessHelperRefusal(root, source, written);
+
+			requireThat(refusal.isPresent(), "refused").withContext(refusal, "refusal").isEqualTo(refused);
+			if (refused && !linked.isEmpty())
+				requireThat(refusal.orElseThrow(), "refusal").contains("which links to " + target);
+			if (refused && !writable.isEmpty())
+				requireThat(refusal.orElseThrow(), "refusal").contains(written.toString());
 		}
 	}
 
@@ -1296,10 +1355,11 @@ public final class ClaudeAuthenticationTest
 	 * @param root     the test's folder
 	 * @param source   the source home, whose {@code bin} folder holds the helper's program
 	 * @param writable the folder or file that the requesting session's commands may write
-	 * @return the refusal's message
+	 * @return the refusal's message, or empty if the launch is accepted
 	 * @throws IOException if the fixture cannot be written
 	 */
-	private static String findExtensionlessHelperRefusal(Path root, Path source, Path writable) throws IOException
+	private static Optional<String> findExtensionlessHelperRefusal(Path root, Path source, Path writable)
+		throws IOException
 	{
 		SourceHomes.settings(source, """
 			{"apiKeyHelper": "~/bin/print-key"}
@@ -1316,9 +1376,15 @@ public final class ClaudeAuthenticationTest
 		ParentPolicy requester = new ParentWrites(List.of(writable), List.of(), List.of(), Set.of()).asParentPolicy();
 
 		authentication.withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of());
-		SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
-			authentication.withTrustedHelper(JSON, List.of(requester), List.of()));
-		return refusal.getMessage();
+		try
+		{
+			authentication.withTrustedHelper(JSON, List.of(requester), List.of());
+			return Optional.empty();
+		}
+		catch (SessionRefusedException e)
+		{
+			return Optional.of(e.getMessage());
+		}
 	}
 
 	/**

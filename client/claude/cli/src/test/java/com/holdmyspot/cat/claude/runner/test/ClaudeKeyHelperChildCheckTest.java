@@ -64,7 +64,7 @@ public final class ClaudeKeyHelperChildCheckTest
 			{"print-key | print-key", true}, {". env.sh", true}, {"sh %2$s", false}, {"print-key %2$s", false},
 			{"print-key <%2$s", false}, {"print-key -K%2$s", false}, {"print-key bin/script", false},
 			{"print-key --file=bin/script", false}, {"print-key -Fbin/script", false}, {"print-key <bin/script", false},
-			{"print-key bin", false}};
+			{"print-key bin", false}, {"print-key -Fbin", false}};
 	}
 
 	/**
