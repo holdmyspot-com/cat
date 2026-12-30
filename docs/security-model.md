@@ -1057,7 +1057,8 @@ CAT applies these rules to a new session whose own folder lies under `~/.cat/nes
 	the runner's records in its own folder, or the folder of the sessions that it requests. This holds whether it starts
 	or resumes:
 	- Its sandbox denies `~/.cat/nested` as a whole, so that the denial covers what is created there later, except in the
-		two cases below.
+		two cases below. When `~/.cat/nested` or your home folder is a symbolic link, the sandbox denies the folder that the
+		link leads to.
 	- On Linux without bubblewrap, the sandbox cannot show the session the responses to its requests, or evidence, inside
 		a folder that it denies as a whole. CAT therefore refuses to start or continue a session there that may request
 		sessions, or whose launch names evidence under `~/.cat/nested`. Install your distribution's `bubblewrap` package to

@@ -2048,6 +2048,11 @@ public final class CodexRunner
 	 * {@link #sessionSandbox(Path, NestedSessionManager, NestedSession, List, List, Platform, Map, SessionRequestAccess,
 	 * List)} describes, so this listing covers only the nested session's own responses directory, which lies inside the
 	 * results folder.
+	 * <p>
+	 * A symbolic link can give one folder two names, such as a home folder that is reached through a link, or
+	 * {@code ~/.cat/nested} as a link to another folder. The method therefore compares the denied directories with the
+	 * paths that the session reaches by their real paths, and names the denied directories and the entries under them by
+	 * those real paths.
 	 *
 	 * @param manager the nested-session manager
 	 * @param nestedSession the session's nested session
@@ -2057,7 +2062,8 @@ public final class CodexRunner
 	 * @param environment the caller's environment, which names the user's home and harness directories
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException if a denied directory cannot be listed or the session log directory cannot be created
+	 * @throws IOException if a denied directory cannot be listed, a symbolic link in a path cannot be read, or the
+	 *   session log directory cannot be created
 	 */
 	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
 		List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform, Map<String, String> environment)
@@ -2083,7 +2089,8 @@ public final class CodexRunner
 	 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} are null
-	 * @throws IOException if a denied directory cannot be listed or the session log directory cannot be created
+	 * @throws IOException if a denied directory cannot be listed, a symbolic link in a path cannot be read, or the
+	 *   session log directory cannot be created
 	 */
 	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
 		List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform, Map<String, String> environment,
@@ -2111,7 +2118,8 @@ public final class CodexRunner
 	 * @param denials how Codex denies reads in the session, which is not {@link ReadDenials#NONE}
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} are null
-	 * @throws IOException if a denied directory cannot be listed or the session log directory cannot be created
+	 * @throws IOException if a denied directory cannot be listed, a symbolic link in a path cannot be read, or the
+	 *   session log directory cannot be created
 	 */
 	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
 		List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform, Map<String, String> environment,
@@ -2141,7 +2149,8 @@ public final class CodexRunner
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} and {@code harnessHome} are
 	 *                              null
-	 * @throws IOException          if a denied directory cannot be listed or the session log directory cannot be created
+	 * @throws IOException          if a denied directory cannot be listed, a symbolic link in a path cannot be read, or
+	 *                              the session log directory cannot be created
 	 */
 	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
 		List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform, Map<String, String> environment,
@@ -2155,18 +2164,20 @@ public final class CodexRunner
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		Path home = nestedSession.directory().resolve("home");
-		List<Path> accessible = new ArrayList<>(readOnlyEvidence);
-		accessible.add(nestedSession.directory().resolve("project"));
-		accessible.add(home);
+		List<Path> named = new ArrayList<>(readOnlyEvidence);
+		named.add(nestedSession.directory().resolve("project"));
+		named.add(home);
 		if (requestAccess != null)
-			accessible.add(requestAccess.requests());
+			named.add(requestAccess.requests());
+		List<Path> accessible = realPaths(named);
+		List<Path> evidence = realPaths(readOnlyEvidence);
 		Set<Path> result = new LinkedHashSet<>();
 		List<Path> hidden = hiddenDirectories(manager, readOnlyEvidence, deniedReads, platform, environment);
-		List<Path> nestedRoots = nestedRootsAbove(nestedSession);
+		List<Path> nestedRoots = realPaths(nestedRootsAbove(nestedSession));
+		Path resultsFolder = RealPaths.resolve(manager.root().toAbsolutePath().normalize());
 		for (Path directory : deniedDirectories(manager, deniedReads))
 		{
-			boolean isResultsFolderOfOneSlot = manager.hasFixedSlot() &&
-				directory.equals(manager.root().toAbsolutePath().normalize());
+			boolean isResultsFolderOfOneSlot = manager.hasFixedSlot() && directory.equals(resultsFolder);
 			boolean listsBesideTheChain = denials == ReadDenials.BESIDE_THE_CHAIN &&
 				(isResultsFolderOfOneSlot || nestedRoots.contains(directory)) &&
 				NestedSessionManager.containsAny(directory, accessible);
@@ -2175,7 +2186,7 @@ public final class CodexRunner
 			boolean shownByMounts = accessible.stream().anyMatch(directory::startsWith);
 			if (hiddenByMounts && !shownByMounts)
 				continue;
-			if (platform.isLinux() && NestedSessionManager.containsAny(directory, readOnlyEvidence))
+			if (platform.isLinux() && NestedSessionManager.containsAny(directory, evidence))
 				result.addAll(NestedSessionManager.deniedReads(directory, accessible));
 			else if (listsBesideTheChain)
 			{
@@ -2194,8 +2205,8 @@ public final class CodexRunner
 		}
 		// The Linux sandbox fails to start when it must hide a directory inside one that it already hides, and the
 		// outer directory hides it anyway, unless the session reaches a folder between the two
-		Set<Path> named = Set.copyOf(result);
-		result.removeIf(path -> named.stream().anyMatch(other -> !other.equals(path) && path.startsWith(other) &&
+		Set<Path> listed = Set.copyOf(result);
+		result.removeIf(path -> listed.stream().anyMatch(other -> !other.equals(path) && path.startsWith(other) &&
 			accessible.stream().noneMatch(reached -> !reached.equals(other) && reached.startsWith(other) &&
 				path.startsWith(reached))));
 		// The session's events are the same record as the nested session's artifacts, kept by Codex instead of the runner.
@@ -2253,12 +2264,13 @@ public final class CodexRunner
 	 * @param deniedReads      the files and directories that the caller denies the session reading
 	 * @param platform         the platform that the session runs on
 	 * @param environment      the caller's environment, whose {@code PATH} names bubblewrap
-	 * @return the directories, absolute and normalized, or none if the session does not run on Linux or the
+	 * @return the real paths of the directories, each once, or none if the session does not run on Linux or the
 	 *   {@code PATH} has no bubblewrap
 	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a symbolic link in a path cannot be read
 	 */
 	public static List<Path> hiddenDirectories(NestedSessionManager manager, List<Path> readOnlyEvidence,
-		List<Path> deniedReads, Platform platform, Map<String, String> environment)
+		List<Path> deniedReads, Platform platform, Map<String, String> environment) throws IOException
 	{
 		requireThat(manager, "manager").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
@@ -2271,7 +2283,6 @@ public final class CodexRunner
 		// Bubblewrap cannot mount over a directory inside one that it already replaced with an empty one
 		return holding.stream().
 			filter(path -> holding.stream().noneMatch(other -> !other.equals(path) && path.startsWith(other))).
-			distinct().
 			toList();
 	}
 
@@ -2282,16 +2293,18 @@ public final class CodexRunner
 	 * @param manager     the nested-session manager
 	 * @param readOnly    the files and directories that the session may read but not change
 	 * @param deniedReads the files and directories that the caller denies the session reading
-	 * @return the directories, absolute and normalized, in the order of
+	 * @return the real paths of the directories, in the order of
 	 *   {@link #deniedDirectories(NestedSessionManager, List)}
+	 * @throws IOException if a symbolic link in a path cannot be read
 	 */
 	private static List<Path> deniedDirectoriesHolding(NestedSessionManager manager, List<Path> readOnly,
-		List<Path> deniedReads)
+		List<Path> deniedReads) throws IOException
 	{
+		List<Path> reached = realPaths(readOnly);
 		List<Path> holding = new ArrayList<>();
 		for (Path directory : deniedDirectories(manager, deniedReads))
 		{
-			if (NestedSessionManager.containsAny(directory, readOnly))
+			if (NestedSessionManager.containsAny(directory, reached))
 				holding.add(directory);
 		}
 		return holding;
@@ -2303,15 +2316,27 @@ public final class CodexRunner
 	 *
 	 * @param manager     the nested-session manager
 	 * @param deniedReads the files and directories that the caller denies the session reading
-	 * @return the directories, absolute and normalized
+	 * @return the real paths of the directories, each once
+	 * @throws IOException if a symbolic link in a path cannot be read
 	 */
 	private static List<Path> deniedDirectories(NestedSessionManager manager, List<Path> deniedReads)
+		throws IOException
 	{
-		List<Path> directories = new ArrayList<>();
-		for (Path denied : deniedReads)
-			directories.add(denied.toAbsolutePath().normalize());
-		directories.add(manager.root().toAbsolutePath().normalize());
-		return directories;
+		List<Path> directories = new ArrayList<>(deniedReads);
+		directories.add(manager.root());
+		return realPaths(directories);
+	}
+
+	/**
+	 * Returns the real paths of files and directories, so that two names of one of them compare equal.
+	 *
+	 * @param paths the paths, which need not exist
+	 * @return the real paths, each once, in the order of {@code paths}
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	private static List<Path> realPaths(List<Path> paths) throws IOException
+	{
+		return RealPaths.resolveAll(paths.stream().map(path -> path.toAbsolutePath().normalize()).toList());
 	}
 
 	/**

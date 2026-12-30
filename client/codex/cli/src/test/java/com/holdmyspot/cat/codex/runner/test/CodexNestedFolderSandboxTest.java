@@ -18,16 +18,21 @@ import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -39,6 +44,25 @@ import tools.jackson.dataformat.toml.TomlMapper;
  */
 public final class CodexNestedFolderSandboxTest
 {
+	/**
+	 * How the user's home folder and its folder of requested sessions are reached.
+	 */
+	public enum HomeLayout
+	{
+		/**
+		 * Both are reached without symbolic links.
+		 */
+		DIRECT,
+		/**
+		 * {@code .cat/nested} is a symbolic link to a folder outside the home folder.
+		 */
+		NESTED_IS_LINK,
+		/**
+		 * The home folder is reached through a symbolic link.
+		 */
+		HOME_THROUGH_LINK
+	}
+
 	/**
 	 * Verifies that the policy that CAT reports for a session below the folder of requested sessions refuses reading a
 	 * folder that another session gets after the session starts.
@@ -222,12 +246,12 @@ public final class CodexNestedFolderSandboxTest
 	 * access to requested sessions, and whether the denial also holds for folders that are created after the session
 	 * starts.
 	 *
-	 * @return the combinations
+	 * @return the combinations, each with every layout of the user's home folder
 	 */
 	@DataProvider
 	public static Object[][] readDenialMethods()
 	{
-		return new Object[][]
+		Object[][] methods =
 		{
 			// A whole folder is denied, which also covers what is created in it later
 			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.empty(), true},
@@ -238,6 +262,17 @@ public final class CodexNestedFolderSandboxTest
 			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.of(0), false},
 			{Platform.WINDOWS_X64, ReadDenials.BESIDE_THE_CHAIN, false, OptionalInt.of(1), false}
 		};
+		List<Object[]> rows = new ArrayList<>();
+		for (Object[] method : methods)
+		{
+			for (HomeLayout layout : HomeLayout.values())
+			{
+				Object[] row = Arrays.copyOf(method, method.length + 1);
+				row[method.length] = layout;
+				rows.add(row);
+			}
+		}
+		return rows.toArray(Object[][]::new);
 	}
 
 	/**
@@ -251,18 +286,19 @@ public final class CodexNestedFolderSandboxTest
 	 * @param sessionRequests    how many sessions the session may request, or empty if it has no access to requested
 	 *                           sessions
 	 * @param coversLaterFolders {@code true} if folders created after the session starts are denied too
+	 * @param layout             how the user's home folder and its folder of requested sessions are reached
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test(dataProvider = "readDenialMethods")
 	public void nestedFolderOfOtherSessionsIsDenied(Platform platform, ReadDenials denials, boolean hasBubblewrap,
-		OptionalInt sessionRequests, boolean coversLaterFolders) throws IOException
+		OptionalInt sessionRequests, boolean coversLaterFolders, HomeLayout layout) throws IOException
 	{
 		// Requirement: R-I261
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path userHome = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-siblings-")).
-				toRealPath();
+			Path userHome = userHome(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(),
+				"cat-codex-siblings-")).toRealPath(), layout);
 			NestedSessionManager manager = requesterSlots(jvm, userHome).withFixedSlotId("slot-1");
 			NestedSession nestedSession = manager.create("codex");
 			manager.snapshotProject(nestedSession);
@@ -305,11 +341,90 @@ public final class CodexNestedFolderSandboxTest
 				denied.add(write(nested.resolve("codex/requester/slots/later/project/notes.md")));
 				denied.add(write(nested.resolve("claude/later/slots/d0/project/notes.md")));
 			}
+			// The sandbox decides by the file that a path reaches
+			Path reachedProject = project.toRealPath();
 			for (Path file : denied)
-				requireThat(isDenied(configuration, sandbox, project, file), "denied").withContext(file, "file").isTrue();
+			{
+				requireThat(isDenied(platform, configuration, sandbox, reachedProject, file.toRealPath()), "denied").
+					withContext(file, "file").isTrue();
+			}
 			for (Path file : readable)
-				requireThat(isDenied(configuration, sandbox, project, file), "denied").withContext(file, "file").isFalse();
+			{
+				requireThat(isDenied(platform, configuration, sandbox, reachedProject, file.toRealPath()), "denied").
+					withContext(file, "file").isFalse();
+			}
 		}
+	}
+
+	/**
+	 * Verifies that a session is refused when the folder of requested sessions, which lies behind a symbolic link,
+	 * cannot be listed to deny what it holds.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = AccessDeniedException.class)
+	public void unlistableNestedFolderRefusesLaunch() throws IOException
+	{
+		// Requirement: R-I261
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = userHome(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(),
+				"cat-codex-unlistable-")).toRealPath(), HomeLayout.NESTED_IS_LINK);
+			NestedSessionManager manager = requesterSlots(jvm, userHome).withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path folder = nestedSession.directory();
+			Path project = Files.createDirectories(folder.resolve("project"));
+			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession,
+				userHome.resolve("artifact"), 0, Platform.LINUX_X64, SessionRequestAccess.Shell.POSIX).orElseThrow();
+			Path configuration = folder.resolve("home/config.toml");
+			Files.createDirectories(configuration.getParent());
+			CodexConnectionConfiguration.copy(folder.resolve("missing.toml"), configuration, project);
+			Path nested = userHome.resolve(".cat/nested").toRealPath();
+			ChildPolicy policy = new ChildPolicy(List.of(folder), List.of(), List.of(), List.of(), Set.of(), false);
+			if (!Files.getFileStore(nested).supportsFileAttributeView("posix"))
+				throw new SkipException("The file system of " + nested + " has no permissions that forbid listing it");
+
+			Files.setPosixFilePermissions(nested, PosixFilePermissions.fromString("-wx------"));
+			try
+			{
+				if (Files.isReadable(nested))
+					throw new SkipException("The test runs with a privilege that lists " + nested + " whatever it permits");
+				CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(), List.of(),
+					Platform.LINUX_X64, environment(userHome, userHome.resolve("programs")), requestAccess,
+					CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(nested, PosixFilePermissions.fromString("rwx------"));
+			}
+		}
+	}
+
+	/**
+	 * Returns the user's home folder of a test, laid out as requested.
+	 *
+	 * @param folder an empty folder, reached without symbolic links, in which to create the home folder
+	 * @param layout how the home folder and its folder of requested sessions are reached
+	 * @return the path by which the home folder is reached, which holds a symbolic link for
+	 *   {@link HomeLayout#HOME_THROUGH_LINK}
+	 * @throws IOException if a folder or a link cannot be created
+	 */
+	private static Path userHome(Path folder, HomeLayout layout) throws IOException
+	{
+		Path home = Files.createDirectories(folder.resolve("home"));
+		return switch (layout)
+		{
+			case DIRECT -> home;
+			case NESTED_IS_LINK ->
+			{
+				Path settings = Files.createDirectories(home.resolve(".cat"));
+				Files.createSymbolicLink(settings.resolve("nested"), Files.createDirectories(folder.resolve("data")));
+				yield home;
+			}
+			case HOME_THROUGH_LINK -> Files.createSymbolicLink(folder.resolve("home-link"), home);
+		};
 	}
 
 	/**
@@ -373,19 +488,25 @@ public final class CodexNestedFolderSandboxTest
 
 	/**
 	 * Indicates whether a session's commands cannot read a file: the thread's profile denies it, or a mount of the
-	 * bubblewrap around the app-server hides it.
+	 * bubblewrap around the app-server hides it. A profile entry and a mount act on the file that their path reaches
+	 * through symbolic links. The Linux sandbox of Codex also hides a read-only path inside a folder that the profile
+	 * denies, as {@code CodexRunner} relies on when it lists a denied folder entry by entry.
 	 *
+	 * @param platform      the session's platform
 	 * @param configuration the configuration that holds the profiles
 	 * @param sandbox       the session's sandbox
-	 * @param project       the session's working folder
-	 * @param file          an absolute path
+	 * @param project       the session's working folder, a real path
+	 * @param file          a real path
 	 * @return {@code true} if the commands cannot read the file
 	 * @throws IOException if the configuration cannot be read
 	 */
-	private static boolean isDenied(Path configuration, SessionSandbox sandbox, Path project, Path file)
-		throws IOException
+	private static boolean isDenied(Platform platform, Path configuration, SessionSandbox sandbox, Path project,
+		Path file) throws IOException
 	{
-		if (access(configuration, sandbox.profile(), project, file).equals("deny"))
+		String access = access(configuration, sandbox.profile(), project, file);
+		if (access.equals("deny"))
+			return true;
+		if (platform.isLinux() && access.equals("read") && isInsideDenial(configuration, sandbox.profile(), file))
 			return true;
 		// A later mount shows again what an earlier empty folder hid
 		Optional<Path> hiding = Optional.empty();
@@ -393,17 +514,60 @@ public final class CodexNestedFolderSandboxTest
 		for (int i = 0; i < command.size(); ++i)
 		{
 			String option = command.get(i);
-			if (option.equals("--tmpfs") && file.startsWith(command.get(i + 1)))
-				hiding = Optional.of(Path.of(command.get(i + 1)));
+			if (option.equals("--tmpfs"))
+			{
+				Path hidden = reached(command.get(i + 1));
+				if (file.startsWith(hidden))
+					hiding = Optional.of(hidden);
+			}
 			boolean binds = option.equals("--bind") || option.equals("--ro-bind");
 			if (binds && hiding.isPresent())
 			{
-				Path shown = Path.of(command.get(i + 2));
+				Path shown = reached(command.get(i + 2));
 				if (file.startsWith(shown) && shown.startsWith(hiding.get()))
 					hiding = Optional.empty();
 			}
 		}
 		return hiding.isPresent();
+	}
+
+	/**
+	 * Indicates whether a profile, or a profile that it extends, denies a file or a folder that holds it.
+	 *
+	 * @param configuration the configuration that holds the profiles
+	 * @param profile       the profile's name
+	 * @param file          a real path
+	 * @return {@code true} if a {@code deny} entry holds the file
+	 * @throws IOException if the configuration cannot be read
+	 */
+	private static boolean isInsideDenial(Path configuration, String profile, Path file) throws IOException
+	{
+		JsonNode permissions = TomlMapper.builder().build().readTree(Files.readString(configuration)).
+			path("permissions");
+		for (String name = profile; permissions.has(name);
+			name = permissions.path(name).path("extends").stringValue(""))
+		{
+			JsonNode filesystem = permissions.path(name).path("filesystem");
+			for (String path : filesystem.propertyNames())
+			{
+				boolean denies = !path.startsWith(":") && filesystem.get(path).stringValue().equals("deny");
+				if (denies && file.startsWith(reached(path)))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Returns the file or folder that a path of a sandbox's configuration reaches.
+	 *
+	 * @param path an absolute path
+	 * @return the real path
+	 * @throws IOException if a symbolic link in the path cannot be read
+	 */
+	private static Path reached(String path) throws IOException
+	{
+		return RealPaths.resolve(Path.of(path).toAbsolutePath());
 	}
 
 	/**
@@ -448,9 +612,12 @@ public final class CodexNestedFolderSandboxTest
 			JsonNode filesystem = permissions.path(name).path("filesystem");
 			for (String path : filesystem.propertyNames())
 			{
-				if (path.startsWith(":") || !file.startsWith(Path.of(path)))
+				if (path.startsWith(":"))
 					continue;
-				int count = Path.of(path).getNameCount();
+				Path entry = reached(path);
+				if (!file.startsWith(entry))
+					continue;
+				int count = entry.getNameCount();
 				if (count < depth)
 					continue;
 				if (count > depth)
