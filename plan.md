@@ -70,10 +70,14 @@ by this section. Use [the requirements](#38-runtime-cost-and-simplification) for
 
 ## Questions that must be answered to complete the plan
 
-One question is open:
+Two questions are open:
 
 1. If a probe shows that Codex's Windows sandbox helper starts programs from the command's PATH, is the field refused
 	there for sandboxed requesters (recommended), or is the escape accepted?
+2. On Windows, does CAT also accept a file that a key helper or token command names when another account owns it and
+	every user can read it (D382), as on Linux and macOS? Or does Windows stay strict, with a refusal that suggests a
+	script file or a private copy (recommended)? Accepting it can also accept a user's own key that was created from an
+	elevated prompt.
 
 Answered by the user on 2026-12-25:
 
@@ -1410,6 +1414,8 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I287 | (User ruling, 2026-12-29.) A helper or token command that names by a relative path a file that does not exist yet passes, and `docs/security-model.md` states that such a file gets neither the owner-only check nor the read denial. | D373 | Key helper changes | U: not written. |
 | R-I288 | (User ruling, 2026-12-29.) A named harness home's `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` and `proxyAuthHelper` commands get the same checks as a key helper. | D374 | Key helper changes | U: not written. |
 | R-I289 | (User ruling, 2026-12-29.) A helper or token command that names by a relative path a key in a project subfolder is refused when the requesting session or the new session is sandboxed. | D375 | Key helper changes | U: not written. |
+| R-I300 | (Decided, 2026-12-29.) On Windows, a file that a Codex token or `credential_export` command names as `/c/keys/key` gets the owner-only check, the read denial, the requester's read check and the write check, as `C:/keys/key` does. This includes `--key=/c/keys/key`, `-F/c/keys/key` and a path inside shell code. A file at `\c\keys\key` on the drive of the working folder gets them too when a program's argument names it and it exists. | D380 | WI-465 | U: not written; the real-path cases need the hosted Windows Build. |
+| R-I302 | (User ruling, 2026-12-29.) A file that a key helper or token command names, and that another user owns, passes the owner-only check, and the session's commands may read it when every user can. The user's own files stay owner-only. | D382 | Key helper follow-up | U: in the key helper work, not yet merged; Linux and macOS only. Windows is an open question. |
 
 ## 4. Premise gates (WI-0)
 
@@ -13192,6 +13198,34 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** the tests of step 1 failed before the change and pass after it; step 6 passes; `requirements-*` and `security-*` reviews approve; step 7 passes and its evidence is recorded in R-I281 to R-I283.
 - **Status:** not started.
 
+### WI-465 — Windows Codex token commands that name a file as `/c/...` get every key-file check (D380)
+
+- **Problem:** on Windows, `SourceCommandCheck.findNamedFile` accepts only a path that Java calls absolute, and `findRelativeFiles` skips a path that has a root. A `/c/keys/key` argument is neither, so its file gets no owner-only check, read denial or requester's read check, and the write check looks at another path.
+- **Scope:** R-I300; D380. Codex only. Claude Code's behavior stays unchanged.
+- **Step 1, tests that fail first.**
+  - On any host, a test of the shared function of step 2, on text only: `/c/keys/key` gives `C:/keys/key`; `/tmp/key`, `/cd/x`, `//server/x`, `C:/x` and `keys/key` give nothing. For `/c` alone, keep what `ClaudeAuthentication.findDrivePath` does today.
+  - On native Windows only, in `CodexAuthenticationTest`, with a real key file spelled `/<drive letter>/...`:
+    - a key that other users can read is refused, when it is named as a whole argument, after `--key=`, attached to `-F`, inside `sh -c` code, and in a named harness home;
+    - a private key is among `secretFiles` and the denied reads;
+    - a key, and a script run as `sh -c '/c/...'`, that a sandboxed requesting session can write is refused;
+    - an existing file at `\c\...` on the drive of the working folder is checked. Skip this case, with the reason, when the test may not create a folder there.
+  - *Guards that stay green unchanged:* `refusesPathWithoutDriveOnWindows`, the `argumentsNamingNeededDrives` cases, and Claude's key-helper tests.
+- **Step 2, code.**
+  - Move `ClaudeAuthentication.findDrivePath` and the duplicate `namesDrive` test of `UnsandboxedCommandCheck` into one function in `com.holdmyspot.cat.common.runner.policy`, which both modules can already use. It names no harness.
+  - Give `SourceCommandCheck.findNamedFile` the platform, and use the function for every caller: secret files, absolute keys, run files, the programs that shell code runs, and the write check.
+  - For a program's argument that has a root but no drive, also resolve it against the working folder and check the file when it exists. This also covers `\keys\key`.
+  - A command whose own program is named `/c/...` stays refused.
+  - Correct the Javadoc of `findRelativeFiles`, `findNamedFile` and `requireTrustedProgram`.
+  - *Decided by:* the tests of step 1.
+- **Step 3, documents.** State the reading in the Codex part of "Login" in `docs/security-model.md`.
+- **Step 4, builds.** `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli -am verify`, then gate 1 of §9.
+- **Step 5, Windows evidence (main session).** The next hosted Windows Build runs the native cases of step 1. Check in its test report that they ran and were not skipped. A Linux build cannot show this.
+- **Files:** `SourceCommandCheck.java`, `CodexAuthentication.java`, `ClaudeAuthentication.java`, `UnsandboxedCommandCheck.java`, the new shared class and its test, `CodexAuthenticationTest.java`, `docs/security-model.md`.
+- **Brief must state:** begin each behavior change with a failing test and describe the outcome in the commit message; say that the native Windows cases could not be seen failing on Linux; no push or workflow dispatch; no planning identifiers in code, comments, tests or commit messages, except the allowed `// Requirement:` tag on a test; work only in an own `git clone` and the brief's temporary folder; do not wait for a nearly used-up usage window; hand back a commit and the test-runtime report that `build.md` requires.
+- **Tier and dependencies:** `executor-high`, one owner, for steps 1 to 4; the main session runs step 5. It needs the merged key helper work.
+- **Exit:** the text-only test failed before the change and passes after it; the guards and step 4 pass; `requirements-*` and `security-*` reviews approve; step 5 passes and its evidence is recorded in R-I300.
+- **Status:** not started.
+
 ## 6. Dependency order
 
 A work item starts once every work item it needs is integrated. A premise gate listed in [§4](#4-premise-gates-wi-0)
@@ -13432,6 +13466,7 @@ blocks only the part of a work item that it names.
 | WI-451 | WI-450. |
 | WI-459 | Nothing |
 | WI-464 | Nothing. Do not run it beside WI-459, which changes the same classes. |
+| WI-465 | The merged key helper work, which holds the classes that it changes. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
