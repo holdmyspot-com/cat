@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.RequestArchive;
@@ -19,12 +20,14 @@ import java.util.Map.Entry;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarConstants;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * Tests how many symbolic links one resolution of a link's target may follow, counting those that the targets of the
- * followed links pass through.
+ * Tests the bounds on resolving the targets of supplied links: how many symbolic links one resolution of a target may
+ * follow, counting those that the targets of the followed links pass through, how many target names one operation may
+ * visit over all the links that it is given, and how long a target may be.
  */
 public final class ProjectLinkLimitTest
 {
@@ -110,6 +113,126 @@ public final class ProjectLinkLimitTest
 	}
 
 	/**
+	 * Supplies each place that holds the links, with the part of the refusal of a long target that names the link and
+	 * the limit: the draft's declaration is refused while it is read.
+	 *
+	 * @return the places and the parts of their refusals
+	 */
+	@DataProvider
+	public Object[][] longTargetRefusals()
+	{
+		return new Object[][]
+			{
+				{Links.ON_DISK, "symbolic link long has a target longer than 4095 bytes in UTF-8"},
+				{Links.DECLARED, "exceeds the maximum supported size of 4095 bytes: "}
+			};
+	}
+
+	/**
+	 * Verifies that a target of 4,096 bytes in UTF-8, which has only 4,095 characters, is refused.
+	 *
+	 * @param place   where the link is
+	 * @param refusal the part of the refusal that names the limit
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "longTargetRefusals")
+	public void refusesTargetOverByteLimit(Links place, String refusal) throws IOException
+	{
+		String target = "./".repeat(2046) + "\u00E9/d";
+
+		try
+		{
+			createLinks(place, Map.of("long", target));
+			throw new AssertionError("A target longer than the limit was accepted");
+		}
+		catch (IOException e)
+		{
+			requireThat(e.getMessage(), "message").contains(refusal).contains("long");
+		}
+	}
+
+	/**
+	 * Verifies that a target of 4,095 bytes is accepted. Only Linux stores a target that long.
+	 *
+	 * @param place where the link is
+	 * @throws IOException if the link is refused or fixture I/O fails
+	 */
+	@Test(dataProvider = "places")
+	public void acceptsTargetAtByteLimit(Links place) throws IOException
+	{
+		if (!Platform.current().isLinux())
+			throw new SkipException("This platform may not store a link target of 4,095 bytes");
+
+		createLinks(place, Map.of("long", "./".repeat(2047) + "d"));
+	}
+
+	/**
+	 * Verifies that chains of links that are created over 40 rounds, whose resolutions visit 3,206,400 target names in
+	 * all, are accepted.
+	 *
+	 * @throws IOException if the links are refused or fixture I/O fails
+	 */
+	@Test
+	public void acceptsChainsWithinNameLimit() throws IOException
+	{
+		createLinks(Links.ON_DISK, chains(4));
+	}
+
+	/**
+	 * Verifies that a request is refused when the resolutions of its project's links visit more than 4,000,000 target
+	 * names over all links and rounds. The resolutions that create these links visit 2,464,920 names; the others, of
+	 * links that wait for a later round, take the total over the limit.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*visits more than 4000000 target names in total")
+	public void refusesArchiveOverNameLimit() throws IOException
+	{
+		createLinks(Links.ON_DISK, chains(6));
+	}
+
+	/**
+	 * Verifies that a draft's links are refused when checking them visits more than 4,000,000 target names in total,
+	 * although each link's resolution stays within the number of links that it may follow.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*visits more than 4000000 target names in total")
+	public void refusesDraftOverNameLimit() throws IOException
+	{
+		Map<String, String> links = new LinkedHashMap<>();
+		links.put("x", "./".repeat(500) + "d");
+		// Each resolution follows x 40 times and visits 20,119 names
+		for (int i = 0; i < 220; ++i)
+			links.put("y" + i, "x/../".repeat(39) + "x");
+
+		createLinks(Links.DECLARED, links);
+	}
+
+	/**
+	 * Returns chains of 40 links each, in which every link passes through the next one and has a target of 501 names,
+	 * and the last one leads to {@code d}. Each link comes before the one that it passes through, so that creating a
+	 * chain on disk takes 40 rounds, whose resolutions visit 801,600 names.
+	 *
+	 * @param count the number of chains
+	 * @return the target of each link, by the link's name
+	 */
+	private static Map<String, String> chains(int count)
+	{
+		String prefix = "./".repeat(500);
+		Map<String, String> links = new LinkedHashMap<>();
+		for (int chain = 0; chain < count; ++chain)
+		{
+			for (int i = 0; i < 39; ++i)
+				links.put("c" + chain + "-" + i, prefix + "c" + chain + "-" + (i + 1));
+			links.put("c" + chain + "-39", prefix + "d");
+		}
+		return links;
+	}
+
+	/**
 	 * Returns links of which the last, {@code many}, has a target whose resolution follows 40 links: {@code x} 8 times,
 	 * each of which passes through {@code s} 4 times.
 	 *
@@ -165,6 +288,8 @@ public final class ProjectLinkLimitTest
 		try (OutputStream bytes = Files.newOutputStream(source);
 		     TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes, UTF_8.name()))
 		{
+			// A target of more than 100 bytes takes a GNU long-link entry, as the sender writes it
+			archive.setLongFileMode(TarArchiveOutputStream.LONGFILE_GNU);
 			archive.putArchiveEntry(new TarArchiveEntry("project/d/"));
 			archive.closeArchiveEntry();
 			for (Entry<String, String> link : links.entrySet())

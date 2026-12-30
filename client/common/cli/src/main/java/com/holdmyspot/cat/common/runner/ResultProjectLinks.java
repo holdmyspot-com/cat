@@ -29,7 +29,6 @@ public final class ResultProjectLinks
 	 */
 	static final Path DIRECTORY = Path.of("project-link-declarations");
 	static final String FIELD = "result_project_links";
-	private static final int MAXIMUM_TARGET_BYTES = 128 * 1024;
 
 	static
 	{
@@ -102,7 +101,10 @@ public final class ResultProjectLinks
 	 * @param name the name of the draft directory
 	 * @throws IllegalArgumentException if {@code name} is not a single directory name of letters, digits, hyphens and
 	 *                                  underscores
-	 * @throws IOException              if the declarations cannot be read or the links cannot safely be created
+	 * @throws IOException              if the declarations cannot be read or the links cannot safely be created, if a
+	 *                                  declared target is longer than {@value ProjectTree#MAXIMUM_TARGET_BYTES} bytes,
+	 *                                  or if checking the links visits more than
+	 *                                  {@value ProjectTree#MAXIMUM_TARGET_NAMES} target names in total
 	 */
 	public static void restore(Path project, String name) throws IOException
 	{
@@ -214,12 +216,13 @@ public final class ResultProjectLinks
 	 *
 	 * @param declaration the regular file containing the literal target
 	 * @return the nonempty target
-	 * @throws IOException if the target cannot be read or is an invalid path
+	 * @throws IOException if the target cannot be read, is longer than {@value ProjectTree#MAXIMUM_TARGET_BYTES} bytes
+	 *                     or is an invalid path
 	 */
 	private static Path readTarget(Path declaration) throws IOException
 	{
 		String target = BoundedInput.readUtf8(Files.newInputStream(declaration, NOFOLLOW_LINKS), declaration,
-			MAXIMUM_TARGET_BYTES, "draft link declaration");
+			ProjectTree.MAXIMUM_TARGET_BYTES, "draft link declaration");
 		if (target.isEmpty())
 			throw new IOException("The draft link declaration has an empty target at " + declaration);
 		try
