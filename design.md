@@ -3438,6 +3438,10 @@ a copy that holds the change, a link to a directory becoming a directory of copi
 other prompt tests read. Directories never pass files to their descendants implicitly: a guidance's prompt tests that
 need different shared files would otherwise each receive every file their ancestors hold.
 
+**Drafts and a test folder that leads outside the project (user ruling, 2026-12-29; D385).** A prompt test draft may
+read below a test folder that a link takes outside the project only when the user has listed that outside folder in the
+user's own CAT settings, which sandboxed commands cannot write. Until that setting exists, CAT refuses such a draft.
+
 **Test cases (user rulings, 2026-10-09 and 2026-10-10).** A test case is a prompt test with one value for each of its
 variables, together with its **expected outcome**: the result a compliant trial response gives, such as the date that the turn
 asks for. The contract author writes every test case's values and expected outcome when it proposes the contract. Two
@@ -4978,6 +4982,12 @@ refuses one that a settings file widens, naming the file and the setting. The se
 needs for its model and that its sandbox lets it reach, is the host of the copied `ANTHROPIC_BASE_URL`, or
 `api.anthropic.com` without one.
 
+A project's `.claude/settings.json` or `.claude/settings.local.json` that sets `awsAuthRefresh`, `awsCredentialExport`,
+`gcpAuthRefresh`, `otelHeadersHelper` or `proxyAuthHelper`, another command that prints a credential and that Claude
+Code runs itself, refuses the session as one that sets `apiKeyHelper` does, naming the file and the setting (user
+ruling, 2026-12-29; D383). `customHeadersHelper` is not refused there, because Claude Code reads it from user and managed
+settings only.
+
 A source file holds a secret when it is CAT's credential file, a file that `apiKeyHelper` names, meaning each word of
 its command that is an absolute path, a path under `~/` or a relative path and names an existing regular file (a relative
 path is taken from the folder in which the helper runs; user ruling, 2026-12-29), or `settings.json` when its `env`
@@ -5933,7 +5943,8 @@ version folder, so it breaks when an update deletes that folder. Only the update
 	`.exe`, `.bat`, `.cmd`, `.vbs`, `.vbe`, `.js`, `.jse`, `.wsf`, `.wsh` or `.msc` and, on macOS and Linux, one with the
 	execute bit. Configuration files: JSON, JSONC, TOML, YAML (`.yaml`, `.yml`), INI, `.cfg`, `.conf`, properties, XML
 	and `.env` files. Never a file that is not text, a `*.log` file or a file below a folder named `log`, `logs`,
-	`report`, `reports`, `result` or `results`.
+	`report`, `reports`, `result` or `results`, or below a folder whose name ends in `-reports` or `-results` (user ruling,
+	2026-12-29; D384).
 - **What it leaves.** Paths into the active version, and existing paths into another harness's or home's CAT folder,
 	without a word. It lists every other old path that it leaves: in a file of another kind, into another installation's
 	missing folder, with a start that it cannot resolve, or without a counterpart in the active version.
@@ -7365,6 +7376,9 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 | D259 | User rulings, 2026-12-08, on two terms and one finding. (1) The author's action of dividing a requirement's checks into a part that a built-in tool decides and a narrow evaluated assertion that decides only what needs meaning is **assertion decomposition** (verb: decompose an assertion), because "split" is ambiguous: it also names the split of test cases into the development and held-out parts and the split of a budget. Those uses keep "split". (2) Assertion decomposition is the assertion linter's fifth finding and problem type: an evaluated assertion that mixes a part that a built-in tool could decide with a part that needs meaning, where its text does not reveal that, so that the author should decompose it. It is distinct from the third finding, which flags an `activity` assertion that asks only whether an action happened and that a built-in tool could decide, and it is a warning that names the part and the tool. (3) What a trial failure classifier session decides about a failed development trial, `blocking` or `self-recovering`, is its **trial failure class**, no longer its "failure impact", and the problem types of the trial failure classifier for the tier mapping are its trial failure classes, one problem type each. | Keeping "split" for assertions beside the split of test cases: one word would name two concepts. Refusing an assertion that should be decomposed: the ruling makes the finding a warning. Keeping "failure impact": the ruling renames it. | This design and plan use the new terms in prose. WI-280 renamed the code, the prompt texts and the stored `impact` field and reads the old stored name, and WI-281 built the fifth finding, so the assertion review reports five findings. |
 | D380 | Decided, 2026-12-29: on Windows, CAT reads an argument of a Codex token or `credential_export` command that names a path such as `/c/keys/key` as `C:/keys/key`, as it does for Claude Code's key helper. When the file exists, CAT also checks the one that a native program opens for that argument, `\c\keys\key` on the drive of the command's working folder. | Refusing such an argument: commands of Git for Windows that work today would stop. Checking only `C:/keys/key`: Codex starts the command without a shell, so CAT cannot tell which of the two files the program opens. | A launch can be refused for a file that its command names this way. A program that is itself named by such a path stays refused. |
 | D382 | User ruling, 2026-12-29: a file that a key helper or token command names must be readable only by its owner when the user owns it; a system file that everyone can read passes. | Keeping the owner-only check for every named file: a helper that names a system certificate file is refused, and the user has to wrap it in a script. | The user's own key files must still be private. |
+| D383 | User ruling, 2026-12-29: a launch refuses a project's or local `.claude` settings that set `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` or `proxyAuthHelper`, as it refuses `apiKeyHelper`. `customHeadersHelper` is not refused there, because Claude Code reads it from user and managed settings only. | Refusing `apiKeyHelper` only. | A project that sets one of these commands cannot be used for a requested session. |
+| D384 | User ruling, 2026-12-29: `repoint-cat-paths` also skips every folder whose name ends in `-reports` or `-results`. | Skipping only the folders named `log`, `logs`, `report`, `reports`, `result` and `results`. | A saved script below such a folder keeps its old path. |
+| D385 | User ruling, 2026-12-29: a prompt test draft may read below a test folder that a link takes outside the project only when the user has listed that outside folder in the user's own CAT settings, which sandboxed commands cannot write. Until that setting exists such drafts are refused. | Letting a draft follow the link without a listing. | A user with such a test folder cannot have drafts read it until the setting exists. |
 | D375 | User ruling, 2026-12-29: a helper or token command that names by a relative path a key in a subfolder of the project is refused when the requesting session or the new session is sandboxed. | Accepting such a key with the owner-only check and the read denial. | The key has to be moved or named another way before a sandboxed session can use it. |
 | D374 | User ruling, 2026-12-29: in a named harness home, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` and `proxyAuthHelper` get the same checks as a key helper. | Checking the key helper only. | A launch can be refused for a file that one of these commands names. |
 | D373 | User ruling, 2026-12-29: a helper or token command that names by a relative path a file that does not exist yet passes, and the limit is documented. | Refusing the launch for a missing file. | A file created at that path later gets neither the owner-only check nor the read denial. |

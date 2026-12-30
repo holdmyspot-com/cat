@@ -152,6 +152,11 @@ Answered by the user on 2026-12-29:
 - A helper that names by a relative path a key in a project subfolder is refused when the requester or the new session
 	is sandboxed (D375). Planned.
 - No interim release is published until the key helper work is merged; then ask the user again (§9).
+- A project's or local `.claude` settings that set another credential command refuse a launch, as `apiKeyHelper` does;
+  `customHeadersHelper` does not (D383). Implemented.
+- `repoint-cat-paths` also skips folders whose names end in `-reports` or `-results` (D384, WI-455). Implemented.
+- A prompt test draft reads below a test folder that leads outside the project only when the user's own CAT settings
+  list that folder (D385, WI-466). The refusal is implemented; the setting is planned.
 
 Rule triggers measured on Claude Haiku at low effort on 2026-12-26, 10 trials each, rule read before the governed
 action, on the merged routing text: vendored patch 10, widened hidden member 9, process count 10 (browser, macOS and
@@ -1418,6 +1423,9 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I289 | (User ruling, 2026-12-29.) A helper or token command that names by a relative path a key in a project subfolder is refused when the requesting session or the new session is sandboxed. | D375 | Key helper changes | U: not written. |
 | R-I300 | (Decided, 2026-12-29.) On Windows, a file that a Codex token or `credential_export` command names as `/c/keys/key` gets the owner-only check, the read denial, the requester's read check and the write check, as `C:/keys/key` does. This includes `--key=/c/keys/key`, `-F/c/keys/key` and a path inside shell code. A file at `\c\keys\key` on the drive of the working folder gets them too when a program's argument names it and it exists. | D380 | WI-465 | U: not written; the real-path cases need the hosted Windows Build. |
 | R-I302 | (User ruling, 2026-12-29.) A file that a key helper or token command names, and that another user owns, passes the owner-only check, and the session's commands may read it when every user can. The user's own files stay owner-only. | D382 | Key helper follow-up | U: in the key helper work, not yet merged; Linux and macOS only. Windows is an open question. |
+| R-I303 | (User ruling, 2026-12-29.) A launch refuses a project's `.claude/settings.json` or `.claude/settings.local.json` that sets `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` or `proxyAuthHelper`, naming the file and the setting, as it does for `apiKeyHelper`. `customHeadersHelper` there is not refused. | D383 | Key helper changes | U: `ClaudeConnectionSettingsTest.refusesProjectHelperCommands`, `ClaudeHarnessHomeLaunchTest.refusesProjectSettingsCommand`; run not recorded here. |
+| R-I304 | (User ruling, 2026-12-29.) `repoint-cat-paths` changes no file below a folder whose name ends in `-reports` or `-results`, at any depth, besides the folders that it already skips. | D384 | WI-455 | U: `CatPathRepointerTest.leavesOnlyFoldersEndingInRecordSuffixes`; run not recorded here. |
+| R-I305 | (User ruling, 2026-12-29.) A prompt test draft reads below a test folder that a link takes outside the project only when the user's own CAT settings, which sandboxed commands cannot write, list that outside folder. Otherwise, and until that setting exists, the draft is refused. | D385 | WI-466 | U: `TestWorkspacesTest.refusesDraftReadingLinkedRoot` (the refusal; run not recorded here); the tests of the setting are not written. |
 
 ## 4. Premise gates (WI-0)
 
@@ -13228,6 +13236,59 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** the text-only test failed before the change and passes after it; the guards and step 4 pass; `requirements-*` and `security-*` reviews approve; step 5 passes and its evidence is recorded in R-I300.
 - **Status:** not started.
 
+### WI-466 — The user's own CAT settings list the outside folders that prompt test drafts may read (user ruling, 2026-12-29, D385)
+
+- **Problem:** `WorkspaceReader.findRealPath` refuses every draft that reads through a test folder that a link takes
+  outside the project, and the user has no way to allow one.
+- **Scope:** R-I305; D385.
+- **Not ruled or designed:** the settings file and key, and whether a listed folder also covers the folders inside it.
+  Settle both, and write them in `design.md`, before code.
+- **Steps:**
+  1. Failing tests first: a draft that reads below such a test folder succeeds when the user's settings list the outside
+     folder. It is refused when they do not list it, when only a file that sandboxed commands can write lists it, and
+     when the link leads to another folder than the listed one.
+  2. Read the list from the user's settings only, and name the setting in the refusal.
+  3. Keep `refusesDraftReadingLinkedRoot` and `refusesDirectoryOutsideLinkedRoot` passing.
+  4. Document the setting for users and in `docs/security-model.md`.
+- **Dependencies:** WI-450's block on sandboxed writes to `~/.cat`, if the settings file lies there.
+- **Exit:** the tests of step 1 fail before the change and pass after it; a full build; `requirements-*` and
+  `security-*` reviews approve.
+- **Status:** not started. Until it closes, such drafts stay refused.
+
+### WI-467 — The hook check removes its temporary copy when a hook leaves processes running
+
+- **Problem:** `HookCheck` deletes the workspace copies after the comparison and does not end processes that a hook
+  leaves running. On Windows the deletion is expected to fail while such a process holds the folder (inferred, not
+  tested).
+- **Step 1:** on native Windows, a test with a hook that leaves a process working in the copy. If the deletion succeeds,
+  keep the test and close the item.
+- **Step 2:** if it fails, the behavior is not chosen: end the leftover processes, keep the busy copy with a warning, or
+  fail naming the hook. Put the choice to the user with the test result, then implement it.
+- **Exit:** the Windows test passes in a hosted Build, and its report shows that it ran.
+- **Status:** not started.
+
+### WI-468 — `stoppedRunnerRecordsNoEnd` removes its folder safely on Windows
+
+- **Problem:** `NestedSessionManagerTest.stoppedRunnerRecordsNoEnd` waits only for the harness process to exit, with
+  `onExit().join()`, before the test removes its folder. Whether this is enough on Windows is unchecked.
+- **Step 1:** check on native Windows, over repeated runs, whether the folder's removal fails or the test hangs. If
+  neither happens, record the runs and close the item.
+- **Step 2:** otherwise wait until no process of the test holds the folder, without a fixed sleep.
+- **Exit:** the Windows runs pass, and `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes.
+- **Status:** not started.
+
+### WI-469 — A prompt test workspace cannot link straight to the file behind a linked prompt path
+
+- **Problem:** a selected prompt path can itself be a link, such as `.claude/rules` to `../docs/rules`, or a linked
+  `CLAUDE.md`. A workspace link straight to the destination is then not refused, although it copies a prompt file
+  (reported untested). `OptimizerCore.findReceivedFile` follows the workspace file's links, not the selected paths'.
+- **Step 1:** a failing test for a linked directory and one for a linked file. If both are already refused, keep the
+  tests and close the item.
+- **Step 2:** refuse such a workspace file as other copies of prompt files are refused, naming the prompt test, the
+  path, the source and the selected link.
+- **Exit:** the tests pass, and `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes.
+- **Status:** not started.
+
 ## 6. Dependency order
 
 A work item starts once every work item it needs is integrated. A premise gate listed in [§4](#4-premise-gates-wi-0)
@@ -13469,6 +13530,10 @@ blocks only the part of a work item that it names.
 | WI-459 | Nothing |
 | WI-464 | Nothing. Do not run it beside WI-459, which changes the same classes. |
 | WI-465 | The merged key helper work, which holds the classes that it changes. |
+| WI-466 | WI-450's block on sandboxed writes to `~/.cat`, if the settings file lies there. |
+| WI-467 | Nothing |
+| WI-468 | Nothing |
+| WI-469 | Nothing |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
@@ -13705,5 +13770,14 @@ that time, because the ids drafted earlier may collide with other items.
 	relative workspace link that passes through a project link leading outside the project would be accepted; (5)
 	`WorkspaceFile` rejects `.git` in scenario workspace paths case-sensitively, so `.GIT/...` is refused only at
 	launch; (6) the `--workspace` help text does not mention the `.git` refusal.
+- **Also queued (2026-12-29), code reading only, exploitability untested.** Each starts with a test that shows the gap.
+  (7) `HarnessProjectRepository.findGitEntry` finds only the name `.git` in any letter case, and `copyWorkspace` checks
+  only the workspace's top level: use `GitDirectoryName.matches` in `findGitEntry` and in the `copyWorkspace` walk.
+  (8) `PromptTestInit` refuses a `--link` path below another link only when the two agree in letter case.
+  (9) `EvaluatorSelection.stageProject` deletes the changed file and creates its folders before it checks the real path,
+  so both follow an intermediate link that leaves the project.
+  (10) `BuildAdmission`, `Replay`, `SourceSnapshot` and `Plan` compare names with `.git` ignoring letter case only:
+  decide for each whether it needs `GitDirectoryName.matches`. Before applying that to names that text supplies, make it
+  also match the `.git::$INDEX_ALLOCATION` form, which it does not today.
 - **Gate:** failing tests first; a full build.
 
