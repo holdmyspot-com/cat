@@ -91,6 +91,11 @@ The user authorizes cancelling any GitHub Actions run or job of this project's r
 example a queued Build run for a commit that a newer push replaced (ruling of 2026-12-03). Say in your next reply which
 runs you cancelled and why.
 
+The user authorizes pushing new commits to the `v1.0` branch on GitHub without asking first, once the full local build,
+gate 1 of `plan.md`, has passed for the commit that you push (ruling of 2026-12-30). Say in your next reply what you
+pushed. This does not cover a force-push, deleting a branch, pushing any other branch or tag, or publishing a release:
+ask before each of these.
+
 Do not stop, pause or delay work because a usage window looks nearly used up, and do not write a script that does so.
 This project's model requests go through a load balancer, so another account can take the next request even when the
 account that a usage reading describes is almost out (ruling of 2026-12-29). Stop or wait only when a request is
