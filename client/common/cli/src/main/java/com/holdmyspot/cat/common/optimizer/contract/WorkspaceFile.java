@@ -144,16 +144,25 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 * @param path   the path relative to the workspace root, with {@code /} separators
 	 * @param file   the file, which is not a link
 	 * @param source the file that CAT copied the content from, as the contract names it
+	 * @param budget the room that is left for reading workspaces, which the file's size reduces
 	 * @return the workspace file
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
 	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name
 	 * @throws IOException              if {@code file} cannot be read
+	 * @throws WorkspaceLimitException  if {@code file} holds more bytes than the budget has left
 	 */
-	public static WorkspaceFile copied(String path, Path file, String source) throws IOException
+	public static WorkspaceFile copied(String path, Path file, String source, WorkspaceReadBudget budget)
+		throws IOException, WorkspaceLimitException
 	{
+		requireThat(path, "path").isNotNull();
 		requireThat(file, "file").isNotNull();
-		byte[] bytes = Files.readAllBytes(file);
+		requireThat(source, "source").isNotNull();
+		requireThat(budget, "budget").isNotNull();
+		String location = source;
+		if (location.isEmpty())
+			location = path;
+		byte[] bytes = budget.read(file, location);
 		boolean executable = PortableFiles.isExecutable(file);
 		String text = PromptTestFiles.utf8(bytes);
 		if (text == null)

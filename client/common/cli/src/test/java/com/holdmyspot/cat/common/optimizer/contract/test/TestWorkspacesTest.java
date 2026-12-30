@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceCollisionException;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
 import com.holdmyspot.cat.common.runner.ResultsCopy;
 import com.holdmyspot.cat.common.test.RootedPaths;
@@ -438,14 +439,249 @@ public final class TestWorkspacesTest
 		{
 			Path project = linkedProject(cleanup);
 			Path workspace = linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
-			// 320 links, each leading through all that follow it, reach 51,360 links
-			createChain(workspace, 320);
-			createChain(Files.createDirectories(project.resolve(".cat/tests/guidance/shared/chain")), 320);
+			// 150 links, each leading through all that follow it, reach 11,325 links, whose targets have 6 names each
+			createChain(workspace, 150);
+			createChain(Files.createDirectories(project.resolve(".cat/tests/guidance/shared/chain")), 150);
 			link(workspace.resolve("chain"), "../../shared/chain");
 
 			requireRefused(project, ".cat/tests/guidance/case/workspace/chain/c",
 				"reading workspace expands more than 100000 entries");
 		}
+	}
+
+	/**
+	 * Verifies that each link counts the names of its target's path toward the limit of the entries that one read
+	 * expands, so that few links to a deeply nested file are refused.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesLinksToDeeplyNestedTargets() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path deep = Files.createDirectories(project.resolve(".cat/tests/guidance/shared/" + "d/".repeat(200)));
+			Files.writeString(deep.resolve("f"), "Deep");
+			// 600 targets of more than 200 names each
+			for (int index = 0; index < 600; ++index)
+				link(workspaceOf(project).resolve("f" + index), "../../shared/" + "d/".repeat(200) + "f");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/f",
+				"reading workspace expands more than 100000 entries");
+		}
+	}
+
+	/**
+	 * Verifies that a link whose short target leads through a link to a deeply nested file counts the names of the path
+	 * of the file that it reaches.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesLinksThatReachDeepFiles() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path shared = project.resolve(".cat/tests/guidance/shared");
+			Path deep = Files.createDirectories(shared.resolve("d/".repeat(200)));
+			Files.writeString(deep.resolve("f"), "Deep");
+			link(shared.resolve("s"), "d/".repeat(200));
+			for (int index = 0; index < 600; ++index)
+				link(workspaceOf(project).resolve("f" + index), "../../shared/s/f");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/f",
+				"reading workspace expands more than 100000 entries");
+		}
+	}
+
+	/**
+	 * Verifies that each link that stays a link counts the names of its target's path toward the limit of the entries
+	 * that one read expands.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesDeepInternalLinkTargets() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path deep = Files.createDirectories(workspaceOf(project).resolve("z/" + "d/".repeat(90)));
+			Files.writeString(deep.resolve("f"), "Deep");
+			// 1,100 targets of 97 names each
+			for (int index = 0; index < 1100; ++index)
+				link(workspaceOf(project).resolve("a" + index), "z/" + "d/".repeat(90) + "f");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/a",
+				"reading workspace expands more than 100000 entries");
+		}
+	}
+
+	/**
+	 * Verifies that one read accepts 256 MiB of workspace files, counting a file each time that a link reaches it, and
+	 * refuses one more byte.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the workspace files within the limit are refused
+	 */
+	@Test
+	public void refusesLinkedFilesOverByteLimit() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path shared = Files.createDirectories(project.resolve(".cat/tests/guidance/shared"));
+			writeBinaryFile(shared.resolve("large.bin"));
+			for (int index = 0; index < 64; ++index)
+				link(workspaceOf(project).resolve("f" + index), "../../shared/large.bin");
+			requireThat(PromptTestFiles.read(json, project, project.resolve(".cat/tests"), linkedTest(project)).
+				workspaceFiles(), "workspaceFiles").size().isEqualTo(64);
+			Files.writeString(workspaceOf(project).resolve("g"), "x");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/g: ",
+				"reading workspace reads more than 268435456 bytes");
+		}
+	}
+
+	/**
+	 * Verifies that the copies that share one budget accept 256 MiB of content and refuse one more byte.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if a copy within the limit is refused
+	 */
+	@Test
+	public void refusesCopiesOverByteLimit() throws IOException, ScenarioFormatException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "copies"));
+			Path large = directory.resolve("large.bin");
+			writeBinaryFile(large);
+			Path small = directory.resolve("small.txt");
+			Files.writeString(small, "x");
+			WorkspaceReadBudget budget = new WorkspaceReadBudget();
+			for (int index = 0; index < 64; ++index)
+				WorkspaceFile.copied("large.bin", large, "large.bin", budget);
+
+			try
+			{
+				WorkspaceFile.copied("small.txt", small, "small.txt", budget);
+				throw new AssertionError("A copy over the byte limit was accepted");
+			}
+			catch (ScenarioFormatException e)
+			{
+				requireThat(e.getMessage(), "message").startsWith("small.txt: ").
+					contains("reads more than 268435456 bytes");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a path below {@code workspace/} of 4,096 characters is accepted and a longer one is refused,
+	 * although links let such a path exceed the length of every path on disk.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the path within the limit is refused
+	 */
+	@Test
+	public void refusesWorkspacePathsOverLimit() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path shared = Files.createDirectories(project.resolve(".cat/tests/guidance/shared"));
+			String name = "a".repeat(250);
+			Path directory = workspaceOf(project);
+			String target = "../../shared/p";
+			// 16 links, each followed by '/', give a path of 4,016 characters
+			for (int level = 1; level <= 16; ++level)
+			{
+				Path next = Files.createDirectory(shared.resolve("p" + level));
+				link(directory.resolve(name), target + level);
+				directory = next;
+				target = "../p";
+			}
+			Files.writeString(directory.resolve("b".repeat(80)), "Longest accepted path");
+			PromptTestFiles files = PromptTestFiles.read(json, project, project.resolve(".cat/tests"),
+				linkedTest(project));
+			requireThat(files.workspaceFiles().getFirst().path().length(), "pathLength").isEqualTo(4096);
+			Files.writeString(directory.resolve("c".repeat(81)), "One character too long");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/" + name,
+				"the path below workspace is longer than 4096 characters");
+		}
+	}
+
+	/**
+	 * Verifies that 100 nested directories, those that a link leads to included, are accepted and one more is refused.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the directories within the limit are refused
+	 */
+	@Test
+	public void refusesDirectoriesNestedTooDeeply() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			// 60 directories, then a link, which is one level, to a directory that holds 39 more
+			Path nested = Files.createDirectories(workspaceOf(project).resolve("n/".repeat(60)));
+			Path bottom = Files.createDirectories(project.resolve(".cat/tests/guidance/shared/deep/" +
+				"n/".repeat(39)));
+			Files.writeString(bottom.resolve("f"), "Deepest accepted file");
+			link(nested.resolve("l"), "../".repeat(62) + "shared/deep");
+			requireThat(PromptTestFiles.read(json, project, project.resolve(".cat/tests"), linkedTest(project)).
+				workspaceFiles(), "workspaceFiles").size().isEqualTo(1);
+			Files.createDirectory(bottom.resolve("n"));
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/n/n/",
+				"workspace nests more than 100 directories");
+		}
+	}
+
+	/**
+	 * Creates a project whose prompt test has an empty {@code workspace/}.
+	 *
+	 * @param cleanup removes the project
+	 * @return the project directory
+	 * @throws IOException if a file cannot be written
+	 */
+	private static Path bareProject(TemporaryDirectories cleanup) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "project"));
+			Path directory = Files.createDirectories(linkedTest(project));
+			Files.writeString(directory.resolve(PromptTestFiles.SCENARIO), SCENARIO);
+			Files.createDirectory(workspaceOf(project));
+			return project;
+		}
+	}
+
+	/**
+	 * Returns the {@code workspace/} directory of the prompt test of {@link #linkedTest(Path)}.
+	 *
+	 * @param project the project
+	 * @return the directory
+	 */
+	private static Path workspaceOf(Path project)
+	{
+		return linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
+	}
+
+	/**
+	 * Writes a file of 4 MiB that is not UTF-8 text, so that 64 copies of it hold 256 MiB.
+	 *
+	 * @param file the file
+	 * @throws IOException if the file cannot be written
+	 */
+	private static void writeBinaryFile(Path file) throws IOException
+	{
+		byte[] content = new byte[4 * 1024 * 1024];
+		content[0] = (byte) 0xff;
+		Files.write(file, content);
 	}
 
 	/**

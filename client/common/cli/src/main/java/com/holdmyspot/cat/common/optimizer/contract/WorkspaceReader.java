@@ -35,16 +35,23 @@ import java.util.stream.Stream;
  * A link's target may have {@code ..} only before its names, so that its text shows the path that it names. A link
  * among the directories of that path can still lead elsewhere, so the place that the path of a target outside
  * {@value PromptTestFiles#WORKSPACE} leads to is checked too.
+ * <p>
+ * A read fails when it exceeds its {@link WorkspaceReadBudget}, gives a workspace path of more than
+ * {@value #MAXIMUM_PATH_LENGTH} characters, or nests more than {@value #MAXIMUM_DEPTH} directories below
+ * {@value PromptTestFiles#WORKSPACE}.
  */
 final class WorkspaceReader
 {
 	/**
-	 * The most entries that one read expands: the files, directories and links that it reaches, counted each time that
-	 * it reaches them. A read that reaches more fails. A draft comes from an untrusted session, whose links can multiply
-	 * the entries of a few directories: two links in each directory to the next double them at every level. The limit
-	 * bounds the time and memory that such a draft can take, and leaves a workspace room to link large directories.
+	 * The most characters of a path below {@value PromptTestFiles#WORKSPACE}, with its {@code /} separators. Links can
+	 * make such a path longer than any path on disk, and the read holds each one.
 	 */
-	private static final int MAXIMUM_ENTRIES = 100_000;
+	private static final int MAXIMUM_PATH_LENGTH = 4096;
+	/**
+	 * The most directories, linked ones included, that nest below {@value PromptTestFiles#WORKSPACE}. It bounds how
+	 * deep the read recurses, which links can otherwise increase until the thread's stack overflows.
+	 */
+	private static final int MAXIMUM_DEPTH = 100;
 	/**
 	 * The project, which holds every target that {@link #tree} does not, and which problems name files relative to.
 	 */
@@ -84,9 +91,14 @@ final class WorkspaceReader
 	 */
 	private final Map<String, String> copiedLinks = new TreeMap<>();
 	/**
-	 * The entries that the read has expanded so far, which {@value #MAXIMUM_ENTRIES} limits.
+	 * The room that is left for entries and file content, which other readers may share.
 	 */
-	private int expandedEntries;
+	private final WorkspaceReadBudget budget;
+	/**
+	 * The directories, relative to the project, that hold no {@value PromptTestFiles#SCENARIO} themselves or above
+	 * them, so that no link to a path below them looks again.
+	 */
+	private final Set<Path> outsidePromptTests = new HashSet<>();
 
 	/**
 	 * Creates a reader.
@@ -97,14 +109,16 @@ final class WorkspaceReader
 	 *                 draft directory
 	 * @param root     the test root that holds the prompt test, at or below {@code tree}
 	 * @param declared the names of the prompt test's variables
+	 * @param budget   the room that is left for reading workspaces, which this reader reduces
 	 */
-	WorkspaceReader(Path project, Path tree, Path root, Set<String> declared)
+	WorkspaceReader(Path project, Path tree, Path root, Set<String> declared, WorkspaceReadBudget budget)
 	{
 		assert root.startsWith(tree) : "root: " + root + ", tree: " + tree;
 		this.project = project;
 		this.tree = tree;
 		this.root = tree.relativize(root);
 		this.declared = declared;
+		this.budget = budget;
 	}
 
 	/**
@@ -116,9 +130,8 @@ final class WorkspaceReader
 	 *                                 or holds a link that is absolute, that has {@code ..} after a name in its target,
 	 *                                 whose target is missing, lies outside the project or has a name that a file system
 	 *                                 can open as {@code .git}, whose target directory holds the link, that forms a
-	 *                                 cycle, or that reaches a prompt test directory, or if the read reaches more than
-	 *                                 {@value #MAXIMUM_ENTRIES} files, directories and links, counted each time that it
-	 *                                 reaches them
+	 *                                 cycle, or that reaches a prompt test directory
+	 * @throws WorkspaceLimitException if the workspace exceeds a limit that the class description names
 	 */
 	void read(Path directory) throws IOException, ScenarioFormatException
 	{
@@ -187,19 +200,25 @@ final class WorkspaceReader
 	 * @param origin        the link whose target the directory is or lies in, or {@code null} for the prompt test's own
 	 *                      {@value PromptTestFiles#WORKSPACE}
 	 * @throws IOException             if a file cannot be read
-	 * @throws ScenarioFormatException if an entry is refused or the read expands more than {@value #MAXIMUM_ENTRIES}
-	 *                                 entries
+	 * @throws ScenarioFormatException if an entry is refused
+	 * @throws WorkspaceLimitException if the workspace exceeds a limit that the class description names
 	 */
 	private void walk(Path directory, Path relative, String workspacePath, Deque<Path> expanding, Path origin)
 		throws IOException, ScenarioFormatException
 	{
+		if (!workspacePath.isEmpty() && Path.of(workspacePath).getNameCount() > MAXIMUM_DEPTH)
+		{
+			throw new WorkspaceLimitException(location(workspacePath) + ": " + PromptTestFiles.WORKSPACE +
+				" nests more than " + MAXIMUM_DEPTH + " directories, the limit, at this path. A linked directory counts " +
+				"as one; remove directories or links");
+		}
 		List<Path> entries;
 		try (Stream<Path> list = Files.list(directory))
 		{
 			// Listing one entry past the room that is left refuses the read without holding the rest of a huge directory
-			entries = new ArrayList<>(list.limit(MAXIMUM_ENTRIES - expandedEntries + 1L).toList());
+			entries = new ArrayList<>(list.limit(budget.remainingEntries() + 1L).toList());
 		}
-		countEntries(entries.size(), workspacePath);
+		budget.expandEntries(entries.size(), location(workspacePath));
 		entries.sort(null);
 		for (Path entry : entries)
 		{
@@ -207,6 +226,12 @@ final class WorkspaceReader
 			String path = name;
 			if (!workspacePath.isEmpty())
 				path = workspacePath + "/" + name;
+			if (path.length() > MAXIMUM_PATH_LENGTH)
+			{
+				throw new WorkspaceLimitException(location(workspacePath) + ": the path below " + PromptTestFiles.WORKSPACE +
+					" is longer than " + MAXIMUM_PATH_LENGTH + " characters, the limit, for an entry of this directory; " +
+					"shorten its names or remove links");
+			}
 			Path entryRelative = relative.resolve(name);
 			BasicFileAttributes attributes = Files.readAttributes(entry, BasicFileAttributes.class,
 				LinkOption.NOFOLLOW_LINKS);
@@ -245,9 +270,9 @@ final class WorkspaceReader
 	 *   {@value PromptTestFiles#WORKSPACE} itself, so that the link is replaced by its target
 	 * @throws IOException             if a file cannot be read
 	 * @throws ScenarioFormatException if the link's target is missing, the link leads through links inside
-	 *                                 {@value PromptTestFiles#WORKSPACE} back to one of them, the link or one of
-	 *                                 those links has {@code ..} after a name in its target, or the read expands more
-	 *                                 than {@value #MAXIMUM_ENTRIES} entries
+	 *                                 {@value PromptTestFiles#WORKSPACE} back to one of them, or the link or one of
+	 *                                 those links has {@code ..} after a name in its target
+	 * @throws WorkspaceLimitException if the targets' names exceed the room for entries
 	 */
 	private boolean addInternalLink(Path link, Path relative, String workspacePath)
 		throws IOException, ScenarioFormatException
@@ -258,6 +283,7 @@ final class WorkspaceReader
 		Set<Path> chain = new HashSet<>();
 		for (Path target = first; target != null; target = internalTarget(target))
 		{
+			budget.expandEntries(target.getNameCount(), location(workspacePath));
 			Path file = locate(target);
 			if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS))
 				throw problem(link, "the link's target " + display(target) + " does not exist");
@@ -265,7 +291,6 @@ final class WorkspaceReader
 				throw problem(link, "the link's target " + display(target) + " forms a cycle of links");
 			if (!Files.isSymbolicLink(file))
 				break;
-			countEntries(1, workspacePath);
 		}
 		String text = PortablePaths.text(relative.getParent().relativize(first));
 		workspaceFiles.put(workspacePath, new WorkspaceEntry(workspacePath, false, Set.of(), Optional.of(text)));
@@ -303,8 +328,8 @@ final class WorkspaceReader
 	 * @param workspacePath the link's path below {@value PromptTestFiles#WORKSPACE}
 	 * @param expanding     the linked directories whose entries are being read, relative to the project
 	 * @throws IOException             if a file cannot be read
-	 * @throws ScenarioFormatException if the link is refused or the read expands more than {@value #MAXIMUM_ENTRIES}
-	 *                                 entries
+	 * @throws ScenarioFormatException if the link is refused
+	 * @throws WorkspaceLimitException if the workspace exceeds a limit that the class description names
 	 */
 	private void resolve(Path link, Path relative, String workspacePath, Deque<Path> expanding)
 		throws IOException, ScenarioFormatException
@@ -335,6 +360,8 @@ final class WorkspaceReader
 				target = text.normalize();
 			else
 				target = parent.resolve(text).normalize();
+			// The system and the checks below visit every name of the target, so a deep target costs like many entries
+			budget.expandEntries(target.getNameCount(), location(workspacePath));
 			if (target.startsWith(".."))
 			{
 				if (projectLink)
@@ -363,7 +390,6 @@ final class WorkspaceReader
 			{
 				if (!chain.add(target))
 					throw problem(location, "the link's target " + display(target) + " forms a cycle of links");
-				countEntries(1, workspacePath);
 				location = file;
 				locationRelative = target;
 				continue;
@@ -374,7 +400,7 @@ final class WorkspaceReader
 					"that leads back to it");
 			}
 			requireOutsidePromptTests(location, target);
-			requireAllowedRealPath(link, location, target);
+			requireAllowedRealPath(link, location, target, workspacePath);
 			if (isInTestRoot(target))
 				linkedTargets.add(target);
 			BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class,
@@ -398,25 +424,6 @@ final class WorkspaceReader
 			else
 				throw problem(location, "the link's target " + display(target) + " is a special file");
 			return;
-		}
-	}
-
-	/**
-	 * Counts entries that the read expands.
-	 *
-	 * @param entries       the number of entries
-	 * @param workspacePath the path below {@value PromptTestFiles#WORKSPACE} that reaches them, or an empty string for
-	 *                      {@value PromptTestFiles#WORKSPACE} itself
-	 * @throws ScenarioFormatException if the read has expanded more than {@value #MAXIMUM_ENTRIES} entries with these
-	 */
-	private void countEntries(int entries, String workspacePath) throws ScenarioFormatException
-	{
-		expandedEntries += entries;
-		if (expandedEntries > MAXIMUM_ENTRIES)
-		{
-			throw problem(tree.resolve(workspace).resolve(workspacePath), "reading " + PromptTestFiles.WORKSPACE +
-				" expands more than " + MAXIMUM_ENTRIES + " entries, the limit, when it reaches this path. Every file, " +
-				"directory and link counts each time that a link leads to it; link smaller directories or remove links");
 		}
 	}
 
@@ -476,13 +483,15 @@ final class WorkspaceReader
 	 * Refuses a target that a link among the directories of its path leads into Git's directory, outside the project or
 	 * into a prompt test directory.
 	 *
-	 * @param link     the prompt test's link that reaches the target
-	 * @param location the last link of the chain, which names the target
-	 * @param target   the target, relative to the project, which exists and is not itself a link
+	 * @param link          the prompt test's link that reaches the target
+	 * @param location      the last link of the chain, which names the target
+	 * @param target        the target, relative to the project, which exists and is not itself a link
+	 * @param workspacePath the link's path below {@value PromptTestFiles#WORKSPACE}
 	 * @throws IOException             if the file that the target's path leads to cannot be determined
 	 * @throws ScenarioFormatException if the target is refused
+	 * @throws WorkspaceLimitException if the names of the file's path exceed the room for entries
 	 */
-	private void requireAllowedRealPath(Path link, Path location, Path target)
+	private void requireAllowedRealPath(Path link, Path location, Path target, String workspacePath)
 		throws IOException, ScenarioFormatException
 	{
 		Optional<Path> reached = findRealPath(target);
@@ -496,6 +505,9 @@ final class WorkspaceReader
 			throw problem(link, "the link's target " + display(target) + " leads through a link to a name that a file " +
 				"system can open as '.git', the directory that Git reserves");
 		}
+		// A link among the target's directories can lead to a far deeper file than the target's text names
+		int furtherNames = Math.max(0, reached.get().getNameCount() - target.getNameCount());
+		budget.expandEntries(furtherNames, location(workspacePath));
 		requireOutsidePromptTests(location, reached.get());
 	}
 
@@ -578,14 +590,18 @@ final class WorkspaceReader
 	 */
 	private void requireOutsidePromptTests(Path link, Path target) throws ScenarioFormatException
 	{
-		for (Path directory = target; directory != null; directory = directory.getParent())
+		List<Path> checked = new ArrayList<>();
+		for (Path directory = target; directory != null && !outsidePromptTests.contains(directory);
+			directory = directory.getParent())
 		{
 			if (Files.isRegularFile(locate(directory.resolve(PromptTestFiles.SCENARIO)), LinkOption.NOFOLLOW_LINKS))
 			{
 				throw problem(link, "the link reaches the prompt test directory " + display(directory) + "; a trial " +
 					"may not receive a prompt test's files");
 			}
+			checked.add(directory);
 		}
+		outsidePromptTests.addAll(checked);
 	}
 
 	/**
@@ -604,11 +620,12 @@ final class WorkspaceReader
 	 *
 	 * @param path the workspace file's path below {@value PromptTestFiles#WORKSPACE}
 	 * @param file the file that the workspace file is copied from
-	 * @throws IOException if the file cannot be read
+	 * @throws IOException             if the file cannot be read
+	 * @throws WorkspaceLimitException if the file exceeds the room for file content
 	 */
-	private void addWorkspaceFile(String path, Path file) throws IOException
+	private void addWorkspaceFile(String path, Path file) throws IOException, WorkspaceLimitException
 	{
-		String content = PromptTestFiles.utf8(Files.readAllBytes(file));
+		String content = PromptTestFiles.utf8(budget.read(file, location(path)));
 		WorkspaceEntry workspaceFile;
 		if (content == null)
 			workspaceFile = new WorkspaceEntry(path, false, Set.of());
@@ -620,6 +637,18 @@ final class WorkspaceReader
 		}
 		workspaceFiles.put(path, workspaceFile);
 		sources.put(path, file);
+	}
+
+	/**
+	 * Returns a path of the workspace as a problem names it.
+	 *
+	 * @param workspacePath a path below {@value PromptTestFiles#WORKSPACE}, or an empty string for
+	 *                      {@value PromptTestFiles#WORKSPACE} itself
+	 * @return the path of the workspace's entry, relative to the project when it lies inside it
+	 */
+	private String location(String workspacePath)
+	{
+		return PromptTestFiles.display(project, tree.resolve(workspace).resolve(workspacePath));
 	}
 
 	/**

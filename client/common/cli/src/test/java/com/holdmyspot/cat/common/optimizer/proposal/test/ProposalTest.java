@@ -4709,6 +4709,40 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the workspaces that one proposal check reads share one limit: two drafted prompt tests whose
+	 * {@code workspace/} directories are each below it are refused when together they expand more entries than it.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesDraftsThatTogetherExpandTooMuch() throws IOException
+	{
+		SessionResult.Completed result = session(fixture("derivation.json"));
+		Path project = result.effects();
+		Path draft = project.resolve(DraftDirectory.name(result.initialProject()));
+		Path shared = Files.createDirectories(project.resolve(".cat/tests/shared"));
+		for (int index = 0; index < 1000; ++index)
+			Files.createDirectory(shared.resolve("d" + index));
+		// 60 links to 1,000 directories expand about 60,000 entries for each test
+		for (String id : List.of("formatting", "plain_list"))
+		{
+			Path workspace = Files.createDirectories(draft.resolve(".cat/tests/CLAUDE/" + id + "/workspace"));
+			for (int index = 0; index < 60; ++index)
+				Files.createSymbolicLink(workspace.resolve("l" + index), Path.of("../../../shared"));
+		}
+		ObjectNode output = (ObjectNode) json.readTree(Files.readString(
+			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
+		ProposalCheck proposalCheck = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true, List.of());
+
+		ProposalCheck.Assessment assessed = proposalCheck.inspect(output, project, draft, OBSERVED, PROFILES, SALT,
+			Map.of());
+
+		requireThat(String.join("\n", assessed.problems()).replace('\\', '/'), "problems").
+			contains("CLAUDE/plain_list/workspace/l").contains("reading workspace expands more than 100000 entries").
+			doesNotContain("CLAUDE/formatting/workspace/l");
+	}
+
+	/**
 	 * Verifies that a mechanical refusal retains the examples of the tests that passed their mechanical checks.
 	 *
 	 * @throws IOException if the authored draft cannot be read or written

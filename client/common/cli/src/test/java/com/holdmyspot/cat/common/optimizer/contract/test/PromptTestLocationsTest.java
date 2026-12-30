@@ -198,6 +198,34 @@ public final class PromptTestLocationsTest
 	}
 
 	/**
+	 * Verifies that staging fails, instead of leaving out fewer paths, when the {@code workspace/} of a cited prompt
+	 * test expands more entries than the limit.
+	 *
+	 * @throws IOException as expected, because the cited prompt test exceeds the limit
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*reading workspace expands more than 100000 entries.*")
+	public void refusesCitedTestOverLimit() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "project"));
+			Path directory = Files.createDirectories(project.resolve(".cat/tests/main/tone_kept"));
+			Files.writeString(directory.resolve("scenario.md"), "# Tone kept\n");
+			Path workspace = Files.createDirectory(directory.resolve("workspace"));
+			// 450 links, each leading through all that follow it, reach more than 100,000 links
+			Files.writeString(workspace.resolve("end.md"), "End");
+			for (int index = 0; index < 449; ++index)
+				Files.createSymbolicLink(workspace.resolve("c" + index), Path.of("c" + (index + 1)));
+			Files.createSymbolicLink(workspace.resolve("c449"), Path.of("end.md"));
+			Contract contract = ContractFixtures.citing(ContractFixtures.contract(),
+				Map.of("formatting", List.of(".cat/tests/main/tone_kept/scenario.md")));
+
+			PromptTestLocations.excluded(contract, TARGET, project);
+		}
+	}
+
+	/**
 	 * Verifies that a location refuses a directory that starts at a root.
 	 *
 	 * @param text the directory's text

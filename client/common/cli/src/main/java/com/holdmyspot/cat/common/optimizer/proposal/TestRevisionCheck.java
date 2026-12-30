@@ -14,6 +14,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Split;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -1046,7 +1048,7 @@ final class TestRevisionCheck
 	 *                 directory
 	 * @param draft    the session's draft directory
 	 * @param problems the problems found so far, which this method adds to
-	 * @return {@code false} if a fixture is not a valid workspace file
+	 * @return {@code false} if a fixture is not a valid workspace file or the fixtures hold too many bytes
 	 * @throws UncheckedIOException if a fixture cannot be read
 	 */
 	private static boolean withFixtures(Map<Path, ObjectNode> fixed, Map<Path, Path> fixtures, Path draft,
@@ -1054,6 +1056,8 @@ final class TestRevisionCheck
 	{
 		boolean valid = true;
 		Map<Path, ObjectNode> updated = new HashMap<>();
+		// The session names the fixtures, so all of them share one bound on the content that is held
+		WorkspaceReadBudget budget = new WorkspaceReadBudget();
 		for (Map.Entry<Path, Path> entry : fixtures.entrySet())
 		{
 			Path fixture = entry.getKey();
@@ -1065,11 +1069,18 @@ final class TestRevisionCheck
 			WorkspaceFile workspaceFile;
 			try
 			{
-				workspaceFile = WorkspaceFile.copied(path, draft.resolve(fixture.toString()), PortablePaths.text(fixture));
+				workspaceFile = WorkspaceFile.copied(path, draft.resolve(fixture.toString()), PortablePaths.text(fixture),
+					budget);
 			}
 			catch (IllegalArgumentException e)
 			{
 				problems.add(PortablePaths.text(fixture) + ": " + e.getMessage());
+				valid = false;
+				continue;
+			}
+			catch (WorkspaceLimitException e)
+			{
+				problems.add(e.getMessage());
 				valid = false;
 				continue;
 			}

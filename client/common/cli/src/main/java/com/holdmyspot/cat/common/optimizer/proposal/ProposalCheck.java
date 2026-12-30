@@ -13,6 +13,8 @@ import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.ExpectedBehavior;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.MeasurableCondition;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
@@ -1171,6 +1173,11 @@ public final class ProposalCheck
 		{
 			throw new UncheckedIOException(e);
 		}
+		catch (WorkspaceLimitException e)
+		{
+			// The differences would omit the files that the links reach past the limit
+			throw new UncheckedIOException(new IOException(e.getMessage(), e));
+		}
 		return changes;
 	}
 
@@ -1182,9 +1189,11 @@ public final class ProposalCheck
 	 * @param draft   the draft directory
 	 * @param project the project
 	 * @return the differences, by path
-	 * @throws IOException if a file cannot be read
+	 * @throws IOException             if a file cannot be read
+	 * @throws WorkspaceLimitException if the prompt test's workspace exceeds a limit on its size or shape
 	 */
-	private static List<FileDelta> deltas(RecordedTest test, Path draft, Path project) throws IOException
+	private static List<FileDelta> deltas(RecordedTest test, Path draft, Path project)
+		throws IOException, WorkspaceLimitException
 	{
 		Path directory = test.directory();
 		Set<Path> paths = new TreeSet<>();
@@ -1201,8 +1210,8 @@ public final class ProposalCheck
 		{
 			Set<Path> trees = new TreeSet<>();
 			trees.add(directory);
-			trees.addAll(linkedTargets(project, project, directory));
-			trees.addAll(linkedTargets(project, draft, directory));
+			trees.addAll(linkedTargets(project, project, directory, new WorkspaceReadBudget()));
+			trees.addAll(linkedTargets(project, draft, directory, new WorkspaceReadBudget()));
 			for (Path tree : trees)
 			{
 				for (Path file : files(project, tree))
@@ -1214,7 +1223,7 @@ public final class ProposalCheck
 		}
 		Set<Path> drafted = new TreeSet<>();
 		drafted.add(directory);
-		drafted.addAll(linkedTargets(project, draft, directory));
+		drafted.addAll(linkedTargets(project, draft, directory, new WorkspaceReadBudget()));
 		for (Path tree : drafted)
 			paths.addAll(files(draft, tree));
 
@@ -1243,15 +1252,22 @@ public final class ProposalCheck
 	 * @param tree      the directory that holds the prompt test at its path relative to the project: the project or a
 	 *                  draft directory
 	 * @param directory the prompt test's directory, relative to the project
+	 * @param budget    the room that is left for reading workspaces
 	 * @return the targets, relative to the project, or an empty set if a link is refused, which checking the prompt
 	 *   test reports
-	 * @throws IOException if a file cannot be read
+	 * @throws IOException             if a file cannot be read
+	 * @throws WorkspaceLimitException if the workspace exceeds a limit, so that not all targets are known
 	 */
-	private static Set<Path> linkedTargets(Path project, Path tree, Path directory) throws IOException
+	private static Set<Path> linkedTargets(Path project, Path tree, Path directory, WorkspaceReadBudget budget)
+		throws IOException, WorkspaceLimitException
 	{
 		try
 		{
-			return PromptTestFiles.linkedTargets(project, tree, directory);
+			return PromptTestFiles.linkedTargets(project, tree, directory, budget);
+		}
+		catch (WorkspaceLimitException e)
+		{
+			throw e;
 		}
 		catch (ScenarioFormatException _)
 		{
@@ -1327,6 +1343,15 @@ public final class ProposalCheck
 		 */
 		private final Map<String, List<TestCase>> earlier;
 		private final List<String> problems;
+		/**
+		 * The room that all reads of the check's prompt test workspaces share.
+		 */
+		private final WorkspaceReadBudget readBudget = new WorkspaceReadBudget();
+		/**
+		 * The room that the copies of workspace files into the contract share. They read again what the check has read,
+		 * so they take their own room instead of counting each file twice.
+		 */
+		private final WorkspaceReadBudget copyBudget = new WorkspaceReadBudget();
 		/**
 		 * The files of each prompt test, by its index in the proposal file.
 		 */
@@ -1439,9 +1464,10 @@ public final class ProposalCheck
 		 * Adds project locations that a refused test might have named before its assembly failed.
 		 *
 		 * @param excluded receives the recorded test paths
-		 * @throws IOException if a recorded test cannot be read
+		 * @throws IOException             if a recorded test cannot be read
+		 * @throws WorkspaceLimitException if a recorded test's workspace exceeds a limit
 		 */
-		private void excludeRecordedTests(Set<Path> excluded) throws IOException
+		private void excludeRecordedTests(Set<Path> excluded) throws IOException, WorkspaceLimitException
 		{
 			for (RecordedTest test : recorded.values())
 			{
@@ -1455,7 +1481,7 @@ public final class ProposalCheck
 					continue;
 				}
 				excluded.add(parent);
-				excluded.addAll(linkedTargets(project, project, parent));
+				excluded.addAll(linkedTargets(project, project, parent, readBudget));
 			}
 		}
 
@@ -1465,7 +1491,8 @@ public final class ProposalCheck
 		 * @param tests the prompt tests that could be read
 		 * @param refused the identifiers of tests that have refused tools
 		 * @param partial whether the available tests lack some project locations from the full draft
-		 * @return the mechanical results and their eligible tests
+		 * @return the mechanical results and their eligible tests, or none if a workspace exceeds a limit, which adds a
+		 *   problem
 		 * @throws UncheckedIOException if a source or temporary workspace cannot be read
 		 */
 		CheckedExamples checkExamples(List<PromptTest> tests, Set<String> refused, boolean partial)
@@ -1474,7 +1501,7 @@ public final class ProposalCheck
 			{
 				List<AssertionChecks.PreparedExample> checked = new ArrayList<>();
 				List<PromptTest> eligible = new ArrayList<>();
-				Set<Path> excluded = new HashSet<>(PromptTestLocations.excludedForTests(tests, target, project));
+				Set<Path> excluded = new HashSet<>(PromptTestLocations.excludedForTests(tests, target, project, readBudget));
 				if (partial)
 					excludeRecordedTests(excluded);
 				excluded.add(project.relativize(draft));
@@ -1504,6 +1531,12 @@ public final class ProposalCheck
 					}
 				}
 				return new CheckedExamples(checked, eligible);
+			}
+			catch (WorkspaceLimitException e)
+			{
+				// Without all paths that staging leaves out, no example can be checked against them
+				problems.add(e.getMessage());
+				return new CheckedExamples(List.of(), List.of());
 			}
 			catch (IOException e)
 			{
@@ -1603,9 +1636,9 @@ public final class ProposalCheck
 			{
 				Path root = draft.resolve(PromptTestLocations.rootOf(directory).orElseThrow());
 				if (authoring)
-					files = PromptTestFiles.readScenario(project, draft, root, testDirectory);
+					files = PromptTestFiles.readScenario(project, draft, root, testDirectory, readBudget);
 				else
-					files = PromptTestFiles.readRecordedScenario(project, draft, root, testDirectory);
+					files = PromptTestFiles.readRecordedScenario(project, draft, root, testDirectory, readBudget);
 				content = Files.readString(scenarioFile, UTF_8);
 			}
 			catch (ScenarioFormatException e)
@@ -2124,12 +2157,17 @@ public final class ProposalCheck
 				try
 				{
 					// The recorded file at the source's path is the one that delivery writes
-					contractWorkspaceFiles.add(files.contractFile(workspaceFile, PortablePaths.text(relative)).
+					contractWorkspaceFiles.add(files.contractFile(workspaceFile, PortablePaths.text(relative), copyBudget).
 						comparedWithRecorded(authored.resolve(relative)));
 				}
 				catch (IllegalArgumentException e)
 				{
 					problems.add(display(source) + ": " + e.getMessage());
+					return Optional.empty();
+				}
+				catch (ScenarioFormatException e)
+				{
+					problems.add(e.getMessage());
 					return Optional.empty();
 				}
 				catch (IOException e)

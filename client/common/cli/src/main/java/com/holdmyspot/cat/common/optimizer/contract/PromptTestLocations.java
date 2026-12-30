@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Where a campaign's prompt tests are written as regression scenarios: each prompt test's directory, which holds its
@@ -247,7 +248,8 @@ public final class PromptTestLocations
 	 * @return the excluded paths, relative to the project
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code target} is absolute
-	 * @throws IOException              if a cited prompt test cannot be read
+	 * @throws IOException              if a cited prompt test cannot be read, or its workspace exceeds a limit on its
+	 *                                  size or shape, so that not all paths to leave out are known
 	 */
 	public static Set<Path> excluded(Contract contract, Path target, Path project) throws IOException
 	{
@@ -264,9 +266,56 @@ public final class PromptTestLocations
 	 * @return the excluded paths, relative to the project
 	 * @throws NullPointerException if any argument or test is null
 	 * @throws IllegalArgumentException if the target is absolute
-	 * @throws IOException if a cited prompt test cannot be read
+	 * @throws IOException if a cited prompt test cannot be read, or its workspace exceeds a limit on its size or shape
 	 */
 	public static Set<Path> excludedForTests(List<PromptTest> tests, Path target, Path project) throws IOException
+	{
+		try
+		{
+			// Each cited prompt test is a committed one that has the limits to itself
+			return excluded(tests, target, project, WorkspaceReadBudget::new);
+		}
+		catch (WorkspaceLimitException e)
+		{
+			throw new IOException(e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Returns what {@link #excludedForTests(List, Path, Path)} returns, reading all cited prompt tests within the room
+	 * that is left for reading workspaces, which other reads may share.
+	 *
+	 * @param tests   the prompt tests
+	 * @param target  the campaign target, relative to the project
+	 * @param project the project directory, which holds cited prompt tests
+	 * @param budget  the room that is left, which the cited prompt tests' workspaces reduce
+	 * @return the excluded paths, relative to the project
+	 * @throws NullPointerException     if any argument or test is null
+	 * @throws IllegalArgumentException if {@code target} is absolute
+	 * @throws IOException              if a cited prompt test cannot be read
+	 * @throws WorkspaceLimitException  if a cited prompt test's workspace exceeds the budget, or has a path that is too
+	 *                                  long or directories that nest too deeply
+	 */
+	public static Set<Path> excludedForTests(List<PromptTest> tests, Path target, Path project,
+		WorkspaceReadBudget budget) throws IOException, WorkspaceLimitException
+	{
+		requireThat(budget, "budget").isNotNull();
+		return excluded(tests, target, project, () -> budget);
+	}
+
+	/**
+	 * Returns the staging exclusions, reading each cited prompt test within the budget that {@code budgets} supplies.
+	 *
+	 * @param tests   the prompt tests
+	 * @param target  the campaign target, relative to the project
+	 * @param project the project directory
+	 * @param budgets supplies the budget of each cited prompt test
+	 * @return the excluded paths, relative to the project
+	 * @throws IOException             if a cited prompt test cannot be read
+	 * @throws WorkspaceLimitException if a cited prompt test's workspace exceeds a limit
+	 */
+	private static Set<Path> excluded(List<PromptTest> tests, Path target, Path project,
+		Supplier<WorkspaceReadBudget> budgets) throws IOException, WorkspaceLimitException
 	{
 		requireThat(tests, "tests").isNotNull();
 		requireThat(project, "project").isNotNull();
@@ -291,7 +340,7 @@ public final class PromptTestLocations
 				if (scenario.getFileName().toString().equals(PromptTestFiles.SCENARIO) && scenario.getParent() != null)
 				{
 					excluded.add(scenario.getParent());
-					excluded.addAll(linkedTargets(project, scenario.getParent()));
+					excluded.addAll(linkedTargets(project, scenario.getParent(), budgets.get()));
 				}
 				else
 					excluded.add(scenario);
@@ -305,15 +354,22 @@ public final class PromptTestLocations
 	 *
 	 * @param project   the project directory
 	 * @param directory the prompt test directory, normalized and relative to the project
+	 * @param budget    the room that is left for reading workspaces
 	 * @return the targets, relative to the project, or an empty set if a link is refused, which reading the prompt test
 	 *   reports
-	 * @throws IOException if a file cannot be read
+	 * @throws IOException             if a file cannot be read
+	 * @throws WorkspaceLimitException if the workspace exceeds a limit, so that not all targets are known
 	 */
-	private static Set<Path> linkedTargets(Path project, Path directory) throws IOException
+	private static Set<Path> linkedTargets(Path project, Path directory, WorkspaceReadBudget budget)
+		throws IOException, WorkspaceLimitException
 	{
 		try
 		{
-			return PromptTestFiles.linkedTargets(project, project, directory);
+			return PromptTestFiles.linkedTargets(project, project, directory, budget);
+		}
+		catch (WorkspaceLimitException e)
+		{
+			throw e;
 		}
 		catch (ScenarioFormatException _)
 		{

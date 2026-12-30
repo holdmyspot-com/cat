@@ -7,7 +7,9 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
+import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.RiskRank;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -484,17 +486,18 @@ public final class TestWorkspaceTest
 	/**
 	 * Verifies that the factory of a copied file refuses a path with a {@code .git} segment in another letter case.
 	 *
-	 * @throws IOException if the file to copy cannot be written or read
+	 * @throws IOException             if the file to copy cannot be written or read
+	 * @throws ScenarioFormatException if the copy exceeds the room for reading workspaces
 	 */
 	@Test(expectedExceptions = IllegalArgumentException.class, expectedExceptionsMessageRegExp = ".*a/\\.Git/x.*")
-	public void copiedRefusesGitSegmentInAnyLetterCase() throws IOException
+	public void copiedRefusesGitSegmentInAnyLetterCase() throws IOException, ScenarioFormatException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path file = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "recorded")).resolve("config");
 			Files.writeString(file, "content");
-			WorkspaceFile.copied("a/.Git/x", file, "");
+			WorkspaceFile.copied("a/.Git/x", file, "", new WorkspaceReadBudget());
 		}
 	}
 
