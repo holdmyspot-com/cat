@@ -4809,6 +4809,36 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that a proposal check that skips an incomplete test reports that the workspace of a recorded prompt test
+	 * exceeds a limit, when no drafted test cites that recorded test.
+	 *
+	 * @throws IOException if the authored draft cannot be read or written
+	 */
+	@Test
+	public void refusesUncitedRecordedTestOverLimit() throws IOException
+	{
+		SessionResult.Completed result = session(fixture("derivation.json"));
+		Path project = result.effects();
+		Path draft = project.resolve(DraftDirectory.name(result.initialProject()));
+		Path recordedDirectory = project.resolve(".cat/tests/CLAUDE/legacy");
+		writeLargeWorkspace(project, recordedDirectory);
+		// The helper's 60 links stay under the limit of entries, and 120 exceed it
+		for (int index = 60; index < 120; ++index)
+			Files.createSymbolicLink(recordedDirectory.resolve("workspace/l" + index), Path.of("../../../shared"));
+		Files.delete(draft.resolve(".cat/tests/CLAUDE/plain_list/scenario.md"));
+		ObjectNode output = (ObjectNode) json.readTree(Files.readString(
+			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
+		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true,
+			List.of(new ProposalCheck.RecordedTest(".cat/tests/CLAUDE/legacy/scenario.md",
+				Path.of(".cat/tests/CLAUDE/legacy"), List.of())));
+
+		ProposalCheck.Assessment assessed = check.inspect(output, project, draft, OBSERVED, PROFILES, SALT, Map.of());
+
+		requireThat(String.join("\n", assessed.problems()).replace('\\', '/'), "problems").
+			contains("CLAUDE/legacy/workspace/l").contains("reading workspace expands more than 100000 entries");
+	}
+
+	/**
 	 * Verifies that the workspaces of the drafted tests and the files that the links of cited tests reach share the limit
 	 * of the entries that one proposal check reads.
 	 *
