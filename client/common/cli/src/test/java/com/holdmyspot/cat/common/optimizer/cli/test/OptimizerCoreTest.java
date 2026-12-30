@@ -197,6 +197,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -2404,7 +2405,7 @@ public final class OptimizerCoreTest
 		/**
 		 * The turns that the sessions' follow-ups chose, in the order that they were sent.
 		 */
-		private final List<String> followUps = new ArrayList<>();
+		private final List<String> followUps = new CopyOnWriteArrayList<>();
 		private final ManualClock clock;
 		private final Function<SessionRequest, SessionResult> script;
 		private Function<SessionRequest, SessionResult> evaluatorEnd = _ -> null;
