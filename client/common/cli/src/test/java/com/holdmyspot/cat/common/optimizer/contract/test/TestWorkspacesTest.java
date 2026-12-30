@@ -638,6 +638,69 @@ public final class TestWorkspacesTest
 	}
 
 	/**
+	 * Verifies that a link is refused when its target, or the target of a link that it reaches, has a name that a file
+	 * system can open as {@code .git}.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesLinksIntoGitDirectory() throws IOException
+	{
+		// Requirement: R-W15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Files.createDirectories(project.resolve(".git"));
+			Files.writeString(project.resolve(".git/probe-config"), "[core]");
+			Path workspace = linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
+			link(workspace.resolve("notes"), "../../../../../.git/probe-config");
+			requireRefused(project, "workspace/notes: ", "'.git'");
+			Files.delete(workspace.resolve("notes"));
+
+			link(workspace.resolve("repo"), "../../../../../.git");
+			requireRefused(project, "workspace/repo: ", "'.git'");
+			Files.delete(workspace.resolve("repo"));
+
+			link(project.resolve("docs/config"), "../.git/probe-config");
+			link(workspace.resolve("config"), "../../../../../docs/config");
+			requireRefused(project, "workspace/config: the link reaches docs/config, a link of the project whose target",
+				"'.git'");
+		}
+	}
+
+	/**
+	 * Verifies that a link is refused when its target, or the target of a link that it reaches, has {@code ..} after a
+	 * name, also when the link and its target lie inside {@code workspace/}.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesParentAfterName() throws IOException
+	{
+		// Requirement: R-W15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path workspace = linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
+			link(workspace.resolve("intro.md"), "../../../../../docs/guide/../guide/intro.md");
+			requireRefused(project, "workspace/intro.md: ", "has '..' after a name");
+			Files.delete(workspace.resolve("intro.md"));
+
+			// The system follows the link logs before "..", so it reaches shared/own.md, while the text names
+			// workspace/own.md.
+			Files.writeString(project.resolve(".cat/tests/guidance/shared/own.md"), "Shared");
+			link(workspace.resolve("same.md"), "logs/../own.md");
+			requireRefused(project, "workspace/same.md: ", "has '..' after a name");
+			Files.delete(workspace.resolve("same.md"));
+
+			link(project.resolve("docs/entry.md"), "guide/../guide/intro.md");
+			link(workspace.resolve("entry.md"), "../../../../../docs/entry.md");
+			requireRefused(project, "workspace/entry.md: the link reaches docs/entry.md, a link of the project whose target",
+				"has '..' after a name");
+		}
+	}
+
+	/**
 	 * Requires that reading the prompt test of {@link #linkedProject(TemporaryDirectories)} is refused.
 	 *
 	 * @param project  the project

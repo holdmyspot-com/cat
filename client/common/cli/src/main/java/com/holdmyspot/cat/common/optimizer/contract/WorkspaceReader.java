@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.contract;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.git.GitDirectoryName;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles.WorkspaceEntry;
 
 import java.io.IOException;
@@ -30,6 +31,8 @@ import java.util.stream.Stream;
  * The prompt test may lie in a draft directory, which holds files at their paths relative to the project. A link
  * resolves at the path where it lies relative to the draft directory: a target that the draft directory holds is read
  * from it, and any other target from the project.
+ * <p>
+ * A link's target may have {@code ..} only before its names, so that its text shows the path that it names.
  */
 final class WorkspaceReader
 {
@@ -97,9 +100,10 @@ final class WorkspaceReader
 	 * @param directory the prompt test directory, below the tree
 	 * @throws IOException             if a file cannot be read
 	 * @throws ScenarioFormatException if {@value PromptTestFiles#WORKSPACE} is not a directory, holds a special file,
-	 *                                 or holds a link that is absolute, whose target is missing or lies outside the
-	 *                                 project, whose target directory holds the link, that forms a cycle, or that
-	 *                                 reaches a prompt test directory
+	 *                                 or holds a link that is absolute, that has {@code ..} after a name in its target,
+	 *                                 whose target is missing, lies outside the project or has a name that a file system
+	 *                                 can open as {@code .git}, whose target directory holds the link, that forms a
+	 *                                 cycle, or that reaches a prompt test directory
 	 */
 	void read(Path directory) throws IOException, ScenarioFormatException
 	{
@@ -222,8 +226,9 @@ final class WorkspaceReader
 	 * @return {@code false} if the link's target lies outside {@value PromptTestFiles#WORKSPACE} or is
 	 *   {@value PromptTestFiles#WORKSPACE} itself, so that the link is replaced by its target
 	 * @throws IOException             if a file cannot be read
-	 * @throws ScenarioFormatException if the link's target is missing, or the link leads through links inside
-	 *                                 {@value PromptTestFiles#WORKSPACE} back to one of them
+	 * @throws ScenarioFormatException if the link's target is missing, the link leads through links inside
+	 *                                 {@value PromptTestFiles#WORKSPACE} back to one of them, or the link or one of
+	 *                                 those links has {@code ..} after a name in its target
 	 */
 	private boolean addInternalLink(Path link, Path relative, String workspacePath)
 		throws IOException, ScenarioFormatException
@@ -254,13 +259,16 @@ final class WorkspaceReader
 	 * @param relative the link's path relative to the project
 	 * @return the target relative to the project, or {@code null} if the target is absolute, lies outside
 	 *   {@value PromptTestFiles#WORKSPACE} or is {@value PromptTestFiles#WORKSPACE} itself
-	 * @throws IOException if the link cannot be read
+	 * @throws IOException             if the link cannot be read
+	 * @throws ScenarioFormatException if the link's target has {@code ..} after a name
 	 */
-	private Path internalTarget(Path relative) throws IOException
+	private Path internalTarget(Path relative) throws IOException, ScenarioFormatException
 	{
 		Path text = Files.readSymbolicLink(locate(relative));
 		if (text.isAbsolute() || text.getRoot() != null)
 			return null;
+		if (hasParentAfterName(text))
+			throw parentAfterNameProblem(locate(relative), text);
 		Path target = relative.getParent().resolve(text).normalize();
 		if (!target.startsWith(workspace) || target.equals(workspace))
 			return null;
@@ -294,6 +302,12 @@ final class WorkspaceReader
 				throw problem(location, "the link's target " + text + " is absolute; write it relative to the link's " +
 					"directory");
 			}
+			if (hasParentAfterName(text))
+			{
+				if (projectLink)
+					throw projectLinkProblem(link, locationRelative, "target " + text + " has '..' after a name");
+				throw parentAfterNameProblem(location, text);
+			}
 			Path parent = locationRelative.getParent();
 			Path target;
 			if (parent == null)
@@ -305,6 +319,16 @@ final class WorkspaceReader
 				if (projectLink)
 					throw projectLinkProblem(link, locationRelative, "target " + text + " lies outside the project");
 				throw problem(location, "the link's target " + text + " lies outside the project");
+			}
+			if (hasGitName(target))
+			{
+				if (projectLink)
+				{
+					throw projectLinkProblem(link, locationRelative, "target " + text + " has a name that a file system " +
+						"can open as '.git', the directory that Git reserves");
+				}
+				throw problem(location, "the link's target " + text + " has a name that a file system can open as '.git', " +
+					"the directory that Git reserves");
 			}
 			if (target.toString().isEmpty() || locationRelative.startsWith(target))
 			{
@@ -352,6 +376,58 @@ final class WorkspaceReader
 				throw problem(location, "the link's target " + display(target) + " is a special file");
 			return;
 		}
+	}
+
+	/**
+	 * Indicates whether a link's target has {@code ..} after a name. The system resolves such a {@code ..} from the
+	 * directory that the preceding name leads to, which a link can make a different directory than the text names.
+	 *
+	 * @param target the link's target as the link stores it
+	 * @return {@code true} if a {@code ..} follows a name
+	 */
+	private static boolean hasParentAfterName(Path target)
+	{
+		boolean followsName = false;
+		for (Path segment : target)
+		{
+			String name = segment.toString();
+			if (name.equals("."))
+				continue;
+			if (!name.equals(".."))
+				followsName = true;
+			else if (followsName)
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Returns a problem with a link whose target has {@code ..} after a name.
+	 *
+	 * @param link   the link
+	 * @param target the link's target as the link stores it
+	 * @return the exception
+	 */
+	private ScenarioFormatException parentAfterNameProblem(Path link, Path target)
+	{
+		return problem(link, "the link's target " + target + " has '..' after a name; write '..' only at the start of " +
+			"the target");
+	}
+
+	/**
+	 * Indicates whether a path has a name that a file system can open as {@code .git}.
+	 *
+	 * @param path a path relative to the project
+	 * @return {@code true} if one of the path's names is such a name
+	 */
+	private static boolean hasGitName(Path path)
+	{
+		for (Path name : path)
+		{
+			if (GitDirectoryName.matches(name.toString()))
+				return true;
+		}
+		return false;
 	}
 
 	/**
