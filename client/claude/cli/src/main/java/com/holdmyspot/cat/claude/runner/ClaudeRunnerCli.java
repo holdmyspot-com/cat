@@ -658,7 +658,8 @@ public final class ClaudeRunnerCli
 				filter(Objects::nonNull).
 				map(Path::toAbsolutePath).
 				toList();
-			authentication = authentication.withTrustedHelper(scope.json(), parentReadings, projectFolders);
+			authentication = authentication.withTrustedHelper(scope.json(), parentReadings, projectFolders,
+			options.resultsFolder().toAbsolutePath());
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())

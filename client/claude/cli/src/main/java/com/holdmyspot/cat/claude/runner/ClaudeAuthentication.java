@@ -1198,6 +1198,43 @@ public final class ClaudeAuthentication
 	}
 
 	/**
+	 * Returns this authentication checked as {@link #withTrustedHelper(JsonMapper, List, List)} checks it, after also
+	 * checking the drives that the helper's arguments name from the new session's results folder. The helper runs in the
+	 * session's project copy below that folder, which may lie on another drive than the home and the project folders.
+	 *
+	 * @param json           as {@link #withTrustedHelper(JsonMapper, List, List)} takes it
+	 * @param readings       as {@link #withTrustedHelper(JsonMapper, List, List)} takes them
+	 * @param projectFolders as {@link #withTrustedHelper(JsonMapper, List, List)} takes them
+	 * @param resultsFolder  the absolute path of the folder that holds the new session's project copy
+	 * @return the authentication
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException as {@link #withTrustedHelper(JsonMapper, List, List)} decides, or if on Windows the
+	 *                                 helper names {@code /dev/null} and a requesting session's commands may create or
+	 *                                 write {@code \dev\null} on the drive of {@code resultsFolder}, or names a
+	 *                                 drive-relative path of another drive than that folder's
+	 * @throws IOException             if a path cannot be read
+	 */
+	public ClaudeAuthentication withTrustedHelper(JsonMapper json, List<ParentPolicy> readings, List<Path> projectFolders,
+		Path resultsFolder) throws IOException
+	{
+		requireThat(resultsFolder, "resultsFolder").isNotNull();
+		ClaudeAuthentication checked = withTrustedHelper(json, readings, projectFolders);
+		for (CredentialCommand command : checked.commands)
+		{
+			try
+			{
+				checked.newCheck(command.setting(), readings).requireNamedDrives(checked.findArgumentFileNames(command),
+					List.of(resultsFolder), programs.platform());
+			}
+			catch (PolicyRefusal e)
+			{
+				throw checkRefusal(command.setting(), e);
+			}
+		}
+		return checked;
+	}
+
+	/**
 	 * Returns this authentication for a session with a sandbox, outside which its credential commands run. For a harness
 	 * home whose settings name such commands, the result holds them, which the launch then checks and gives the session
 	 * as it does a source's helper, and the files that they name.

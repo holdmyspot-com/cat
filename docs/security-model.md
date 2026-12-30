@@ -600,8 +600,9 @@ refuses to start a session in these cases. Each refusal names the settings file.
   `-FC:/keys/key`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
   it is. Name a file by a path that starts with its drive, such as `C:/Keys/key`, and write an option and its path as
   two words, `-F C:/Keys/key`. The one exception is `/dev/null`, which passes unless your sandboxed sessions' commands
-  can create or write `\dev\null` on the drive of the home or a project folder: a program of Git for Windows reads the
-  null device under that name, another program reads that file, and CAT cannot tell reliably which of the two runs.
+  can create or write `\dev\null` on the drive of the home, a project folder or the results folder: a program of Git for
+  Windows reads the null device under that name, another program reads that file, and CAT cannot tell reliably which of
+  the two runs.
 - On Windows, the requesting session or the new session is sandboxed, and a program, a script or an argument's file is
   named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`, or an
   entry of `PATH`, `--home`, `--project` or `--workspace` starts with them, as in `--project \\server\share`. Such a

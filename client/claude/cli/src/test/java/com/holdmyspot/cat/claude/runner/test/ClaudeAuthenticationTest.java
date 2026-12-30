@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.test.OtherUsersFiles;
 import com.holdmyspot.cat.common.test.WindowsShares;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -1420,6 +1421,54 @@ public final class ClaudeAuthenticationTest
 				written);
 
 			requireThat(refusal.orElse(""), "refusal").contains(written.toString());
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the helper names
+	 * {@code /dev/null} and the session's commands may create that file on the drive of the results folder alone. It
+	 * runs on a Windows machine with a second drive, on which it creates nothing.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void checksNullDeviceOfResultsDrive() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows has drives");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path otherDrive = null;
+			for (Path drive : FileSystems.getDefault().getRootDirectories())
+			{
+				if (!drive.equals(root.getRoot()) && Files.isDirectory(drive))
+					otherDrive = drive;
+			}
+			if (otherDrive == null)
+				throw new SkipException("This machine has one drive");
+			Path second = otherDrive;
+			Path source = SourceHomes.create(root, "windows");
+			Path script = Files.createDirectories(source.resolve("bin")).resolve("print-key");
+			SourceHomes.ownerOnly(Files.writeString(script, "#!/bin/sh\n"));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "~/bin/print-key /dev/null"}
+				""");
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			for (String name : List.of("env.exe", "sh.exe"))
+				Files.writeString(programs.resolve(name), "native\0");
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
+				root.resolve("runner").toString());
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
+				Platform.WINDOWS_X64, SourceHomes.PLUGIN);
+			ParentPolicy requester = new ParentWrites(List.of(second.resolve("dev")), List.of(), List.of(), Set.of()).
+				asParentPolicy();
+
+			authentication.withTrustedHelper(JSON, List.of(requester), List.of(), root.resolve("results"));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedHelper(JSON, List.of(requester), List.of(), second.resolve("results")));
+
+			requireThat(refusal.getMessage(), "refusal").contains(second.resolve("dev").resolve("null").toString());
 		}
 	}
 
