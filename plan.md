@@ -162,6 +162,8 @@ scenarios' outcome assertions were not measured.
 Rule triggers still missed on Claude Haiku (not part of that round):
 
 - Unassigned CI runner 1 and Windows-only CI failure 0 of 10, counting all assertions.
+- Windows-only CI failure, after the CI debugging rule is read: many Haiku replies plan to push the fix without first
+  reproducing the failure in a Windows session (rough reading, 4 of 10 planned a session on the old wording; 2026-12-29).
 
 ## 1. Working rules for implementers
 
