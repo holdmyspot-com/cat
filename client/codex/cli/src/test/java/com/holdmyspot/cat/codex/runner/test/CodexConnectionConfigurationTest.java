@@ -2026,6 +2026,114 @@ public final class CodexConnectionConfigurationTest
 	}
 
 	/**
+	 * Verifies that the runner profile of a session has no read entry that would let it read what the policy denies it
+	 * reading. A write denial, or the protection of the project's Git settings, inside a denied path gets no entry, while
+	 * a write denial in the project, which the session reads inside the denied folder around it, keeps its read entry.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void runnerProfileReopensNoDeniedRead() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path held = cleanup.add(Files.createTempDirectory("cat-codex-deny-wins-")).toRealPath();
+			Path destination = held.resolve("isolated/config.toml");
+			Path project = Files.createDirectory(held.resolve("project"));
+			Path outsideProject = Files.writeString(held.resolve("other.md"), "other");
+			Path inProject = Files.writeString(project.resolve("locked.md"), "locked");
+			Path secret = Files.createDirectory(project.resolve("secret"));
+			Path inSecret = Files.writeString(secret.resolve("notes.md"), "notes");
+			Path git = Files.createDirectory(project.resolve(".git"));
+			Path gitConfiguration = Files.writeString(git.resolve("config"), "[core]");
+			Path gitHooks = Files.createDirectory(git.resolve("hooks"));
+			ChildPolicy policy = new ChildPolicy(List.of(held), List.of(outsideProject, inProject, inSecret),
+				List.of(held, secret, git), List.of(), Set.of(), false);
+
+			copy(held.resolve("missing.toml"), destination, project, policy);
+
+			JsonNode filesystem = TomlMapper.builder().build().readTree(Files.readString(destination)).
+				path("permissions").path("cat-runner").path("filesystem");
+			Map<Path, String> expected = Map.of(held, "deny", secret, "deny", git, "deny", inProject, "read",
+				outsideProject, "", inSecret, "", gitConfiguration, "", gitHooks, "");
+			for (Map.Entry<Path, String> entry : expected.entrySet())
+			{
+				requireThat(filesystem.path(entry.getKey().toString()).stringValue(""), "access(" + entry.getKey() + ")").
+					isEqualTo(entry.getValue());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the runner profile of a session whose policy denies it reading its project has no entry for the
+	 * project's Git folder or its Git settings, each of which would let the session read it.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void runnerProfileOpensNoGitOfDeniedProject() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path held = cleanup.add(Files.createTempDirectory("cat-codex-deny-wins-")).toRealPath();
+			Path destination = held.resolve("isolated/config.toml");
+			Path project = Files.createDirectory(held.resolve("project"));
+			Path git = Files.createDirectory(project.resolve(".git"));
+			Path gitConfiguration = Files.writeString(git.resolve("config"), "[core]");
+			ChildPolicy policy = new ChildPolicy(List.of(held), List.of(), List.of(project), List.of(), Set.of(), false);
+
+			copy(held.resolve("missing.toml"), destination, project, policy);
+
+			JsonNode filesystem = TomlMapper.builder().build().readTree(Files.readString(destination)).
+				path("permissions").path("cat-runner").path("filesystem");
+			Map<Path, String> expected = Map.of(project, "deny", git, "", gitConfiguration, "");
+			for (Map.Entry<Path, String> entry : expected.entrySet())
+			{
+				requireThat(filesystem.path(entry.getKey().toString()).stringValue(""), "access(" + entry.getKey() + ")").
+					isEqualTo(entry.getValue());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a thread profile that denies a folder also denies each path in it that the runner profile, which the
+	 * thread profile extends, names with a read entry to keep the session from writing it, whether or not the path is
+	 * denied by its own name too. Evidence in the folder stays readable, and so does a protected file in the session's
+	 * isolated home, which the session writes inside the denied folder around it.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void threadProfileReopensNoDeniedRead() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path held = cleanup.add(Files.createTempDirectory("cat-codex-deny-wins-")).toRealPath();
+			Path outside = cleanup.add(Files.createTempDirectory("cat-codex-deny-wins-")).toRealPath();
+			Path destination = held.resolve("isolated/config.toml");
+			Path locked = Files.writeString(held.resolve("locked.md"), "locked");
+			Path evidence = Files.writeString(held.resolve("report.md"), "report");
+			Path pinned = Files.writeString(outside.resolve("pinned.md"), "pinned");
+			ChildPolicy policy = new ChildPolicy(List.of(held), List.of(locked, evidence, pinned), List.of(), List.of(),
+				Set.of(), false);
+			copy(held.resolve("missing.toml"), destination, outside.resolve("project"), policy);
+
+			String profile = CodexConnectionConfiguration.addSessionProfile(destination, List.of(evidence),
+				List.of(held, pinned));
+
+			JsonNode filesystem = TomlMapper.builder().build().readTree(Files.readString(destination)).
+				path("permissions").path(profile).path("filesystem");
+			Map<Path, String> expected = Map.of(held, "deny", locked, "deny", pinned, "deny", evidence, "",
+				destination, "");
+			for (Map.Entry<Path, String> entry : expected.entrySet())
+			{
+				requireThat(filesystem.path(entry.getKey().toString()).stringValue(""), "access(" + entry.getKey() + ")").
+					isEqualTo(entry.getValue());
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a session without evidence or paths to deny keeps the workspace-write sandbox.
 	 *
 	 * @throws IOException if fixture I/O fails

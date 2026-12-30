@@ -1152,7 +1152,8 @@ public final class CodexConnectionConfiguration
 	 * denied, and its network rules apply, as {@link #appendNetwork(StringBuilder, Platform, ChildPolicy)} renders them.
 	 * A denied path that is missing is left out, because Codex's Linux sandbox would create a placeholder there. The
 	 * files that the session's own Codex app server executes or trusts inside the home stay read-only to the commands,
-	 * as {@link #addIsolatedHomeProtections(Map, Path)} describes.
+	 * as {@link #addIsolatedHomeProtections(Map, Path)} describes. None of these write protections, nor the grant of
+	 * the project's Git folder, applies to a path that a read denial covers, which stays denied.
 	 *
 	 * @param configuration      the isolated configuration being assembled
 	 * @param isolatedHome       the fresh runtime home that the runner owns
@@ -1190,21 +1191,28 @@ public final class CodexConnectionConfiguration
 		filesystem.put(TEMPORARY_DIRECTORY, "write");
 		for (Path directory : writable)
 			filesystem.put(toml(directory), "write");
+		// The entries that keep the session from writing a path, and the grant of the project's Git folder
+		Map<Path, String> protections = new LinkedHashMap<>();
 		// A harness home is no folder that the runner may create files in, and the session may not write it anyway
 		if (ownsCodexFolder)
-			addIsolatedHomeProtections(filesystem, codexFolder);
-		addProjectGitPermissions(filesystem, project, platform);
+			addIsolatedHomeProtections(protections, codexFolder);
+		addProjectGitPermissions(protections, project, platform);
 		for (Path denial : policy.writeDenials())
 		{
 			// Codex's Linux sandbox creates an empty placeholder at a denied path that is missing, which would add an
 			// entry to a folder of the user's, such as a dependency cache
 			if (Files.exists(denial))
-				filesystem.put(toml(denial), "read");
+				protections.put(denial, "read");
 		}
 		// The project is the working directory, which the built-in workspace profile lets the session write
 		List<Path> grants = new ArrayList<>(List.of(isolatedHome, temporaryDirectory, project));
 		grants.addAll(writable);
-		grants.addAll(policy.writeDenials());
+		// Codex applies the most specific entry, so one of these inside a denied path would let the session read it
+		for (Entry<Path, String> protection : protections.entrySet())
+		{
+			if (!isReadDenied(protection.getKey(), policy.readDenials(), grants))
+				filesystem.put(toml(protection.getKey()), protection.getValue());
+		}
 		for (Path denial : outermostExisting(policy.readDenials(), grants))
 			filesystem.put(toml(denial), "deny");
 		for (Entry<String, String> entry : filesystem.entrySet())
@@ -1277,11 +1285,11 @@ public final class CodexConnectionConfiguration
 	 * to start the thread. The method therefore also creates an empty plugin folder when the session installs no
 	 * plugins.
 	 *
-	 * @param filesystem   the runner profile's filesystem entries, by TOML-escaped path
+	 * @param protections  the runner profile's entries that protect paths, which this adds to
 	 * @param isolatedHome the session's Codex folder, which holds its configuration, hooks and plugins
 	 * @throws IOException if the hooks file or the plugin folder cannot be created
 	 */
-	private static void addIsolatedHomeProtections(Map<String, String> filesystem, Path isolatedHome)
+	private static void addIsolatedHomeProtections(Map<Path, String> protections, Path isolatedHome)
 		throws IOException
 	{
 		Files.createDirectories(isolatedHome);
@@ -1292,17 +1300,17 @@ public final class CodexConnectionConfiguration
 		if (!Files.exists(plugins, LinkOption.NOFOLLOW_LINKS))
 			Files.createDirectory(plugins);
 		for (String trusted : List.of("config.toml", "hooks.json", "plugins"))
-			filesystem.put(toml(isolatedHome.resolve(trusted)), "read");
+			protections.put(isolatedHome.resolve(trusted), "read");
 	}
 
 	/**
 	 * Grants the copied project's Git metadata write access while protecting configuration and hooks.
 	 *
-	 * @param filesystem the runner profile's filesystem entries, by TOML-escaped path
-	 * @param project    the copied project that the isolated session runs in
-	 * @param platform   the platform that the session runs on
+	 * @param protections the runner profile's entries that protect paths, which this adds to
+	 * @param project     the copied project that the isolated session runs in
+	 * @param platform    the platform that the session runs on
 	 */
-	private static void addProjectGitPermissions(Map<String, String> filesystem, Path project, Platform platform)
+	private static void addProjectGitPermissions(Map<Path, String> protections, Path project, Platform platform)
 	{
 		// Windows uses Codex's own Windows sandbox rather than Linux's read-only mounts. Without verified
 		// protection for config and hooks there, keep Git metadata under the built-in workspace restrictions.
@@ -1315,9 +1323,9 @@ public final class CodexConnectionConfiguration
 
 		// Configuration and hooks can make a later Git command execute session-written code. Give the session the
 		// refs, objects and index it needs for commits and worktrees, while leaving those execution settings read-only.
-		filesystem.put(toml(git), "write");
+		protections.put(git, "write");
 		for (String protectedPath : ProtectedProjectFiles.gitNames())
-			filesystem.put(toml(git.resolve(protectedPath)), "read");
+			protections.put(git.resolve(protectedPath), "read");
 	}
 
 	/**
@@ -1428,7 +1436,9 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
-	 * Adds the profile that denies a session reading files and directories.
+	 * Adds the profile that denies a session reading files and directories. It also denies each path that the runner
+	 * profile, which it extends, names with a read entry inside a denied path, because that entry would let the session
+	 * read the path.
 	 *
 	 * @param destination the isolated Codex configuration
 	 * @param parentProfile the profile whose permissions the session otherwise has
@@ -1459,14 +1469,27 @@ public final class CodexConnectionConfiguration
 		// denial inside the working folder needs its own entry
 		List<Path> grants = new ArrayList<>(workingFolders);
 		grants.addAll(profileGrants(permissions, parentProfile));
+		// A TOML table may not name a key twice
+		Set<String> denied = new LinkedHashSet<>();
 		for (Path deniedRead : outermostExisting(deniedReads, grants))
-			profile.append('"').append(toml(deniedRead)).append("\" = \"deny\"").append(System.lineSeparator());
+			denied.add(toml(deniedRead));
+		// A runner profile's read entry only keeps a path from being written, but Codex applies the most specific entry,
+		// so such an entry inside a denied path would let the session read it
+		for (Path protectedPath : writeProtectedPaths(permissions, parentProfile))
+		{
+			if (isReadDenied(protectedPath, deniedReads, grants))
+				denied.add(toml(protectedPath));
+		}
+		for (String path : denied)
+			profile.append('"').append(path).append("\" = \"deny\"").append(System.lineSeparator());
 		Files.writeString(destination, profile.toString());
 	}
 
 	/**
-	 * Returns the paths that a permission profile and the profiles that it extends let the session read or write. The
-	 * built-in profiles, whose names start with {@code :}, and the special paths, whose names do the same, add none.
+	 * Returns the paths that a permission profile and the profiles that it extends let the session read or write. A
+	 * read entry of a runner profile grants nothing: it only keeps its path from being written, as
+	 * {@link #writeProtectedPaths(JsonNode, String)} returns it. The built-in profiles, whose names start with
+	 * {@code :}, and the special paths, whose names do the same, add none.
 	 *
 	 * @param permissions the configuration's {@code permissions} table
 	 * @param profile     the profile
@@ -1476,25 +1499,59 @@ public final class CodexConnectionConfiguration
 	private static List<Path> profileGrants(JsonNode permissions, String profile) throws IOException
 	{
 		List<Path> grants = new ArrayList<>();
+		for (ProfileEntry entry : profileEntries(permissions, profile))
+		{
+			if (!entry.access().equals("deny") && !entry.protectsFromWriting())
+				grants.add(RealPaths.resolve(entry.path()));
+		}
+		return grants;
+	}
+
+	/**
+	 * Returns the paths that the runner profiles in a permission profile's chain keep the session from writing: those
+	 * of their read entries.
+	 *
+	 * @param permissions the configuration's {@code permissions} table
+	 * @param profile     the profile
+	 * @return the paths, as the entries name them
+	 */
+	private static List<Path> writeProtectedPaths(JsonNode permissions, String profile)
+	{
+		return profileEntries(permissions, profile).stream().
+			filter(ProfileEntry::protectsFromWriting).
+			map(ProfileEntry::path).
+			toList();
+	}
+
+	/**
+	 * Returns the filesystem entries of a permission profile and of the profiles that it extends that name an absolute
+	 * path.
+	 *
+	 * @param permissions the configuration's {@code permissions} table
+	 * @param profile     the profile
+	 * @return the entries, those of {@code profile} first
+	 */
+	private static List<ProfileEntry> profileEntries(JsonNode permissions, String profile)
+	{
+		List<ProfileEntry> result = new ArrayList<>();
 		Set<String> visited = new HashSet<>();
 		String name = profile;
 		while (!name.startsWith(":") && visited.add(name))
 		{
+			boolean runner = name.equals(RUNNER_PERMISSION_PROFILE) || name.equals(MOUNTED_RUNNER_PERMISSION_PROFILE);
 			JsonNode entries = permissions.path(name).path("filesystem");
 			for (Entry<String, JsonNode> entry : entries.properties())
 			{
-				if (entry.getKey().startsWith(":") || !entry.getValue().isString() ||
-					entry.getValue().asString().equals("deny"))
-				{
+				if (entry.getKey().startsWith(":") || !entry.getValue().isString())
 					continue;
-				}
 				Path path = Path.of(entry.getKey());
+				String access = entry.getValue().asString();
 				if (path.isAbsolute())
-					grants.add(RealPaths.resolve(path));
+					result.add(new ProfileEntry(path, access, runner && access.equals("read")));
 			}
 			name = permissions.path(name).path("extends").asString(":");
 		}
-		return grants;
+		return result;
 	}
 
 	/**
@@ -1530,34 +1587,66 @@ public final class CodexConnectionConfiguration
 		throws IOException
 	{
 		List<Path> resolvedGrants = RealPaths.resolveAll(grants);
-		List<Path> existing = new ArrayList<>();
-		for (Path denial : denials)
-		{
-			if (Files.exists(denial))
-			{
-				Path realPath = denial.toRealPath();
-				if (!masked.contains(realPath) && !existing.contains(realPath))
-					existing.add(realPath);
-			}
-		}
+		List<Path> existing = new ArrayList<>(existingRealPaths(denials));
+		existing.removeAll(masked);
 		List<Path> outermost = new ArrayList<>();
 		for (Path denial : existing)
 		{
-			boolean nested = false;
-			for (Path other : existing)
-			{
-				if (!other.equals(denial) && denial.startsWith(other) &&
-					resolvedGrants.stream().noneMatch(grant -> !grant.equals(other) && grant.startsWith(other) &&
-						denial.startsWith(grant)))
-				{
-					nested = true;
-					break;
-				}
-			}
+			boolean nested = existing.stream().anyMatch(other -> !other.equals(denial) &&
+				isCoveredBy(denial, other, resolvedGrants));
 			if (!nested)
 				outermost.add(denial);
 		}
 		return outermost;
+	}
+
+	/**
+	 * Indicates whether an existing read denial covers a path.
+	 *
+	 * @param path    the path, which may not exist
+	 * @param denials the files and directories that the session must not read
+	 * @param grants  the absolute paths that the profile lets the session read or write
+	 * @return {@code true} if a denial is the path, or a directory around it with no grant between them
+	 * @throws IOException if the real path of the path, a denial or a grant cannot be read
+	 */
+	private static boolean isReadDenied(Path path, List<Path> denials, List<Path> grants) throws IOException
+	{
+		Path realPath = RealPaths.resolve(path.toAbsolutePath().normalize());
+		List<Path> resolvedGrants = RealPaths.resolveAll(grants);
+		return existingRealPaths(denials).stream().anyMatch(denial -> isCoveredBy(realPath, denial, resolvedGrants));
+	}
+
+	/**
+	 * Returns the real paths of the denials that exist.
+	 *
+	 * @param denials the files and directories that the session must not read
+	 * @return the real paths, each once, in the order of {@code denials}
+	 * @throws IOException if the real path of a denial cannot be read
+	 */
+	private static Set<Path> existingRealPaths(List<Path> denials) throws IOException
+	{
+		Set<Path> existing = new LinkedHashSet<>();
+		for (Path denial : denials)
+		{
+			if (Files.exists(denial))
+				existing.add(denial.toRealPath());
+		}
+		return existing;
+	}
+
+	/**
+	 * Indicates whether a denial covers a path: the path is the denied one or lies below it, with no grant at or above
+	 * the path inside the denied directory, which Codex would apply instead as the more specific entry.
+	 *
+	 * @param path   the path's real path
+	 * @param denial the denial's real path
+	 * @param grants the real paths that the profile lets the session read or write
+	 * @return {@code true} if the denial covers the path
+	 */
+	private static boolean isCoveredBy(Path path, Path denial, List<Path> grants)
+	{
+		return path.startsWith(denial) && grants.stream().noneMatch(grant -> !grant.equals(denial) &&
+			grant.startsWith(denial) && path.startsWith(grant));
 	}
 
 	/**
@@ -1751,6 +1840,18 @@ public final class CodexConnectionConfiguration
 	 * Prevents construction of utility class instances.
 	 */
 	private CodexConnectionConfiguration()
+	{
+	}
+
+	/**
+	 * A filesystem entry of a permission profile that names an absolute path.
+	 *
+	 * @param path                the path, as the entry names it
+	 * @param access              the entry's access, such as {@code read}, {@code write} or {@code deny}
+	 * @param protectsFromWriting indicates whether the entry is a runner profile's read entry, which keeps the path from
+	 *                            being written and grants nothing
+	 */
+	private record ProfileEntry(Path path, String access, boolean protectsFromWriting)
 	{
 	}
 }

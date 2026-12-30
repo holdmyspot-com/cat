@@ -1050,8 +1050,15 @@ leads from the project to `control` in the session's own folder. The link gets n
 leads to, and the session starts anyway.
 
 A link whose target is itself a file that the launch's caller denies the session reading, as with `--deny-read` on that
-file, gets no permission either, so the file stays denied. A link that leads into a folder that the caller denies
+file, gets no permission either, so the file stays denied. For a new Codex session, the same holds for a link whose
+target is itself a folder that the caller denies. A link that leads to something inside a folder that the caller denies
 reading, such as a linked copy of a file in a denied host project, does open what it leads to.
+
+A file or folder that a Codex session may not read stays unreadable when the launch also names it as read-only
+evidence, as with `--read-only-evidence` and `--deny-read` on the same file: the evidence option then grants nothing.
+Evidence that lies inside a denied folder is readable. A path that CAT keeps a Codex session from writing, such as one
+that the asking session may not write, stays unreadable when it lies in a folder that the session may not read, unless
+it is such evidence or lies in a folder inside the denied one that the session writes, such as its home.
 
 CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`:
 

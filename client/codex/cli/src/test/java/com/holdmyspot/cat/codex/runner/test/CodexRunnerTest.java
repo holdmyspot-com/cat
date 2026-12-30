@@ -1780,6 +1780,162 @@ public final class CodexRunnerTest
 	}
 
 	/**
+	 * Verifies that on Linux a file and a folder that the caller both passes as read-only evidence and denies the session
+	 * reading, under the same name or through a symbolic link, stay denied: the session's profile denies each one, and
+	 * the bubblewrap around the app-server mounts neither back. Evidence that the caller does not deny stays readable.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void deniesEvidenceThatCallerDenies() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path answers = Files.writeString(held.resolve("answers.md"), "answers");
+			Path rubric = Files.createDirectory(held.resolve("rubric"));
+			Path report = Files.writeString(held.resolve("report.md"), "report");
+			Path alias = Files.createSymbolicLink(held.resolve("alias.md"), answers);
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"));
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
+				List.of(alias, rubric, report), List.of(answers, rubric), Platform.LINUX_X64,
+				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
+				CodexRunner.appServerCommand("codex", false));
+
+			requireThat(effectiveAccess(configuration, sandbox, answers), "answers").isEqualTo("deny");
+			requireThat(effectiveAccess(configuration, sandbox, rubric), "rubric").isEqualTo("deny");
+			requireThat(effectiveAccess(configuration, sandbox, report), "report").isEqualTo("read");
+			requireThat(sandbox.command(), "command").doesNotContain(answers.toString()).
+				doesNotContain(rubric.toString());
+		}
+	}
+
+	/**
+	 * Verifies that on Linux evidence that is a file that the launch hides, or that the policy denies the session
+	 * reading, stays denied.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void deniesEvidenceThatIsHiddenOrDenied() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path secretCopy = Files.writeString(held.resolve("key-copy"), "key");
+			Path parentDenied = Files.writeString(held.resolve("parent-denied.md"), "denied");
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			ChildPolicy policy = new ChildPolicy(List.of(nestedSession.directory().toAbsolutePath()), List.of(),
+				List.of(parentDenied), List.of(), Set.of(), false);
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
+				nestedSession.directory().resolve("tmp"), 0, null, Platform.LINUX_X64, CodexParentMultiAgentState.NONE,
+				policy);
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
+				List.of(secretCopy, parentDenied), List.of(), List.of(secretCopy), Platform.LINUX_X64,
+				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
+				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
+
+			requireThat(effectiveAccess(configuration, sandbox, secretCopy), "secretCopy").isEqualTo("deny");
+			requireThat(effectiveAccess(configuration, sandbox, parentDenied), "parentDenied").isEqualTo("deny");
+			requireThat(sandbox.command(), "command").doesNotContain(secretCopy.toString()).
+				doesNotContain(parentDenied.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a link of the session's project that leads to a folder that the caller denies the session reading
+	 * grants the session nothing, while a link to a folder inside a denied one grants that folder.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void grantsNoLinkToDeniedFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
+			Path base = cleanup.add(Files.createTempDirectory(temporary, "cat-link-source-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path inner = Files.createDirectories(base.resolve("held/inner"));
+			Path source = Files.createDirectory(base.resolve("project"));
+			Files.createSymbolicLink(source.resolve("private"), Path.of("../private"));
+			Files.createSymbolicLink(source.resolve("inner"), Path.of("../held/inner"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.copyProject(source, nestedSession);
+
+			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession,
+				List.of(denied, base.resolve("held")), List.of(), Platform.LINUX_X64, Map.of(), null,
+				ParentPolicy.UNSANDBOXED, null);
+
+			requireThat(granted, "granted").containsExactly(List.of(inner));
+		}
+	}
+
+	/**
+	 * Creates a folder that holds an empty executable named {@code bwrap}, so that a session finds bubblewrap on its
+	 * {@code PATH}.
+	 *
+	 * @param cleanup   the scope that removes the folder
+	 * @param temporary the folder to create it in
+	 * @return the folder
+	 * @throws IOException if the folder or the file cannot be created
+	 */
+	private static Path bubblewrapFolder(TemporaryDirectories cleanup, Path temporary) throws IOException
+	{
+		Path folder = cleanup.add(Files.createTempDirectory(temporary, "cat-bin-"));
+		Path bubblewrap = Files.writeString(folder.resolve("bwrap"), "");
+		requireThat(bubblewrap.toFile().setExecutable(true), "setExecutable").isTrue();
+		return folder;
+	}
+
+	/**
+	 * Returns the access that a session's thread has to a path that a profile names: that of the first profile that
+	 * names it, from the thread's profile through the profiles that it extends.
+	 *
+	 * @param configuration the session's Codex configuration
+	 * @param sandbox       the session's sandbox
+	 * @param path          a real path
+	 * @return {@code read}, {@code write} or {@code deny}, or an empty string if no profile names the path
+	 * @throws IOException if the configuration cannot be read
+	 */
+	private static String effectiveAccess(Path configuration, SessionSandbox sandbox, Path path) throws IOException
+	{
+		JsonNode permissions = TomlMapper.builder().build().readTree(Files.readString(configuration)).
+			path("permissions");
+		for (String name = sandbox.profile(); !name.startsWith(":") && !name.isEmpty();
+			name = permissions.path(name).path("extends").stringValue(""))
+		{
+			String access = permissions.path(name).path("filesystem").path(path.toString()).stringValue("");
+			if (!access.isEmpty())
+				return access;
+		}
+		return "";
+	}
+
+	/**
 	 * Verifies that on Linux a session whose project links to a file outside it, and whose policy lets its commands
 	 * write nowhere there, reads that real file without writing it, although a directory that the caller denies holds
 	 * it: the permission profile grants it as read-only and never as writable, and the bubblewrap around the app-server

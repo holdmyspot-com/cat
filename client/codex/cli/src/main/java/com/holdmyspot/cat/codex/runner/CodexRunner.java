@@ -578,7 +578,7 @@ public final class CodexRunner
 			}
 			// The session writes each file or directory that its project's links lead to outside it, as its caller may,
 			// and only reads the others, which are all of them when the launch asks for it. A link opens nothing that the
-			// launch hides or that the parent is denied reading, and no file that the caller denies reading
+			// launch hides or that the parent is denied reading, and no file or directory that the caller denies reading
 			List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, hiddenFiles, Platform.current(),
 				environment, requestAccess, bound.asParentPolicy(), harnessHome);
 			List<Path> writableTargets = new ArrayList<>();
@@ -1684,7 +1684,10 @@ public final class CodexRunner
 	/**
 	 * Prepares an app-server command and its thread profile together, as the overload without {@code harnessHome}
 	 * does, for a session whose Codex home is a harness home of the caller's choice when {@code harnessHome} is not
-	 * null. The method changes only {@code configuration} and the nested session's own folders.
+	 * null. The method changes only {@code configuration} and the nested session's own folders. Unless {@code denials}
+	 * is {@link ReadDenials#NONE}, evidence that is itself a file or directory that {@code deniedReads},
+	 * {@code hiddenFiles} or {@code policy} denies the session reading grants nothing, so the session cannot read it.
+	 * Evidence inside a denied directory is readable.
 	 *
 	 * @param configuration    the configuration that contains the runner profile, which is no file of the harness home
 	 * @param manager          the nested-session manager
@@ -1712,14 +1715,25 @@ public final class CodexRunner
 		requireThat(appServer, "appServer").isNotEmpty();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		requireThat(hiddenFiles, "hiddenFiles").isNotNull();
+		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		List<Path> launchDenials = new ArrayList<>(deniedReads);
 		launchDenials.addAll(hiddenFiles);
+		// Evidence is compared with these and no other denials, because the session reads evidence inside the folders of
+		// requested sessions
+		List<Path> evidenceDenials = new ArrayList<>(launchDenials);
+		if (policy != null)
+			evidenceDenials.addAll(policy.readDenials());
 		// The session's policy lets its commands write its whole folder, so only a denial of the profile keeps what CAT
 		// and other sessions store below the folder of requested sessions from them
 		launchDenials.addAll(nestedRootsAbove(nestedSession));
 		if (denials == ReadDenials.NONE)
+		{
 			launchDenials = List.of();
-		requireBubblewrapForEvidence(manager, readOnlyEvidence, launchDenials, platform, environment);
+			evidenceDenials = List.of();
+		}
+		// A grant of evidence would replace or outrank the denial of the same path
+		List<Path> evidence = withoutDeniedPaths(readOnlyEvidence, evidenceDenials);
+		requireBubblewrapForEvidence(manager, evidence, launchDenials, platform, environment);
 		requireBubblewrapForRequests(nestedSession, requestAccess, platform, environment);
 		ParentPolicy bound = ParentPolicy.UNSANDBOXED;
 		if (policy != null)
@@ -1727,8 +1741,7 @@ public final class CodexRunner
 		List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, hiddenFiles, platform,
 			environment, requestAccess, bound, harnessHome);
 		List<Path> writableTargets = writableLinkTargets(linkTargets, policy);
-		List<Path> readOnly = sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess, linkTargets,
-			writableTargets);
+		List<Path> readOnly = sessionReadOnly(nestedSession, evidence, requestAccess, linkTargets, writableTargets);
 		// The session reaches the targets that it may write as well as those that it may only read
 		List<Path> reached = new ArrayList<>(readOnly);
 		reached.addAll(writableTargets);
@@ -1856,7 +1869,8 @@ public final class CodexRunner
 	 * not change {@code readOnlyEvidence}, the targets of its project's links that {@link #grantedLinkTargets} returns
 	 * for a session that no policy bounds, and its responses directory when it may request sessions, and may not read the
 	 * paths that {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map,
-	 * SessionRequestAccess)} returns.
+	 * SessionRequestAccess)} returns. Evidence that is itself a file or directory of {@code deniedReads} grants nothing,
+	 * so the session cannot read it.
 	 *
 	 * @param configuration    the session's isolated Codex configuration, which holds the CAT runner profile
 	 * @param manager          the nested-session manager
@@ -1876,10 +1890,12 @@ public final class CodexRunner
 		SessionRequestAccess requestAccess) throws IOException
 	{
 		requireThat(configuration, "configuration").isNotNull();
+		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, List.of(), platform, environment,
 			requestAccess, ParentPolicy.UNSANDBOXED, null);
-		List<Path> sessionReadOnly = sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess, linkTargets,
-			List.of());
+		// A grant of evidence would replace the denial of the same path
+		List<Path> sessionReadOnly = sessionReadOnly(nestedSession, withoutDeniedPaths(readOnlyEvidence, deniedReads),
+			requestAccess, linkTargets, List.of());
 		return CodexConnectionConfiguration.addSessionProfile(configuration, sessionReadOnly,
 			sessionDeniedReads(manager, nestedSession, sessionReadOnly, deniedReads, platform, environment, requestAccess),
 			CodexConnectionConfiguration.RUNNER_PERMISSION_PROFILE, List.of(nestedSession.directory().resolve("project")));
@@ -1941,12 +1957,12 @@ public final class CodexRunner
 	/**
 	 * Returns the targets of the links in a nested session's project that the session is granted: the real files and
 	 * directories that the links lead to outside the project, except each one that lies inside a path that the launch
-	 * hides from the session, each file that the caller denies the session reading, each one that the parent's policy
-	 * denies reading and, where the parent's commands have a sandbox, each one that would open the folders of other
-	 * requested sessions. A link into a folder that the caller denies reading does lead to a granted target. The launch
-	 * hides the paths that {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map,
-	 * SessionRequestAccess, ReadDenials, Path)} returns for a session without evidence whose caller denies it only
-	 * {@code hiddenFiles} and the files of {@code deniedReads}.
+	 * hides from the session, each file or directory that the caller denies the session reading, each one that the
+	 * parent's policy denies reading and, where the parent's commands have a sandbox, each one that would open the
+	 * folders of other requested sessions. A link to something inside a folder that the caller denies reading does lead
+	 * to a granted target. The launch hides the paths that {@link #sessionDeniedReads(NestedSessionManager,
+	 * NestedSession, List, List, Platform, Map, SessionRequestAccess, ReadDenials, Path)} returns for a session without
+	 * evidence whose caller denies it only {@code hiddenFiles}.
 	 *
 	 * @param manager       the nested-session manager
 	 * @param nestedSession the session's nested session
@@ -1980,14 +1996,8 @@ public final class CodexRunner
 			targets = NestedSessionManager.grantableOutsideLinkTargets(project, sessionFolder);
 		else
 			targets = NestedSessionManager.outsideLinkTargets(project);
-		List<Path> unopened = new ArrayList<>(hiddenFiles);
-		for (Path denied : deniedReads)
-		{
-			if (!Files.isDirectory(denied))
-				unopened.add(denied);
-		}
-		return NestedSessionManager.readableLinkTargets(targets, bound, sessionFolder,
-			sessionDeniedReads(manager, nestedSession, List.of(), unopened, platform, environment, requestAccess,
+		return NestedSessionManager.readableLinkTargets(withoutDeniedPaths(targets, deniedReads), bound, sessionFolder,
+			sessionDeniedReads(manager, nestedSession, List.of(), hiddenFiles, platform, environment, requestAccess,
 				ReadDenials.WHOLE_FOLDERS, harnessHome));
 	}
 
@@ -2337,6 +2347,27 @@ public final class CodexRunner
 	private static List<Path> realPaths(List<Path> paths) throws IOException
 	{
 		return RealPaths.resolveAll(paths.stream().map(path -> path.toAbsolutePath().normalize()).toList());
+	}
+
+	/**
+	 * Returns the paths that are none of the files and directories that a session is denied reading. A path inside a
+	 * denied directory is returned.
+	 *
+	 * @param paths   the paths, which need not exist
+	 * @param denials the files and directories that the session must not read
+	 * @return the paths of {@code paths} whose real path is the real path of no denial, in their order
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	private static List<Path> withoutDeniedPaths(List<Path> paths, List<Path> denials) throws IOException
+	{
+		Set<Path> denied = Set.copyOf(realPaths(denials));
+		List<Path> result = new ArrayList<>();
+		for (Path path : paths)
+		{
+			if (!denied.contains(RealPaths.resolve(path.toAbsolutePath().normalize())))
+				result.add(path);
+		}
+		return result;
 	}
 
 	/**
