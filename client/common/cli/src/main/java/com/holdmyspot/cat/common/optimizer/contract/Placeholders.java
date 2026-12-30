@@ -56,6 +56,29 @@ final class Placeholders
 	}
 
 	/**
+	 * Returns the declared names of a scenario's placeholders in a text. No other name is kept, so that a text that
+	 * holds very many names takes no memory for them.
+	 *
+	 * @param text          the text
+	 * @param declaredNames each declared name, by itself
+	 * @return the values of {@code declaredNames} whose name a placeholder holds, in order of first appearance
+	 */
+	static Set<String> scenarioNames(String text, Map<String, String> declaredNames)
+	{
+		Set<String> names = new LinkedHashSet<>();
+		if (declaredNames.isEmpty())
+			return names;
+		Matcher placeholder = SCENARIO_PLACEHOLDER.matcher(text);
+		while (placeholder.find())
+		{
+			String declared = declaredNames.get(placeholder.group(1));
+			if (declared != null)
+				names.add(declared);
+		}
+		return names;
+	}
+
+	/**
 	 * Replaces each scenario placeholder that names a given text, leaving every other placeholder unchanged.
 	 *
 	 * @param text the text

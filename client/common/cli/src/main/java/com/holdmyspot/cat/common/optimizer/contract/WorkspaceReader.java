@@ -816,14 +816,7 @@ final class WorkspaceReader
 		Set<String> kept = contentNamesByFile.get(file);
 		if (kept != null)
 			return kept;
-		Set<String> names = new HashSet<>();
-		for (String name : Placeholders.scenarioNames(content))
-		{
-			String variable = declaredNames.get(name);
-			if (variable != null)
-				names.add(variable);
-		}
-		kept = Set.copyOf(names);
+		kept = Set.copyOf(Placeholders.scenarioNames(content, declaredNames));
 		budget.expandEntries(kept.size(), location(workspacePath));
 		contentNamesByFile.put(file, kept);
 		return kept;

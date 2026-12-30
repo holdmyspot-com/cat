@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -484,6 +485,9 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	 */
 	private static List<PromptTestFiles.WorkspaceEntry> describe(List<WorkspaceFile> workspaceFiles, Set<String> names)
 	{
+		Map<String, String> declaredNames = new HashMap<>();
+		for (String name : names)
+			declaredNames.put(name, name);
 		List<PromptTestFiles.WorkspaceEntry> described = new ArrayList<>(workspaceFiles.size());
 		for (WorkspaceFile workspaceFile : workspaceFiles)
 		{
@@ -498,8 +502,7 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 				described.add(new PromptTestFiles.WorkspaceEntry(workspaceFile.path(), false, Set.of()));
 				continue;
 			}
-			Set<String> contentNames = new HashSet<>(Placeholders.scenarioNames(workspaceFile.content()));
-			contentNames.retainAll(names);
+			Set<String> contentNames = Placeholders.scenarioNames(workspaceFile.content(), declaredNames);
 			described.add(new PromptTestFiles.WorkspaceEntry(workspaceFile.path(), true, contentNames));
 		}
 		return described;

@@ -19,10 +19,12 @@ import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceCollisionException;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 
+import com.sun.management.ThreadMXBean;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,6 +34,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.concurrent.Callable;
 import java.util.stream.Stream;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -408,6 +411,89 @@ public final class WorkspaceLimitsTest
 		String report = "the workspace file docs lands at docs, which the workspace file ";
 		requireThat(files.problems(testCase("x")), "problems").containsExactly(List.of(
 			report + "docs/a.md needs as a directory", report + "docs/sub/b.md needs as a directory"));
+	}
+
+	/**
+	 * Verifies that reading a workspace for where its links lead, which declares no variable, allocates no memory for
+	 * the names of the placeholders that its files hold.
+	 *
+	 * @throws Exception if a file cannot be written or read
+	 */
+	@Test
+	public void scansNoNamesWithoutVariables() throws Exception
+	{
+		String content = distinctPlaceholders(100_000);
+		Path directory = Path.of(".cat", "tests", "summarize");
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plain = temporaryDirectory(cleanup);
+			Path named = temporaryDirectory(cleanup);
+			Path plainWorkspace = Files.createDirectories(plain.resolve(directory).resolve("workspace"));
+			Path namedWorkspace = Files.createDirectories(named.resolve(directory).resolve("workspace"));
+			Files.writeString(plainWorkspace.resolve("data.txt"), "x".repeat(content.length()));
+			Files.writeString(namedWorkspace.resolve("data.txt"), content);
+
+			long bytesForNames = allocatedBytes(() -> PromptTestFiles.linkedTargets(named, named, directory)) -
+				allocatedBytes(() -> PromptTestFiles.linkedTargets(plain, plain, directory));
+
+			requireThat(bytesForNames, "bytesForNames").isLessThan(1_000_000L);
+		}
+	}
+
+	/**
+	 * Verifies that reading a workspace file which holds many distinct placeholder names keeps none that the scenario
+	 * does not declare.
+	 *
+	 * @throws Exception if a file cannot be written or read
+	 */
+	@Test
+	public void keepsNoUndeclaredNames() throws Exception
+	{
+		int names = 100_000;
+		String content = distinctPlaceholders(names);
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plain = writePromptTest(cleanup, SCENARIO, Map.of("data.txt", "x".repeat(content.length())));
+			Path named = writePromptTest(cleanup, SCENARIO, Map.of("data.txt", content));
+
+			long bytesForNames = allocatedBytes(() -> read(named)) - allocatedBytes(() -> read(plain));
+
+			// Reading each name costs about 50 bytes that are released at once, and keeping it costs about 60 more
+			requireThat(bytesForNames, "bytesForNames").isLessThan(75L * names);
+		}
+	}
+
+	/**
+	 * Returns text that holds one placeholder for each of a number of distinct names.
+	 *
+	 * @param count the number of names
+	 * @return the text
+	 */
+	private static String distinctPlaceholders(int count)
+	{
+		StringBuilder text = new StringBuilder();
+		for (int i = 0; i < count; ++i)
+			text.append("{{n").append(i).append("}}");
+		return text.toString();
+	}
+
+	/**
+	 * Returns the number of bytes that this thread allocates while it runs an action, after it ran it once so that
+	 * loading classes is not counted.
+	 *
+	 * @param action the action
+	 * @return the number of bytes
+	 * @throws Exception if the action fails
+	 */
+	private static long allocatedBytes(Callable<?> action) throws Exception
+	{
+		ThreadMXBean threads = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
+		action.call();
+		long before = threads.getCurrentThreadAllocatedBytes();
+		action.call();
+		return threads.getCurrentThreadAllocatedBytes() - before;
 	}
 
 	/**
