@@ -496,7 +496,8 @@ A launch through the [request server](#the-request-server) carries copies of `--
 server unpacks into its response folder. CAT matches the absolute and `~/` paths that the helper names against your own
 folders, and the new session's commands cannot read the copies of the file that the server unpacked. A relative path
 leads to those copies and to the new session's copy, so the file in your own project is not one that CAT denies for it:
-name the key by an absolute path to deny it.
+name the key by an absolute path to deny it. A sandboxed session that the request server starts can read nothing in
+that response folder, so it cannot read the files that another request carries.
 
 Claude Code runs the `apiKeyHelper` command outside every sandbox, and runs it again while the session runs, so CAT
 refuses to start a session in these cases. Each refusal names the settings file.

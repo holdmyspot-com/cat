@@ -1392,6 +1392,10 @@ public final class RequestServer
 		 * A Codex session's server checks no Codex runner files of its own, as for a Codex session that it requests
 		 * directly. When no Codex installation is found, the requested session may request sessions and its runner
 		 * receives no {@code codex} program.
+		 * <p>
+		 * A requested session that has a sandbox may not read the directory of the requests' responses, whose copies of
+		 * the requesting session's files can include key files of another request. The evidence that its own request
+		 * names stays readable.
 		 *
 		 * @param request       the request
 		 * @param probe         the outcome of the asking command's sandbox probe, or empty if the site takes none
@@ -1445,6 +1449,12 @@ public final class RequestServer
 			{
 				options.addAll(List.of(RunnerArguments.SANDBOXED_REQUESTER_PROJECT_OPTION,
 					session.projectRoot().toString()));
+				// Each response directory holds its request's copies of the requester's files, key files among them, which
+				// no other requested session may read
+				String denialOption = "--deny-read";
+				if (request.resume().isPresent())
+					denialOption = RunnerArguments.INHERITED_DENY_READ_OPTION;
+				options.addAll(List.of(denialOption, responses.toString()));
 			}
 			String withheldReason = null;
 			if (codexRefusal.get() == null)

@@ -961,6 +961,78 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that a requested session of a sandboxed session is denied the responses of every request, so it cannot
+	 * read the copy of a file, such as a key file, that another request's inputs hold, and that resuming a session
+	 * still completes and denies them too.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void deniesInputsOfOtherRequests() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.policy.allow(fixture.policy(List.of(fixture.project)));
+			var started = new CopyOnWriteArrayList<List<String>>();
+			AtomicReference<String> interrupted = new AtomicReference<>();
+			AtomicReference<NestedSession> retained = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				started.add(List.copyOf(arguments));
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				if (started.size() == 1)
+				{
+					// The first session ends without completing its turns, so it can be resumed
+					NestedSessionManager manager = new NestedSessionManager(new FileLocks(),
+						Path.of(option(arguments, "--results")), Clock.systemUTC(), Yielding.fileReplacer()).
+						withFixedSlotId(option(arguments, "--slot-id"));
+					String sessionId = UUID.randomUUID().toString();
+					NestedSession nestedSession = manager.create("claude");
+					Files.createDirectories(nestedSession.directory().resolve("project"));
+					manager.recordHarnessSession(nestedSession, sessionId);
+					retained.set(nestedSession);
+					interrupted.set(sessionId);
+				}
+				else if (started.size() == 3)
+				{
+					// The server reads the receipt of a resumed session, whose directory it hands on
+					Path output = Files.writeString(Path.of(option(arguments, "--output")), "");
+					NestedSessionReceipt.write(fixture.json, Yielding.fileReplacer(), Path.of(option(arguments, "--receipt")),
+						retained.get(), output, List.of());
+				}
+				AtomicReference<FakeHarnessCli> process = new AtomicReference<>();
+				process.set(new FakeHarnessCli(exitOnCompleteRecord(fixture.json, process)));
+				return process.get();
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				String firstId = "1a7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f";
+				server.request(firstId, fixture.manifest());
+				Path firstCopy = fixture.sessionDirectory().resolve("responses").resolve(firstId).
+					resolve("inputs/project/marker");
+				requireThat(firstCopy, "firstCopy").isRegularFile();
+
+				JsonNode second = server.request("2a7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f", fixture.manifest());
+				requireThat(second.path("status").asString(), "secondStatus").withContext(second, "response").
+					isEqualTo("completed");
+				requireThat(covers(values(started.get(1), "--deny-read"), firstCopy), "secondDeniesFirstCopy").
+					withContext(started.get(1), "arguments").isTrue();
+
+				ObjectNode request = fixture.manifest().put("resume", interrupted.get());
+				request.remove("project");
+				JsonNode resumed = server.request("3a7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f", request);
+				requireThat(resumed.path("status").asString(), "resumedStatus").withContext(resumed, "response").
+					isEqualTo("completed");
+				requireThat(covers(values(started.get(2), RunnerArguments.INHERITED_DENY_READ_OPTION), firstCopy),
+					"resumeDeniesFirstCopy").withContext(started.get(2), "arguments").isTrue();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a session's request server refuses a request that resumes a session and asks to leave out ignored
 	 * files, because the session's start copied the project and fixed that choice.
 	 *
@@ -4882,6 +4954,36 @@ public final class RequestServerTest
 		int index = arguments.indexOf(name);
 		requireThat(index, "index").withContext(arguments, "arguments").isNotNegative();
 		return arguments.get(index + 1);
+	}
+
+	/**
+	 * Returns every value of a repeatable option.
+	 *
+	 * @param arguments the options
+	 * @param name      the option's name
+	 * @return its values, in order
+	 */
+	private static List<Path> values(List<String> arguments, String name)
+	{
+		List<Path> values = new ArrayList<>();
+		for (int index = 0; index < arguments.size() - 1; ++index)
+		{
+			if (arguments.get(index).equals(name))
+				values.add(Path.of(arguments.get(index + 1)));
+		}
+		return values;
+	}
+
+	/**
+	 * Indicates whether a file is one of the paths or lies inside one.
+	 *
+	 * @param paths the files and folders
+	 * @param file  the file
+	 * @return {@code true} if one of the paths holds the file
+	 */
+	private static boolean covers(List<Path> paths, Path file)
+	{
+		return paths.stream().anyMatch(file::startsWith);
 	}
 
 	/**
