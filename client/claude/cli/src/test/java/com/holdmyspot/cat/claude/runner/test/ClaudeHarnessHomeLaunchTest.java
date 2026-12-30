@@ -32,6 +32,7 @@ import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
+import com.holdmyspot.cat.common.runner.fakes.test.RequestingServedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -1303,18 +1304,23 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Returns what a path that a launch names with {@code --cat-deny-read} is to a denied folder.
+	 * Returns what a path that a requested launch names with {@code --cat-deny-read} is to a denied folder, and what the
+	 * requesting session asks.
 	 *
-	 * @return a subfolder of the folder, the folder itself and a symbolic link to it
+	 * @return a subfolder of the folder, the folder itself and a symbolic link to it, each asked of the broker of a
+	 *         nested session and of the request server
 	 */
 	@DataProvider
 	public static Object[][] requestDenialKinds()
 	{
 		return new Object[][]
 		{
-			{"subfolder"},
-			{"folder"},
-			{"link"}
+			{"subfolder", false},
+			{"subfolder", true},
+			{"folder", false},
+			{"folder", true},
+			{"link", false},
+			{"link", true}
 		};
 	}
 
@@ -1323,11 +1329,13 @@ public final class ClaudeHarnessHomeLaunchTest
 	 * that its {@code --deny-read} names, also when its launch names the folder, a subfolder of it or a symbolic link to
 	 * it with {@code --cat-deny-read}.
 	 *
-	 * @param kind what the {@code --cat-deny-read} path is: {@code subfolder}, {@code folder} or {@code link}
+	 * @param kind     what the {@code --cat-deny-read} path is: {@code subfolder}, {@code folder} or {@code link}
+	 * @param byServer {@code true} if the session asks the request server, {@code false} if it asks the broker of its
+	 *                 nested session
 	 * @throws IOException if a fixture cannot be created, or the request fails
 	 */
 	@Test(dataProvider = "requestDenialKinds", timeOut = 60_000)
-	public void requestedDenialOpensNothing(String kind) throws IOException
+	public void requestedDenialOpensNothing(String kind, boolean byServer) throws IOException
 	{
 		try (Launch launch = new Launch())
 		{
@@ -1346,7 +1354,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			SourceHomes.settings(sourceHome, """
 				{"apiKeyHelper": "cat %s"}
 				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
-			List<String> requested = launch.requestedLaunch(
+			List<String> requested = launch.requestedLaunch(byServer, List.of(deniedFolder),
 				Files.createDirectories(launch.root.resolve("requested-project")),
 				Files.createDirectories(launch.root.resolve("requested-workspace")),
 				List.of("--deny-read", deniedFolder.toString(), RunnerArguments.CAT_DENY_READ_OPTION, named.toString(),
@@ -1360,14 +1368,27 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns what a sandboxed session asks for another session.
+	 *
+	 * @return {@code false} for the broker of its nested session and {@code true} for the request server
+	 */
+	@DataProvider
+	public static Object[][] requestedBy()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
 	 * Verifies that a prompt optimizer's session that a sandboxed session requests reads its evidence, the request's
 	 * copy, although its launch names with {@code --cat-deny-read} a folder that holds the copy.
 	 *
+	 * @param byServer {@code true} if the session asks the request server, {@code false} if it asks the broker of its
+	 *                 nested session
 	 * @throws IOException          if a fixture cannot be created, or the request or the launch fails
 	 * @throws InterruptedException if the test is interrupted
 	 */
-	@Test(timeOut = 60_000)
-	public void requestedOptimizerReadsItsEvidence() throws IOException, InterruptedException
+	@Test(dataProvider = "requestedBy", timeOut = 60_000)
+	public void requestedOptimizerReadsItsEvidence(boolean byServer) throws IOException, InterruptedException
 	{
 		try (Launch launch = new Launch();
 			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
@@ -1381,7 +1402,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			SourceHomes.settings(sourceHome, """
 				{"apiKeyHelper": "cat %s"}
 				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
-			List<String> requested = launch.requestedLaunch(
+			List<String> requested = launch.requestedLaunch(byServer, List.of(),
 				Files.createDirectories(launch.root.resolve("requested-project")),
 				Files.createDirectories(launch.root.resolve("requested-workspace")),
 				List.of("--deny-read", heldOut.toString(), RunnerArguments.CAT_DENY_READ_OPTION, requester.toString(),
@@ -1563,7 +1584,7 @@ public final class ClaudeHarnessHomeLaunchTest
 				{"apiKeyHelper": "cat %s %s"}
 				""".formatted(projectKey, workspaceKey));
 
-			List<String> requested = launch.requestedLaunch(project, workspace, List.of());
+			List<String> requested = launch.requestedLaunch(false, List.of(), project, workspace, List.of());
 			Path sessionDirectory = launch.serveRequested(requested, sourceHome);
 
 			JsonNode settings = scope.json().readTree(Files.readString(launch.settingsCopy));
@@ -2264,6 +2285,10 @@ public final class ClaudeHarnessHomeLaunchTest
 	private static final class Launch implements AutoCloseable
 	{
 		/**
+		 * The session that asked the request server for another session, or {@code null} if none did.
+		 */
+		private RequestingServedSession served;
+		/**
 		 * The content of the key file's name in the harness home.
 		 */
 		static final String KEY_FILE_CONTENT = "the user's own file";
@@ -2534,26 +2559,36 @@ public final class ClaudeHarnessHomeLaunchTest
 
 		/**
 		 * Has a sandboxed session request a session through the production request: the requester's side packs the
-		 * folders, and its broker unpacks them and chooses the runner's options.
+		 * folders, and the broker of its nested session, or the request server, unpacks them and chooses the runner's
+		 * options.
 		 *
+		 * @param byServer           {@code true} to ask the request server
+		 * @param writable           the folders that the sandbox of a session that asks the request server lets it write,
+		 *                           besides its project
 		 * @param requestedProject   the project of the requested session
 		 * @param requestedWorkspace the workspace of the requested session
 		 * @param further            the launch's further options
-		 * @return the options that the broker gave the requested session's runner
+		 * @return the options that the requested session's runner was given
 		 * @throws IOException if the request fails
 		 */
-		List<String> requestedLaunch(Path requestedProject, Path requestedWorkspace, List<String> further)
-			throws IOException
+		List<String> requestedLaunch(boolean byServer, List<Path> writable, Path requestedProject,
+			Path requestedWorkspace, List<String> further) throws IOException
 		{
 			Path folder = root.resolve("requester");
+			List<String> launch = new ArrayList<>(List.of("--project", requestedProject.toString(), "--workspace",
+				requestedWorkspace.toString(), "--results", root.resolve("requester-results").toString(), "--model",
+				"sonnet", "--effort", "low"));
+			launch.addAll(further);
+			if (byServer)
+			{
+				// The server keeps the files that the options name while the requested session is open
+				served = RequestingServedSession.request("claude", folder, writable, launch);
+				return served.arguments();
+			}
 			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1))
 			{
 				// The requested session reads the CAT that the requester runs
 				Files.createDirectories(requester.plugin());
-				List<String> launch = new ArrayList<>(List.of("--project", requestedProject.toString(), "--workspace",
-					requestedWorkspace.toString(), "--results", root.resolve("requester-results").toString(), "--model",
-					"sonnet", "--effort", "low"));
-				launch.addAll(further);
 				SessionRequestForwarder.serve("The test", "claude", Files.createDirectories(root.resolve("own")), launch,
 					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), requester.requests(), Thread::yield);
 				return requester.launches().getFirst();
@@ -2573,8 +2608,9 @@ public final class ClaudeHarnessHomeLaunchTest
 		Path serveRequested(List<String> requested, Path sourceHome) throws IOException
 		{
 			List<String> options = new ArrayList<>(requested);
-			// The broker's own results folder and startup permit name the requester, which has ended
-			for (String option : List.of("--results", "--slot-id", "--startup-permit"))
+			// The results folder, receipt, startup permit and bound that the server or broker chose name the requester's side
+			for (String option : List.of("--results", "--slot-id", "--startup-permit", "--receipt", PolicyBoundFile.OPTION,
+				RunnerInputFile.digestOption(PolicyBoundFile.OPTION)))
 			{
 				int index = options.indexOf(option);
 				if (index >= 0)
@@ -2763,6 +2799,8 @@ public final class ClaudeHarnessHomeLaunchTest
 		@Override
 		public void close() throws IOException
 		{
+			if (served != null)
+				served.close();
 			cleanup.close();
 			jvm.close();
 		}
