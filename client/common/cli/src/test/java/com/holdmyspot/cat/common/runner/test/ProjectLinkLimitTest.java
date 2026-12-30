@@ -235,6 +235,28 @@ public final class ProjectLinkLimitTest
 	}
 
 	/**
+	 * Verifies that a target's names count before the target is normalized and checked for leaving the project: a link
+	 * that leaves the project, whose names take the total over the limit, is refused for the total. The links before it
+	 * point below a name that does not exist, and count 3,999,711 names in the first round.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*more than 4000000 names.*")
+	public void countsTargetNamesBeforeNormalizing() throws IOException
+	{
+		Map<String, String> links = new LinkedHashMap<>();
+		// 1,983 names each
+		String missing = "m/" + "a/".repeat(1972) + "../".repeat(9) + "..";
+		for (int i = 0; i < 2017; ++i)
+			links.put("y" + i, missing);
+		// 300 names, over the 289 that are left
+		links.put("out", "../".repeat(299) + "..");
+
+		createLinks(Links.ON_DISK, links);
+	}
+
+	/**
 	 * Returns chains of 40 links each, in which every link passes through the next one and has a target of 501 names,
 	 * and the last one leads to {@code d}. Each link comes before the one that it passes through, so that creating a
 	 * chain on disk takes 40 rounds, whose resolutions count 801,600 names.
@@ -311,21 +333,44 @@ public final class ProjectLinkLimitTest
 		try (OutputStream bytes = Files.newOutputStream(source);
 		     TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes, UTF_8.name()))
 		{
-			// A target of more than 100 bytes takes a GNU long-link entry, as the sender writes it
-			archive.setLongFileMode(TarArchiveOutputStream.LONGFILE_GNU);
 			archive.putArchiveEntry(new TarArchiveEntry("project/d/"));
 			archive.closeArchiveEntry();
 			for (Entry<String, String> link : links.entrySet())
-			{
-				TarArchiveEntry entry = new TarArchiveEntry("project/" + link.getKey(), TarConstants.LF_SYMLINK);
-				entry.setLinkName(link.getValue());
-				archive.putArchiveEntry(entry);
-				archive.closeArchiveEntry();
-			}
+				putLink(archive, "project/" + link.getKey(), link.getValue());
 		}
 		Path session = Files.createDirectory(root.resolve("session"));
 		RequestArchive.unpack(source, session, RequestLimits.UNBOUNDED);
 		return session.resolve("project");
+	}
+
+	/**
+	 * Writes a symbolic link to an archive, with a target of 100 bytes or more in a GNU long-link entry, as the sender
+	 * writes it. The archive writer's own handling of a long target takes time that grows with the square of its length,
+	 * to cut it down for the link's header.
+	 *
+	 * @param archive the archive
+	 * @param name    the link's entry name, shorter than 100 bytes
+	 * @param target  the link's target
+	 * @throws IOException if the entries cannot be written
+	 */
+	private static void putLink(TarArchiveOutputStream archive, String name, String target) throws IOException
+	{
+		String headerTarget = target;
+		if (target.getBytes(UTF_8).length >= TarConstants.NAMELEN)
+		{
+			byte[] content = (target + "\0").getBytes(UTF_8);
+			TarArchiveEntry longLink = new TarArchiveEntry("././@LongLink", TarConstants.LF_GNUTYPE_LONGLINK);
+			longLink.setSize(content.length);
+			archive.putArchiveEntry(longLink);
+			archive.write(content);
+			archive.closeArchiveEntry();
+			// A reader takes the target from the long-link entry instead
+			headerTarget = "-";
+		}
+		TarArchiveEntry entry = new TarArchiveEntry(name, TarConstants.LF_SYMLINK);
+		entry.setLinkName(headerTarget);
+		archive.putArchiveEntry(entry);
+		archive.closeArchiveEntry();
 	}
 
 	/**
