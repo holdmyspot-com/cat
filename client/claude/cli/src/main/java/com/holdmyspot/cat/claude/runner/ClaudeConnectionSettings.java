@@ -328,7 +328,8 @@ public final class ClaudeConnectionSettings
 	 * NestedSessionManager#outsideLinkTargets(Path)} lists, and the session reaches each as its caller does: where
 	 * {@code bound} lets the instance's commands write a target, the sandbox lets them write it and an edit rule lets
 	 * the file tools edit it, as for the project. The overload with {@code readOnlyLinks} makes every target read-only
-	 * instead.
+	 * instead. The overload with {@code sandboxed} describes the targets that a session in a requested session's folder
+	 * does not get.
 	 *
 	 * @param scope                    services shared for the runner process lifetime
 	 * @param source                   the host Claude settings file
@@ -547,9 +548,12 @@ public final class ClaudeConnectionSettings
 	 * A session whose {@code sessionFolder} lies in the folder of all requested sessions, {@code .cat/nested} below a
 	 * home directory, does not take over the parent's {@code permissions.deny} entry that
 	 * {@link #nestedFoldersDenial(Path)} returns for that folder, which would keep it from writing its own folder. When
-	 * its parent has a sandbox, {@code Read} rules deny it the rest of the folder of all requested sessions, also what
-	 * is created there later, and the session is refused if its commands may write a folder that holds the folder of all
-	 * requested sessions.
+	 * its parent has a sandbox, the session is denied reading the rest of the folder of all requested sessions. The
+	 * returned policy and the sandbox deny every other file and directory that is there when the settings are written,
+	 * and {@code Read} rules also deny its file tools what is created there later. A target of the project's links that
+	 * is, holds or lies inside the folder of all requested sessions, but not inside {@code sessionFolder}, gets no
+	 * permission rule and no exception from that denial. The session is refused if its commands may write a folder that
+	 * holds the folder of all requested sessions, or a folder in it outside {@code sessionFolder}.
 	 * <p>
 	 * Claude Code reads {@code readOnlyEvidence} through added directories, which it would let the instance's commands
 	 * and file tools write, so the settings deny the commands writing each such directory, a file's directory included,
@@ -594,9 +598,9 @@ public final class ClaudeConnectionSettings
 	 *                                  beyond {@link ClaudeSessionSandbox#READ_ONLY_TOOLS}; or if {@code bound} does not
 	 *                                  let the instance's commands write what Claude Code writes, or lacks a write or
 	 *                                  host that the instance needs; or if the instance's commands may write a folder
-	 *                                  that holds the folder of all requested sessions, as described above; or if
-	 *                                  {@code sandboxed} is {@code true} and the read denials are too many for Claude
-	 *                                  Code to sandbox the instance's commands
+	 *                                  that holds the folder of all requested sessions, or one in it, as described above;
+	 *                                  or if {@code sandboxed} is {@code true} and the read denials are too many for
+	 *                                  Claude Code to sandbox the instance's commands
 	 * @throws IOException              if settings I/O fails
 	 */
 	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
@@ -620,7 +624,8 @@ public final class ClaudeConnectionSettings
 	 * Without {@code readOnlyLinks}, the instance reaches each such target as its caller does: the file tools may read
 	 * it, and where {@code bound} lets the instance's commands write it, the sandbox lets the commands write it and the
 	 * file tools edit it. A target that {@code bound} does not let the commands write is read and never written, as
-	 * with {@code readOnlyLinks}.
+	 * with {@code readOnlyLinks}. The overload without {@code readOnlyLinks} describes the targets that a session in a
+	 * requested session's folder does not get.
 	 *
 	 * @param scope                    services shared for the runner process lifetime
 	 * @param source                   the host Claude settings file
@@ -752,10 +757,16 @@ public final class ClaudeConnectionSettings
 				throw new SessionRefusedException(refusal.get());
 		}
 		// The real files and directories that the project's links lead to outside it: the instance reaches each as its
-		// caller does, unless the launch makes them read-only or the bound does not let its commands write one
+		// caller does, unless the launch makes them read-only or the bound does not let its commands write one. Under a
+		// sandboxed parent, no link gives the instance another requested session's folder
 		List<Path> linkTargets = List.of();
 		if (project != null)
-			linkTargets = NestedSessionManager.outsideLinkTargets(project);
+		{
+			if (parentSandboxed)
+				linkTargets = NestedSessionManager.grantableOutsideLinkTargets(project, sessionFolder);
+			else
+				linkTargets = NestedSessionManager.outsideLinkTargets(project);
+		}
 		List<Path> writableTargets = new ArrayList<>();
 		List<Path> readOnlyTargets = new ArrayList<>();
 		for (Path linkTarget : linkTargets)
@@ -777,6 +788,15 @@ public final class ClaudeConnectionSettings
 		List<Path> unreadable = new ArrayList<>(deniedReads);
 		if (authentication != null)
 			unreadable.addAll(authentication.findRelativeSecrets(project));
+		// Requested sessions keep their folders in one folder, which a sandboxed parent's session is denied reading apart
+		// from its own folder. The denial is part of the policy that the launch reports, so that it also binds the sessions
+		// that this one requests and the links of their requests. The sandbox does not confine Claude Code's file tools, so
+		// the Read rules written from the policy keep them out too
+		Path absoluteSessionFolder = sessionFolder.toAbsolutePath().normalize();
+		List<Path> nestedRoots = NestedSessionFolders.rootsAbove(absoluteSessionFolder);
+		boolean deniesNestedRoots = parentSandboxed && !nestedRoots.isEmpty();
+		if (deniesNestedRoots)
+			unreadable.addAll(nestedRoots);
 		ChildPolicy policy = childPolicy(sandboxBound, sessionFolder, claudeHome, sessionWrites, implicitWrites,
 			unreadable, extraPermissions, modelHost);
 		if (parentSandboxed)
@@ -816,6 +836,8 @@ public final class ClaudeConnectionSettings
 		readable.addAll(linkTargets);
 		if (sandboxed && requestAccess != null)
 			readable.add(requestAccess.responses());
+		if (deniesNestedRoots)
+			readable.add(absoluteSessionFolder);
 		// A denial that holds a write root is listed beside the chain that leads to it too, so that the commands read the
 		// root that they write
 		List<Path> leftReadable = new ArrayList<>(readable);
@@ -851,8 +873,6 @@ public final class ClaudeConnectionSettings
 		}
 		// CAT's installation denies the parent's file tools and commands writing the folder of all requested sessions.
 		// A session whose own folder lies in it must not take that entry over, or it could not write its folder
-		Path absoluteSessionFolder = sessionFolder.toAbsolutePath().normalize();
-		List<Path> nestedRoots = NestedSessionFolders.rootsAbove(absoluteSessionFolder);
 		Set<String> nestedDenials = new HashSet<>();
 		for (Path nestedRoot : nestedRoots)
 			nestedDenials.add(nestedFoldersDenial(nestedRoot));
@@ -902,14 +922,6 @@ public final class ClaudeConnectionSettings
 		for (Path path : readable)
 			carvedOut.add(RealPaths.resolve(path.toAbsolutePath().normalize()));
 		denyReadRules(settings, policy.readDenials(), carvedOut);
-		// Claude Code's file tools are not bound by the sandbox, so Read rules keep them out of the sibling sessions'
-		// folders. The rules name what lies beside the session's own folder, which stays readable
-		if (parentSandboxed)
-		{
-			List<Path> readableInNested = new ArrayList<>(carvedOut);
-			readableInNested.add(RealPaths.resolve(absoluteSessionFolder));
-			denyReadRules(settings, RealPaths.resolveAll(nestedRoots), readableInNested);
-		}
 		denyEditRules(settings, unwritable);
 		denyTargetEdits(settings, readOnlyTargets);
 		if (!sandboxed)

@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
@@ -57,6 +58,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
@@ -1551,10 +1553,49 @@ public final class NestedSessionManager
 	public static List<Path> outsideLinkTargets(Path project) throws IOException
 	{
 		requireThat(project, "project").isNotNull();
+		return outermost(findOutsideTargets(project));
+	}
+
+	/**
+	 * Returns the targets of a nested session project's links that the nested session may be given when its caller's
+	 * commands have a sandbox: the targets that {@link #outsideLinkTargets(Path)} returns, except that a target that
+	 * {@link NestedSessionFolders#findRootOpenedBy(Path, Path)} finds to open the folders of other requested sessions is
+	 * left out. A target below such a target is kept when it does not open them, as one inside {@code sessionFolder}
+	 * does not.
+	 *
+	 * @param project       the nested session's project directory
+	 * @param sessionFolder the nested session's own folder
+	 * @return the targets, each real and absolute and none below another, in a stable order
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the project cannot be listed, or a symbolic link cannot be read
+	 */
+	public static List<Path> grantableOutsideLinkTargets(Path project, Path sessionFolder) throws IOException
+	{
+		requireThat(project, "project").isNotNull();
+		requireThat(sessionFolder, "sessionFolder").isNotNull();
+		Path ownFolder = sessionFolder.toAbsolutePath();
+		SortedSet<Path> grantable = new TreeSet<>();
+		for (Path target : findOutsideTargets(project))
+		{
+			if (NestedSessionFolders.findRootOpenedBy(target, ownFolder).isEmpty())
+				grantable.add(target);
+		}
+		return outermost(grantable);
+	}
+
+	/**
+	 * Returns the real files and directories that the links of a project lead to outside it.
+	 *
+	 * @param project the project directory
+	 * @return the targets, each real and absolute; empty if {@code project} is not a directory
+	 * @throws IOException if the project cannot be listed
+	 */
+	private static SortedSet<Path> findOutsideTargets(Path project) throws IOException
+	{
+		SortedSet<Path> targets = new TreeSet<>();
 		if (!Files.isDirectory(project, NOFOLLOW_LINKS))
-			return List.of();
+			return targets;
 		Path realProject = project.toRealPath();
-		Set<Path> targets = new TreeSet<>();
 		Files.walkFileTree(project, new SimpleFileVisitor<>()
 		{
 			@Override
@@ -1577,11 +1618,22 @@ public final class NestedSessionManager
 				return CONTINUE;
 			}
 		});
+		return targets;
+	}
+
+	/**
+	 * Returns the paths that lie below no other one of them.
+	 *
+	 * @param paths real absolute paths, in their order
+	 * @return those paths, in the same order
+	 */
+	private static List<Path> outermost(SortedSet<Path> paths)
+	{
 		List<Path> result = new ArrayList<>();
-		for (Path target : targets)
+		for (Path path : paths)
 		{
-			if (result.isEmpty() || !target.startsWith(result.getLast()))
-				result.add(target);
+			if (result.isEmpty() || !path.startsWith(result.getLast()))
+				result.add(path);
 		}
 		return result;
 	}

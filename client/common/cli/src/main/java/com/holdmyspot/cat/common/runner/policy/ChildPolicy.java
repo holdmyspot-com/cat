@@ -501,31 +501,33 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	}
 
 	/**
-	 * Refuses a requested session whose commands may write a folder that holds the folders of all requested sessions,
-	 * since they could then write other sessions' folders. Does nothing unless {@code sessionFolder} lies in a requested
-	 * session's folder. A session whose parent has no sandbox is not limited, so its caller does not call this method.
+	 * Refuses a requested session whose commands may write a folder that holds the folders of all requested sessions, or
+	 * a folder among them outside its own, since they could then write other sessions' folders. Does nothing unless
+	 * {@code sessionFolder} lies in a requested session's folder. A session whose parent has no sandbox is not limited,
+	 * so its caller does not call this method.
 	 *
 	 * @param sessionFolder the session's own folder
 	 * @throws NullPointerException    if {@code sessionFolder} is null
-	 * @throws SessionRefusedException if a write root is, or holds, the folder of all requested sessions above
-	 *                                 {@code sessionFolder}
+	 * @throws SessionRefusedException if a write root is, holds or lies inside the folder of all requested sessions
+	 *                                 above {@code sessionFolder}, unless it is or lies inside {@code sessionFolder}
 	 * @throws IOException             if a symbolic link in a path cannot be read, or a path follows more than 40 links
 	 */
 	public void requireNoWriteHoldingNestedRoot(Path sessionFolder) throws IOException
 	{
 		requireThat(sessionFolder, "sessionFolder").isNotNull();
-		for (Path root : NestedSessionFolders.rootsAbove(sessionFolder.toAbsolutePath()))
+		Path ownFolder = sessionFolder.toAbsolutePath();
+		for (Path write : writeRoots)
 		{
-			Path resolved = RealPaths.resolve(root);
-			for (Path write : writeRoots)
-			{
-				if (resolved.startsWith(write))
-				{
-					throw new SessionRefusedException("The session's commands may write " + write + ", which holds " +
-						root + ", where requested sessions keep their folders, so CAT does not start the session. Give the " +
-						"session only writes that do not hold that folder.");
-				}
-			}
+			Optional<Path> openedRoot = NestedSessionFolders.findRootOpenedBy(write, ownFolder);
+			if (openedRoot.isEmpty())
+				continue;
+			Path root = openedRoot.get();
+			String relation = "lies in ";
+			if (RealPaths.resolve(root).startsWith(write))
+				relation = "holds ";
+			throw new SessionRefusedException("The session's commands may write " + write + ", which " + relation + root +
+				", where requested sessions keep their folders, so CAT does not start the session. Give the session only " +
+				"writes outside that folder that do not hold it.");
 		}
 	}
 

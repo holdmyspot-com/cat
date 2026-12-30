@@ -234,9 +234,10 @@ folder yourself and drop the option. It also refuses, with status `2`, a folder 
 session past its policy, and names the setting: for Codex, entries in the `cat-runner` permissions profile of the
 folder's `config.toml`, or in another of the profiles that the runner passes; for Claude Code, a `sandbox` or
 `permissions` setting in the folder's `settings.json` that widens the session, as the project's settings would. Remove
-the setting from the folder and launch again. The `request-session` launcher takes `--harness-home` the same way outside
-a nested session; inside one it refuses it, because the parent runner chooses the harness home of the sessions it
-starts.
+the setting from the folder and launch again. For Claude Code, it also refuses, with status `2`, a folder that has CAT
+installed: report that refusal to the user, and do not change the folder to get past it. The `request-session` launcher
+takes `--harness-home` the same way outside a nested session; inside one it refuses it, because the parent runner
+chooses the harness home of the sessions it starts.
 
 When this session's sandbox lets its commands write the folder, a folder that contains it, or anything in it,
 including the target of a symbolic link anywhere in it, the request server refuses the launch with status `2` and

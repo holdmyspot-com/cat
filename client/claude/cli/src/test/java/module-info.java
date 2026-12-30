@@ -10,6 +10,7 @@ module com.holdmyspot.cat.claude.cli.test
 	requires io.github.cowwoc.requirements13.java;
 	requires tools.jackson.databind;
 	requires org.testng;
+	requires org.apache.commons.compress;
 
 	exports com.holdmyspot.cat.claude.optimizer.test to org.testng;
 	exports com.holdmyspot.cat.claude.policy.test to org.testng;

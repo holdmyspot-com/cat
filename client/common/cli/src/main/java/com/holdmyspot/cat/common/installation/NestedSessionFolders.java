@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -68,6 +69,35 @@ public final class NestedSessionFolders
 			}
 		}
 		return List.copyOf(roots);
+	}
+
+	/**
+	 * Finds a directory of all requested sessions' folders that access to a path would open to a session beyond its own
+	 * folder: one above {@code sessionFolder} that {@code path} is, holds or lies inside, unless {@code path} is or lies
+	 * inside {@code sessionFolder}. The paths are compared as the files that they reach through symbolic links.
+	 *
+	 * @param path          an absolute path
+	 * @param sessionFolder the session's own folder, an absolute path
+	 * @return the first such directory in the order of {@link #rootsAbove(Path)}, or empty if there is none, as for a
+	 *   path inside {@code sessionFolder} or a session whose folder is not in a requested session's
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if any of the arguments are relative
+	 * @throws IOException              if a symbolic link cannot be read, or a path follows more than 40 links
+	 */
+	public static Optional<Path> findRootOpenedBy(Path path, Path sessionFolder) throws IOException
+	{
+		requireThat(path, "path").isAbsolute();
+		requireThat(sessionFolder, "sessionFolder").isAbsolute();
+		Path reached = RealPaths.resolve(path);
+		if (reached.startsWith(RealPaths.resolve(sessionFolder)))
+			return Optional.empty();
+		for (Path root : rootsAbove(sessionFolder))
+		{
+			Path reachedRoot = RealPaths.resolve(root);
+			if (reachedRoot.startsWith(reached) || reached.startsWith(reachedRoot))
+				return Optional.of(root);
+		}
+		return Optional.empty();
 	}
 
 	/**

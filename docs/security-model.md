@@ -1023,14 +1023,25 @@ The request server treats every request as the session's and checks it before it
 	is reported as that denial, because allowing the folder would not help. Add the entries, then start a new session,
 	because a running session keeps the policy it started with.
 
-Two rules apply to a new session whose own folder lies under `~/.cat/nested`:
+CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`:
 
 - A new Claude Code session does not take over the asking session's `permissions.deny` `Edit` entry for
-	`~/.cat/nested`, which would keep it from writing its own folder. When the asking session has a sandbox, the new
-	session's settings also deny `Read` of everything else under `~/.cat/nested`, including what is created there later.
+	`~/.cat/nested`, which would keep it from writing its own folder.
+- When the asking session has a sandbox, a new Claude Code session may read its own folder and nothing else under
+	`~/.cat/nested`, whether it starts or resumes:
+	- Its sandbox denies its commands each other file and folder that is there when it starts or resumes, and its `Read`
+		deny rules also cover what is created there later.
+	- The sessions that it requests are bounded by the same denial of what is there when it starts or resumes, and the
+		request server refuses a request whose project links into one of those folders. This bound does not cover a folder
+		that is created under `~/.cat/nested` later.
+	- A symbolic link of its project that leads under `~/.cat/nested` outside its own folder, or to a folder that holds
+		`~/.cat/nested`, gets no permission to read or edit what it leads to. The session starts anyway.
+- A new Codex session gets no such denial of reading.
 - When the asking session has a sandbox, CAT refuses a new Claude Code or Codex session whose commands may write a
-	folder that holds `~/.cat/nested`, such as your home folder, because they could then write other sessions' folders.
-	Name only writes that do not hold that folder, such as a folder beside `~/.cat`.
+	folder that holds `~/.cat/nested`, such as your home folder, or a folder under it outside the new session's own
+	folder, because they could then write other sessions' folders. A Codex session's writes include what its project's
+	links lead to, when the asking session may write it. Name only writes outside `~/.cat/nested` that do not hold it,
+	such as a folder beside `~/.cat`.
 
 A session that a runner starts can start sessions of its own only when its run was given `--session-requests`, and
 `--request-depth` bounds the levels below it. Without `--session-requests`, its launchers exit with status 2 and say
