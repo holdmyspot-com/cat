@@ -171,8 +171,9 @@ public record RequesterProjectFiles(Path requesterProject, UserPrincipal user, P
 	 * requester's project as it is named, or a folder above either. A symbolic link among the compared files of the
 	 * requester's project is refused in the same cases, wherever it leads. When CAT cannot tell all that the commands
 	 * may write, they may write any folder, so each of those files and links is refused. The session is also refused if
-	 * they may change or replace the local settings that Claude Code reads for the requester from outside its project,
-	 * even while those settings are absent.
+	 * they may change or replace the local settings file that Claude Code reads for the requester from outside its
+	 * project. While the repository root holds no such file, Claude Code reads the project's own, so the commands' being
+	 * able to create one at the root does not get the session refused.
 	 * <p>
 	 * A compared path of either session that is reached through a symbolic link is refused, even if the contents match,
 	 * when the commands of either session can change what it leads to, or a link on the way there. A link that stays
