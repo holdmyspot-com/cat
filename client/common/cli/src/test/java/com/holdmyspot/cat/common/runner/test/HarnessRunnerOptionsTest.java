@@ -279,6 +279,54 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Returns the launch forms that decide who chose the folder that {@code --results} names, each with the path that
+	 * the launch's results folder has when the option names a link: the folder that the link leads to when the runner
+	 * chooses the folder itself, and otherwise the link, which the runner then refuses as a CAT folder that moved.
+	 *
+	 * @return the other options of each launch, and whether the launch resolves the link
+	 */
+	@DataProvider
+	public Object[][] resultsFolderChoosers()
+	{
+		return new Object[][]{
+			{List.of(), true},
+			// A request server or a broker passes the path that it resolved when it chose the folder
+			{List.of(RunnerArguments.SLOT_ID_OPTION, "slot-1", RunnerArguments.STARTUP_PERMIT_OPTION,
+				"5d1f8a52-3b0c-4a0e-9c8e-2f6c0f1d2e3a"), false},
+			// So does the prompt optimizer
+			{List.of(RunnerArguments.OPTIMIZER_SESSION_OPTION), false}};
+	}
+
+	/**
+	 * Verifies that a launch whose results folder the runner chooses uses the folder that a link on the way to it leads
+	 * to, and that a launch whose starter chose the folder keeps the path that it was given.
+	 *
+	 * @param options the launch's other options
+	 * @param resolved whether the launch resolves the link
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "resultsFolderChoosers")
+	public void resolvesResultsFolderThatItChooses(List<String> options, boolean resolved) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-options-")).toRealPath();
+			Path real = Files.createDirectories(root.resolve("real"));
+			Path link = Files.createSymbolicLink(root.resolve("link"), real);
+			List<String> arguments = new ArrayList<>(List.of("--results", link.resolve("results").toString()));
+			arguments.addAll(options);
+
+			HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(arguments.toArray(String[]::new)), "harness",
+				SESSION);
+
+			Path expected = link;
+			if (resolved)
+				expected = real;
+			requireThat(result.resultsFolder(), "resultsFolder").isEqualTo(expected.resolve("results"));
+		}
+	}
+
+	/**
 	 * Verifies that a launch holds the targets of the project's links outside it read-only only when it passes
 	 * {@code --read-only-links}, and that the choice survives denying more reads.
 	 */

@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -127,8 +128,27 @@ public final class RequestingNestedSession implements AutoCloseable
 	public static RequestingNestedSession sandboxed(Path root, FileLocks fileLocks, int sessionRequests)
 		throws IOException
 	{
-		return new RequestingNestedSession(root, fileLocks, sessionRequests, new ParentPolicy(true,
-			List.of(root.toAbsolutePath()), List.of(), List.of(), List.of(), HostAccess.NONE, false, List.of()));
+		return sandboxed(root, fileLocks, sessionRequests, List.of(), List.of());
+	}
+
+	/**
+	 * Creates the nested session as {@link #sandboxed(Path, FileLocks, int)} does, with a sandbox that denies the
+	 * nested session's commands reading some paths and a launch of the nested session that has further options.
+	 *
+	 * @param root            the folder that holds the nested session and its artifact
+	 * @param fileLocks       the file locks of the nested sessions
+	 * @param sessionRequests how many sessions the nested session allows
+	 * @param readDenials     the paths that the sandbox denies the commands reading
+	 * @param launchOptions   the further options of the nested session's own launch
+	 * @return the nested session
+	 * @throws IOException if the nested session cannot be created or its broker cannot start
+	 */
+	public static RequestingNestedSession sandboxed(Path root, FileLocks fileLocks, int sessionRequests,
+		List<Path> readDenials, List<String> launchOptions) throws IOException
+	{
+		return new RequestingNestedSession(root, fileLocks, sessionRequests, turn -> "reply " + turn,
+			new ParentPolicy(true, List.of(root.toAbsolutePath()), List.of(), readDenials, List.of(), HostAccess.NONE,
+				false, List.of()), launchOptions);
 	}
 
 	/**
@@ -143,7 +163,7 @@ public final class RequestingNestedSession implements AutoCloseable
 	public RequestingNestedSession(Path root, FileLocks fileLocks, int sessionRequests, IntFunction<String> replyForTurn)
 		throws IOException
 	{
-		this(root, fileLocks, sessionRequests, replyForTurn, null);
+		this(root, fileLocks, sessionRequests, replyForTurn, null, List.of());
 	}
 
 	/**
@@ -160,7 +180,7 @@ public final class RequestingNestedSession implements AutoCloseable
 	public RequestingNestedSession(Path root, FileLocks fileLocks, int sessionRequests, ParentPolicy ownerPolicy)
 		throws IOException
 	{
-		this(root, fileLocks, sessionRequests, turn -> "reply " + turn, ownerPolicy);
+		this(root, fileLocks, sessionRequests, turn -> "reply " + turn, ownerPolicy, List.of());
 		requireThat(ownerPolicy, "ownerPolicy").isNotNull();
 	}
 
@@ -173,10 +193,11 @@ public final class RequestingNestedSession implements AutoCloseable
 	 * @param replyForTurn    returns the reply for a one-based turn number; it must be immutable and thread-safe
 	 * @param ownerPolicy     the policy that the nested session's sandbox applies to its commands, or {@code null} if
 	 *                        the runner states none
+	 * @param launchOptions   the further options of the nested session's own launch
 	 * @throws IOException if the nested session cannot be created or its broker cannot start
 	 */
 	private RequestingNestedSession(Path root, FileLocks fileLocks, int sessionRequests,
-		IntFunction<String> replyForTurn, ParentPolicy ownerPolicy) throws IOException
+		IntFunction<String> replyForTurn, ParentPolicy ownerPolicy, List<String> launchOptions) throws IOException
 	{
 		requireThat(replyForTurn, "replyForTurn").isNotNull();
 		this.fileLocks = fileLocks;
@@ -188,9 +209,11 @@ public final class RequestingNestedSession implements AutoCloseable
 		this.nestedSession = manager.create("claude");
 		SessionRequestAccess.allowing(nestedSession, root, sessionRequests, Platform.current(),
 			SessionRequestAccess.Shell.POSIX);
-		HarnessRunnerOptions options = HarnessRunnerOptions.parse(new String[]{"--artifact", root.toString(),
-			"--project", nestedSession.directory().resolve("project").toString(), "--model", "model-a", "--effort",
-			"effort-a", "--results", results.toString(), "--session-requests", String.valueOf(sessionRequests)}, "harness",
+		List<String> ownLaunch = new ArrayList<>(List.of("--artifact", root.toString(), "--project",
+			nestedSession.directory().resolve("project").toString(), "--model", "model-a", "--effort", "effort-a",
+			"--results", results.toString(), "--session-requests", String.valueOf(sessionRequests)));
+		ownLaunch.addAll(launchOptions);
+		HarnessRunnerOptions options = HarnessRunnerOptions.parse(ownLaunch.toArray(String[]::new), "harness",
 			HarnessTemporaryRoot.of(root));
 		this.broker = new SessionRequestBroker(nestedSession, manager, options, plugin(), ownerPolicy,
 			(harness, arguments, _) -> child(harness, arguments));

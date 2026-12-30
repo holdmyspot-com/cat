@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -308,6 +309,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @return parsed runner options
 	 * @throws IllegalArgumentException if the command is not {@code serve}, if its options are invalid, or if it names
 	 *   no {@code --results} outside a harness session
+	 * @throws UncheckedIOException if a symbolic link in the path of a results folder that this command chooses cannot be
+	 *   read
 	 */
 	public static HarnessRunnerOptions parseServe(String[] args, String harness, HarnessTemporaryRoot temporaryRoot)
 	{
@@ -328,6 +331,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @return parsed runner options
 	 * @throws IllegalArgumentException if arguments are unsupported, incomplete or invalid, if they name no
 	 *   {@code --model} or no {@code --effort}, or if they name no {@code --results} outside a harness session
+	 * @throws UncheckedIOException if a symbolic link in the path of a results folder that this command chooses cannot be
+	 *   read
 	 */
 	public static HarnessRunnerOptions parse(String[] args, String harness, HarnessTemporaryRoot temporaryRoot)
 	{
@@ -336,6 +341,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(temporaryRoot, "temporaryRoot").isNotNull();
 		String startupPermit = startupPermit(args).orElse(null);
 		boolean inheritsDeniedReads = false;
+		boolean optimizerSession = false;
 		Path project = Path.of("").toAbsolutePath().normalize();
 		String explicitResultsFolder = null;
 		String model = "";
@@ -372,7 +378,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			}
 			if (option.equals(RunnerArguments.OPTIMIZER_SESSION_OPTION))
 			{
-				// Only a request server or a nested session's broker uses it, to refuse a requester without a sandbox
+				// A request server or a nested session's broker uses it to refuse a requester without a sandbox
+				optimizerSession = true;
 				index += 1;
 				continue;
 			}
@@ -583,6 +590,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireProfile(harness, model, effort);
 		AuthenticationOptions authentication = AuthenticationOptions.parse(args);
 		Path resultsFolder = temporaryRoot.resultsFolder(explicitResultsFolder);
+		// A request server or a broker names the results folder of the runner that it starts, with a startup permit, and
+		// the prompt optimizer names that of its session. Each passes a real path, which stays as given, so that the
+		// launch is refused if a link has since moved the folder. Any other runner chooses its results folder here.
+		boolean choosesResultsFolder = startupPermit == null && !optimizerSession;
+		if (choosesResultsFolder)
+			resultsFolder = realPath(resultsFolder);
 		if (options.stubDirectory != null && options.workspace == null)
 		{
 			throw new InvalidArgumentsException(RunnerArguments.STUB_DIRECTORY_OPTION + " requires --workspace, " +
@@ -599,6 +612,25 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
 			options.stubDirectory, options.answerSchema, options.skipGitignored, null,
 			options.sandboxedRequesterProject, folderOrigins(project, options), options.catDenials());
+	}
+
+	/**
+	 * Returns the real path of the results folder that this runner chooses.
+	 *
+	 * @param folder the absolute results folder, which need not exist
+	 * @return the path that the folder's links lead to
+	 * @throws UncheckedIOException if a symbolic link in the path cannot be read
+	 */
+	private static Path realPath(Path folder)
+	{
+		try
+		{
+			return RealPaths.resolve(folder);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/**

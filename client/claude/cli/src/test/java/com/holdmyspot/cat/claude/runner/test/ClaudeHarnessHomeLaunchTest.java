@@ -1476,6 +1476,221 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns which folder that was chosen for a launch has moved since.
+	 *
+	 * @return {@code false} for a folder that a request server or a broker chose, {@code true} for the results folder,
+	 *   which holds the session's folder
+	 */
+	@DataProvider
+	public static Object[][] movedFolders()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a launch is refused, naming the folder, when a folder that was chosen for it has since become a link
+	 * into a folder that the launch denies reading, as a sandboxed requester may make it while its project is copied.
+	 *
+	 * @param results {@code true} to move the results folder, which holds the session's folder, {@code false} to move a
+	 *                folder that a request server or a broker chose
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(dataProvider = "movedFolders")
+	public void movedFolderIsRefused(boolean results) throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path deniedFolder = Files.createDirectories(launch.root.resolve("host")).toRealPath();
+			Path target = Files.createDirectories(deniedFolder.resolve("part"));
+			Path chosen = launch.root.resolve("responses");
+			if (results)
+				chosen = launch.results;
+			else
+				launch.catFolders = List.of(chosen);
+			// The path was chosen while it named a folder of its own
+			Files.createSymbolicLink(chosen, target);
+			launch.sandboxBound = launch.boundDenying(List.of());
+			launch.deniedReads = List.of(deniedFolder);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude()));
+
+			requireThat(refusal.getMessage(), "message").contains(chosen.toString()).contains(target.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a requested session starts when its project, its results folder and the home folders that it takes
+	 * are reached through a link that existed when they were chosen.
+	 *
+	 * @throws IOException if a fixture cannot be created, or the request or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void launchesThroughLinkedAncestors() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path alias = Files.createSymbolicLink(launch.root.resolve("alias"), launch.root);
+			Path sourceHome = SourceHomes.create(launch.root, "helper-home");
+			SourceHomes.settings(sourceHome, """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
+			List<String> requested = new ArrayList<>(launch.requestedLaunch(false, List.of(),
+				Files.createDirectories(launch.root.resolve("requested-project")),
+				Files.createDirectories(launch.root.resolve("requested-workspace")), List.of()));
+			int project = requested.indexOf("--project") + 1;
+			requested.set(project, alias.resolve(launch.root.relativize(Path.of(requested.get(project)))).toString());
+			launch.results = alias.resolve("results");
+			launch.runnerHome = alias.resolve("runner-home");
+
+			Path session = launch.serveRequested(requested, alias.resolve("helper-home"));
+
+			requireThat(session, "session").exists();
+		}
+	}
+
+	/**
+	 * Verifies that a {@code --deny-read} of the folder that holds the folders of requested sessions stays closed to a
+	 * session whose own folder lies there: the session reads neither evidence nor a link target in another session's
+	 * folder and may write nothing there, while its own folder stays usable.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void deniedRequestedRootStaysClosed() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			Path state = launch.root.resolve(".cat");
+			launch.results = state.resolve("nested/claude/requester/results");
+			Path other = Files.createDirectories(state.resolve("nested/claude/other"));
+			Path written = Files.createDirectories(other.resolve("output"));
+			Path evidence = Files.writeString(other.resolve("evidence.md"), "evidence");
+			Path target = Files.writeString(other.resolve("target.txt"), "target");
+			Files.createSymbolicLink(launch.project.resolve("link"), target);
+			launch.sandboxBound = launch.boundDenying(List.of());
+			launch.deniedReads = List.of(state);
+			launch.extraPermissions = new ExtraPermissions(List.of(written), Set.of());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude()));
+
+			requireThat(refusal.getMessage(), "message").contains(written.toString());
+			launch.extraPermissions = ExtraPermissions.NONE;
+			launch.readOnlyEvidence = List.of(evidence);
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireAccess(settings, "start", List.of(session.nestedSession().directory().resolve("project")),
+					List.of(evidence, target));
+			}
+		}
+	}
+
+	/**
+	 * Returns where the denial of a requested session's evidence comes from, and who is asked for the session.
+	 *
+	 * @return for each case, {@code request} for the request's {@code --deny-read}, {@code link} for the same with the
+	 *   denied folder named through a link, {@code inside} for the same with a denied folder inside the evidence,
+	 *   {@code launch} for the {@code --deny-read} of the requesting session's own launch and {@code policy} for the
+	 *   requesting session's sandbox; and {@code true} to ask the request server, {@code false} to ask the broker
+	 */
+	@DataProvider
+	public static Object[][] deniedEvidence()
+	{
+		return new Object[][]
+		{
+			{"request", false},
+			{"request", true},
+			{"link", false},
+			{"link", true},
+			{"inside", false},
+			{"inside", true},
+			// The request server serves a session that no request started, so its launch denies nothing
+			{"launch", false},
+			{"policy", false},
+			{"policy", true}
+		};
+	}
+
+	/**
+	 * Verifies that a requested session is given no copy of evidence that lies in a folder that it may not read, nor of
+	 * the part of an evidence folder that it may not read, while it is given the rest.
+	 *
+	 * @param kind     where the denial comes from, as {@link #deniedEvidence()} names it
+	 * @param byServer {@code true} if the session asks the request server, {@code false} if it asks the broker of its
+	 *                 nested session
+	 * @throws IOException if a fixture cannot be created, or the request fails
+	 */
+	@Test(dataProvider = "deniedEvidence", timeOut = 60_000)
+	public void requestedEvidenceStaysDenied(String kind, boolean byServer) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.confine();
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-outside-")).
+				toRealPath();
+			Path trial = Files.createDirectories(outside.resolve("trial"));
+			Path deniedFolder = Files.createDirectories(trial.resolve("held-out"));
+			Path secret = Files.writeString(deniedFolder.resolve("secret.md"), "withheld");
+			Files.writeString(trial.resolve("shown.md"), "shown");
+			Path given = switch (kind)
+			{
+				case "inside" -> trial;
+				default -> secret;
+			};
+			// The "link" case names the denied folder through a link; a sender refuses evidence that it names through one
+			Path named = deniedFolder;
+			if (kind.equals("link"))
+				named = Files.createSymbolicLink(outside.resolve("alias"), deniedFolder);
+			Path open = Files.writeString(launch.root.resolve("open-evidence.md"), "open");
+			List<String> further = new ArrayList<>(List.of("--read-only-evidence", given.toString(),
+				"--read-only-evidence", open.toString(), RunnerArguments.OPTIMIZER_SESSION_OPTION));
+			switch (kind)
+			{
+				case "launch" -> launch.requesterOptions = List.of("--deny-read", deniedFolder.toString());
+				case "policy" -> launch.requesterReadDenials = List.of(deniedFolder);
+				default -> further.addAll(List.of("--deny-read", named.toString()));
+			}
+
+			List<String> requested = launch.requestedLaunch(byServer, List.of(),
+				Files.createDirectories(launch.root.resolve("requested-project")),
+				Files.createDirectories(launch.root.resolve("requested-workspace")), further);
+
+			List<Path> granted = new ArrayList<>();
+			for (int index = 0; index < requested.size() - 1; ++index)
+			{
+				if (!requested.get(index).equals("--read-only-evidence"))
+					continue;
+				Path grantedPath = Path.of(requested.get(index + 1));
+				// The broker also grants the CAT plugin, which is not evidence that the request carries
+				if (grantedPath.getParent().getFileName().toString().equals("read_only_evidence"))
+					granted.add(grantedPath);
+			}
+			Path openCopy = granted.getLast();
+			requireThat(openCopy, "openCopy").isRegularFile();
+			if (kind.equals("inside"))
+			{
+				requireThat(granted.size(), "grantedCount").isEqualTo(2);
+				Path trialCopy = granted.getFirst();
+				requireThat(trialCopy.resolve("shown.md"), "shown").isRegularFile();
+				requireThat(Files.exists(trialCopy.resolve("held-out/secret.md")), "secretCopied").isFalse();
+			}
+			else
+			{
+				requireThat(granted.size(), "grantedCount").isEqualTo(1);
+				requireThat(Files.exists(openCopy.resolveSibling("0")), "deniedCopied").isFalse();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a continued session is granted only link targets that its start was granted: not the target of a
 	 * link that the session's project gained afterwards, neither inside a folder that the launch denies reading nor
 	 * elsewhere, while the target of a link that the start granted stays granted.
@@ -2363,7 +2578,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		private final Path root;
 		private Path home;
 		private final Path project;
-		private final Path results;
+		private Path results;
 		private final Path pathLog;
 		/**
 		 * The project folder of the sandboxed session that requests the sessions that start, or {@code null} if no
@@ -2378,6 +2593,18 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * The files and folders that the launch of the sessions that start names with {@code --cat-deny-read}.
 		 */
 		private List<Path> catDeniedReads = List.of();
+		/**
+		 * The folders that the launch of the sessions that start names with {@code --cat-folder-deny-read}.
+		 */
+		private List<Path> catFolders = List.of();
+		/**
+		 * The paths that the sandbox of a session that requests a session denies it reading.
+		 */
+		private List<Path> requesterReadDenials = List.of();
+		/**
+		 * The further options of the launch of a nested session that requests a session.
+		 */
+		private List<String> requesterOptions = List.of();
 		/**
 		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
 		 */
@@ -2611,6 +2838,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				commandLine.addAll(List.of("--deny-read", path.toString()));
 			for (Path path : catDeniedReads)
 				commandLine.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, path.toString()));
+			for (Path path : catFolders)
+				commandLine.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, path.toString()));
 			HarnessRunnerOptions options = HarnessRunnerOptions.parse(commandLine.toArray(String[]::new), "claude",
 				HarnessTemporaryRoot.withoutSession("no session"));
 			return runner.start(root.resolve("artifact"), project, workspace, List.of(), manager, executable, environment,
@@ -2644,10 +2873,11 @@ public final class ClaudeHarnessHomeLaunchTest
 			if (byServer)
 			{
 				// The server keeps the files that the options name while the requested session is open
-				served = RequestingServedSession.request("claude", folder, writable, launch);
+				served = RequestingServedSession.request("claude", folder, writable, requesterReadDenials, launch);
 				return served.arguments();
 			}
-			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1))
+			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1,
+				requesterReadDenials, requesterOptions))
 			{
 				// The requested session reads the CAT that the requester runs
 				Files.createDirectories(requester.plugin());

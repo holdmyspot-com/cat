@@ -734,7 +734,7 @@ public final class SessionRequestBroker implements Closeable
 				site.accepted(json, accepted);
 			}
 			harnesses.put(id, request.harness());
-			List<String> arguments = arguments(request, plugins, directory);
+			List<String> arguments = arguments(request, plugins, selectEvidence(request, probe), directory);
 			if (request.streamed())
 				streams.put(id, new Streamed(directory));
 			else if (Files.isRegularFile(site.requests().resolve(StreamedRequest.lockFileName(id)),
@@ -757,6 +757,39 @@ public final class SessionRequestBroker implements Closeable
 			respond(id, "", "refused", e.getMessage(), "", directory);
 		}
 		return true;
+	}
+
+	/**
+	 * Selects the read-only evidence that the requested session is given. What a read denial covers where the original
+	 * lies is deleted from the request's copies, and a copy whose whole original a denial covers is left out (see
+	 * {@link RequestedEvidence}). The denials are those that the request and the requesting session's launch name, and
+	 * those of that session's sandbox. A folder that CAT hides for its own purposes is none of them.
+	 *
+	 * @param request the request
+	 * @param probe   the outcome of the sandbox probe that the requesting command ran, or empty if the site takes none
+	 * @return the copies in the request's order
+	 * @throws SessionRefusedException if the request names evidence and the site states no policy for the requesting
+	 *                                 session
+	 * @throws IOException             if the policy or a path cannot be read, or a denied copy cannot be deleted
+	 */
+	private List<Path> selectEvidence(LaunchRequest request, Optional<CommandProbe> probe) throws IOException
+	{
+		if (request.readOnlyEvidence().isEmpty())
+			return List.of();
+		List<ParentPolicy> policies;
+		try
+		{
+			policies = site.ownerPolicies(probe);
+		}
+		catch (SessionRefusedException e)
+		{
+			throw new SessionRefusedException("The request names read-only evidence, which cannot be checked: " +
+				e.getMessage(), e);
+		}
+		List<Path> namedDenials = new ArrayList<>(request.deniedReads());
+		namedDenials.addAll(site.namedLaunchDenials());
+		return RequestedEvidence.removeDenied(request.readOnlyEvidence(), request.originalEvidence(), namedDenials,
+			policies);
 	}
 
 	/**
@@ -1586,12 +1619,13 @@ public final class SessionRequestBroker implements Closeable
 	 *
 	 * @param request   the validated request
 	 * @param plugins   the plugins that the requested session loads
+	 * @param evidence  the copies of the request's read-only evidence that the requested session is given
 	 * @param directory the response directory
 	 * @return the runner options
 	 * @throws IOException if the request's extra permissions or answer schema cannot be written for the runner
 	 */
-	private List<String> arguments(LaunchRequest request, List<TrialPluginInput> plugins, Path directory)
-		throws IOException
+	private List<String> arguments(LaunchRequest request, List<TrialPluginInput> plugins, List<Path> evidence,
+		Path directory) throws IOException
 	{
 		List<String> arguments = new ArrayList<>();
 		if (request.resume().isPresent())
@@ -1626,8 +1660,8 @@ public final class SessionRequestBroker implements Closeable
 			arguments.addAll(List.of(RunnerArguments.ORIGINAL_WORKSPACE_OPTION, original.toString())));
 		request.stubDirectory().ifPresent(stubDirectory ->
 			arguments.addAll(List.of(RunnerArguments.STUB_DIRECTORY_OPTION, stubDirectory)));
-		for (Path evidence : request.readOnlyEvidence())
-			arguments.addAll(List.of("--read-only-evidence", evidence.toString()));
+		for (Path copy : evidence)
+			arguments.addAll(List.of("--read-only-evidence", copy.toString()));
 		request.instructionFiles().ifPresent(files -> arguments.addAll(List.of("--instruction-files", files)));
 		request.sessionRole().ifPresent(role -> arguments.addAll(List.of("--session-role", role)));
 		request.toolOutputTokenLimit().ifPresent(limit ->
@@ -3022,6 +3056,14 @@ public final class SessionRequestBroker implements Closeable
 		Optional<Path> launchDenial(Path path) throws IOException;
 
 		/**
+		 * Returns the paths that the {@code --deny-read} of the requesting session's launch names. The paths that only
+		 * CAT's options name are not among them, as {@link CatDenials} describes.
+		 *
+		 * @return the paths
+		 */
+		List<Path> namedLaunchDenials();
+
+		/**
 		 * Returns the bounds that each request's archive must stay within.
 		 *
 		 * @return the bounds
@@ -3405,7 +3447,7 @@ public final class SessionRequestBroker implements Closeable
 		@Override
 		public Optional<Path> launchDenial(Path path) throws IOException
 		{
-			Path sessionFolder = RealPaths.resolve(nestedSession.directory().toAbsolutePath().normalize());
+			Path sessionFolder = nestedSession.directory().toAbsolutePath().normalize();
 			LaunchDenials denials = LaunchDenials.of(options.deniedReads(), options.catDenials(),
 				ParentPolicy.UNSANDBOXED, sessionFolder);
 			Optional<Path> named = denials.findOverlapping(path);
@@ -3426,6 +3468,14 @@ public final class SessionRequestBroker implements Closeable
 			return RealPaths.resolveAll(hiddenByCat).stream().
 				filter(folder -> path.startsWith(folder) || folder.startsWith(path)).
 				findFirst();
+		}
+
+		@Override
+		public List<Path> namedLaunchDenials()
+		{
+			List<Path> named = new ArrayList<>(options.deniedReads());
+			named.removeAll(options.catDenials().paths());
+			return List.copyOf(named);
 		}
 
 		@Override
@@ -3560,7 +3610,13 @@ public final class SessionRequestBroker implements Closeable
 			ResultsAccess results = resultsAccess(options.resultsFolder(), catPlugin, request.harness(),
 				Platform.current(), environment);
 			for (Path denied : results.deniedReads())
-				arguments.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, denied.toString()));
+			{
+				// A link that the listing holds is not a folder of CAT's, so its denial makes no exception
+				String option = RunnerArguments.CAT_FOLDER_DENY_READ_OPTION;
+				if (Files.isSymbolicLink(denied))
+					option = RunnerArguments.CAT_DENY_READ_OPTION;
+				arguments.addAll(List.of(option, denied.toString()));
+			}
 			// A resumed session keeps the evidence that its start fixed, which its runner refuses to be given again
 			if (request.resume().isEmpty())
 			{

@@ -66,6 +66,30 @@ public final class OptimizerCommandScopeTest
 	}
 
 	/**
+	 * Verifies that the results folder that commands pass to the runner is the folder that a link on the way to the
+	 * session directory leads to, because the runner refuses a folder that leads elsewhere than the path that names it.
+	 *
+	 * @throws IOException if the project cannot be written
+	 */
+	@Test
+	public void passesRealResultsFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("optimizer-scope")).toRealPath();
+			Files.createDirectory(root.resolve(".git"));
+			Path state = cleanup.add(Files.createTempDirectory("optimizer-state")).toRealPath();
+			Files.createSymbolicLink(root.resolve(".cat"), state);
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, root))
+			{
+				Path results = scope.nestedResultsFolder();
+
+				requireThat(results.startsWith(state), "resultsIsInLinkedFolder").isTrue();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the held-out directories are those of the campaigns of every session of the project, even when the
 	 * command runs in a subdirectory of the project.
 	 *

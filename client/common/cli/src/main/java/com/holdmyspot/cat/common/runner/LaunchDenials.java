@@ -2,7 +2,6 @@ package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
@@ -22,6 +21,9 @@ import java.util.stream.Stream;
  * The denials that only CAT's options name are not among them, as {@link CatDenials} describes. A file that lies below
  * one of these denials stays open only in the session's own folder and in the folders of
  * {@link CatDenials#folders()}.
+ * <p>
+ * Whoever chooses one of those folders names it by its real path. In a launch that denies reading a path, {@link #of}
+ * refuses a folder that a symbolic link has since moved, so that no link decides which files an exception opens.
  * <p>
  * The paths are compared as the files that they reach through symbolic links.
  */
@@ -59,8 +61,10 @@ public final class LaunchDenials
 	 * @param bound          the policy of the session that asks for the launch
 	 * @param sessionFolder  the folder of the launch's session
 	 * @return the denials
-	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if a symbolic link in a path cannot be read
+	 * @throws NullPointerException    if any argument is null
+	 * @throws SessionRefusedException if the launch or {@code bound} denies reading a path, and {@code sessionFolder} or
+	 *                                 one of the folders of {@code catDenials} resolves to a different path
+	 * @throws IOException             if a symbolic link in a path cannot be read
 	 */
 	public static LaunchDenials of(List<Path> deniedReads, CatDenials catDenials, ParentPolicy bound,
 		Path sessionFolder) throws IOException
@@ -75,10 +79,17 @@ public final class LaunchDenials
 		List<Path> named = new ArrayList<>(deniedReads);
 		named.removeAll(catDenials.paths());
 		List<Path> namedDenials = resolve(named);
-		Path folder = sessionFolder.toAbsolutePath().normalize();
-		List<Path> catFolders = new ArrayList<>(resolve(catDenials.folders()));
-		catFolders.add(RealPaths.resolve(folder));
-		catFolders.addAll(RealPaths.resolveAll(NestedSessionFolders.rootsAbove(folder)));
+		List<Path> exceptions = new ArrayList<>(catDenials.folders());
+		exceptions.add(sessionFolder);
+		// Without a denial there is no exception that a link could move
+		boolean deniesReading = !namedDenials.isEmpty() || (bound.sandboxed() && !bound.readDenials().isEmpty());
+		if (deniesReading)
+		{
+			// Before the folders are taken out of the bound's denials, so that a moved one removes none of them
+			for (Path folder : exceptions)
+				requireNotMoved(folder);
+		}
+		List<Path> catFolders = resolve(exceptions);
 
 		List<Path> policyDenials = new ArrayList<>();
 		List<Path> policyReallowances = List.of();
@@ -90,6 +101,29 @@ public final class LaunchDenials
 			policyReallowances = RealPaths.resolveAll(bound.readReallowances());
 		}
 		return new LaunchDenials(namedDenials, policyDenials, policyReallowances, catFolders);
+	}
+
+	/**
+	 * Refuses a folder that is an exception from these denials if a symbolic link now leads elsewhere from its path.
+	 * <p>
+	 * The request server, broker or runner that chose the folder passed its real path. A sandboxed requester can replace
+	 * the folder with a link into a denied folder before the session starts, which would open that folder through the
+	 * exception.
+	 *
+	 * @param folder the folder as the launch was given it
+	 * @throws SessionRefusedException if the folder resolves to a different path
+	 * @throws IOException             if a symbolic link in the path cannot be read
+	 */
+	private static void requireNotMoved(Path folder) throws IOException
+	{
+		Path given = folder.toAbsolutePath().normalize();
+		Path resolved = RealPaths.resolve(given);
+		if (!resolved.equals(given))
+		{
+			throw new SessionRefusedException("A symbolic link moved the folder " + given + " to " + resolved +
+				" after CAT chose it for this session. CAT does not start the session, because the link could let it read " +
+				"what is denied. Remove the link and start the session again.");
+		}
 	}
 
 	/**

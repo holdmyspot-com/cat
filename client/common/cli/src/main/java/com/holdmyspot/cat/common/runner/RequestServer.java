@@ -1060,9 +1060,12 @@ public final class RequestServer
 		PrintWriter errors, FileLocks fileLocks, TemporaryDirectories cleanup, Optional<ComparisonHost> comparison)
 		throws IOException
 	{
-		Path requests = directory(directory.directory().resolve(REQUESTS));
-		Path responses = directory(directory.directory().resolve(RESPONSES));
-		SessionSlots slots = new SessionSlots(directory.directory().resolve(RUNS), HarnessCapacity.MAXIMUM_CONCURRENCY,
+		// The server chooses the folders of the session's requests here, and passes their real paths to the runners that
+		// it starts, so that a runner refuses a folder that a link has moved since
+		Path sessionFolder = directory.directory().toRealPath();
+		Path requests = directory(sessionFolder.resolve(REQUESTS));
+		Path responses = directory(sessionFolder.resolve(RESPONSES));
+		SessionSlots slots = new SessionSlots(sessionFolder.resolve(RUNS), HarnessCapacity.MAXIMUM_CONCURRENCY,
 			new ProcessHandleLiveness(), fileLocks);
 		// The service's address and key reach each runner through its environment alone, so no request or response holds
 		// them
@@ -1249,6 +1252,17 @@ public final class RequestServer
 		public Optional<Path> launchDenial(Path path)
 		{
 			return Optional.empty();
+		}
+
+		/**
+		 * Names no path: no request's {@code --deny-read} started the session whose requests this server serves.
+		 *
+		 * @return an empty list
+		 */
+		@Override
+		public List<Path> namedLaunchDenials()
+		{
+			return List.of();
 		}
 
 		/**

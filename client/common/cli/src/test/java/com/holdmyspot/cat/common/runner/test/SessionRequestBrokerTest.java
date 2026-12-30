@@ -1261,6 +1261,46 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that a link beside the CAT plugin in the results folder, which the requesting session's commands write,
+	 * reaches the runner of a requested session only as a denial: passed as a folder that the broker chose, it would
+	 * lead the runner to open what it leads to, or to refuse the launch. The broker denies the entries beside the plugin
+	 * one by one for a Codex session whose environment has no bubblewrap.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void passesLinkBesidePluginAsDenial() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path plugin = Files.createDirectories(fixture.options.resultsFolder().resolve("cat-plugin")).toRealPath();
+			Path elsewhere = Files.createDirectories(fixture.root.resolve("elsewhere")).toRealPath();
+			Path link = Files.createSymbolicLink(plugin.resolveSibling("link"), elsewhere);
+			Path programs = Files.createDirectories(fixture.root.resolve("programs"));
+			List<String> arguments = new CopyOnWriteArrayList<>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, plugin, Map.of("PATH", programs.toString()), (_, options, _) ->
+				{
+					arguments.addAll(options);
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), 0);
+					child.set(process);
+					return process;
+				}))
+			{
+				fixture.writeRequest("codex-request", fixture.document().put("harness", "codex"));
+				broker.scan();
+				fixture.await("codex-request");
+			}
+
+			requireThat(optionValues(arguments, RunnerArguments.CAT_DENY_READ_OPTION), "catDenied").
+				withContext(arguments, "arguments").contains(link);
+			requireThat(optionValues(arguments, RunnerArguments.CAT_FOLDER_DENY_READ_OPTION), "brokerFolders").
+				withContext(arguments, "arguments").doesNotContain(link);
+		}
+	}
+
+	/**
 	 * Verifies that the broker serves a link to a file of the CAT plugin that the requesting session's commands run,
 	 * although the plugin lies in the results folder, which the requested session is otherwise denied.
 	 *

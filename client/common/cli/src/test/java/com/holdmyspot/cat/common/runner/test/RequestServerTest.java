@@ -1006,6 +1006,47 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server of a session whose project it reaches through a link passes the runner the real paths of
+	 * the folders that it chooses, as the runner refuses a folder that leads elsewhere than the path that names it.
+	 *
+	 * @throws IOException if the fixture cannot be created or the request cannot be served
+	 */
+	@Test(timeOut = 60_000)
+	public void passesRealFoldersThroughLinkedProject() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path realProject = fixture.project;
+			// The server reaches its session directory, in the project, through the link
+			fixture.project = Files.createSymbolicLink(fixture.root.resolve("project-link"), realProject);
+			fixture.policy = new FakeParentPolicySource("Claude Code", fixture.policy(List.of(fixture.project)));
+			Child child = slotChild(fixture, new CopyOnWriteArrayList<>());
+			List<Path> chosen = new CopyOnWriteArrayList<>();
+			List<Path> real = new CopyOnWriteArrayList<>();
+			fixture.child = arguments ->
+			{
+				chosen.addAll(values(arguments, "--results"));
+				chosen.addAll(values(arguments, RunnerArguments.CAT_FOLDER_DENY_READ_OPTION));
+				for (Path folder : chosen)
+					real.add(folder.toRealPath());
+				return child.start(arguments);
+			};
+			Path ownArtifact = Files.createDirectories(fixture.root.resolve("artifact"));
+			try (Fixture.Running server = fixture.start())
+			{
+				SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "The test", "claude", ownArtifact,
+					List.of("--project", realProject.toString(), "--results",
+						fixture.root.resolve("requester-results").toString(), "--model", "haiku", "--effort", "low"),
+					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), server.requests(),
+					server.pause());
+			}
+
+			requireThat(chosen.size(), "chosenCount").isGreaterThanOrEqualTo(2);
+			requireThat(chosen, "chosen").isEqualTo(real);
+		}
+	}
+
+	/**
 	 * Verifies that a requested session of a sandboxed session is denied the responses of every request, so it cannot
 	 * read the copy of a file, such as a key file, that another request's inputs hold, and that resuming a session
 	 * still completes and denies them too.
@@ -2025,7 +2066,8 @@ public final class RequestServerTest
 				};
 				List<String> arguments = List.of("--project", evaluator.toString(), "--results",
 					fixture.root.resolve("optimizer-nested-sessions").toString(), "--model", "haiku", "--effort", "low",
-					"--held-out", "--deny-read", fixture.project.toString(), "--read-only-evidence", effects.toString(),
+					"--held-out", RunnerArguments.CAT_DENY_READ_OPTION, fixture.project.toString(), "--read-only-evidence",
+					effects.toString(),
 					"--read-only-evidence", artifacts.toString());
 				String prompt = "Read " + offeredEffects.resolve("shipping.txt") + " and " +
 					offeredArtifacts.resolve("transcript.jsonl");
@@ -5088,7 +5130,7 @@ public final class RequestServerTest
 		 */
 		private final ExecutorService executor = Executors.newThreadPerTaskExecutor(Thread.ofPlatform().factory());
 		private final Path root;
-		private final Path project;
+		private Path project;
 		private final Path home;
 		private final Path plugin;
 		/**

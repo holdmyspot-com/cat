@@ -696,6 +696,17 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		return directory.toAbsolutePath().resolve("bin/prompt-optimizer");
 	}
 
+	/**
+	 * Returns the folder that this scope's commands pass to the runner as {@code --results}.
+	 *
+	 * @return the folder, which may not exist
+	 * @throws IOException if the session's directory cannot be created
+	 */
+	Path nestedResultsFolder() throws IOException
+	{
+		return resultsFolder();
+	}
+
 	@Override
 	protected SessionDirectory resolveSessionDirectory() throws IOException
 	{

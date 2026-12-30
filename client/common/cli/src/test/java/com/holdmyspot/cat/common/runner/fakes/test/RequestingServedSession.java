@@ -101,14 +101,34 @@ public final class RequestingServedSession implements AutoCloseable
 	public static RequestingServedSession request(String harness, Path folder, List<Path> writable, List<String> launch)
 		throws IOException
 	{
+		return request(harness, folder, writable, List.of(), launch);
+	}
+
+	/**
+	 * Requests one session as {@link #request(String, Path, List, List)} does, of a requesting session whose sandbox
+	 * denies its commands reading some paths.
+	 *
+	 * @param harness     the identifier of the requesting session's harness, such as {@code codex}
+	 * @param folder      the folder that holds the requesting session's files, of which its sandbox lets it write only
+	 *                    its project
+	 * @param writable    the folders outside {@code folder}'s project that its sandbox also lets it write
+	 * @param readDenials the paths that its sandbox denies its commands reading
+	 * @param launch      the options of the requested launch
+	 * @return the requesting session, which the caller closes
+	 * @throws IOException if a fixture cannot be created, or the request fails
+	 */
+	public static RequestingServedSession request(String harness, Path folder, List<Path> writable,
+		List<Path> readDenials, List<String> launch) throws IOException
+	{
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(folder, "folder").isNotNull();
 		requireThat(writable, "writable").isNotNull();
+		requireThat(readDenials, "readDenials").isNotNull();
 		requireThat(launch, "launch").isNotNull();
 		RequestingServedSession session = new RequestingServedSession(harness, folder);
 		try
 		{
-			session.start(writable, launch);
+			session.start(writable, readDenials, launch);
 		}
 		catch (IOException | RuntimeException e)
 		{
@@ -161,11 +181,12 @@ public final class RequestingServedSession implements AutoCloseable
 	/**
 	 * Starts the server, sends it the request and waits until it starts the requested session's runner.
 	 *
-	 * @param writable the folders outside the session's project that its sandbox also lets it write
-	 * @param launch   the options of the requested launch
+	 * @param writable    the folders outside the session's project that its sandbox also lets it write
+	 * @param readDenials the paths that its sandbox denies its commands reading
+	 * @param launch      the options of the requested launch
 	 * @throws IOException if a fixture cannot be created, or the request fails
 	 */
-	private void start(List<Path> writable, List<String> launch) throws IOException
+	private void start(List<Path> writable, List<Path> readDenials, List<String> launch) throws IOException
 	{
 		Path home = Files.createDirectories(root.resolve("home"));
 		Path plugin = Files.createDirectories(root.resolve("plugin"));
@@ -175,7 +196,7 @@ public final class RequestingServedSession implements AutoCloseable
 		List<Path> writeRoots = new ArrayList<>(writable);
 		writeRoots.add(project);
 		FakeParentPolicySource policy = new FakeParentPolicySource(harness, new ParentPolicy(true, writeRoots,
-			List.of(), List.of(), List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, List.of()));
+			List.of(), readDenials, List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, List.of()));
 		RequestServer.Host host = host(home, plugin, new RequestServer.Session(policy, transcript, project,
 			Optional.empty(), owner, root.resolve("denied-configuration")), shortFolder());
 

@@ -87,6 +87,12 @@ public final class RequestArchive
 	 */
 	private static final String ORIGINAL_WORKSPACE = "original_workspace";
 	/**
+	 * The manifest field that names by its real path the file or folder that each of a request's
+	 * {@code read_only_evidence} was packed from, in the same order. The broker withholds from the requested session
+	 * what of the evidence a read denial covers where it lies.
+	 */
+	private static final String ORIGINAL_EVIDENCE = "original_read_only_evidence";
+	/**
 	 * The prefix of the temporary file that a sender writes beside a request before renaming it into place.
 	 */
 	private static final String TEMPORARY_PREFIX = ".tmp-";
@@ -166,7 +172,8 @@ public final class RequestArchive
 		StreamedRequest.INPUT_FIELD, "workspace", "read_only_evidence", "deny_read", "cat_deny_read", "instruction_files",
 		"session_role", "tool_output_token_limit", "turn_copy", "held_out", RESUME, RETAINED_TRIAL_CLAIM,
 		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, OPTIMIZER_SESSION, STUB_DIRECTORY,
-		ANSWER_SCHEMA, SKIP_GITIGNORED, PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS, ORIGINAL_PROJECT, ORIGINAL_WORKSPACE);
+		ANSWER_SCHEMA, SKIP_GITIGNORED, PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS, ORIGINAL_PROJECT, ORIGINAL_WORKSPACE,
+		ORIGINAL_EVIDENCE);
 	/**
 	 * The manifest fields that a nested session fixed at its start, which a request that resumes the nested session's
 	 * harness session may not name.
@@ -175,7 +182,7 @@ public final class RequestArchive
 		"read_only_evidence", "deny_read", "cat_deny_read", "instruction_files", "session_role",
 		"tool_output_token_limit", "agent",
 		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, HARNESS_HOME, STUB_DIRECTORY, SKIP_GITIGNORED,
-		PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS, ORIGINAL_PROJECT, ORIGINAL_WORKSPACE);
+		PLUGIN_ORIGINALS, PROJECT_BUILT_PLUGINS, ORIGINAL_PROJECT, ORIGINAL_WORKSPACE, ORIGINAL_EVIDENCE);
 	/**
 	 * The manifest field that names the source home whose harness folders hold the requested session's credential.
 	 */
@@ -201,7 +208,8 @@ public final class RequestArchive
 	 * The manifest also names the directory of each plugin's original files, and each plugin that CAT built for the
 	 * trials of a plugin that the project builds (see {@link PluginCopyRecords}). It also names the real folders that the
 	 * project and the workspace were packed from, so that the runner can tell which of their files is a key file that the
-	 * session must not read.
+	 * session must not read, and the real path that each evidence was packed from, so that the broker can tell what of it
+	 * a read denial covers.
 	 *
 	 * @param json        the manifest mapper
 	 * @param destination the final request file
@@ -265,6 +273,7 @@ public final class RequestArchive
 					throw new IOException("Request accepts at most " + MAXIMUM_LAUNCH_INPUTS +
 						" inputs: read_only_evidence");
 				}
+				ArrayNode originals = request.putArray(ORIGINAL_EVIDENCE);
 				for (int index = 0; index < evidence.size(); ++index)
 				{
 					Path source = Path.of(evidence.get(index).asString());
@@ -273,6 +282,7 @@ public final class RequestArchive
 						packTree(archive, source, name, false, budget, nullDevice, skipped);
 					else
 						packFile(archive, source, name, limits.entryBytes(), budget);
+					originals.add(source.toRealPath().toString());
 					evidence.set(index, json.getNodeFactory().stringNode(name));
 				}
 			}
@@ -1287,6 +1297,12 @@ public final class RequestArchive
 		if (value.has(WORKSPACE))
 			workspace = Optional.of(entry(value, inputs, WORKSPACE, Kind.DIRECTORY));
 		List<Path> evidence = namedEntries(value, inputs, "read_only_evidence", Kind.ANY, MAXIMUM_LAUNCH_INPUTS);
+		List<Path> originalEvidence = absolutePaths(value, ORIGINAL_EVIDENCE);
+		if (originalEvidence.size() != evidence.size())
+		{
+			throw new IOException(ORIGINAL_EVIDENCE + " must name the original of each of read_only_evidence: it names " +
+				originalEvidence.size() + " for " + evidence.size());
+		}
 		Optional<Integer> toolOutputTokenLimit = count(value, "tool_output_token_limit");
 		if (toolOutputTokenLimit.isPresent() && toolOutputTokenLimit.get() <= 0)
 			throw new IOException("tool_output_token_limit must be positive");
@@ -1325,7 +1341,7 @@ public final class RequestArchive
 			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
 			stubDirectory, answerSchema, flag(value, SKIP_GITIGNORED), absolutePaths(value, PLUGIN_ORIGINALS),
 			pluginNames(value, PROJECT_BUILT_PLUGINS), absolutePath(value, ORIGINAL_PROJECT),
-			absolutePath(value, ORIGINAL_WORKSPACE));
+			absolutePath(value, ORIGINAL_WORKSPACE), originalEvidence);
 	}
 
 	/**
@@ -1746,6 +1762,7 @@ public final class RequestArchive
 	 *                             none, as one that resumes a session does
 	 * @param originalWorkspace    the real folder that {@code workspace} was packed from, or empty if the request names
 	 *                             none
+	 * @param originalEvidence     the real path that each of {@code readOnlyEvidence} was packed from, in the same order
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1758,7 +1775,7 @@ public final class RequestArchive
 		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
 		Optional<String> stubDirectory, Optional<String> answerSchema, boolean skipGitignored,
 		List<Path> pluginOriginals, List<String> projectBuiltPlugins, Optional<Path> originalProject,
-		Optional<Path> originalWorkspace)
+		Optional<Path> originalWorkspace, List<Path> originalEvidence)
 	{
 	}
 

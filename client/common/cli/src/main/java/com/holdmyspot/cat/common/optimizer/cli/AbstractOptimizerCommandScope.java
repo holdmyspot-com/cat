@@ -46,6 +46,7 @@ import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessSandbox;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.secrets.OptimizerCommandScopeAccess;
 import com.holdmyspot.cat.common.secrets.OptimizerCommandScopeSecrets;
 
@@ -927,8 +928,10 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	/**
 	 * Returns the directory that holds the session folders of the nested sessions that this command's campaigns start
 	 * through the harness's runner. The held-out results folder is its sibling.
+	 * <p>
+	 * This command chooses the folder for the runners that it starts, so it returns the folder's real path.
 	 *
-	 * @return the directory, which may not exist
+	 * @return the directory's real path, which may not exist
 	 * @throws IllegalStateException if this scope is closed
 	 * @throws IOException if the working directory is not inside a Git repository whose root may be a CAT project,
 	 *   the environment names no host session, or the session's directory cannot be created
@@ -937,7 +940,7 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	{
 		try
 		{
-			return sessionDirectory().resultsFolder(harness().commandName());
+			return RealPaths.resolve(sessionDirectory().resultsFolder(harness().commandName()));
 		}
 		catch (CommandRefusedException e)
 		{
