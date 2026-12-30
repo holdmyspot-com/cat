@@ -1016,7 +1016,8 @@ public final class RequestServerTest
 				JsonNode second = server.request("2a7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f", fixture.manifest());
 				requireThat(second.path("status").asString(), "secondStatus").withContext(second, "response").
 					isEqualTo("completed");
-				requireThat(covers(values(started.get(1), "--deny-read"), firstCopy), "secondDeniesFirstCopy").
+				requireThat(covers(values(started.get(1), RunnerArguments.CAT_DENY_READ_OPTION), firstCopy),
+					"secondDeniesFirstCopy").
 					withContext(started.get(1), "arguments").isTrue();
 
 				ObjectNode request = fixture.manifest().put("resume", interrupted.get());
@@ -1024,7 +1025,7 @@ public final class RequestServerTest
 				JsonNode resumed = server.request("3a7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f", request);
 				requireThat(resumed.path("status").asString(), "resumedStatus").withContext(resumed, "response").
 					isEqualTo("completed");
-				requireThat(covers(values(started.get(2), RunnerArguments.INHERITED_DENY_READ_OPTION), firstCopy),
+				requireThat(covers(values(started.get(2), RunnerArguments.CAT_DENY_READ_OPTION), firstCopy),
 					"resumeDeniesFirstCopy").withContext(started.get(2), "arguments").isTrue();
 				fixture.processes.end(fixture.harness);
 				requireThat(server.end(), "exit").isEqualTo(0);

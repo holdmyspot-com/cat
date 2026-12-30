@@ -157,13 +157,14 @@ public final class SessionRequestForwarder
 	 * Options that a launch may name more than once.
 	 */
 	private static final Set<String> REPEATABLE_OPTIONS = Set.of("--plugin", TrialPluginInput.ID_OPTION, "--deny-read",
-		"--read-only-evidence");
+		RunnerArguments.CAT_DENY_READ_OPTION, "--read-only-evidence");
 	/**
 	 * The options that take a value and that a launch may name.
 	 */
 	private static final Set<String> VALUE_OPTIONS = Set.of("--artifact", "--results", "--project", "--plugin",
 		"--model", "--effort", "--input", "--output", "--receipt", ExtraPermissions.OPTION, Conversation.OPTION,
-		"--deny-read", "--workspace", "--read-only-evidence", "--instruction-files", "--session-role",
+		"--deny-read", RunnerArguments.CAT_DENY_READ_OPTION, "--workspace", "--read-only-evidence",
+		"--instruction-files", "--session-role",
 		"--tool-output-token-limit", RunnerArguments.RESUME_OPTION, TrialPluginInput.ID_OPTION,
 		RunnerArguments.RESULT_PROJECT_LINKS_OPTION, RunnerArguments.STUB_DIRECTORY_OPTION,
 		RunnerArguments.ANSWER_SCHEMA_OPTION);
@@ -988,7 +989,9 @@ public final class SessionRequestForwarder
 				case Conversation.OPTION -> conversation = Path.of(value).toAbsolutePath();
 				case "--output" -> transcript = Path.of(value);
 				case "--receipt" -> receipt = Path.of(value);
-				case "--deny-read" -> request.withArray("deny_read").add(Path.of(value).toAbsolutePath().toString());
+				// The broker that serves the request chooses the option that names these paths to the requested session
+				case "--deny-read", RunnerArguments.CAT_DENY_READ_OPTION ->
+					request.withArray("deny_read").add(Path.of(value).toAbsolutePath().toString());
 				case "--read-only-evidence" ->
 					request.withArray("read_only_evidence").add(Path.of(value).toAbsolutePath().toString());
 				case "--workspace" -> request.put("workspace", Path.of(value).toAbsolutePath().toString());

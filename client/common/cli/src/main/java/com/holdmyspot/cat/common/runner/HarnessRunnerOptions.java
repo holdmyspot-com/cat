@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -40,68 +41,79 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Represents command-line settings for a JSONL bridge that serves one or more turns through one harness process.
  *
- * @param artifact the complete harness artifact
- * @param project the source project
- * @param resultsFolder the absolute owned-results folder
- * @param model the selected model
- * @param effort the selected reasoning effort, or {@value #NO_REASONING} for none
- * @param output the optional durable bridge-transcript destination
- * @param receipt the optional retained-evidence receipt destination
- * @param sessionTranscripts indicates whether the harness writes its native session transcripts, which the nested
- *   session copies into its artifacts. A nested session leaves no harness transcript on disk otherwise.
- * @param installCat indicates whether CAT is installed in the isolated harness home
- * @param maximumConcurrency the shared CAT harness capacity ceiling
- * @param deniedReads the files and directories that the harness sandbox denies the session reading
- * @param readOnlyEvidence the completed evidence files and directories that the session may read but not change, even
- *   where {@code deniedReads} would deny them
- * @param workspace the optional directory whose files are copied into the project on top of {@code project}, refusing
- *   any path that the project holds already
- * @param sessionRequests how many sessions the session may request over the nested session; {@code 0} allows none
- * @param capacityWait the longest wait for a capacity slot, or {@code null} to wait until one is free
- * @param requestDepth how many levels of requested sessions below the session may request sessions in turn, each
- *   with the session's own {@code sessionRequests}; {@code 0} lets the session's requested sessions request none
- * @param input the file that holds the nested session's JSON Lines records, or {@code null} to read them from standard
- *              input
- * @param conversation the folder of a {@link Conversation} whose messages are the nested session's records, and to
- *   which the bridge's records go too, or {@code null} if the nested session holds none
- * @param policyBound the file of the policy that bounds the session's sandbox policy, which the request server
- *   writes, or {@code null} if the launch names none
- * @param extraPermissions the file that lists the writes and hosts that the session needs beyond its harness's, in the
- *   format of {@link ExtraPermissions}, or {@code null} if the launch asks for none
- * @param turnCopy the directory that receives a copy of the nested session's project and initial project at the end of
- *   each turn that completes, before the turn's {@code turn_completed} record, or {@code null} if the launch asks for
+ * @param artifact                  the complete harness artifact
+ * @param project                   the source project
+ * @param resultsFolder             the absolute owned-results folder
+ * @param model                     the selected model
+ * @param effort                    the selected reasoning effort, or {@value #NO_REASONING} for none
+ * @param output                    the optional durable bridge-transcript destination
+ * @param receipt                   the optional retained-evidence receipt destination
+ * @param sessionTranscripts        indicates whether the harness writes its native session transcripts, which the
+ *   nested session copies into its artifacts. A nested session leaves no harness transcript on disk otherwise.
+ * @param installCat                indicates whether CAT is installed in the isolated harness home
+ * @param maximumConcurrency        the shared CAT harness capacity ceiling
+ * @param deniedReads               the files and directories that the harness sandbox denies the session reading, each
+ *   with everything below it
+ * @param readOnlyEvidence          the completed evidence files and directories that the session may read but not
+ *   change. Evidence that a path in {@code deniedReads} names or holds is denied, unless {@code catDeniedReads} names
+ *   that path and the evidence lies below it.
+ * @param workspace                 the optional directory whose files are copied into the project on top of
+ *   {@code project}, refusing any path that the project holds already
+ * @param sessionRequests           how many sessions the session may request over the nested session; {@code 0} allows
  *   none
- * @param continueAfterFailedTurn indicates whether the bridge keeps serving after a turn fails while the harness keeps
- *   running, because the records are a conversation's; a conversation named by {@code conversation} always does
- * @param slotId the identifier that the nested session takes, which is also its directory's name, or {@code null} for a
- *   newly generated identifier. A nested session with an identifier of its own starts in an empty directory and fails
- *   if the directory exists.
- * @param resumeSlot the harness session that the runner continues in the slot's nested session, which records it, or
- *   {@code null} for a runner that starts a session
- * @param pluginInputs the plugin directories to install beside CAT, with their optional source installation IDs
- * @param resultProjectLinks the project directory whose link declarations the turn copy includes, or {@code null}
- * @param authentication the launch's choice of the source home whose harness folders hold the session's credential
- * @param readOnlyLinks indicates whether the session may read and never write the file or directory that each link of
- *   the project leads to outside the project. Without it, a link's target gets the access that the caller has.
- * @param harnessHome the existing folder that the session uses as its harness home in place of the isolated home's
- *   harness folder, or {@code null} for a session that uses the isolated home's. The runner writes nothing into it and
- *   never removes it.
- * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
- *   programs the session puts first on its agent's command search path, or {@code null} for a session that keeps the
- *   command search path that its runner gives it
- * @param answerSchema the file that holds the JSON schema that the session's harness holds each answer to, or
- *   {@code null} for a session whose answers are free
- * @param skipGitignored indicates whether the copy of the project that the session works in leaves out every file and
- *   folder that the project's Git ignore rules ignore. Without it, the copy keeps them, because a project's trial may
- *   need an ignored fixture. A project without a {@code .git} entry at its root has no ignore rules, so the copy keeps
- *   all of it.
- * @param withheldRequestsReason why the session may request no session although its caller's
+ * @param capacityWait              the longest wait for a capacity slot, or {@code null} to wait until one is free
+ * @param requestDepth              how many levels of requested sessions below the session may request sessions in
+ *   turn, each with the session's own {@code sessionRequests}; {@code 0} lets the session's requested sessions request
+ *   none
+ * @param input                     the file that holds the nested session's JSON Lines records, or {@code null} to read
+ *   them from standard input
+ * @param conversation              the folder of a {@link Conversation} whose messages are the nested session's
+ *   records, and to which the bridge's records go too, or {@code null} if the nested session holds none
+ * @param policyBound               the file of the policy that bounds the session's sandbox policy, which the request
+ *   server writes, or {@code null} if the launch names none
+ * @param extraPermissions          the file that lists the writes and hosts that the session needs beyond its
+ *   harness's, in the format of {@link ExtraPermissions}, or {@code null} if the launch asks for none
+ * @param turnCopy                  the directory that receives a copy of the nested session's project and initial
+ *   project at the end of each turn that completes, before the turn's {@code turn_completed} record, or {@code null} if
+ *   the launch asks for none
+ * @param continueAfterFailedTurn   indicates whether the bridge keeps serving after a turn fails while the harness
+ *   keeps running, because the records are a conversation's; a conversation named by {@code conversation} always does
+ * @param slotId                    the identifier that the nested session takes, which is also its directory's name, or
+ *   {@code null} for a newly generated identifier. A nested session with an identifier of its own starts in an empty
+ *   directory and fails if the directory exists.
+ * @param resumeSlot                the harness session that the runner continues in the slot's nested session, which
+ *   records it, or {@code null} for a runner that starts a session
+ * @param pluginInputs              the plugin directories to install beside CAT, with their optional source
+ *   installation IDs
+ * @param resultProjectLinks        the project directory whose link declarations the turn copy includes, or
+ *   {@code null}
+ * @param authentication            the launch's choice of the source home whose harness folders hold the session's
+ *   credential
+ * @param readOnlyLinks             indicates whether the session may read and never write the file or directory that
+ *   each link of the project leads to outside the project. Without it, a link's target gets the access that the caller
+ *   has.
+ * @param harnessHome               the existing folder that the session uses as its harness home in place of the
+ *   isolated home's harness folder, or {@code null} for a session that uses the isolated home's. The runner writes
+ *   nothing into it and never removes it.
+ * @param stubDirectory             the directory of {@code workspace}, relative to its root and written with {@code /},
+ *   whose programs the session puts first on its agent's command search path, or {@code null} for a session that keeps
+ *   the command search path that its runner gives it
+ * @param answerSchema              the file that holds the JSON schema that the session's harness holds each answer to,
+ *   or {@code null} for a session whose answers are free
+ * @param skipGitignored            indicates whether the copy of the project that the session works in leaves out every
+ *   file and folder that the project's Git ignore rules ignore. Without it, the copy keeps them, because a project's
+ *   trial may need an ignored fixture. A project without a {@code .git} entry at its root has no ignore rules, so the
+ *   copy keeps all of it.
+ * @param withheldRequestsReason    why the session may request no session although its caller's
  *   {@code --session-requests} allows some, which each refusal of a request states, as the request server that started
  *   the session words it without a final period, or {@code null} if the server withheld no requests
  * @param sandboxedRequesterProject the project folder of the session that requested this one, when that session's
  *   commands run in a sandbox, or {@code null} for a session that no sandboxed session requested
- * @param folderOrigins the folder that {@code project} or {@code workspace} is a copy of, by the copy, for each of them
- *   that a request carried to this runner; a key file that lies in an original folder has a copy in its copy
+ * @param folderOrigins             the folder that {@code project} or {@code workspace} is a copy of, by the copy, for
+ *   each of them that a request carried to this runner; a key file that lies in an original folder has a copy in its
+ *   copy
+ * @param catDeniedReads            the paths of {@code deniedReads} that CAT hides for its own purposes, below which
+ *   the session reads what the launch gives it, such as its evidence
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -111,7 +123,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
 	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
 	Path answerSchema, boolean skipGitignored, String withheldRequestsReason, Path sandboxedRequesterProject,
-	Map<Path, Path> folderOrigins)
+	Map<Path, Path> folderOrigins, List<Path> catDeniedReads)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -147,7 +159,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * The options that take a value.
 	 */
 	private static final Set<String> VALUE_OPTIONS = Set.of("--artifact", "--project", "--results", "--model",
-		"--effort", "--output", "--receipt", "--deny-read", "--read-only-evidence", "--workspace", "--plugin", "--input",
+		"--effort", "--output", "--receipt", "--deny-read", RunnerArguments.CAT_DENY_READ_OPTION,
+		"--read-only-evidence", "--workspace", "--plugin", "--input",
 		"--session-requests", "--request-depth", "--capacity-wait", "--policy-bound",
 		ExtraPermissions.OPTION, Conversation.OPTION, "--turn-copy", TrialPluginInput.ID_OPTION,
 		RunnerArguments.RESULT_PROJECT_LINKS_OPTION,
@@ -283,7 +296,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
 			input, conversation, policyBound, extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot,
 			pluginInputs, resultProjectLinks, authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema,
-			false, null, null, Map.of());
+			false, null, null, Map.of(), List.of());
 	}
 
 	/**
@@ -464,11 +477,13 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			else if (option.equals("--receipt"))
 				options.receipt = Path.of(value);
 			else if (option.equals("--deny-read"))
-				options.deniedReads.add(Path.of(value));
+				options.denyRead(Path.of(value));
+			else if (option.equals(RunnerArguments.CAT_DENY_READ_OPTION))
+				options.denyReadForCat(Path.of(value));
 			else if (option.equals(RunnerArguments.INHERITED_DENY_READ_OPTION))
 			{
 				inheritsDeniedReads = true;
-				options.deniedReads.add(Path.of(value));
+				options.denyRead(Path.of(value));
 			}
 			else if (option.equals("--read-only-evidence"))
 				options.readOnlyEvidence.add(Path.of(value));
@@ -581,7 +596,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
 			options.stubDirectory, options.answerSchema, options.skipGitignored, null,
-			options.sandboxedRequesterProject, folderOrigins(project, options));
+			options.sandboxedRequesterProject, folderOrigins(project, options), options.catDeniedReads());
 	}
 
 	/**
@@ -1395,11 +1410,16 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"(--model <name> --effort <level> | --agent <name>) [--output <path>] [--receipt <path>] " +
 			"[--session-transcripts] [--install-cat] [--read-only-links] [--skip-gitignored] [--held-out] " +
 			"[--max-concurrency <1..16>] " +
-			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
+			"[--deny-read <path>]... [--cat-deny-read <path>]... [--read-only-evidence <path>]... " +
+			"[--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
 			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--harness-home <dir>] " +
 			"[--stub-directory <path>] [--answer-schema <file>] [--home <dir>]\n       " + launcherName + " " +
 			RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>" +
+			"\n\n--deny-read <path>: a file or directory that the session, and every session that it requests, must not " +
+			"read, with everything below it. No --read-only-evidence or project link gives the session anything below it." +
+			"\n--cat-deny-read <path>: the same for a path that CAT hides for its own purposes, such as a results folder, " +
+			"below which the session reads the evidence that the launch names." +
 			"\n\n--input <file>: a JSON Lines file with one record per line, one " +
 			"{\"type\":\"turn\",\"prompt\":\"<text>\"} record for each prompt, then {\"type\":\"complete\"}. " +
 			"A plain-text file is refused." +
@@ -1423,52 +1443,64 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	/**
 	 * Validates parsed runner options.
 	 *
-	 * @param artifact the complete harness artifact
-	 * @param project the source project
-	 * @param resultsFolder the absolute owned-results folder
-	 * @param model the selected model
-	 * @param effort the selected reasoning effort
-	 * @param output the optional durable bridge-transcript destination
-	 * @param receipt the optional retained-evidence receipt destination
-	 * @param sessionTranscripts whether the harness writes its native session transcripts for the nested session to copy
-	 * @param installCat whether CAT is installed in the isolated harness home
-	 * @param maximumConcurrency the shared CAT harness capacity ceiling
-	 * @param deniedReads the files and directories that the harness sandbox denies the session reading
-	 * @param readOnlyEvidence the completed evidence files and directories that the session may read but not change
-	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
-	 * @param sessionRequests how many sessions the session may request over the nested session
-	 * @param capacityWait the longest wait for a capacity slot, or {@code null} to wait until one is free
-	 * @param requestDepth how many levels of requested sessions below the session may request sessions in turn
-	 * @param input the file that holds the nested session's JSON Lines records, or {@code null} to read standard input
-	 * @param conversation the folder of a conversation whose messages are the nested session's records, or {@code null}
-	 *   if the nested session holds none
-	 * @param policyBound the file of the policy that bounds the session's sandbox policy, or {@code null} if the
-	 *   launch names none
-	 * @param extraPermissions the file that lists the writes and hosts that the session needs beyond its harness's, or
-	 *   {@code null} if the launch asks for none
-	 * @param turnCopy the directory that receives a copy of the nested session's project and initial project at the end
-	 *   of each turn that completes, or {@code null} if the launch asks for none
-	 * @param continueAfterFailedTurn whether the bridge keeps serving after a turn fails while the harness keeps
+	 * @param artifact                  the complete harness artifact
+	 * @param project                   the source project
+	 * @param resultsFolder             the absolute owned-results folder
+	 * @param model                     the selected model
+	 * @param effort                    the selected reasoning effort
+	 * @param output                    the optional durable bridge-transcript destination
+	 * @param receipt                   the optional retained-evidence receipt destination
+	 * @param sessionTranscripts        whether the harness writes its native session transcripts for the nested session
+	 *   to copy
+	 * @param installCat                whether CAT is installed in the isolated harness home
+	 * @param maximumConcurrency        the shared CAT harness capacity ceiling
+	 * @param deniedReads               the files and directories that the harness sandbox denies the session reading
+	 * @param readOnlyEvidence          the completed evidence files and directories that the session may read but not
+	 *   change
+	 * @param workspace                 the optional directory whose files are copied into the project on top of
+	 *   {@code project}
+	 * @param sessionRequests           how many sessions the session may request over the nested session
+	 * @param capacityWait              the longest wait for a capacity slot, or {@code null} to wait until one is free
+	 * @param requestDepth              how many levels of requested sessions below the session may request sessions in
+	 *   turn
+	 * @param input                     the file that holds the nested session's JSON Lines records, or {@code null} to
+	 *   read standard input
+	 * @param conversation              the folder of a conversation whose messages are the nested session's records, or
+	 *   {@code null} if the nested session holds none
+	 * @param policyBound               the file of the policy that bounds the session's sandbox policy, or {@code null}
+	 *   if the launch names none
+	 * @param extraPermissions          the file that lists the writes and hosts that the session needs beyond its
+	 *   harness's, or {@code null} if the launch asks for none
+	 * @param turnCopy                  the directory that receives a copy of the nested session's project and initial
+	 *   project at the end of each turn that completes, or {@code null} if the launch asks for none
+	 * @param continueAfterFailedTurn   whether the bridge keeps serving after a turn fails while the harness keeps
 	 *   running, because the records are a conversation's
-	 * @param slotId the identifier that the nested session takes, or {@code null} for a newly generated identifier
-	 * @param resumeSlot the harness session that the runner continues in the slot's nested session, or {@code null} for a
-	 *   runner that starts a session
-	 * @param pluginInputs the trial plugin inputs, which the isolated harness home installs under their manifest names
-	 * @param resultProjectLinks the project directory whose link declarations the turn copy includes, or {@code null}
-	 * @param authentication the launch's choice of the source home
-	 * @param readOnlyLinks whether every link of the project that leads outside it is read-only for the session
-	 * @param harnessHome the existing folder that the session uses as its harness home, or {@code null}
-	 * @param stubDirectory the directory of the workspace whose programs the session puts first on its agent's command
-	 *   search path, or {@code null}
-	 * @param answerSchema the file of the JSON schema that the session's harness holds each answer to, or {@code null}
-	 * @param skipGitignored whether the copy of the project leaves out the files and folders that the project's Git
-	 *   ignore rules ignore
-	 * @param withheldRequestsReason why the request server withheld the session requests that the session's caller
+	 * @param slotId                    the identifier that the nested session takes, or {@code null} for a newly
+	 *   generated identifier
+	 * @param resumeSlot                the harness session that the runner continues in the slot's nested session, or
+	 *   {@code null} for a runner that starts a session
+	 * @param pluginInputs              the trial plugin inputs, which the isolated harness home installs under their
+	 *   manifest names
+	 * @param resultProjectLinks        the project directory whose link declarations the turn copy includes, or
+	 *   {@code null}
+	 * @param authentication            the launch's choice of the source home
+	 * @param readOnlyLinks             whether every link of the project that leads outside it is read-only for the
+	 *   session
+	 * @param harnessHome               the existing folder that the session uses as its harness home, or {@code null}
+	 * @param stubDirectory             the directory of the workspace whose programs the session puts first on its
+	 *   agent's command search path, or {@code null}
+	 * @param answerSchema              the file of the JSON schema that the session's harness holds each answer to, or
+	 *   {@code null}
+	 * @param skipGitignored            whether the copy of the project leaves out the files and folders that the
+	 *   project's Git ignore rules ignore
+	 * @param withheldRequestsReason    why the request server withheld the session requests that the session's caller
 	 *   allows, without a final period, or {@code null} if it withheld none
 	 * @param sandboxedRequesterProject the absolute project folder of the sandboxed session that requested this one, or
 	 *   {@code null} if none did
-	 * @param folderOrigins the absolute folder that {@code project} or {@code workspace} is a copy of, by that copy
-	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},
+	 * @param folderOrigins             the absolute folder that {@code project} or {@code workspace} is a copy of, by
+	 *   that copy
+	 * @param catDeniedReads            the paths of {@code deniedReads} that CAT hides for its own purposes
+	 * @throws NullPointerException     if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
 	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId},
 	 *   {@code resumeSlot}, {@code resultProjectLinks}, {@code withheldRequestsReason} and
@@ -1479,7 +1511,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 *   capacityWait} is not positive, {@code slotId} is not a slot ID, or {@code resumeSlot} is not a harness
 	 *   session identifier or is named without {@code slotId}, or {@code withheldRequestsReason} is blank or
 	 *   {@code sessionRequests} is positive beside it, or {@code sandboxedRequesterProject} or an original folder of
-	 *   {@code folderOrigins} is not absolute
+	 *   {@code folderOrigins} is not absolute, or {@code catDeniedReads} holds a path that {@code deniedReads} does not
 	 */
 	public HarnessRunnerOptions
 	{
@@ -1497,6 +1529,13 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 				throw new IllegalArgumentException("Each denied read must be absolute: " + deniedRead);
 		}
 		deniedReads = List.copyOf(deniedReads);
+		requireThat(catDeniedReads, "catDeniedReads").isNotNull();
+		if (!deniedReads.containsAll(catDeniedReads))
+		{
+			throw new IllegalArgumentException("Each of CAT's denied reads must be one of the denied reads: " +
+				catDeniedReads);
+		}
+		catDeniedReads = List.copyOf(catDeniedReads);
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		for (Path evidence : readOnlyEvidence)
 		{
@@ -1552,7 +1591,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 
 	/**
 	 * Returns these options with more files and directories that the session, and every session that it requests, must
-	 * not read.
+	 * not read, each as {@code --deny-read} denies it.
 	 *
 	 * @param denied the absolute files and directories to deny, after the ones that the options already deny
 	 * @return the options, each path denied once
@@ -1564,12 +1603,14 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(denied, "denied").isNotNull();
 		Set<Path> all = new LinkedHashSet<>(deniedReads);
 		all.addAll(denied);
+		List<Path> cat = new ArrayList<>(catDeniedReads);
+		cat.removeAll(denied);
 		return new HarnessRunnerOptions(artifact, project, resultsFolder, model, effort, output, receipt,
 			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
 			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored,
-			withheldRequestsReason, sandboxedRequesterProject, folderOrigins);
+			withheldRequestsReason, sandboxedRequesterProject, folderOrigins, cat);
 	}
 
 	/**
@@ -1595,7 +1636,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
 			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored, reason.get(),
-			sandboxedRequesterProject, folderOrigins);
+			sandboxedRequesterProject, folderOrigins, catDeniedReads);
 	}
 
 	/**
@@ -1716,6 +1757,14 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private Path originalProject;
 		private Path originalWorkspace;
 		private final List<Path> deniedReads = new ArrayList<>();
+		/**
+		 * The denied reads that an option other than {@code --cat-deny-read} names, which keep no exception of CAT's.
+		 */
+		private final Set<Path> namedDeniedReads = new HashSet<>();
+		/**
+		 * The denied reads that {@code --cat-deny-read} names.
+		 */
+		private final Set<Path> catReads = new LinkedHashSet<>();
 		private final List<Path> readOnlyEvidence = new ArrayList<>();
 		private Path workspace;
 		private final List<TrialPluginInput> plugins = new ArrayList<>();
@@ -1731,5 +1780,37 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private boolean continueAfterFailedTurn;
 		private String slotId;
 		private String resumeSlot;
+
+		/**
+		 * Records a path that the caller, or the session that requested this one, denies reading.
+		 *
+		 * @param path the denied path
+		 */
+		private void denyRead(Path path)
+		{
+			deniedReads.add(path);
+			namedDeniedReads.add(path);
+		}
+
+		/**
+		 * Records a path that CAT denies reading for its own purposes.
+		 *
+		 * @param path the denied path
+		 */
+		private void denyReadForCat(Path path)
+		{
+			deniedReads.add(path);
+			catReads.add(path);
+		}
+
+		/**
+		 * Returns the denied reads that only CAT denies.
+		 *
+		 * @return the paths that {@code --cat-deny-read} names and that no other option names
+		 */
+		private List<Path> catDeniedReads()
+		{
+			return catReads.stream().filter(path -> !namedDeniedReads.contains(path)).toList();
+		}
 	}
 }

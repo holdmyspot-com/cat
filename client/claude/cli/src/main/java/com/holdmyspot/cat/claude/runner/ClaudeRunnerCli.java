@@ -807,7 +807,8 @@ public final class ClaudeRunnerCli
 				agent, options.installCat(), readOnlyEvidence, options.deniedReads(), instructionFilesMode,
 				options.sessionTranscripts(), options.sessionRequests(), bound, policy::set,
 				extraPermissions, role.orElse(null), options.resumeSlot(), authentication,
-				options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema);
+				options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema,
+				options.catDeniedReads());
 			HarnessRunnerBridge.serve(starter, manager, options, scope.json(), replacer, input, output,
 				requestedStarter(scope, options.artifact(), environment, checkedProgram, policy::get));
 		}

@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.RunnerInputFile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.BufferedReader;
@@ -1462,7 +1463,8 @@ public final class SessionRequestBroker implements Closeable
 	 * @param targets the absolute targets that the request's links name
 	 * @param probe   the outcome of the sandbox probe that the requesting command ran, or empty if the site takes none
 	 * @throws SessionRefusedException if a target does not exist, or the requesting session may not read it, or the
-	 *                                 site states no policy for the requesting session
+	 *                                 site states no policy for the requesting session, or
+	 *                                 {@link Site#launchDenial(Path)} names a denial for a target
 	 * @throws IOException             if the policy or a target's path cannot be read
 	 */
 	private void requireReadable(List<Path> targets, Optional<CommandProbe> probe) throws IOException
@@ -1500,6 +1502,12 @@ public final class SessionRequestBroker implements Closeable
 						", which the requesting session may not read because its sandbox denies " + denial.get());
 				}
 			}
+			Optional<Path> denial = site.launchDenial(real);
+			if (denial.isPresent())
+			{
+				throw new SessionRefusedException("The request's project holds a symbolic link to " + real +
+					", and the requesting session's launch denies it reading " + denial.get() + ", which the link would open");
+			}
 		}
 	}
 
@@ -1510,7 +1518,8 @@ public final class SessionRequestBroker implements Closeable
 	 * @param probe   the outcome of the sandbox probe that the requesting command ran, or empty if the site takes none
 	 * @return the plugins in the request's order
 	 * @throws SessionRefusedException if the request names a plugin that the requesting session can change or may not
-	 *                                 read, or that cannot be checked, or the site states no policy for that session
+	 *                                 read, or that cannot be checked, or for which {@link Site#launchDenial(Path)}
+	 *                                 names a denial, or the site states no policy for that session
 	 * @throws IOException             if the policy or a plugin's files cannot be read
 	 */
 	private List<TrialPluginInput> selectPlugins(LaunchRequest request, Optional<CommandProbe> probe) throws IOException
@@ -1526,7 +1535,18 @@ public final class SessionRequestBroker implements Closeable
 		{
 			throw new SessionRefusedException("The request names a plugin, which cannot be checked: " + e.getMessage(), e);
 		}
-		return RequestedPlugins.select(request, policies);
+		List<TrialPluginInput> plugins = RequestedPlugins.select(request, policies);
+		for (TrialPluginInput plugin : plugins)
+		{
+			Path real = plugin.path().toRealPath();
+			Optional<Path> denial = site.launchDenial(real);
+			if (denial.isPresent())
+			{
+				throw new SessionRefusedException("The request names the plugin " + real +
+					", and the requesting session's launch denies it reading " + denial.get() + ", which the plugin would open");
+			}
+		}
+		return plugins;
 	}
 
 	/**
@@ -1594,8 +1614,12 @@ public final class SessionRequestBroker implements Closeable
 			arguments.add(RunnerArguments.READ_ONLY_LINKS_OPTION);
 		if (request.skipGitignored())
 			arguments.add(RunnerArguments.SKIP_GITIGNORED_OPTION);
+		// A prompt optimizer's sessions read their evidence below the folders that their own launch hides for the campaign
+		String requestDenial = "--deny-read";
+		if (request.optimizerSession())
+			requestDenial = RunnerArguments.CAT_DENY_READ_OPTION;
 		for (Path denied : request.deniedReads())
-			arguments.addAll(List.of("--deny-read", denied.toString()));
+			arguments.addAll(List.of(requestDenial, denied.toString()));
 		request.workspace().ifPresent(workspace -> arguments.addAll(List.of("--workspace", workspace.toString())));
 		request.originalProject().ifPresent(original ->
 			arguments.addAll(List.of(RunnerArguments.ORIGINAL_PROJECT_OPTION, original.toString())));
@@ -2989,6 +3013,16 @@ public final class SessionRequestBroker implements Closeable
 		Path responses();
 
 		/**
+		 * Finds what of the read denials of the requesting session's launch a requested session would open by reading a
+		 * path with everything below it.
+		 *
+		 * @param path the real path that a request names, as the target of a link of its project or as a plugin
+		 * @return a denial that covers the path or lies inside it, or empty if the launch denies nothing there
+		 * @throws IOException if a symbolic link in a path cannot be read
+		 */
+		Optional<Path> launchDenial(Path path) throws IOException;
+
+		/**
 		 * Returns the bounds that each request's archive must stay within.
 		 *
 		 * @return the bounds
@@ -3362,6 +3396,39 @@ public final class SessionRequestBroker implements Closeable
 			return SessionRequestAccess.responsesDirectory(nestedSession);
 		}
 
+		/**
+		 * {@inheritDoc}
+		 * <p>
+		 * The launch denies reading what its {@code --deny-read} names and its results folder. A file of the nested
+		 * session's folder outside its control folder, of its CAT plugin or of its read-only evidence stays open where only
+		 * a folder that CAT hides for its own purposes holds it.
+		 */
+		@Override
+		public Optional<Path> launchDenial(Path path) throws IOException
+		{
+			Path sessionFolder = RealPaths.resolve(nestedSession.directory().toAbsolutePath().normalize());
+			LaunchDenials denials = LaunchDenials.of(options.deniedReads(), options.catDeniedReads(),
+				ParentPolicy.UNSANDBOXED, sessionFolder);
+			Optional<Path> named = denials.findOverlapping(path);
+			if (named.isPresent())
+				return named;
+
+			Path control = sessionFolder.resolve(NestedSessionManager.CONTROL_DIRECTORY);
+			List<Path> open = new ArrayList<>(denials.uncovered(options.readOnlyEvidence()));
+			if (catPlugin != null)
+				open.add(catPlugin);
+			boolean isSessionFile = path.startsWith(sessionFolder) && !path.startsWith(control) &&
+				!control.startsWith(path);
+			if (isSessionFile || RealPaths.isInsideAny(path, RealPaths.resolveAll(open)))
+				return Optional.empty();
+
+			List<Path> hiddenByCat = new ArrayList<>(options.catDeniedReads());
+			hiddenByCat.add(options.resultsFolder());
+			return RealPaths.resolveAll(hiddenByCat).stream().
+				filter(folder -> path.startsWith(folder) || folder.startsWith(path)).
+				findFirst();
+		}
+
 		@Override
 		public LaunchRequest read(JsonMapper json, Path inputs) throws IOException
 		{
@@ -3483,11 +3550,16 @@ public final class SessionRequestBroker implements Closeable
 			if (request.resume().isPresent())
 				denialOption = RunnerArguments.INHERITED_DENY_READ_OPTION;
 			for (Path denied : options.deniedReads())
-				arguments.addAll(List.of(denialOption, denied.toString()));
+			{
+				String option = denialOption;
+				if (options.catDeniedReads().contains(denied))
+					option = RunnerArguments.CAT_DENY_READ_OPTION;
+				arguments.addAll(List.of(option, denied.toString()));
+			}
 			ResultsAccess results = resultsAccess(options.resultsFolder(), catPlugin, request.harness(),
 				Platform.current(), environment);
 			for (Path denied : results.deniedReads())
-				arguments.addAll(List.of(denialOption, denied.toString()));
+				arguments.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, denied.toString()));
 			// A resumed session keeps the evidence that its start fixed, which its runner refuses to be given again
 			if (request.resume().isEmpty())
 			{

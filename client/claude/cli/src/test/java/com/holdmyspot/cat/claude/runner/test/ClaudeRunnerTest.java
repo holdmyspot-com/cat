@@ -1151,9 +1151,9 @@ public final class ClaudeRunnerTest
 
 			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(heldOut), Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile,
-				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads,
-				List.of(evidenceArtifacts), "", null, project, directory, null, ExtraPermissions.NONE, "api.example", "",
-				true, List.of(), null);
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(heldOut), List.of(),
+				deniedReads, List.of(), List.of(evidenceArtifacts), "", null, project, directory, null, ExtraPermissions.NONE,
+				"api.example", "", true, List.of(), null, false, false);
 
 			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(heldOut, root,
 				directory.resolve("home/.claude/settings.json"), directory.resolve("home/.claude/cat-api-key"),
@@ -1215,10 +1215,11 @@ public final class ClaudeRunnerTest
 
 			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(userProject),
 				Map.of());
+			// The user's project is denied as a folder that CAT hides, so the evidence inside it stays readable
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, userProject.resolve("missing.json"), settingsFile,
-				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads,
-				List.of(evidenceArtifacts), "", null, project, directory, null, ExtraPermissions.NONE, "api.example", "",
-				true, List.of(), null);
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(userProject),
+				List.of(userProject), deniedReads, List.of(), List.of(evidenceArtifacts), "", null, project, directory, null,
+				ExtraPermissions.NONE, "api.example", "", true, List.of(), null, false, false);
 
 			requireThat(deniedReads.size(), "deniedReads.size()").isEqualTo(Set.copyOf(deniedReads).size());
 			requireThat(deniedReads, "deniedReads").contains(userProject);

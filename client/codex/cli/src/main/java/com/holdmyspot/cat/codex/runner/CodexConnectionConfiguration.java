@@ -1440,9 +1440,9 @@ public final class CodexConnectionConfiguration
 	 * profile, which it extends, names with a read entry inside a denied path, because that entry would let the session
 	 * read the path.
 	 *
-	 * @param destination the isolated Codex configuration
-	 * @param parentProfile the profile whose permissions the session otherwise has
-	 * @param deniedReads the files and directories to deny; a path that no longer exists is skipped
+	 * @param destination    the isolated Codex configuration
+	 * @param parentProfile  the profile whose permissions the session otherwise has
+	 * @param deniedReads    the files and directories to deny; a path that no longer exists is skipped
 	 * @param workingFolders the folders that the built-in base of the profile lets the session write
 	 * @throws IOException if the isolated configuration cannot be read, parsed or updated
 	 */
@@ -1557,8 +1557,8 @@ public final class CodexConnectionConfiguration
 	/**
 	 * Returns the read denials that Codex's sandbox can apply. Codex's Linux sandbox creates an empty placeholder at a
 	 * missing denied path while the session runs, which would block CAT or the parent from creating that path, so a
-	 * missing path is left out. It cannot hide a file inside a folder that it already hides, so a denial inside
-	 * another one is left to the outer one, unless the profile grants a folder between them or the denied path
+	 * missing path is left out. A denial inside another one adds nothing, so it is left to the outer one, unless the
+	 * profile grants a folder between them or the denied path
 	 * itself: Codex applies the most specific entry, so that grant would let the session read the inner path, and the
 	 * Linux sandbox hides a path inside a writable folder after it exposes that folder. Each denial is named by its
 	 * real path, which also covers every symbolic-link alias.

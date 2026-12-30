@@ -42,7 +42,8 @@ public final class NestedSessionLaunch
 	 * The options that the nested session's start fixed and that take a value.
 	 */
 	public static final Set<String> FIXED_VALUE_OPTIONS = Set.of("--project", "--plugin", "--workspace",
-		"--read-only-evidence", "--deny-read", "--instruction-files", "--session-role", "--tool-output-token-limit",
+		"--read-only-evidence", "--deny-read", RunnerArguments.CAT_DENY_READ_OPTION, "--instruction-files",
+		"--session-role", "--tool-output-token-limit",
 		"--agent", TrialPluginInput.ID_OPTION, RunnerArguments.RESULT_PROJECT_LINKS_OPTION,
 		RunnerArguments.HARNESS_HOME_OPTION, RunnerArguments.STUB_DIRECTORY_OPTION,
 		RunnerArguments.ORIGINAL_PROJECT_OPTION, RunnerArguments.ORIGINAL_WORKSPACE_OPTION);
@@ -99,7 +100,8 @@ public final class NestedSessionLaunch
 	 * @throws NullPointerException      if any of the arguments are null
 	 * @throws InvalidArgumentsException if the runner resumes a nested session but names no {@code --results} or
 	 *                                   {@value RunnerArguments#SLOT_ID_OPTION}, or names an option that the nested
-	 *                                   session fixed at its start
+	 *                                   session fixed at its start other than
+	 *                                   {@value RunnerArguments#CAT_DENY_READ_OPTION}
 	 * @throws SessionRefusedException   if the nested session's {@value #FILE_NAME} is not a regular file, such as a
 	 *                                   symbolic link, or records anything but the options that a start fixes, each with
 	 *                                   its value
@@ -113,11 +115,15 @@ public final class NestedSessionLaunch
 		List<String> options = List.of(args);
 		if (!options.contains(RunnerArguments.RESUME_SLOT_OPTION))
 			return args;
-		List<String> fixed = fixedArguments(args);
-		if (!fixed.isEmpty())
+		for (String argument : fixedArguments(args))
 		{
-			throw new InvalidArgumentsException(RunnerArguments.RESUME_SLOT_OPTION +
-				" continues a nested session that fixed " + fixed.getFirst() + " at its start, so the runner cannot name it");
+			// A resume hides what its starter hides for CAT, such as a results folder, which only narrows its reads
+			boolean changesStart = argument.startsWith("--") && !argument.equals(RunnerArguments.CAT_DENY_READ_OPTION);
+			if (changesStart)
+			{
+				throw new InvalidArgumentsException(RunnerArguments.RESUME_SLOT_OPTION +
+					" continues a nested session that fixed " + argument + " at its start, so the runner cannot name it");
+			}
 		}
 		String resultsFolder = value(options, "--results");
 		String slotId = value(options, RunnerArguments.SLOT_ID_OPTION);

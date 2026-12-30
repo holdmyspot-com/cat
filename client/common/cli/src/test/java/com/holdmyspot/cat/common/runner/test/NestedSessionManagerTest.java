@@ -3007,7 +3007,7 @@ public final class NestedSessionManagerTest
 	/**
 	 * Verifies that a runner that resumes a nested session takes the options that the nested session's start fixed,
 	 * followed by its own. The launch record fixes the relative result project directory and the read-only links
-	 * option. A resume rejects attempts to supply either again.
+	 * option. A resume rejects attempts to supply either again, and takes a further path that its starter hides for CAT.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
@@ -3068,6 +3068,13 @@ public final class NestedSessionManagerTest
 			String[] started = {"--project", "/source", "--model", "model-a"};
 			requireThat(List.of(NestedSessionLaunch.resumedArguments(json, harness, started)), "started").
 				isEqualTo(List.of(started));
+
+			List<String> hidden = new ArrayList<>(own);
+			hidden.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, "/responses"));
+			List<String> hiddenExpected = new ArrayList<>(fixed);
+			hiddenExpected.addAll(hidden);
+			requireThat(List.of(NestedSessionLaunch.resumedArguments(json, harness, hidden.toArray(String[]::new))),
+				"hiddenForCat").isEqualTo(hiddenExpected);
 		}
 	}
 

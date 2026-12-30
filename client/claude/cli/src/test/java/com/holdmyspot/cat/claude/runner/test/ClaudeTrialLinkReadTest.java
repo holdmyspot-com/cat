@@ -100,15 +100,17 @@ public final class ClaudeTrialLinkReadTest
 			Files.createDirectories(directory.resolve("claude"));
 			Path project = directory.resolve("project");
 
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession,
-				List.of(held.getParent(), hostProject, root.resolve("slots/d4")), Map.of());
+			// CAT hides the host project and the slots for its own purposes, and the caller denies the held-out folder
+			List<Path> catDeniedReads = List.of(hostProject, root.resolve("slots/d4"));
+			List<Path> callerDeniedReads = List.of(held.getParent(), hostProject, root.resolve("slots/d4"));
+			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), Map.of());
 			ChildPolicy bound = new ChildPolicy(List.of(slot.resolve("slots")), List.of(), List.of(), List.of(),
 				Set.of("api.anthropic.com"), false);
 			Path destination = root.resolve("settings.json");
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
-				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads, List.of(), "",
-				null, project, directory, bound, ExtraPermissions.NONE, "api.anthropic.com", "", true, List.of(), null,
-				true);
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, callerDeniedReads,
+				catDeniedReads, launchDeniedReads, List.of(), List.of(), "", null, project, directory, bound,
+				ExtraPermissions.NONE, "api.anthropic.com", "", true, List.of(), null, true, false);
 			JsonNode settings = scope.json().readTree(Files.readString(destination));
 			List<String> allow = strings(settings.path("permissions").path("allow"));
 			List<String> deny = strings(settings.path("permissions").path("deny"));

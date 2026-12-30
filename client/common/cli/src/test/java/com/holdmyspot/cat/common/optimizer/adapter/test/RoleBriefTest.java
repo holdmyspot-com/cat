@@ -31,6 +31,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -247,14 +248,18 @@ public final class RoleBriefTest
 			int grant = options.indexOf("--read-only-evidence");
 			requireThat(options.subList(grant, grant + 2), "grant").
 				isEqualTo(List.of("--read-only-evidence", rules.toString()));
-			List<String> denied = new ArrayList<>();
+			List<String> heldOutDenials = new ArrayList<>();
+			List<String> catDenials = new ArrayList<>();
 			for (int i = 0; i < options.size() - 1; ++i)
 			{
 				if (options.get(i).equals("--deny-read"))
-					denied.add(options.get(i + 1));
+					heldOutDenials.add(options.get(i + 1));
+				else if (options.get(i).equals(RunnerArguments.CAT_DENY_READ_OPTION))
+					catDenials.add(options.get(i + 1));
 			}
-			requireThat(denied, "denied").isEqualTo(List.of(heldOut.toString(),
-				settings.heldOutResultsFolder().toString(), root.toString()));
+			requireThat(heldOutDenials, "heldOutDenials").isEqualTo(List.of(heldOut.toString()));
+			requireThat(catDenials, "catDenials").isEqualTo(List.of(settings.heldOutResultsFolder().toString(),
+				root.toString()));
 			for (Path protectedPath : List.of(heldOut, settings.heldOutResultsFolder()))
 				requireThat(protectedPath.startsWith(rules), "grantContainsHeldOut").isFalse();
 		}

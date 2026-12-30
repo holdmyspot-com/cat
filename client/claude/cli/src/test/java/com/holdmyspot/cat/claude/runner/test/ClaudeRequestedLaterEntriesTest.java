@@ -105,11 +105,14 @@ public final class ClaudeRequestedLaterEntriesTest
 
 		SessionRequestBroker.ResultsAccess access = SessionRequestBroker.resultsAccess(results, plugin, "claude",
 			platform, Map.of("PATH", ""));
-		List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(nestedManager, nested, access.deniedReads(), Map.of());
+		List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(nestedManager, nested, access.deniedReads(),
+			Map.of());
+		// The request server passes the results folders as folders that CAT hides
 		ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), nestedSettings,
 			nested.directory().resolve("claude"), nested.directory().resolve("home"), List.of(cache), nested.directory(),
-			deniedReads, access.readOnlyEvidence(), "", nestedAccess, nestedProject, nested.directory(), firstPolicy,
-			ExtraPermissions.NONE, "api.example", "", true, List.of(), null);
+			access.deniedReads(), access.deniedReads(), launchDeniedReads, List.of(), access.readOnlyEvidence(), "",
+			nestedAccess, nestedProject, nested.directory(), firstPolicy, ExtraPermissions.NONE, "api.example", "", true,
+			List.of(), null, false, false);
 		JsonNode written = scope.json().readTree(Files.readString(nestedSettings));
 		List<String> rules = new ArrayList<>();
 		for (JsonNode rule : written.path("permissions").path("deny"))

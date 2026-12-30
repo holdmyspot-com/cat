@@ -82,6 +82,7 @@ import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -726,15 +727,15 @@ public final class CodexSessionsTest
 	/**
 	 * Verifies that the held-out results folder beside the results folder exists before the session starts, that a
 	 * session of the held-out part runs under it and is denied nothing, and that a session of the development part runs
-	 * under the results folder and passes each listed held-out directory and the held-out results folder to the runner
-	 * through {@code --deny-read}.
+	 * under the results folder, passes each listed held-out directory to the runner through {@code --deny-read} and
+	 * passes the held-out results folder through {@code --cat-deny-read}.
 	 *
 	 * @param role the session's role
 	 * @param part the part that the session may read
-	 * @throws IOException if a fixture cannot be created or read
+	 * @throws IOException          if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
-	 * @throws ExecutionException if the session cannot determine a result
-	 * @throws TimeoutException if the session does not finish
+	 * @throws ExecutionException   if the session cannot determine a result
+	 * @throws TimeoutException     if the session does not finish
 	 */
 	@Test(dataProvider = "sessionParts", timeOut = 120_000)
 	public void deniesHeldOutReadsToDevelopmentSessions(SessionRole role, Part part)
@@ -772,32 +773,49 @@ public final class CodexSessionsTest
 				requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
 				requireThat(arguments.size(), "arguments.size()").isEqualTo(1);
 				requireThat(heldOutResultsFolderExisted, "heldOutResultsFolderExisted").isEqualTo(List.of(true));
-				List<String> denied = new ArrayList<>();
 				List<String> options = arguments.get(0);
-				for (int i = 0; i < options.size() - 1; ++i)
-				{
-					if (options.get(i).equals("--deny-read"))
-						denied.add(options.get(i + 1));
-				}
 				Path expectedResultsFolder;
 				List<String> expectedDenied;
+				List<String> expectedCatDenied;
 				if (part == Part.HELD_OUT)
 				{
 					expectedResultsFolder = heldOutResultsFolder;
 					expectedDenied = List.of();
+					expectedCatDenied = List.of();
 				}
 				else
 				{
 					expectedResultsFolder = resultsFolder;
-					expectedDenied = List.of(heldOut.toString(), heldOutResultsFolder.toString());
+					expectedDenied = List.of(heldOut.toString());
+					expectedCatDenied = List.of(heldOutResultsFolder.toString());
 				}
 				requireThat(ScriptedHarness.optionValue(options, "--results"), "resultsFolder").
 					isEqualTo(expectedResultsFolder.toString());
-				requireThat(denied, "denied").isEqualTo(expectedDenied);
+				requireThat(optionValues(options, "--deny-read"), "denied").isEqualTo(expectedDenied);
+				requireThat(optionValues(options, RunnerArguments.CAT_DENY_READ_OPTION), "catDenied").
+					isEqualTo(expectedCatDenied);
 				requireThat(((SessionResult.Completed) result).transcript().startsWith(expectedResultsFolder), "transcript").
 					isTrue();
 			}
 		}
+	}
+
+	/**
+	 * Returns the values that a runner's arguments pass for an option.
+	 *
+	 * @param options the runner arguments
+	 * @param option  the option's name
+	 * @return the argument after each occurrence of the option, in the order of the arguments
+	 */
+	private static List<String> optionValues(List<String> options, String option)
+	{
+		List<String> values = new ArrayList<>();
+		for (int i = 0; i < options.size() - 1; ++i)
+		{
+			if (options.get(i).equals(option))
+				values.add(options.get(i + 1));
+		}
+		return values;
 	}
 
 	/**
@@ -847,14 +865,11 @@ public final class CodexSessionsTest
 			List<String> options = arguments.getFirst();
 			requireThat(ScriptedHarness.optionValue(options, "--project"), "project").isEqualTo(source.toString());
 			requireThat(received, "received").isEqualTo(List.of(ContractAuthorFixtures.FILES));
-			List<Path> denied = new ArrayList<>();
-			for (int i = 0; i < options.size() - 1; ++i)
-			{
-				if (options.get(i).equals("--deny-read"))
-					denied.add(Path.of(options.get(i + 1)));
-			}
-			requireThat(denied, "denied").isEqualTo(List.of(heldOut, root.resolve("results-held_out")));
-			for (Path path : denied)
+			requireThat(optionValues(options, "--deny-read"), "denied").isEqualTo(List.of(heldOut.toString()));
+			Path heldOutResults = root.resolve("results-held_out");
+			requireThat(optionValues(options, RunnerArguments.CAT_DENY_READ_OPTION), "catDenied").
+				isEqualTo(List.of(heldOutResults.toString()));
+			for (Path path : List.of(heldOut, heldOutResults))
 				requireThat(launcher.startsWith(path), "launcher.startsWith(" + path + ")").isFalse();
 		}
 	}
@@ -908,15 +923,10 @@ public final class CodexSessionsTest
 			Path sessionDirectory = root.resolve(".cat/sessions/" + sessionId);
 			requireThat(ScriptedHarness.optionValue(options, "--results"), "resultsFolder").
 				isEqualTo(sessionDirectory.resolve("optimizer-nested-sessions/codex").toString());
-			List<String> denied = new ArrayList<>();
-			for (int i = 0; i < options.size() - 1; ++i)
-			{
-				if (options.get(i).equals("--deny-read"))
-					denied.add(options.get(i + 1));
-			}
-			requireThat(denied, "denied").isEqualTo(List.of(
+			requireThat(optionValues(options, "--deny-read"), "denied").isEqualTo(List.of(
 				sessionDirectory.resolve("optimizer/c1/held_out").toString(),
-				root.resolve(".cat/sessions/" + otherSessionId + "/optimizer/c2/held_out").toString(),
+				root.resolve(".cat/sessions/" + otherSessionId + "/optimizer/c2/held_out").toString()));
+			requireThat(optionValues(options, RunnerArguments.CAT_DENY_READ_OPTION), "catDenied").isEqualTo(List.of(
 				sessionDirectory.resolve("optimizer-nested-sessions/codex-held_out").toString()));
 		}
 	}

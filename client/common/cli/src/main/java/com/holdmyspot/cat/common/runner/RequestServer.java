@@ -1239,6 +1239,19 @@ public final class RequestServer
 		implements SessionRequestBroker.Site
 	{
 		/**
+		 * Finds no denial of a launch: the session whose requests this server serves was not started by a request, and
+		 * what its own policy denies it reading is part of the bound of the sessions that it requests.
+		 *
+		 * @param path the real path
+		 * @return empty
+		 */
+		@Override
+		public Optional<Path> launchDenial(Path path)
+		{
+			return Optional.empty();
+		}
+
+		/**
 		 * Takes the sandbox probe of the command that sent a request from the session's probe folder.
 		 *
 		 * @param id    the request's name
@@ -1455,10 +1468,7 @@ public final class RequestServer
 					session.projectRoot().toString()));
 				// Each response directory holds its request's copies of the requester's files, key files among them, which
 				// no other requested session may read
-				String denialOption = "--deny-read";
-				if (request.resume().isPresent())
-					denialOption = RunnerArguments.INHERITED_DENY_READ_OPTION;
-				options.addAll(List.of(denialOption, responses.toString()));
+				options.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, responses.toString()));
 			}
 			String withheldReason = null;
 			if (codexRefusal.get() == null)

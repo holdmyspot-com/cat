@@ -856,9 +856,9 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that a link in a sandboxed session's project to a file that the launch's caller denies reading gives the
-	 * session no access to that file, at its start and after it is continued, while a link into a folder that the caller
-	 * denies reading opens what it leads to.
+	 * Verifies that a link in a sandboxed session's project to a file that the launch's caller denies reading, or into
+	 * a folder that the caller denies reading, gives the session no access to that file, at its start and after it is
+	 * continued, while the target of a link beside them is granted.
 	 *
 	 * @param hasBubblewrap {@code true} if the caller's command search path has bubblewrap
 	 * @throws IOException if a fixture cannot be created or a launch fails
@@ -883,13 +883,15 @@ public final class CodexHarnessHomeLaunchTest
 			Path copy = Files.writeString(deniedFolder.resolve("copy.txt"), "copy");
 			Files.createSymbolicLink(launch.project.resolve("secret"), denied);
 			Files.createSymbolicLink(launch.project.resolve("copy"), copy);
+			Path shared = Files.createDirectories(outside.resolve("shared"));
+			Files.createSymbolicLink(launch.project.resolve("shared"), shared);
 			launch.deniedReads = List.of(denied, deniedFolder);
 
 			Path sessionDirectory;
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
 			{
 				sessionDirectory = session.nestedSession().directory();
-				requireOnlySharedGranted(launch, sessionDirectory, "thread/start", List.of(denied), copy);
+				requireOnlySharedGranted(launch, sessionDirectory, "thread/start", List.of(denied, copy), shared);
 				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
 			}
 			Launch.endOwner(sessionDirectory);
@@ -897,9 +899,240 @@ public final class CodexHarnessHomeLaunchTest
 
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
 			{
-				requireOnlySharedGranted(launch, session.nestedSession().directory(), "thread/resume", List.of(denied),
-					copy);
+				requireOnlySharedGranted(launch, session.nestedSession().directory(), "thread/resume", List.of(denied, copy),
+					shared);
 			}
+		}
+	}
+
+	/**
+	 * Returns each combination of a caller's search path with or without bubblewrap and of a folder that the launch's
+	 * {@code --deny-read} names or that the asking session's sandbox denies reading.
+	 *
+	 * @return for each case, whether the search path has bubblewrap and whether the asking session's sandbox denies
+	 */
+	@DataProvider
+	public Object[][] denialSources()
+	{
+		return new Object[][]{{true, false}, {true, true}, {false, false}, {false, true}};
+	}
+
+	/**
+	 * Verifies that a folder that the launch denies reading covers everything below it: neither evidence nor what a
+	 * link of the project leads to inside the folder, writable for the caller or not, is granted, while evidence and a
+	 * link's target outside it are, at the session's start and after it is continued.
+	 *
+	 * @param hasBubblewrap {@code true} if the caller's command search path has bubblewrap
+	 * @param byPolicy      {@code true} if the asking session's sandbox denies the folder, {@code false} if the launch's
+	 *                      {@code --deny-read} names it
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "denialSources", timeOut = 60_000)
+	public void deniedFolderCoversWhatLiesInside(boolean hasBubblewrap, boolean byPolicy) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			useToolsFolder(launch, outside, hasBubblewrap);
+			Path deniedFolder = Files.createDirectories(outside.resolve("host-project"));
+			Path evidence = Files.writeString(deniedFolder.resolve("evidence.md"), "evidence");
+			Path copy = Files.writeString(deniedFolder.resolve("copy.txt"), "copy");
+			// Inside the folder that the caller may write, so that a link could give both reading and writing
+			Path writableFolder = Files.createDirectories(launch.root.resolve("host"));
+			Path writableCopy = Files.writeString(writableFolder.resolve("copy.txt"), "copy");
+			Path openEvidence = Files.writeString(outside.resolve("open-evidence.md"), "evidence");
+			Path shared = Files.createDirectories(outside.resolve("shared"));
+			Files.createSymbolicLink(launch.project.resolve("copy"), copy);
+			Files.createSymbolicLink(launch.project.resolve("writable"), writableCopy);
+			Files.createSymbolicLink(launch.project.resolve("shared"), shared);
+			launch.readOnlyEvidence = List.of(evidence, openEvidence);
+			if (byPolicy)
+				launch.policyDenials = List.of(deniedFolder, writableFolder);
+			else
+				launch.deniedReads = List.of(deniedFolder, writableFolder);
+			List<Path> covered = List.of(evidence, copy, writableCopy);
+			List<Path> open = List.of(openEvidence, shared);
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				sessionDirectory = session.nestedSession().directory();
+				requireAccess(launch, sessionDirectory, "thread/start", covered, "deny");
+				requireAccess(launch, sessionDirectory, "thread/start", open, "read");
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = THREAD;
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				requireAccess(launch, session.nestedSession().directory(), "thread/resume", covered, "deny");
+				requireAccess(launch, session.nestedSession().directory(), "thread/resume", open, "read");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a shared dependency cache inside a folder that the launch denies reading takes no entry that lets
+	 * the session write it, and so read it.
+	 *
+	 * @param hasBubblewrap {@code true} if the caller's command search path has bubblewrap
+	 * @param byPolicy      {@code true} if the asking session's sandbox denies the folder, {@code false} if the launch's
+	 *                      {@code --deny-read} names it
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "denialSources", timeOut = 60_000)
+	public void deniedFolderKeepsDependencyCachesClosed(boolean hasBubblewrap, boolean byPolicy) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			useToolsFolder(launch, outside, hasBubblewrap);
+			Path home = Files.createDirectories(launch.runnerHome);
+			if (byPolicy)
+				launch.policyDenials = List.of(home);
+			else
+				launch.deniedReads = List.of(home);
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				requireAccess(launch, session.nestedSession().directory(), "thread/start",
+					List.of(home.resolve(".m2"), home.resolve(".npm")), "deny");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose extra permissions let the session write inside a folder that the launch denies
+	 * reading is refused with a message that names the write, the folder and what to change.
+	 *
+	 * @param hasBubblewrap {@code true} if the caller's command search path has bubblewrap
+	 * @param byPolicy      {@code true} if the asking session's sandbox denies the folder, {@code false} if the launch's
+	 *                      {@code --deny-read} names it
+	 * @throws IOException if a fixture cannot be created, or a launch fails without being refused
+	 */
+	@Test(dataProvider = "denialSources", timeOut = 60_000)
+	public void refusesWriteInsideDeniedFolder(boolean hasBubblewrap, boolean byPolicy) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.sandboxed = true;
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			useToolsFolder(launch, outside, hasBubblewrap);
+			Path deniedFolder = Files.createDirectories(launch.root.resolve("host"));
+			Path written = Files.createDirectories(deniedFolder.resolve("output"));
+			launch.extraPermissions = new ExtraPermissions(List.of(written), Set.of());
+			String source = "--deny-read";
+			if (byPolicy)
+			{
+				launch.policyDenials = List.of(deniedFolder);
+				source = "sandbox";
+			}
+			else
+				launch.deniedReads = List.of(deniedFolder);
+
+			try (LiveNestedSession _ = launch.start(launch.fakeCodex(true)))
+			{
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains(written.toString()).contains(deniedFolder.toString()).
+					contains("--extra-permissions").contains(source);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a continued session is granted only link targets that its start was granted: not the target of a
+	 * link that the session's project gained afterwards, neither inside a folder that the launch denies reading nor
+	 * elsewhere, while the target of a link that the start granted stays granted.
+	 *
+	 * @param hasBubblewrap {@code true} if the caller's command search path has bubblewrap
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "bubblewrapAvailability", timeOut = 60_000)
+	public void resumeGrantsNoNewLinkTarget(boolean hasBubblewrap) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			useToolsFolder(launch, outside, hasBubblewrap);
+			Path deniedFolder = Files.createDirectories(outside.resolve("host-project"));
+			Path copy = Files.writeString(deniedFolder.resolve("copy.txt"), "copy");
+			Path added = Files.createDirectories(outside.resolve("added"));
+			Path shared = Files.createDirectories(outside.resolve("shared"));
+			Files.createSymbolicLink(launch.project.resolve("shared"), shared);
+			launch.deniedReads = List.of(deniedFolder);
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				sessionDirectory = session.nestedSession().directory();
+				requireAccess(launch, sessionDirectory, "thread/start", List.of(shared), "read");
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = THREAD;
+			Files.createSymbolicLink(sessionDirectory.resolve("project/copy"), copy);
+			Files.createSymbolicLink(sessionDirectory.resolve("project/added"), added);
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				Path resumed = session.nestedSession().directory();
+				requireAccess(launch, resumed, "thread/resume", List.of(shared), "read");
+				requireAccess(launch, resumed, "thread/resume", List.of(copy), "deny");
+				requireAccess(launch, resumed, "thread/resume", List.of(added), "");
+			}
+		}
+	}
+
+	/**
+	 * Requires that the thread's permission profile gives the session one access to each of some files: that of the
+	 * closest path that holds the file and that the profile or a profile that it extends names, where a profile's entry
+	 * replaces that of the profile that it extends for the same path.
+	 *
+	 * @param launch           the fixture
+	 * @param sessionDirectory the nested session's directory
+	 * @param method           the request that started or continued the thread
+	 * @param files            the real paths
+	 * @param access           {@code read}, {@code write} or {@code deny}, or an empty string if no profile may name a
+	 *                         path that holds the file
+	 * @throws IOException if the configuration or the request cannot be read
+	 */
+	private static void requireAccess(Launch launch, Path sessionDirectory, String method, List<Path> files,
+		String access) throws IOException
+	{
+		JsonNode permissions = TomlMapper.builder().build().
+			readTree(Files.readString(sessionDirectory.resolve("home/.codex/config.toml"))).
+			path("permissions");
+		String profile = launch.requestedParameters(method).path("permissions").asString("");
+		for (Path file : files)
+		{
+			String effective = "";
+			for (Path holder = file; holder != null && effective.isEmpty(); holder = holder.getParent())
+			{
+				for (String name = profile; permissions.has(name) && effective.isEmpty();
+					name = permissions.path(name).path("extends").asString(""))
+				{
+					effective = permissions.path(name).path("filesystem").path(holder.toString()).asString("");
+				}
+			}
+			requireThat(effective, "access").withContext(method, "method").withContext(file, "file").isEqualTo(access);
 		}
 	}
 
@@ -1086,7 +1319,7 @@ public final class CodexHarnessHomeLaunchTest
 			List<String> requested = new ArrayList<>(launch.requestedLaunch(project, workspace));
 			// The broker of a requesting session denies that session's results folder, which holds the request's copies.
 			// A request server denies no folder that holds them, so the runner serves the launch without that denial
-			int denial = requested.indexOf("--deny-read");
+			int denial = requested.indexOf(RunnerArguments.CAT_DENY_READ_OPTION);
 			requested.subList(denial, denial + 2).clear();
 			Path sessionDirectory = launch.serveRequested(requested, sourceHome);
 
@@ -2224,6 +2457,18 @@ public final class CodexHarnessHomeLaunchTest
 		 * The files and folders that the command line of the sessions that start denies reading.
 		 */
 		private List<Path> deniedReads = List.of();
+		/**
+		 * The files and folders that the sandbox of the session that asks for the sessions that start denies reading.
+		 */
+		private List<Path> policyDenials = List.of();
+		/**
+		 * The read-only evidence of the sessions that start.
+		 */
+		private List<Path> readOnlyEvidence = List.of();
+		/**
+		 * The extra permissions of the sessions that start.
+		 */
+		private ExtraPermissions extraPermissions = ExtraPermissions.NONE;
 
 		/**
 		 * Creates the fixture.
@@ -2357,8 +2602,8 @@ public final class CodexHarnessHomeLaunchTest
 			List<Path> launchDeniedReads = authentication.withDeniedReads(CodexRunnerCli.options(
 				commandLine.toArray(String[]::new), HarnessTemporaryRoot.withoutSession("no session"))).deniedReads();
 			login = authentication.open(environment);
-			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), login.modelHosts(), false).
-				withParentWrites(parentWrites);
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), policyDenials, List.of(), login.modelHosts(),
+				false).withParentWrites(parentWrites);
 			boolean usesHarnessHome = sandboxedInHarnessHome;
 			if (!sandboxed)
 			{
@@ -2370,10 +2615,10 @@ public final class CodexHarnessHomeLaunchTest
 				harnessHome = home;
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
 				start(root.resolve("artifact"), project,
-				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
+				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, readOnlyEvidence,
 				launchDeniedReads, 0, false, sessionRequests, bound, _ ->
 				{
-				}, ExtraPermissions.NONE, resumedSession, login, false, harnessHome, stubDirectory);
+				}, extraPermissions, resumedSession, login, false, harnessHome, stubDirectory);
 		}
 
 		/**

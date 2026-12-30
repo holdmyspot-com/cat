@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.runner.LaunchRefusedException;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import java.io.IOException;
 import java.io.StringReader;
@@ -282,7 +283,8 @@ public final class ServedSessionTest
 				SessionRequestForwarder.serve(COMMAND, "claude", inputs.ownArtifact, inputs.arguments(),
 					new StringReader(records), new StringWriter(), parent.requests(), bounded());
 
-				List<Path> denied = values(parent.launches().getFirst(), "--deny-read").stream().map(Path::of).toList();
+				List<Path> denied = values(parent.launches().getFirst(), RunnerArguments.CAT_DENY_READ_OPTION).stream().
+					map(Path::of).toList();
 				List<Path> evidence = values(parent.launches().getFirst(), "--read-only-evidence").stream().
 					map(Path::of).toList();
 				// The launcher is readable through the plugin that the launch names as read-only evidence, and the

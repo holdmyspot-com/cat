@@ -1049,16 +1049,32 @@ that its token command reads, a copy of a secret, or the results folder with the
 leads from the project to `control` in the session's own folder. The link gets no permission to read or edit what it
 leads to, and the session starts anyway.
 
-A link whose target is itself a file that the launch's caller denies the session reading, as with `--deny-read` on that
-file, gets no permission either, so the file stays denied. For a new Codex session, the same holds for a link whose
-target is itself a folder that the caller denies. A link that leads to something inside a folder that the caller denies
-reading, such as a linked copy of a file in a denied host project, does open what it leads to.
+The launch's read denials are the paths that its `--deny-read` names and, when the asking session has a sandbox, the
+paths that this sandbox denies it reading. Each one covers everything below it, and no permission that CAT adds undoes
+it. Claude Code enforces them with or without a sandbox. A Codex session that has no sandbox, or that runs under Codex's
+`unelevated` sandbox on native Windows, is denied no reading.
 
-A file or folder that a Codex session may not read stays unreadable when the launch also names it as read-only
-evidence, as with `--read-only-evidence` and `--deny-read` on the same file: the evidence option then grants nothing.
-Evidence that lies inside a denied folder is readable. A path that CAT keeps a Codex session from writing, such as one
-that the asking session may not write, stays unreadable when it lies in a folder that the session may not read, unless
-it is such evidence or lies in a folder inside the denied one that the session writes, such as its home.
+- A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
+	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
+- Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a
+	file and `--deny-read` on that file or its folder.
+- CAT adds no write permission inside a denied path. It leaves out a dependency cache or a link target there, and it
+	refuses a launch whose `--extra-permissions` file lets the session write there, naming both paths.
+- A session that the new session requests is denied the same paths. The request server refuses such a request when it
+	names a plugin folder, or is for a Claude Code session whose project holds a link, that leads to a denied path, into
+	one or to a folder that holds one.
+
+The folders that CAT hides from a session for its own purposes, such as a results folder or the host project of a prompt
+optimizer's trial, are not among these denials. The session still reads the evidence that the launch names inside them
+and the other files that it needs from them.
+
+A resume of a session permits only the link targets that its first start permitted. A link that is added or pointed
+elsewhere afterwards, such as one that the session creates, opens nothing more. The runner records those targets in the
+`control` folder of the session's own folder, which a sandboxed session can neither read nor write.
+
+A path that CAT keeps a Codex session from writing, such as one that the asking session may not write, stays unreadable
+when it lies in a folder that the session may not read, unless it is evidence that the session still reads there, or
+lies in a folder inside the denied one that the session writes, such as its home.
 
 CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`:
 

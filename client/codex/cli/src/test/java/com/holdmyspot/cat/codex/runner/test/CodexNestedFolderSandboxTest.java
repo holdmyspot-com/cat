@@ -151,8 +151,8 @@ public final class CodexNestedFolderSandboxTest
 			Map<String, String> environment = Map.of("HOME", userHome.toString(), "PATH", "",
 				CodexLoginService.FOLDER_VARIABLE, token.getParent().toString());
 
-			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession, List.of(), List.of(copy),
-				Platform.LINUX_X64,
+			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession, List.of(), List.of(),
+				List.of(copy), Platform.LINUX_X64,
 				environment, null, ParentPolicy.UNSANDBOXED, null);
 
 			requireThat(granted, "granted").isEqualTo(List.of(shared.getParent()));
@@ -161,7 +161,8 @@ public final class CodexNestedFolderSandboxTest
 			CodexConnectionConfiguration.copy(folder.resolve("missing.toml"), configuration, project);
 			ChildPolicy policy = new ChildPolicy(List.of(folder), List.of(), List.of(), List.of(), Set.of(), false);
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
-				List.of(copy), Platform.LINUX_X64, environment, null, CodexRunner.appServerCommand("codex", false), policy,
+				List.of(), List.of(copy), Platform.LINUX_X64, environment, null,
+					CodexRunner.appServerCommand("codex", false), policy,
 				ReadDenials.WHOLE_FOLDERS, null);
 
 			requireThat(access(configuration, sandbox.profile(), project, file), "hiddenAccess").isEqualTo("deny");
@@ -196,7 +197,7 @@ public final class CodexNestedFolderSandboxTest
 				List.of());
 
 			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession, List.of(), List.of(),
-				Platform.LINUX_X64,
+				List.of(), Platform.LINUX_X64,
 				Map.of("HOME", userHome.toString()), null, bound, null);
 
 			requireThat(granted, "granted").isEqualTo(List.of(open.getParent()));
@@ -231,7 +232,7 @@ public final class CodexNestedFolderSandboxTest
 			ChildPolicy policy = new ChildPolicy(List.of(folder), List.of(), List.of(), List.of(), Set.of(), false);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
-				List.of(), Platform.LINUX_X64, Map.of("HOME", userHome.toString(), "PATH", ""), null,
+				List.of(), List.of(), Platform.LINUX_X64, Map.of("HOME", userHome.toString(), "PATH", ""), null,
 				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
 			Path laterKey = write(folder.resolve("slots/d0/codex/child/home/.codex/cat-api-key"));
 
@@ -333,7 +334,7 @@ public final class CodexNestedFolderSandboxTest
 				requestAccess, folder.resolve("home/.codex"));
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
-				List.of(), platform, environment(userHome, programs), requestAccess,
+				List.of(), List.of(), platform, environment(userHome, programs), requestAccess,
 				CodexRunner.appServerCommand("codex", false), policy, denials, null);
 
 			if (coversLaterFolders)
@@ -392,7 +393,7 @@ public final class CodexNestedFolderSandboxTest
 				if (Files.isReadable(nested))
 					throw new SkipException("The test runs with a privilege that lists " + nested + " whatever it permits");
 				CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(), List.of(),
-					Platform.LINUX_X64, environment(userHome, userHome.resolve("programs")), requestAccess,
+					List.of(), Platform.LINUX_X64, environment(userHome, userHome.resolve("programs")), requestAccess,
 					CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
 			}
 			finally
@@ -452,7 +453,7 @@ public final class CodexNestedFolderSandboxTest
 			ChildPolicy policy = new ChildPolicy(List.of(folder), List.of(), List.of(), List.of(), Set.of(), false);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
-				List.of(copy), Platform.MACOS_ARM64, environment(userHome, userHome.resolve("programs")), null,
+				List.of(), List.of(copy), Platform.MACOS_ARM64, environment(userHome, userHome.resolve("programs")), null,
 				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
 
 			requireThat(access(configuration, sandbox.profile(), project, copy), "access").isEqualTo("deny");

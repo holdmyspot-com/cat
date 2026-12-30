@@ -7,6 +7,7 @@ import com.holdmyspot.cat.codex.optimizer.CodexSessions;
 import com.holdmyspot.cat.codex.runner.CodexConnectionConfiguration;
 import com.holdmyspot.cat.codex.runner.CodexParentMultiAgentState;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
+import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.codex.runner.CodexRunner.SessionSandbox;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
 import com.holdmyspot.cat.codex.secrets.CodexSessionsSecrets;
@@ -262,8 +263,8 @@ public final class CodexEvaluatorEvidenceAccessTest
 			else
 				CodexConnectionConfiguration.copy(source, configuration, project);
 			sandboxes.add(CodexRunner.sessionSandbox(configuration, evaluators, evaluator, options.readOnlyEvidence(),
-				options.deniedReads(), platform, Map.of("PATH", bin.toString()), null,
-				CodexRunner.appServerCommand("codex", false), inherited));
+				options.deniedReads(), options.catDeniedReads(), List.of(), platform, Map.of("PATH", bin.toString()), null,
+				CodexRunner.appServerCommand("codex", false), inherited, ReadDenials.WHOLE_FOLDERS, null));
 			configurations.add(configuration);
 			evaluatorFolders.add(evaluator.directory());
 			ScriptedHarness.serve(options.resultsFolder(), "codex", List.of(Turn.replies("{}")), input, output);

@@ -1044,14 +1044,22 @@ final class Session implements SessionHandle
 			arguments.addAll(List.of(ExtraPermissions.OPTION, permissions.toString()));
 		arguments.addAll(sessions.readOnlyArguments(request.readOnly()));
 		arguments.addAll(sessions.roleArguments(request.role()));
+		// Nothing that a launch asks for opens a directory of held-out content. The other locations hold CAT's own files,
+		// some of which a session needs, such as its evidence
+		List<Path> heldOutDirectories = settings.heldOut().list();
 		for (Path path : sessions.launchDeniedReads(request))
-			arguments.addAll(List.of("--deny-read", path.toString()));
+		{
+			String option = RunnerArguments.CAT_DENY_READ_OPTION;
+			if (heldOutDirectories.contains(path))
+				option = "--deny-read";
+			arguments.addAll(List.of(option, path.toString()));
+		}
 		Path hostProject = settings.hostProject();
 		if (hostProject != null)
 		{
 			// The results folder lies inside the host project, so the runner denies every file of the project except the
 			// session's own nested session and evidence
-			arguments.addAll(List.of("--deny-read", hostProject.toString()));
+			arguments.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, hostProject.toString()));
 		}
 		return arguments;
 	}

@@ -541,7 +541,8 @@ public final class RunnerSessionsTest
 	/**
 	 * Verifies that each kind of development session's launch, the contract author's included, passes its runner every
 	 * held-out denial that lint checks for that kind, and that lint checks only the held-out denials and not the host
-	 * project's, which every launch also passes.
+	 * project's, which every launch also passes. A held-out directory is passed as a denial that nothing below it opens,
+	 * and the results folder and the host project, which hold the session's own files, as CAT's own denials.
 	 *
 	 * @throws IOException          if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
@@ -572,15 +573,12 @@ public final class RunnerSessionsTest
 				await(sessions.start(new SessionRequest(kind.role(), Part.DEVELOPMENT, source, List.of("go"),
 					List.of(), LIMIT, SESSION_PROFILE)));
 
-				Set<Path> launched = new HashSet<>();
 				List<String> options = arguments.getFirst();
-				for (int i = 0; i < options.size() - 1; ++i)
-				{
-					if (options.get(i).equals("--deny-read"))
-						launched.add(Path.of(options.get(i + 1)));
-				}
+				Set<Path> closedDenials = optionPaths(options, "--deny-read");
+				Set<Path> catDenials = optionPaths(options, RunnerArguments.CAT_DENY_READ_OPTION);
 				requireThat(denials.deniedReads(kind), kind.name()).isEqualTo(heldOutDenials).contains(heldOut);
-				requireThat(launched, kind.name() + "Launch").containsAll(heldOutDenials).contains(root);
+				requireThat(closedDenials, kind.name() + "Closed").isEqualTo(Set.of(heldOut));
+				requireThat(catDenials, kind.name() + "Cat").contains(root).contains(root.resolve("results-held_out"));
 			}
 			requireThat(roles, "roles").contains(SessionRole.CONTRACT_AUTHOR);
 			// Requirement: R-L26
@@ -629,13 +627,9 @@ public final class RunnerSessionsTest
 				arguments.clear();
 				await(sessions.start(request));
 
-				Set<Path> launched = new HashSet<>();
 				List<String> options = arguments.getFirst();
-				for (int i = 0; i < options.size() - 1; ++i)
-				{
-					if (options.get(i).equals("--deny-read"))
-						launched.add(Path.of(options.get(i + 1)));
-				}
+				Set<Path> launched = new HashSet<>(optionPaths(options, "--deny-read"));
+				launched.addAll(optionPaths(options, RunnerArguments.CAT_DENY_READ_OPTION));
 				requireThat(launched, "launched").containsAll(heldOutDenials);
 			}
 		}
@@ -690,6 +684,24 @@ public final class RunnerSessionsTest
 			ScriptedHarness.serve(Path.of(ScriptedHarness.optionValue(options, "--results")), TestSessions.HARNESS,
 				List.of(Turn.replies("ok")), input, output);
 		});
+	}
+
+	/**
+	 * Returns the paths that a launch passes to its runner with an option.
+	 *
+	 * @param arguments the runner arguments of the launch
+	 * @param option    the option that precedes each path
+	 * @return the paths, empty if the launch does not pass the option
+	 */
+	private static Set<Path> optionPaths(List<String> arguments, String option)
+	{
+		Set<Path> paths = new HashSet<>();
+		for (int i = 0; i < arguments.size() - 1; ++i)
+		{
+			if (arguments.get(i).equals(option))
+				paths.add(Path.of(arguments.get(i + 1)));
+		}
+		return paths;
 	}
 
 	/**

@@ -1047,9 +1047,9 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that a link in a sandboxed session's project to a file that the launch's caller denies reading gives the
-	 * session no permission for that file, at its start and after it is continued, while a link into a folder that the
-	 * caller denies reading gives the session permission to read what it leads to.
+	 * Verifies that a link in a sandboxed session's project to a file that the launch's caller denies reading, or to a
+	 * file in a folder that the caller denies reading, gives the session no permission for that file, at its start and
+	 * after it is continued, while a link to a folder that nothing denies gives the session permission to read it.
 	 *
 	 * @throws IOException          if a fixture cannot be created or a launch fails
 	 * @throws InterruptedException if the test is interrupted
@@ -1062,22 +1062,25 @@ public final class ClaudeHarnessHomeLaunchTest
 			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
 		{
 			launch.confine();
-			launch.sandboxBound = new ChildPolicy(List.of(launch.root), List.of(), List.of(), List.of(),
-				Set.of(Launch.GATEWAY_HOST), false);
+			launch.sandboxBound = launch.boundDenying(List.of());
 			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			// Inside the folder that the caller may write, so that a link could give both reading and writing
 			Path denied = SourceHomes.secret(launch.root.resolve("host/secret.txt"));
 			Path deniedFolder = Files.createDirectories(launch.root.resolve("host-project"));
 			Path copy = Files.writeString(deniedFolder.resolve("copy.txt"), "copy");
+			Path shared = Files.createDirectories(launch.root.resolve("shared"));
 			Files.createSymbolicLink(launch.project.resolve("secret"), denied);
 			Files.createSymbolicLink(launch.project.resolve("copy"), copy);
+			Files.createSymbolicLink(launch.project.resolve("shared"), shared);
 			launch.deniedReads = List.of(denied, deniedFolder);
 
 			Path sessionDirectory;
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
 			{
 				sessionDirectory = session.nestedSession().directory();
-				requireOnlyCopyGranted(scope.json().readTree(launch.settings(session)), "start", denied, copy);
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireAccess(settings, "start", List.of(shared), List.of(denied, copy));
+				requireGranted(settings, "start", shared);
 				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
 			}
 			Launch.endOwner(sessionDirectory);
@@ -1085,35 +1088,260 @@ public final class ClaudeHarnessHomeLaunchTest
 
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
 			{
-				requireOnlyCopyGranted(scope.json().readTree(launch.settings(session)), "resume", denied, copy);
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireAccess(settings, "resume", List.of(shared), List.of(denied, copy));
+				requireGranted(settings, "resume", shared);
 			}
 		}
 	}
 
 	/**
-	 * Requires that the settings of a session give neither its commands nor its file tools access to a denied file and
-	 * deny reading it, and that its file tools may read another file.
+	 * Returns each way in which a folder can be denied to a launch.
+	 *
+	 * @return {@code true} for the sandbox of the session that asks for the launch, {@code false} for the launch's
+	 *   {@code --deny-read}
+	 */
+	@DataProvider
+	public static Object[][] denialSources()
+	{
+		return new Object[][]
+		{
+			{false},
+			{true}
+		};
+	}
+
+	/**
+	 * Verifies that a folder that the launch denies reading covers what lies inside it: neither evidence there nor the
+	 * target of a project link there is readable or writable, while evidence and a link target outside it stay
+	 * readable, at the session's start and after it is continued.
+	 *
+	 * @param byPolicy {@code true} if the asking session's sandbox denies the folder, {@code false} if the launch's
+	 *                 {@code --deny-read} names it
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "denialSources")
+	public void deniedFolderCoversWhatLiesInside(boolean byPolicy) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path deniedFolder = Files.createDirectories(launch.root.resolve("host-project"));
+			Path evidence = Files.writeString(deniedFolder.resolve("evidence.md"), "evidence");
+			Path copy = Files.writeString(deniedFolder.resolve("copy.txt"), "copy");
+			Path openEvidence = Files.writeString(launch.root.resolve("open-evidence.md"), "evidence");
+			Path shared = Files.createDirectories(launch.root.resolve("shared"));
+			Files.createSymbolicLink(launch.project.resolve("copy"), copy);
+			Files.createSymbolicLink(launch.project.resolve("shared"), shared);
+			launch.readOnlyEvidence = List.of(evidence, openEvidence);
+			launch.sandboxBound = launch.boundDenying(List.of());
+			if (byPolicy)
+				launch.sandboxBound = launch.boundDenying(List.of(deniedFolder));
+			else
+				launch.deniedReads = List.of(deniedFolder);
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				sessionDirectory = session.nestedSession().directory();
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireAccess(settings, "start", List.of(openEvidence, shared), List.of(evidence, copy));
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = HARNESS_SESSION;
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireAccess(settings, "resume", List.of(openEvidence, shared), List.of(evidence, copy));
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a shared dependency cache inside a folder that the launch denies reading takes no entry that lets
+	 * the session write it, and so read it.
+	 *
+	 * @param byPolicy {@code true} if the asking session's sandbox denies the folder, {@code false} if the launch's
+	 *                 {@code --deny-read} names it
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "denialSources")
+	public void deniedFolderKeepsDependencyCachesClosed(boolean byPolicy) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			Path home = Files.createDirectories(launch.runnerHome);
+			launch.sandboxBound = launch.boundDenying(List.of());
+			if (byPolicy)
+				launch.sandboxBound = launch.boundDenying(List.of(home));
+			else
+				launch.deniedReads = List.of(home);
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireAccess(settings, "start", List.of(), List.of(home.resolve(".m2"), home.resolve(".npm")));
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose extra permissions let the session write inside a folder that the launch denies
+	 * reading is refused with a message that names the write, the folder and what to change.
+	 *
+	 * @param byPolicy {@code true} if the asking session's sandbox denies the folder, {@code false} if the launch's
+	 *                 {@code --deny-read} names it
+	 * @throws IOException if a fixture cannot be created, or a launch fails without being refused
+	 */
+	@Test(dataProvider = "denialSources")
+	public void refusesWriteInsideDeniedFolder(boolean byPolicy) throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path deniedFolder = Files.createDirectories(launch.root.resolve("host"));
+			Path written = Files.createDirectories(deniedFolder.resolve("output"));
+			launch.extraPermissions = new ExtraPermissions(List.of(written), Set.of());
+			launch.sandboxBound = launch.boundDenying(List.of());
+			String source = "--deny-read";
+			if (byPolicy)
+			{
+				launch.sandboxBound = launch.boundDenying(List.of(deniedFolder));
+				source = "sandbox";
+			}
+			else
+				launch.deniedReads = List.of(deniedFolder);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude()));
+
+			requireThat(refusal.getMessage(), "message").contains(written.toString()).
+				contains(deniedFolder.toString()).contains("--extra-permissions").contains(source);
+		}
+	}
+
+	/**
+	 * Verifies that a continued session is granted only link targets that its start was granted: not the target of a
+	 * link that the session's project gained afterwards, neither inside a folder that the launch denies reading nor
+	 * elsewhere, while the target of a link that the start granted stays granted.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeGrantsNoNewLinkTarget() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			launch.sandboxBound = launch.boundDenying(List.of());
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path deniedFolder = Files.createDirectories(launch.root.resolve("host-project"));
+			Path copy = Files.writeString(deniedFolder.resolve("copy.txt"), "copy");
+			Path added = Files.createDirectories(launch.root.resolve("added"));
+			Path shared = Files.createDirectories(launch.root.resolve("shared"));
+			Files.createSymbolicLink(launch.project.resolve("shared"), shared);
+			launch.deniedReads = List.of(deniedFolder);
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				sessionDirectory = session.nestedSession().directory();
+				requireGranted(scope.json().readTree(launch.settings(session)), "start", shared);
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = HARNESS_SESSION;
+			Files.createSymbolicLink(sessionDirectory.resolve("project/copy"), copy);
+			Files.createSymbolicLink(sessionDirectory.resolve("project/added"), added);
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireGranted(settings, "resume", shared);
+				requireAccess(settings, "resume", List.of(), List.of(copy));
+				// A rule path that starts with "//" is absolute
+				requireThat(strings(settings.path("permissions").path("allow")), "allow").
+					doesNotContain("Read(/" + added + ")").doesNotContain("Edit(/" + added + ")");
+				requireThat(strings(settings.path("sandbox").path("filesystem").path("allowWrite")), "allowWrite").
+					doesNotContain(added.toString());
+			}
+		}
+	}
+
+	/**
+	 * Requires that the settings of a session let its file tools and commands read some paths, and that they let
+	 * neither read nor write some other paths.
 	 *
 	 * @param settings the session's settings
 	 * @param launch   the launch that wrote the settings, which names it in a failure
-	 * @param denied   the file that the launch's caller denies reading
-	 * @param copy     the file that the file tools may read
+	 * @param readable the paths that the session reads
+	 * @param denied   the paths that the session neither reads nor writes
 	 */
-	private static void requireOnlyCopyGranted(JsonNode settings, String launch, Path denied, Path copy)
+	private static void requireAccess(JsonNode settings, String launch, List<Path> readable, List<Path> denied)
 	{
-		JsonNode filesystem = settings.path("sandbox").path("filesystem");
+		List<String> allow = strings(settings.path("permissions").path("allow"));
+		List<String> rules = strings(settings.path("permissions").path("deny"));
+		for (Path path : readable)
+		{
+			requireThat(ReadRules.denies(rules, path), "denies").withContext(launch, "launch").
+				withContext(path, "path").isFalse();
+			requireThat(commandsRead(settings, path), "commandsRead").withContext(launch, "launch").
+				withContext(path, "path").isTrue();
+		}
+		for (Path path : denied)
+		{
+			requireThat(ReadRules.denies(rules, path), "denies").withContext(launch, "launch").
+				withContext(path, "path").isTrue();
+			requireThat(commandsRead(settings, path), "commandsRead").withContext(launch, "launch").
+				withContext(path, "path").isFalse();
+			// A rule path that starts with "//" is absolute
+			requireThat(allow, "allow").withContext(launch, "launch").
+				doesNotContain("Read(/" + path + ")").doesNotContain("Edit(/" + path + ")");
+			requireThat(strings(settings.path("sandbox").path("filesystem").path("allowWrite")), "allowWrite").
+				withContext(launch, "launch").doesNotContain(path.toString());
+		}
+	}
+
+	/**
+	 * Requires that the settings of a session give its file tools a permission to read a path.
+	 *
+	 * @param settings the session's settings
+	 * @param launch   the launch that wrote the settings, which names it in a failure
+	 * @param path     the path
+	 */
+	private static void requireGranted(JsonNode settings, String launch, Path path)
+	{
 		// A rule path that starts with "//" is absolute
 		requireThat(strings(settings.path("permissions").path("allow")), "allow").withContext(launch, "launch").
-			doesNotContain("Read(/" + denied + ")").doesNotContain("Edit(/" + denied + ")").
-			contains("Read(/" + copy + ")");
-		requireThat(strings(filesystem.path("allowWrite")), "allowWrite").withContext(launch, "launch").
-			doesNotContain(denied.toString());
-		requireThat(strings(filesystem.path("allowRead")), "allowRead").withContext(launch, "launch").
-			doesNotContain(denied.toString());
-		requireThat(strings(filesystem.path("denyRead")), "denyRead").withContext(launch, "launch").
-			contains(denied.toString());
-		requireThat(strings(settings.path("permissions").path("deny")), "deny").withContext(launch, "launch").
-			contains("Read(/" + denied + ")");
+			contains("Read(/" + path + ")");
+	}
+
+	/**
+	 * Indicates whether the sandbox settings of a session let its commands read a path: the deepest entry that holds the
+	 * path among the denied and the allowed ones is an allowed one, or no entry holds it.
+	 *
+	 * @param settings the session's settings
+	 * @param path     an absolute path
+	 * @return {@code true} if the commands read the path
+	 */
+	private static boolean commandsRead(JsonNode settings, Path path)
+	{
+		JsonNode filesystem = settings.path("sandbox").path("filesystem");
+		int deniedDepth = strings(filesystem.path("denyRead")).stream().map(Path::of).filter(path::startsWith).
+			mapToInt(Path::getNameCount).max().orElse(-1);
+		int allowedDepth = strings(filesystem.path("allowRead")).stream().map(Path::of).filter(path::startsWith).
+			mapToInt(Path::getNameCount).max().orElse(-1);
+		return deniedDepth < 0 || allowedDepth >= deniedDepth;
 	}
 
 	/**
@@ -1922,6 +2150,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		private List<Path> deniedReads = List.of();
 		/**
+		 * The writes and hosts that the sessions that start need beyond what Claude Code needs.
+		 */
+		private ExtraPermissions extraPermissions = ExtraPermissions.NONE;
+		/**
 		 * Further variables of the runner's environment, such as those with which a request server tells the runner about
 		 * its login service, or those that name the runner's own configuration folders.
 		 */
@@ -2116,7 +2348,7 @@ public final class ClaudeHarnessHomeLaunchTest
 				runner = runner.withRequesterProject(requesterProject, Files.getOwner(home), home, Platform.current());
 			return runner.start(root.resolve("artifact"), project, workspace, List.of(), manager, executable, environment,
 				"sonnet", "low", null, false, readOnlyEvidence, deniedReads, "", false, 0, bound, _ -> policyReported = true,
-				ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, harnessHome,
+				extraPermissions, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, harnessHome,
 				stubDirectory);
 		}
 
@@ -2182,6 +2414,17 @@ public final class ClaudeHarnessHomeLaunchTest
 			{
 				return sessions.filter(Files::isDirectory).findFirst().orElseThrow();
 			}
+		}
+
+		/**
+		 * Returns a bound of a sandboxed session whose commands may write the fixture's folder and reach the model host.
+		 *
+		 * @param readDenials the paths that the bound's commands may not read
+		 * @return the bound
+		 */
+		ChildPolicy boundDenying(List<Path> readDenials)
+		{
+			return new ChildPolicy(List.of(root), List.of(), readDenials, List.of(), Set.of(GATEWAY_HOST), false);
 		}
 
 		/**

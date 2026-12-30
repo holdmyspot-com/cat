@@ -35,6 +35,7 @@ import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
 import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
+import com.holdmyspot.cat.common.runner.LinkGrantRecord;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.MainHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -447,46 +448,52 @@ public final class ClaudeRunner
 		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort, agent,
 			installCat, readOnlyEvidence, deniedReads, instructionFilesMode, sessionTranscripts, sessionRequests, bound,
 			policyListener, extraPermissions, role, resumedSession, authentication, readOnlyLinks, harnessHome,
-			stubDirectory, null);
+			stubDirectory, null, List.of());
 	}
 
 	/**
 	 * Starts a session as the overload without {@code answerSchema} does, whose final answers Claude Code holds to a
 	 * JSON schema.
 	 *
-	 * @param artifact the complete Claude artifact
-	 * @param project the project
-	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
-	 * @param trialPlugins the trial plugins, which must be empty with a harness home
-	 * @param manager the nested-session manager
-	 * @param executable the Claude executable
-	 * @param environment the isolated environment
-	 * @param model the requested model
-	 * @param effort the requested reasoning effort
-	 * @param agent the optional CAT agent selected for the session, which must be {@code null} with a harness home
-	 * @param installCat whether CAT is installed, which must be {@code false} with a harness home
-	 * @param readOnlyEvidence the validated run's evidence, exposed through added directories
-	 * @param deniedReads the files and directories that the session must not read
+	 * @param artifact             the complete Claude artifact
+	 * @param project              the project
+	 * @param workspace            the optional directory whose files are copied into the project on top of
+	 *   {@code project}
+	 * @param trialPlugins         the trial plugins, which must be empty with a harness home
+	 * @param manager              the nested-session manager
+	 * @param executable           the Claude executable
+	 * @param environment          the isolated environment
+	 * @param model                the requested model
+	 * @param effort               the requested reasoning effort
+	 * @param agent                the optional CAT agent selected for the session, which must be {@code null} with a
+	 *   harness home
+	 * @param installCat           whether CAT is installed, which must be {@code false} with a harness home
+	 * @param readOnlyEvidence     the validated run's evidence, exposed through added directories
+	 * @param deniedReads          the files and directories that the session must not read
 	 * @param instructionFilesMode the choice of which instruction files load
-	 * @param sessionTranscripts whether the nested session copies the session's transcripts
-	 * @param sessionRequests how many sessions the session may request
-	 * @param bound the policy that bounds the session's sandbox policy, or {@code null} if nothing bounds it
-	 * @param policyListener receives the session's sandbox policy before its Claude Code process starts
-	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Claude Code needs
-	 * @param role the session's role, or {@code null} to keep Claude Code's defaults
-	 * @param resumedSession the session that the runner continues, or {@code null} to start a new one
-	 * @param authentication the session's authentication
-	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
-	 * @param harnessHome the absolute folder that is Claude Code's configuration directory, or {@code null} for an
-	 *   isolated one
-	 * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
-	 *   programs the session's commands find first, or {@code null} to leave the command search path as it is
-	 * @param answerSchema the JSON schema that Claude Code holds each final answer to, as JSON text, or {@code null} if
-	 *   the answers follow no schema
+	 * @param sessionTranscripts   whether the nested session copies the session's transcripts
+	 * @param sessionRequests      how many sessions the session may request
+	 * @param bound                the policy that bounds the session's sandbox policy, or {@code null} if nothing bounds
+	 *   it
+	 * @param policyListener       receives the session's sandbox policy before its Claude Code process starts
+	 * @param extraPermissions     the writes and hosts that the session's commands need beyond what Claude Code needs
+	 * @param role                 the session's role, or {@code null} to keep Claude Code's defaults
+	 * @param resumedSession       the session that the runner continues, or {@code null} to start a new one
+	 * @param authentication       the session's authentication
+	 * @param readOnlyLinks        whether every target of the project's links outside it is read-only for the session
+	 * @param harnessHome          the absolute folder that is Claude Code's configuration directory, or {@code null} for
+	 *   an isolated one
+	 * @param stubDirectory        the directory of {@code workspace}, relative to its root and written with {@code /},
+	 *   whose programs the session's commands find first, or {@code null} to leave the command search path as it is
+	 * @param answerSchema         the JSON schema that Claude Code holds each final answer to, as JSON text, or
+	 *   {@code null} if the answers follow no schema
+	 * @param catDeniedReads       the paths of {@code deniedReads} that CAT hides for its own purposes, below which the
+	 *   session still reads its evidence and what its links lead to
 	 * @return the live nested session
-	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws SessionRefusedException  as the overload without {@code readOnlyLinks} does, or if
+	 *   {@code extraPermissions} lets the session write inside a path that its launch denies it reading
 	 * @throws IllegalArgumentException if {@code stubDirectory} is not a valid relative path
-	 * @throws IOException as the overload without {@code answerSchema} does
+	 * @throws IOException              as the overload without {@code answerSchema} does
 	 */
 	@SuppressWarnings("PMD.CloseResource")
 	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<Path> trialPlugins,
@@ -496,8 +503,9 @@ public final class ClaudeRunner
 		ChildPolicy bound, Consumer<ChildPolicy> policyListener,
 		ExtraPermissions extraPermissions, ClaudeSessionRole role, String resumedSession,
 		ClaudeAuthentication authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
-		String answerSchema) throws IOException
+		String answerSchema, List<Path> catDeniedReads) throws IOException
 	{
+		requireThat(catDeniedReads, "catDeniedReads").isNotNull();
 		requireThat(policyListener, "policyListener").isNotNull();
 		requireThat(authentication, "authentication").isNotNull();
 		requireThat(extraPermissions, "extraPermissions").isNotNull();
@@ -649,10 +657,13 @@ public final class ClaudeRunner
 			Map<String, String> isolatedEnvironment = processEnvironment(scope, environment, caches,
 				hostConfiguration.resolve("settings.json"), isolatedProcessHome, configurationDirectory, requestAccess,
 				authentication, stubPath);
+			// A session whose start recorded no grant, such as one that an earlier version started, gets none
+			if (resumes)
+				LinkGrantRecord.retainFirstGranted(nestedSession.directory(), List.of());
 			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 				hostConfiguration.resolve("settings.json"), settingsFile,
 				claudeTemporaryDirectory, isolatedProcessHome, caches.directories(), nestedSession.directory(),
-				deniedReads,
+				deniedReads, catDeniedReads,
 				sessionDeniedReads(manager, nestedSession, hiddenFiles, environment, harnessHome != null),
 				CodexLoginService.findFolder(environment).stream().toList(), readOnlyEvidence, instructionFilesMode,
 				requestAccess, worktree, nestedSession.directory(), bound, extraPermissions, authentication.modelHost(),

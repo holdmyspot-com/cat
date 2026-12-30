@@ -42,6 +42,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.SelectionRun;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.node.ArrayNode;
@@ -1705,7 +1706,8 @@ public final class SelectionRunTest
 				List<Path> denied = new ArrayList<>();
 				for (int i = 0; i < launch.options().size() - 1; ++i)
 				{
-					if (launch.options().get(i).equals("--deny-read"))
+					String option = launch.options().get(i);
+					if (option.equals("--deny-read") || option.equals(RunnerArguments.CAT_DENY_READ_OPTION))
 						denied.add(Path.of(launch.options().get(i + 1)));
 				}
 				Path results = ordinary;

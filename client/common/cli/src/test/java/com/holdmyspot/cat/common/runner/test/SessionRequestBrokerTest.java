@@ -1159,6 +1159,135 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Supplies the ways in which a link of a request's project can reach what the requesting session's launch denies it
+	 * reading.
+	 *
+	 * @return the kind of target
+	 */
+	@DataProvider
+	public Object[][] launchDeniedLinks()
+	{
+		return new Object[][]{{"inside"}, {"equals"}, {"holds"}, {"unsandboxed"}, {"results_folder"}};
+	}
+
+	/**
+	 * Verifies that the broker refuses, and starts no session for, a request whose project links to a target that lies
+	 * inside, equals or holds a folder that the requesting session's launch denies it reading, or that lies in its
+	 * results folder, although the policy that the runner states for the session's commands denies the target nothing.
+	 *
+	 * @param kind the kind of target
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(dataProvider = "launchDeniedLinks", timeOut = 30_000)
+	public void refusesLinksIntoLaunchDenials(String kind) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path file = Files.writeString(fixture.denied.resolve("token"), "secret");
+			Path target = switch (kind)
+			{
+				case "equals" -> fixture.denied;
+				case "holds" -> fixture.denied.getParent();
+				case "results_folder" -> Files.writeString(Files.createDirectories(
+					fixture.options.resultsFolder().resolve("other-session")).resolve("notes.md"), "notes");
+				default -> file;
+			};
+			Path denial = fixture.denied;
+			if (kind.equals("results_folder"))
+				denial = fixture.options.resultsFolder();
+			ParentPolicy owner = new ChildPolicy(List.of(fixture.root.resolve("work")), List.of(), List.of(), List.of(),
+				Set.of(), false).asParentPolicy();
+			if (kind.equals("unsandboxed"))
+				owner = ParentPolicy.UNSANDBOXED;
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, null, owner, (_, _, _) ->
+				{
+					throw new AssertionError("A link to a target that the launch denies cannot start a session");
+				}))
+			{
+				fixture.writeRequest("outside", fixture.document(),
+					Map.of("project/docs/link", ArchiveLinkTarget.text(target.toRealPath())));
+				broker.scan();
+				JsonNode response = fixture.await("outside");
+				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").
+					startsWith("The request's project holds a symbolic link to " + target.toRealPath()).
+					contains("denies it reading " + denial.toRealPath());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the broker serves a link to a file of the CAT plugin that the requesting session's commands run,
+	 * although the plugin lies in the results folder, which the requested session is otherwise denied.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void servesLinksIntoCatPlugin() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path plugin = Files.createDirectories(fixture.options.resultsFolder().resolve("cat-plugin")).toRealPath();
+			Path target = Files.writeString(plugin.resolve("notes.md"), "notes");
+			ParentPolicy owner = new ChildPolicy(List.of(fixture.root.resolve("work")), List.of(), List.of(), List.of(),
+				Set.of(), false).asParentPolicy();
+			List<Path> targets = new CopyOnWriteArrayList<>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, plugin, owner, (_, options, _) ->
+				{
+					Path link = Path.of(options.get(options.indexOf("--project") + 1)).resolve("docs/notes");
+					targets.add(Files.readSymbolicLink(link));
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), 0);
+					child.set(process);
+					return process;
+				}))
+			{
+				fixture.writeRequest("outside", fixture.document(),
+					Map.of("project/docs/notes", ArchiveLinkTarget.text(target)));
+				broker.scan();
+				fixture.await("outside");
+			}
+			requireThat(targets, "targets").isEqualTo(List.of(target));
+		}
+	}
+
+	/**
+	 * Verifies that the broker refuses, and starts no session for, a request that names a plugin whose original files
+	 * lie in a folder that the requesting session's launch denies it reading.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesPluginInDeniedFolder() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path plugin = Files.createDirectories(fixture.denied.resolve("plugin")).toRealPath();
+			Files.writeString(plugin.resolve("plugin.txt"), "plugin bytes");
+			ParentPolicy owner = new ChildPolicy(List.of(fixture.root.resolve("work")), List.of(), List.of(), List.of(),
+				Set.of(), false).asParentPolicy();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, null, owner, (_, _, _) ->
+				{
+					throw new AssertionError("A plugin that the launch denies cannot start a session");
+				}))
+			{
+				ObjectNode request = fixture.document();
+				request.putArray("plugins").add("plugins/0");
+				request.putArray("plugin_originals").add(plugin.toString());
+				fixture.writeRequest("own", request);
+				broker.scan();
+				JsonNode response = fixture.await("own");
+				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").
+					contains("denies it reading " + fixture.denied.toRealPath());
+			}
+		}
+	}
+
+	/**
 	 * Supplies whether the runner that serves a nested session's requests states the policy of its commands.
 	 *
 	 * @return whether the policy is stated
@@ -5600,7 +5729,8 @@ public final class SessionRequestBrokerTest
 				broker.scan();
 				fixture.await("first");
 			}
-			List<Path> denied = optionValues(arguments.get(), "--deny-read");
+			List<Path> denied = new ArrayList<>(optionValues(arguments.get(), "--deny-read"));
+			denied.addAll(optionValues(arguments.get(), RunnerArguments.CAT_DENY_READ_OPTION));
 			List<Path> evidence = optionValues(arguments.get(), "--read-only-evidence");
 			if (onePath)
 			{
@@ -5918,7 +6048,7 @@ public final class SessionRequestBrokerTest
 				manager = new NestedSessionManager(fileLocks, root.resolve("results"), clock, Yielding.fileReplacer());
 				nestedSession = manager.create("claude");
 				project = nestedSession.directory().resolve("project");
-				denied = Files.createDirectory(root.resolve("denied"));
+				denied = Files.createDirectory(Files.createDirectory(root.resolve("held")).resolve("denied"));
 				Files.writeString(project.resolve("marker"), "original");
 				Files.writeString(project.resolve("prompt"), "test the plugin");
 				requests = Files.createDirectory(SessionRequestAccess.requestsDirectory(nestedSession));

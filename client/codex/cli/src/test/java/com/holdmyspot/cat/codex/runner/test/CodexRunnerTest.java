@@ -1850,7 +1850,7 @@ public final class CodexRunnerTest
 				policy);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
-				List.of(secretCopy, parentDenied), List.of(), List.of(secretCopy), Platform.LINUX_X64,
+				List.of(secretCopy, parentDenied), List.of(), List.of(), List.of(secretCopy), Platform.LINUX_X64,
 				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
 				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
 
@@ -1862,13 +1862,98 @@ public final class CodexRunnerTest
 	}
 
 	/**
-	 * Verifies that a link of the session's project that leads to a folder that the caller denies the session reading
-	 * grants the session nothing, while a link to a folder inside a denied one grants that folder.
+	 * Verifies that a file that is both evidence and denied to the session is denied by the profile that
+	 * {@link CodexRunner#addSessionProfile(Path, NestedSessionManager, NestedSession, List, List, Platform, Map,
+	 * SessionRequestAccess)} adds.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void grantsNoLinkToDeniedFolder() throws IOException
+	public void addsNoGrantForDeniedEvidence() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path secret = Files.writeString(held.resolve("secret.md"), "secret");
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"));
+
+			String profile = CodexRunner.addSessionProfile(configuration, manager, nestedSession, List.of(secret),
+				List.of(secret), Platform.LINUX_X64, Map.of(), null);
+
+			SessionSandbox sandbox = new SessionSandbox(profile, CodexRunner.appServerCommand("codex", false));
+			requireThat(effectiveAccess(configuration, sandbox, secret), "secret").isEqualTo("deny");
+		}
+	}
+
+	/**
+	 * Supplies one platform for each way in which a session is kept from a folder.
+	 *
+	 * @return one row per platform
+	 */
+	@DataProvider
+	public Object[][] platformsThatHideOrDenyFolders()
+	{
+		return new Object[][]{{Platform.LINUX_X64}, {Platform.MACOS_ARM64}};
+	}
+
+	/**
+	 * Verifies that a file that the parent's policy denies reading stays denied inside evidence, where a folder around
+	 * the evidence that only CAT denies is denied as well.
+	 *
+	 * @param platform the session's platform: on Linux, bubblewrap hides the folder around the evidence; on macOS, only
+	 *   the permission profile denies it
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "platformsThatHideOrDenyFolders")
+	public void deniesReadInsideEvidenceThatPolicyDenies(Platform platform) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path evidence = Files.createDirectory(held.resolve("ev"));
+			Path secret = Files.writeString(evidence.resolve("secret.md"), "secret");
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			ChildPolicy policy = new ChildPolicy(List.of(nestedSession.directory().toAbsolutePath()), List.of(),
+				List.of(held, secret), List.of(), Set.of(), false);
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
+				nestedSession.directory().resolve("tmp"), 0, null, platform, CodexParentMultiAgentState.NONE,
+				policy);
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
+				List.of(evidence), List.of(held), List.of(held), List.of(), platform,
+				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
+				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
+
+			requireThat(effectiveAccess(configuration, sandbox, evidence), "evidence").isEqualTo("read");
+			requireThat(effectiveAccess(configuration, sandbox, secret), "secret").isEqualTo("deny");
+		}
+	}
+
+	/**
+	 * Verifies that a link of the session's project that leads to a folder that the caller denies the session reading,
+	 * or into such a folder, grants the session nothing, while a link to a folder outside them grants that folder.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void grantsNoLinkIntoDeniedFolder() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1877,20 +1962,22 @@ public final class CodexRunnerTest
 			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
 			Path base = cleanup.add(Files.createTempDirectory(temporary, "cat-link-source-")).toRealPath();
 			Path denied = Files.createDirectory(base.resolve("private"));
-			Path inner = Files.createDirectories(base.resolve("held/inner"));
+			Files.createDirectories(base.resolve("held/inner"));
+			Path shared = Files.createDirectory(base.resolve("shared"));
 			Path source = Files.createDirectory(base.resolve("project"));
 			Files.createSymbolicLink(source.resolve("private"), Path.of("../private"));
 			Files.createSymbolicLink(source.resolve("inner"), Path.of("../held/inner"));
+			Files.createSymbolicLink(source.resolve("shared"), Path.of("../shared"));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("codex");
 			manager.copyProject(source, nestedSession);
 
 			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession,
-				List.of(denied, base.resolve("held")), List.of(), Platform.LINUX_X64, Map.of(), null,
+				List.of(denied, base.resolve("held")), List.of(), List.of(), Platform.LINUX_X64, Map.of(), null,
 				ParentPolicy.UNSANDBOXED, null);
 
-			requireThat(granted, "granted").containsExactly(List.of(inner));
+			requireThat(granted, "granted").containsExactly(List.of(shared));
 		}
 	}
 
@@ -1937,9 +2024,9 @@ public final class CodexRunnerTest
 
 	/**
 	 * Verifies that on Linux a session whose project links to a file outside it, and whose policy lets its commands
-	 * write nowhere there, reads that real file without writing it, although a directory that the caller denies holds
-	 * it: the permission profile grants it as read-only and never as writable, and the bubblewrap around the app-server
-	 * mounts it back read-only, never writable, inside the directory that it hides.
+	 * write nowhere there, reads that real file without writing it, although a directory that CAT hides for its own
+	 * purposes holds it: the permission profile grants it as read-only and never as writable, and the bubblewrap around
+	 * the app-server mounts it back read-only, never writable, inside the directory that it hides.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -1958,7 +2045,7 @@ public final class CodexRunnerTest
 
 	/**
 	 * Verifies that on Linux a session whose project links to a file outside it writes that real file as its caller
-	 * may: the bubblewrap around the app-server mounts it writable inside the directory that the caller denies.
+	 * may: the bubblewrap around the app-server mounts it writable inside the directory that CAT hides.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -1991,8 +2078,8 @@ public final class CodexRunnerTest
 	}
 
 	/**
-	 * Prepares the sandbox of a session whose project links to a file outside it that a directory denied to the session
-	 * holds.
+	 * Prepares the sandbox of a session whose project links to a file outside it that a directory holds which CAT hides
+	 * from the session for its own purposes.
 	 *
 	 * @param withPolicy  {@code true} to pass a policy whose write roots hold the file
 	 * @param denyWriting {@code true} if that policy denies writing the file
@@ -2036,8 +2123,8 @@ public final class CodexRunnerTest
 					List.of(), Set.of(), false);
 			}
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
-				List.of(base), Platform.LINUX_X64, Map.of("PATH", bin.toString()), null,
-				CodexRunner.appServerCommand("codex", false), policy);
+				List.of(base), List.of(base), List.of(), Platform.LINUX_X64, Map.of("PATH", bin.toString()), null,
+				CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
 
 			List<String> command = sandbox.command();
 			requireThat(command.get(0), "bubblewrap").isEqualTo(bwrap.toAbsolutePath().normalize().toString());
@@ -2386,8 +2473,8 @@ public final class CodexRunnerTest
 				Platform.LINUX_X64, environment);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, nestedManager, nested,
-				access.readOnlyEvidence(), access.deniedReads(), Platform.LINUX_X64, environment, nestedAccess,
-				CodexRunner.appServerCommand("codex", false));
+				access.readOnlyEvidence(), access.deniedReads(), access.deniedReads(), List.of(), Platform.LINUX_X64,
+				environment, nestedAccess, CodexRunner.appServerCommand("codex", false), null, ReadDenials.WHOLE_FOLDERS, null);
 
 			List<String> command = sandbox.command();
 			int separator = command.indexOf("--");

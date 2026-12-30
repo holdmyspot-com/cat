@@ -372,7 +372,7 @@ public final class ClaudeNestedFolderSettingsTest
 	 * leaves it readable, both where the parent re-allows the target inside a denial and where the target holds a path
 	 * that the parent is denied, which stays denied.
 	 *
-	 * @param resumes {@code true} if the links appear after the session's first settings are written
+	 * @param resumes {@code true} if the session's settings are written again, as a resume writes them
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test(dataProvider = "startAndResume")
@@ -386,10 +386,10 @@ public final class ClaudeNestedFolderSettingsTest
 			Path secret = Files.writeString(shared.resolveSibling("secret.md"), "secret");
 			Files.writeString(reallowed, "re-allowed");
 			Files.writeString(shared, "shared");
-			if (resumes)
-				home.writeSession(home.ownFolder, home.denyingParent(), ExtraPermissions.NONE);
 			Files.createSymbolicLink(home.ownFolder.resolve("project/open"), reallowed.getParent());
 			Files.createSymbolicLink(home.ownFolder.resolve("project/shared"), shared.getParent());
+			if (resumes)
+				home.writeSession(home.ownFolder, home.denyingParent(), ExtraPermissions.NONE);
 
 			Session session = home.writeSession(home.ownFolder, home.denyingParent(), ExtraPermissions.NONE);
 
@@ -948,9 +948,9 @@ public final class ClaudeNestedFolderSettingsTest
 			{
 				ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 					userHome.resolve("settings.json"), destination, sessionFolder.resolve("claude"),
-					sessionFolder.resolve("home"), List.of(), sessionFolder, List.of(), hidden, List.of(), List.of(), "",
-					requestAccess, sessionFolder.resolve("project"), sessionFolder, parent, extra, "api.anthropic.com", "", true,
-					List.of(), null, false, false);
+					sessionFolder.resolve("home"), List.of(), sessionFolder, List.of(), List.of(), hidden, List.of(), List.of(),
+					"", requestAccess, sessionFolder.resolve("project"), sessionFolder, parent, extra, "api.anthropic.com", "",
+					true, List.of(), null, false, false);
 				return new Session(policy, scope.json().readTree(Files.readString(destination)));
 			}
 		}

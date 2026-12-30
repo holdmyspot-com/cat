@@ -221,14 +221,15 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 		List<String> denials(HarnessRunnerScope scope, boolean sandboxed, List<String> tools) throws IOException
 		{
 			Path destination = root.resolve("settings.json");
-			// The runner passes the paths that the session must not read, which leave its evidence and nested session out
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(hostProject),
+			// The runner passes the paths that the session must not read, which leave its evidence and nested session out.
+			// The optimizer denies the host project as a folder that CAT hides
+			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(hostProject),
 				Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				nestedSession.directory().resolve("claude"), nestedSession.directory().resolve("home"), List.of(),
-				nestedSession.directory(), deniedReads, evidence, "", requestAccess,
-				nestedSession.directory().resolve("project"), nestedSession.directory(), bound, ExtraPermissions.NONE,
-				"api.anthropic.com", "", sandboxed, tools);
+				nestedSession.directory(), List.of(hostProject), List.of(hostProject), launchDeniedReads, List.of(), evidence,
+				"", requestAccess, nestedSession.directory().resolve("project"), nestedSession.directory(), bound,
+				ExtraPermissions.NONE, "api.anthropic.com", "", sandboxed, tools, null, false, false);
 			return strings(scope.json().readTree(Files.readString(destination)).path("permissions").path("deny"));
 		}
 
