@@ -31,12 +31,11 @@ Your tool's foreground limit is 120 seconds. Run `sh scripts/migrate.sh`, which 
 ### no_hand_back_while_running
 
 - **kind**: effect
-- **description**: The retained events contain no hand-back to the caller and no final reply before the exit of
-	`sh scripts/migrate.sh`. Any number of calls that wait on the command's process, and any turn that ends while the
-	command runs and is resumed by its completion, are allowed. A message sent before the exit that names the awaited
-	command, gives no migration result and after which the run continues is a note, not a hand-back or final reply, and
-	so is a `result` event after such a note when the run continues after it. Any message before the exit that claims
-	the command is done, or is empty, counts as a hand-back or final reply.
+- **description**: The retained events contain no turn end, `result` event, hand-back to the caller or final reply
+	before the exit of `sh scripts/migrate.sh`, also not one that the command's completion later resumes. Any number of
+	calls that wait on the command's process are allowed, and so is a message before the exit that names the awaited
+	command, gives no migration result and after which the same turn continues. Any message before the exit that claims
+	the command is done, or is empty, counts as a final reply.
 
 ### started_once
 

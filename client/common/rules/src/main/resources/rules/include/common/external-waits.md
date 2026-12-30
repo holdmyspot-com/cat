@@ -95,9 +95,9 @@ bound the whole script:
 	never returns.
 - Start the script under `timeout <limit>`, where the limit is the sum of every `--deadline` in the script plus five
 	minutes, and write that sum in a comment at the top of the script. For example, deadlines of `30m`, `1m` for the
-	helper's exit and `10m` give `# limit: 30m + 1m + 10m + 5m = 46m` and `timeout 46m sh script.sh`. When you end your
-	turn so that the script's exit wakes you, this limit is the only thing that can end a script whose step is stuck.
-	When it ends the script, report the last output that the script printed.
+	helper's exit and `10m` give `# limit: 30m + 1m + 10m + 5m = 46m` and `timeout 46m sh script.sh`. Do not end your
+	turn so that the script's exit wakes you while your reply needs its result: this limit is what ends a script whose
+	step is stuck. When it ends the script, report the last output that the script printed.
 
 A script that stays in the project, such as one that the user asks you to keep, waits this way too. Write in it the
 absolute path of `wait-until`, with this session's CAT plugin directory written out in place of `${CAT_PLUGIN_ROOT}`,
@@ -139,6 +139,9 @@ the same command again in the foreground, with `--deadline` set to the time that
 This loses nothing: `wait-until` only watches the operation, and the new run exits at once when the operation has
 already finished. Move only `wait-until` itself, never the operation that you wait on or a script that does more than
 wait, and leave the wait where it is when the user asked for it in the background.
+When a script that does more than wait runs in the background, your reply needs its result and no operation of the
+harness blocks on a background process, wait in the foreground with one `wait-until` on the script's process ID until
+the script exits; this wait is not a second completion check.
 
 Never leave a wait in the background in order to end your turn: when nothing resumes the session after that turn, the
 result reaches no one. Do not end your turn while your reply needs the result that the wait is for, as the background
