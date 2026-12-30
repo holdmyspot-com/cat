@@ -1210,8 +1210,7 @@ public final class ClaudeAuthentication
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException as {@link #withTrustedHelper(JsonMapper, List, List)} decides, or if on Windows the
 	 *                                 helper names {@code /dev/null} and a requesting session's commands may create or
-	 *                                 write {@code \dev\null} on the drive of {@code resultsFolder}, or names a
-	 *                                 drive-relative path of another drive than that folder's
+	 *                                 write {@code \dev\null} on the drive of {@code resultsFolder}
 	 * @throws IOException             if a path cannot be read
 	 */
 	public ClaudeAuthentication withTrustedHelper(JsonMapper json, List<ParentPolicy> readings, List<Path> projectFolders,
