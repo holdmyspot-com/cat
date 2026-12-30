@@ -1444,6 +1444,10 @@ public final class RequestServer
 					if (codexCheckNeeded)
 						codexRequestsRefusal(launchRunners, policies, checkedProgram).ifPresent(codexRefusal::set);
 				});
+			// The bound reads the session's policy again, so the new session can have a sandbox that the check above did not
+			// see
+			if (request.harnessHome().isPresent())
+				HarnessHomeAccess.requireNoShare(request.harnessHome().get(), child.sandboxed());
 			// The request chooses the new session's project folder, so a requester with a sandbox restricts its files
 			if (child.sandboxed())
 			{

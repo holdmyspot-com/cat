@@ -753,6 +753,8 @@ public final class CodexRunnerCli
 			boolean restoresHarnessHome = options.resumeSlot() != null && options.harnessHome() != null;
 			if (restoresHarnessHome)
 			{
+				// The share rule also covers the resumed session's own sandbox, besides the requesters' readings below
+				HarnessHomeAccess.requireNoShare(options.harnessHome(), bound.sandboxed());
 				HarnessHomeAccess.requireTrusted(options.harnessHome(),
 					bound.parentWrites().stream().map(ParentWrites::asParentPolicy).toList());
 			}

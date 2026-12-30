@@ -1846,6 +1846,37 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Verifies that on Windows, a launched session with a sandbox is refused a source home on a share that sets no token
+	 * command, although no requesting session has a sandbox, while a launched session without a sandbox goes on.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesShareHomeWithoutCommand() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
+			Path share = WindowsShares.adminShare(source);
+			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
+				Files.createDirectory(root.resolve("runner")).toString());
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(share), false), environment, Platform.current());
+			JsonMapper json = JsonMapper.builder().build();
+			List<ParentPolicy> requesters = List.of(ParentPolicy.UNSANDBOXED);
+			authentication.withTrustedCommand(json, requesters, false, List.of(), environment);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> authentication.withTrustedCommand(json, requesters, true, List.of(), environment));
+
+			requireThat(refusal.getMessage(), "message").contains(share.toString()).contains("starts with two separators");
+		}
+	}
+
+	/**
 	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when {@code PATH} names a folder
 	 * on a share, while a session without a sandbox goes on.
 	 *

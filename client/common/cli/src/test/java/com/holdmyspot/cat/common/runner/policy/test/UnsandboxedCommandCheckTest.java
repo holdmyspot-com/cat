@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
+import com.holdmyspot.cat.common.test.WindowsShares;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -349,6 +350,31 @@ public final class UnsandboxedCommandCheckTest
 				() -> check(project, List.of(project), "Q:key"));
 
 			requireThat(refusal.getMessage(), "message").contains("Q:key").contains("Q:/Keys/key");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a session with a sandbox is refused a folder that a symbolic link leads to a share, while
+	 * a session without a sandbox is not.
+	 *
+	 * @throws IOException   if the fixture cannot be written
+	 * @throws PolicyRefusal if the session without a sandbox is refused the folder
+	 */
+	@Test
+	public void refusesFolderLinkedToShare() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-linked-folder-")).toRealPath();
+			Path share = WindowsShares.adminShare(Files.createDirectory(root.resolve("folder")));
+			Path link = Files.createSymbolicLink(root.resolve("link"), share);
+			drivesCheck(false).requireNoUncFolders(List.of(link), Platform.current());
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+				() -> drivesCheck(true).requireNoUncFolders(List.of(link), Platform.current()));
+
+			requireThat(refusal.reason(), "reason").contains(link.toString()).contains("starts with two separators");
 		}
 	}
 

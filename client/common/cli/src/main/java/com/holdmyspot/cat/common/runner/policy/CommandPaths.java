@@ -3,9 +3,11 @@ package com.holdmyspot.cat.common.runner.policy;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Platform;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -310,6 +312,33 @@ public final class CommandPaths
 			", which Windows reads from the current folder of drive " + drive + ":, and CAT cannot know that folder. " +
 			"Name the file by a full path, such as " + drive + ":/Keys/key, then start the session again. " +
 			TWO_WORDS_ADVICE);
+	}
+
+	/**
+	 * Refuses a path that leads to a share or a device, whose files the rules on the sessions' own paths do not cover:
+	 * one whose text starts with two separators, as {@code \\server\share\tools} does, and an absolute one that its
+	 * symbolic links lead to such a path or through a folder with one. A relative path is checked by its text alone.
+	 *
+	 * @param path  the path
+	 * @param named the words with which the refusal names the path, which begin it
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code named} is blank
+	 * @throws IOException              if a symbolic link in the path cannot be read, or the path follows more than 40
+	 *                                  links
+	 * @throws PolicyRefusal            if the path leads to a share or a device
+	 */
+	public static void requireNoShare(Path path, String named) throws IOException, PolicyRefusal
+	{
+		requireThat(path, "path").isNotNull();
+		requireThat(named, "named").isNotBlank();
+		requireNoTwoSeparators(path.toString(), named);
+		if (!path.isAbsolute())
+			return;
+
+		List<Path> reached = new ArrayList<>(RealPaths.findLinkFolders(path));
+		reached.add(RealPaths.resolve(path));
+		for (Path step : reached)
+			requireNoTwoSeparators(step.toString(), named + ", which leads through " + step);
 	}
 
 	/**

@@ -70,13 +70,7 @@ public final class HarnessHomeAccess
 		requireThat(harnessHome, "harnessHome").isNotNull();
 		requireThat(readings, "readings").isNotNull();
 		// Ahead of the write checks: a path of a share matches no write root by its text, so they would pass it
-		boolean anySandboxed = readings.stream().anyMatch(ParentPolicy::sandboxed);
-		if (anySandboxed && CommandPaths.startsWithTwoSeparators(harnessHome.toString()))
-		{
-			throw new SessionRefusedException("CAT does not start a session in the harness home " + harnessHome +
-				", which starts with two separators, so it leads to a share or a device that the sessions' rules do not " +
-				"cover. Name a harness home on a drive instead, then start a new session and launch again.");
-		}
+		requireNoShare(harnessHome, readings.stream().anyMatch(ParentPolicy::sandboxed));
 		requireThat(harnessHome, "harnessHome").isAbsolute();
 
 		for (ParentPolicy reading : readings)
@@ -84,6 +78,34 @@ public final class HarnessHomeAccess
 			Optional<String> refusal = refusal(harnessHome, reading);
 			if (refusal.isPresent())
 				throw new SessionRefusedException(refusal.get());
+		}
+	}
+
+	/**
+	 * Refuses a session that has a sandbox a harness home on a share or a device, whose files the sandbox's rules do not
+	 * cover: one whose path starts with two separators, or that a symbolic link leads to such a path. A session without
+	 * a sandbox may use any harness home.
+	 *
+	 * @param harnessHome the harness home
+	 * @param sandboxed   indicates whether a session that uses the home has a sandbox
+	 * @throws NullPointerException    if {@code harnessHome} is null
+	 * @throws SessionRefusedException if a session that uses the home has a sandbox and the home is on a share or a
+	 *                                 device, with a message that names the home and says what to do
+	 * @throws IOException             if a symbolic link in the path cannot be read
+	 */
+	public static void requireNoShare(Path harnessHome, boolean sandboxed) throws IOException
+	{
+		requireThat(harnessHome, "harnessHome").isNotNull();
+		if (!sandboxed)
+			return;
+		try
+		{
+			CommandPaths.requireNoShare(harnessHome, "CAT does not start a session in the harness home " + harnessHome);
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new SessionRefusedException(e.reason() + ". Name a harness home on a drive instead, then start a new " +
+				"session and launch again.", e);
 		}
 	}
 

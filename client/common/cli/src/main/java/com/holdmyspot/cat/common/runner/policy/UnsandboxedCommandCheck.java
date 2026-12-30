@@ -307,15 +307,17 @@ public final class UnsandboxedCommandCheck
 	/**
 	 * Refuses on Windows a folder that the command reads names in, such as the one that it runs in, its home or one of
 	 * its {@code PATH}, whose path starts with two separators, such as {@code \\localhost\C$\tools}: it leads to a share
-	 * or a device, whose files the rules on the sessions' own paths do not cover.
+	 * or a device, whose files the rules on the sessions' own paths do not cover. A folder of {@code folders} is also
+	 * refused when a symbolic link leads it to such a path.
 	 *
 	 * @param folders  the folders, apart from those of {@code PATH}, in which the command reads names
 	 * @param platform the platform that the command runs on
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws PolicyRefusal        if the platform is Windows, a covered session has a sandbox, and such a folder or an
-	 *                              entry of {@code PATH} starts with two separators
+	 * @throws PolicyRefusal        if the platform is Windows, a covered session has a sandbox, and such a folder leads
+	 *                              to a share or a device, or an entry of {@code PATH} starts with two separators
+	 * @throws IOException          if a symbolic link in a folder's path cannot be read
 	 */
-	public void requireNoUncFolders(List<Path> folders, Platform platform) throws PolicyRefusal
+	public void requireNoUncFolders(List<Path> folders, Platform platform) throws IOException, PolicyRefusal
 	{
 		requireThat(folders, "folders").isNotNull();
 		requireThat(platform, "platform").isNotNull();
@@ -323,10 +325,7 @@ public final class UnsandboxedCommandCheck
 			return;
 
 		for (Path folder : folders)
-		{
-			CommandPaths.requireNoTwoSeparators(folder.toString(),
-				"The command reads relative or ~ paths from the folder " + folder);
-		}
+			CommandPaths.requireNoShare(folder, "The command reads relative or ~ paths from the folder " + folder);
 		for (String entry : searchPath())
 			CommandPaths.requireNoTwoSeparators(entry, "PATH holds the folder " + entry);
 	}

@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.CommandPaths;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WildcardNames;
 import java.io.IOException;
@@ -1251,7 +1252,11 @@ public final class CodexAuthentication
 	 * requesting session has a sandbox, the command therefore names by a relative path no file in a subfolder of
 	 * {@code projectFolders}.
 	 * <p>
-	 * Who may read the files that the command names does not count. A launch whose home sets no command passes.
+	 * Who may read the files that the command names does not count.
+	 * <p>
+	 * When the session or a requesting session has a sandbox, a source home on a share or a device is refused, whether or
+	 * not it sets a command, because the sandbox's rules do not cover its files: one whose path starts with two
+	 * separators, or that a symbolic link leads to such a path. A source home that sets no command otherwise passes.
 	 * <p>
 	 * For a harness home, the command is the one in the folder's configuration. The returned authentication also records
 	 * the files that hold the command's secrets in {@link #secretFiles()}, and its login's
@@ -1269,9 +1274,9 @@ public final class CodexAuthentication
 	 * @return this authentication if the home sets no command, or if a source home's command has no requesting session
 	 *   with a sandbox; otherwise one that starts the checked program
 	 * @throws NullPointerException    if any of the arguments are null
-	 * @throws SessionRefusedException if the command or {@code PATH} breaks one of the rules above, or the platform
-	 *                                 cannot name the program. The reason names the setting and its file, and how to
-	 *                                 recover.
+	 * @throws SessionRefusedException if the source home, the command or {@code PATH} breaks one of the rules above, or
+	 *                                 the platform cannot name the program. The reason names the source home, or the
+	 *                                 setting and its file, and how to recover.
 	 * @throws IOException             if a path cannot be read
 	 */
 	public CodexAuthentication withTrustedCommand(JsonMapper json, List<ParentPolicy> readings,
@@ -1283,16 +1288,40 @@ public final class CodexAuthentication
 		requireThat(environment, "environment").isNotNull();
 		if (route instanceof HarnessHome)
 			return withTrustedHarnessCommand(json, readings, sandboxedSession, projectFolders, environment);
+
+		boolean sandboxedRequester = readings.stream().anyMatch(ParentPolicy::sandboxed);
+		boolean confined = sandboxedSession || sandboxedRequester;
+		if (confined)
+			requireNoShareSourceHome();
 		if (sourceCommand == null)
 			return this;
 
 		SourceCommandCheck check = commandCheck(environment);
-		boolean sandboxedRequester = readings.stream().anyMatch(ParentPolicy::sandboxed);
 		if (sandboxedRequester)
 			check.requireApprovedProgram(json, readings);
-		if (sandboxedSession || sandboxedRequester)
+		if (confined)
 			check.requireNoSubfolderFile(projectFolders);
 		return check.requireUnchangeable(readings).map(this::withCommandProgram).orElse(this);
+	}
+
+	/**
+	 * Refuses a source home on a share or a device, as a launch with a sandbox requires.
+	 *
+	 * @throws SessionRefusedException if the source home is on a share or a device
+	 * @throws IOException             if a symbolic link in its path cannot be read
+	 */
+	private void requireNoShareSourceHome() throws IOException
+	{
+		try
+		{
+			CommandPaths.requireNoShare(source.directory(),
+				"CAT does not start the session with the source home " + source.directory());
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new SessionRefusedException(e.reason() + ". Name a source home on a drive instead, then start a new " +
+				"session and launch again.", e);
+		}
 	}
 
 	/**

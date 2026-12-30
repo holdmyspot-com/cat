@@ -600,8 +600,9 @@ refuses to start a session in these cases. Each refusal names the settings file.
   named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`, or an
   entry of `PATH`, `--home`, `--project` or `--workspace` starts with them, as in `--project \\server\share`. Such a
   path leads to a share or a device, through which the command reaches files that your sandboxed sessions' rules do not
-  cover. When a sandboxed session requests the launch, CAT also refuses a `--home` or `--harness-home` that starts with
-  two separators, or that a symbolic link leads to such a path, whether or not a command reads a file there.
+  cover. When the requesting session or the new session is sandboxed, CAT also refuses a `--home` or `--harness-home`
+  that starts with two separators, or that a symbolic link leads to such a path, whether or not a command reads a file
+  there.
 - On Windows, for every launch, the command names a file below the current folder of another drive than the new
   session's project, `--project` or `--workspace`, as in `D:key`, which CAT cannot know. Name the file by a full path,
   such as `D:/Keys/key`. CAT reads a parameter and its value in one word the same way, `-Method:Get` as `d:Get`: write
@@ -763,7 +764,8 @@ folder below the configuration folder of your top-level session's harness, such 
 below its temporary folder or, outside Windows, `/tmp`. It takes the first of these that it can tell your top-level
 session's commands cannot change: neither that folder, nor a folder that holds it, nor a folder that holds a symbolic
 link on the way to it. A command that could change one of them could put its own socket in the service's place and
-receive the key that opens your login. When no folder qualifies, the server starts without a login service and refuses
+receive the key that opens your login. On Windows, a folder on a share or a device does not qualify when your top-level
+session is sandboxed. When no folder qualifies, the server starts without a login service and refuses
 each session that needs one, naming each folder, why it does not qualify and what to deny. The server checks the folder
 again before each launch, so once your settings let the session's commands change it, a launch that needs the service is
 refused. The commands and file tools of every sandboxed session that the server's runners start or resume, Claude Code
@@ -906,12 +908,12 @@ The request server treats every request as the session's and checks it before it
 	one of them refuses it.
 	The refusal has status 2, starts nothing and names a path; deny the session's commands writes to that path, then check
 	that folder for changes, start a new session and launch again. A resumed session keeps the harness home that it
-	started with, and its runner checks that folder by the same rule before it starts the harness. On Windows, CAT also
-	refuses a sandboxed session a harness home that starts with two separators, as `\\server\share\home` does, or that a
-	symbolic link leads to such a path, because the session's rules do not cover a share or a device: name a harness home
-	on a drive instead. A session without a sandbox has neither check. A runner that starts a session in a harness home
-	refuses a folder whose own configuration widens the session past the runner's policy, and never writes into the
-	folder.
+	started with, and its runner checks that folder by the same rule before it starts the harness. On Windows, when the
+	requesting session or the new session is sandboxed, CAT also refuses a harness home that starts with two separators,
+	as `\\server\share\home` does, or that a symbolic link leads to such a path, because a sandbox's rules do not cover a
+	share or a device: name a harness home on a drive instead. A launch in which neither session has a sandbox has
+	neither check. A runner that starts a session in a harness home refuses a folder whose own configuration widens the
+	session past the runner's policy, and never writes into the folder.
 	The folder's configuration can also name commands that run outside every sandbox: a key helper, Claude Code's
 	`apiKeyHelper` or the token or `credential_export` command of the provider that the folder's Codex configuration
 	selects, and Claude Code's other credential commands, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`,
@@ -933,7 +935,8 @@ The request server treats every request as the session's and checks it before it
 	session that asks, so a session that could change them would choose what runs there. A plugin's original files are in
 	the folder that the launch names, or, when that folder is a copy that the prompt optimizer made of a plugin, in the
 	folder that it copied. CAT checks that folder by the same rule as a harness home, and also refuses one that holds
-	anything that the session may not read. The new session loads the plugin from those original files, so CAT also
+	anything that the session may not read. On Windows, CAT refuses a sandboxed session a plugin folder on a share or a
+	device: copy the plugin to a folder on a drive. The new session loads the plugin from those original files, so CAT also
 	refuses the launch when they differ from the copy that the request carries: copy the plugin again, such as by running
 	`start` again for an optimizer run, then launch again. A sandboxed session cannot run a prompt optimizer's trials of
 	a plugin that your project builds. Those trials load a copy that CAT builds from the plugin and the candidate being
@@ -962,7 +965,8 @@ The request server treats every request as the session's and checks it before it
 		the asking session's file: write the file, a symbolic link on the way to it, or any folder above either. A folder
 		that they can write lets them move the next folder or file on the path away and put another one in its place, even
 		where the sandbox denies writes to that folder or file. A symbolic link among the compared files of the asking
-		session's project is refused in the same cases, wherever it leads. When CAT cannot tell all that the asking
+		session's project is refused in the same cases, wherever it leads. On Windows, a file of the asking session's
+		project on a share or a device is refused too. When CAT cannot tell all that the asking
 		session's commands may write, it counts them as able to write every folder. So a sandbox that lets its commands
 		write the project folder has each of these files of that project refused, and protecting a file alone does not
 		change that: from Claude Code 2.1.337, Claude Code's sandbox keeps its commands from writing these files in the

@@ -1147,8 +1147,9 @@ public final class ClaudeAuthentication
 	 * file of that relative name. The helper of the result then names {@code cat}, {@code env} and {@code sh} by their
 	 * absolute paths, and a source's helper runs with the runner's {@code PATH}, without its entries that name no folder
 	 * and without the folders that a launch adds. On Windows, neither the source home, a folder of
-	 * {@code projectFolders} nor an entry of {@code PATH} may start with two separators, as
-	 * {@link UnsandboxedCommandCheck#requireNoUncFolders} reads them.
+	 * {@code projectFolders} nor an entry of {@code PATH} may start with two separators, and no symbolic link may lead
+	 * the source home or such a folder to a path that does, as {@link UnsandboxedCommandCheck#requireNoUncFolders} reads
+	 * them.
 	 *
 	 * @param json           the parser of the file in which the user adds programs that a helper may run
 	 * @param readings       what the commands of each session above the launched one may write
@@ -1346,16 +1347,17 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Refuses on Windows a source home, a project folder or an entry of {@code PATH} that starts with two separators,
-	 * when a session that the check covers has a sandbox.
+	 * Refuses on Windows a source home, a project folder or an entry of {@code PATH} that leads to a share or a device,
+	 * as {@link UnsandboxedCommandCheck#requireNoUncFolders} decides, when a session that the check covers has a sandbox.
 	 *
 	 * @param command        the command that reads paths in the source home and the project folders
 	 * @param readings       as {@link #withUnchangeableHelper} takes them
 	 * @param projectFolders as {@link #withTrustedHelper} takes them
 	 * @throws SessionRefusedException if {@link UnsandboxedCommandCheck#requireNoUncFolders} refuses one
+	 * @throws IOException             if a symbolic link in a folder's path cannot be read
 	 */
 	private void requireNoUncFolder(CredentialCommand command, List<ParentPolicy> readings, List<Path> projectFolders)
-		throws SessionRefusedException
+		throws IOException
 	{
 		try
 		{
