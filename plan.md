@@ -157,6 +157,7 @@ Answered by the user on 2026-12-29:
 - `repoint-cat-paths` also skips folders whose names end in `-reports` or `-results` (D384, WI-455). Implemented.
 - A prompt test draft reads below a test folder that leads outside the project only when the user's own CAT settings
   list that folder (D385, WI-466). The refusal is implemented; the setting is planned.
+- CAT's hook approval also reaches a Codex trial's copy on Windows and macOS (D390 to D392, WI-470, WI-471). Planned.
 
 Rule triggers measured on Claude Haiku at low effort on 2026-12-26, 10 trials each, rule read before the governed
 action, on the merged routing text: vendored patch 10, widened hidden member 9, process count 10 (browser, macOS and
@@ -1426,6 +1427,9 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I303 | (User ruling, 2026-12-29.) A launch refuses a project's `.claude/settings.json` or `.claude/settings.local.json` that sets `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` or `proxyAuthHelper`, naming the file and the setting, as it does for `apiKeyHelper`. `customHeadersHelper` there is not refused. | D383 | Key helper changes | U: `ClaudeConnectionSettingsTest.refusesProjectHelperCommands`, `ClaudeHarnessHomeLaunchTest.refusesProjectSettingsCommand`; run not recorded here. |
 | R-I304 | (User ruling, 2026-12-29.) `repoint-cat-paths` changes no file below a folder whose name ends in `-reports` or `-results`, at any depth, besides the folders that it already skips. | D384 | WI-455 | U: `CatPathRepointerTest.leavesOnlyFoldersEndingInRecordSuffixes`; run not recorded here. |
 | R-I305 | (User ruling, 2026-12-29.) A prompt test draft reads below a test folder that a link takes outside the project only when the user's own CAT settings, which sandboxed commands cannot write, list that outside folder. Otherwise, and until that setting exists, the draft is refused. | D385 | WI-466 | U: `TestWorkspacesTest.refusesDraftReadingLinkedRoot` (the refusal; run not recorded here); the tests of the setting are not written. |
+| R-I310 | (User ruling, 2026-12-29.) On native Windows and macOS, a Codex trial's copy of CAT runs each CAT hook that the user approved and whose declaration is identical, at a start and after a resume, as on Linux. On macOS this holds for a trial without a sandbox, and for a sandboxed trial once WI-471 passed. On Windows this holds for a trial without a sandbox and under each implementation that passed WI-470's step 1. | D390, D392 | WI-470, WI-471 | U: not written. Live on Windows: WI-470 step 8. macOS: not verified, WI-471. |
+| R-I311 | (Decided, 2026-12-29.) Off Linux, a launch's hook listing has no network, does not write the user's Codex home, and leaves out files that the requester is denied. A sandboxed trial's commands cannot change its installed plugins, `config.toml`, `hooks.json` or the record of copied approvals. Where a live check shows that they can change one of the first three, no approval is carried. A resume whose approvals differ from the record is refused. | D390 to D392 | WI-470, WI-471 | U: not written. Live on Windows: WI-470 steps 1 and 8. macOS: not verified, WI-471. |
+| R-I312 | (Decided, 2026-12-29.) When a trial gets no approval, the notice gives the cause that applies on that platform. It names `bwrap` only on Linux and gives a PowerShell command on Windows. `docs/security-model.md` states the behavior and the limit of each platform. | D390 to D392 | WI-470 | U: not written. |
 
 ## 4. Premise gates (WI-0)
 
@@ -13206,7 +13210,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Brief must state:** begin each behavior change with a failing test and describe the outcome in the commit message; no push or workflow dispatch; no planning identifiers in code, comments, tests or commit messages, except the allowed `// Requirement:` tag on a test; work only in an own `git clone` and the brief's temporary folder; do not wait for a nearly used-up usage window; hand back a commit and the test-runtime report that `build.md` requires.
 - **Tier and dependencies:** `executor-high` for steps 1 to 6, one owner, because every behavior has a named check; the main session runs step 7. Nothing blocks it. Do not run it beside WI-459, which changes `CodexRunner` and the same version constant.
 - **Exit:** the tests of step 1 failed before the change and pass after it; step 6 passes; `requirements-*` and `security-*` reviews approve; step 7 passes and its evidence is recorded in R-I281 to R-I283.
-- **Status:** not started.
+- **Status:** steps 1 to 6 implemented (453d5f6eba); step 7 not run, because it needs the installed build.
 
 ### WI-465 — Windows Codex token commands that name a file as `/c/...` get every key-file check (D380)
 
@@ -13288,6 +13292,65 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   path, the source and the selected link.
 - **Exit:** the tests pass, and `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes.
 - **Status:** not started.
+
+### WI-470 — A Codex trial's copy of CAT runs CAT's approved hooks on Windows and macOS (user ruling, 2026-12-29, D390 to D392)
+
+- **Problem:** `CodexRunner.linuxBubblewrap` returns nothing off Linux, so no approval is copied. `protectHookBindings` would refuse the launch if one were.
+- **Scope:** R-I310 to R-I312. Linux without `bwrap` stays as it is.
+- **Step 1, Windows probe before code (main session).** On a throwaway branch, use the current build and current Codex: `elevated` and `unelevated` on `windows-2025`, `mxc` on `windows-11-arm`. Start a real sandboxed session through `codex-runner --install-cat` with a local stand-in for the model host that returns the commands to run. Do not use `codex sandbox` for this check: on Windows it drops write denials. First run a sandboxed command in the requesting project, because `elevated` grants write access to the folder above the trial.
+  - The session's commands try to change, replace, rename and delete an installed hook script, `config.toml` and `hooks.json`; to create a file in `plugins`; and to write a file beside the session's `project` folder, where the record will lie. They also try to hard-link a hook script into a writable folder and write through the link.
+  - A control write inside the project must succeed. Without it, the run proves nothing.
+  - *Decided by:* an implementation passes when every attempt on the plugins, `config.toml` and `hooks.json` fails, and their bytes and folder listing are unchanged. An implementation that could not run counts as not passed.
+  - If only the write beside `project` succeeds, the implementation still passes, because a changed record cannot add an approval. Record it, and correct the design's sentence about the record.
+  - If an implementation fails, also report it as an existing gap: `--install-cat` sessions already run hooks there. Plan that repair separately.
+- **Step 2, tests that fail first.** Extend `CodexProjectBuiltCatHooksTest`, whose `confinements` values already include macOS and Windows with launches answered in memory.
+  - `launchBindsCatOnEveryPlatform`: the trial's configuration and the record hold the approved hooks, and no notice is printed.
+  - `resumesCatOnEveryPlatform`: the resume returns the same keys and hashes and prints nothing.
+  - `listsHooksWithoutNetwork`, for a policy that lists a host and for one without a sandbox: both listings ask for the network `restricted`. Today the first throws and the second asks for `enabled`.
+  - `carriesNothingIntoSandboxedMacTrials`: a sandboxed launch on macOS lists nothing, copies nothing and says that macOS is not verified; a launch without a sandbox carries the approvals.
+  - `choosesListingConfinement`: Linux gives bubblewrap, or none without `bwrap`; macOS and Windows give `codex sandbox` with the launch's own Codex program. On Windows, the requester's selection is passed unchanged. With no selection and no sandbox, it is `windows.sandbox=unelevated`, or nothing when a machine-wide file selects an implementation.
+  - `CodexRunnerTest.leavesCommandUnwrappedOffLinux`: on macOS and Windows the app-server command is unchanged, without a search for `bwrap`.
+  - `noticeNamesPlatformCause`: only Linux names `bwrap`, and Windows gives a PowerShell command.
+  - *Only if step 1 failed an implementation:* `carriesNothingWhereScriptsAreWritable`. A sandboxed launch under it lists nothing, copies nothing and names the implementation. A resume with retained approvals is refused. A launch without a sandbox is unaffected.
+- **Step 3, tests that pass before and after.**
+  - `refusesChangedApprovalOnResume`, for every platform: a changed `config.toml` approval, a changed declaration hash in the record and a missing record are each refused.
+  - Assertions unchanged: `refusesBubblewrapThroughWritableLink`, `bindingsRefuseBubblewrapParentWrites`, `CodexHookProcessTest`, `CodexStartupHookComparisonTest` and WI-464's tests. Calls may gain an argument.
+- **Step 4, code.**
+  - Replace `linuxBubblewrap` with one method that chooses the confinement from the platform, the launch's Codex program, the policy, the environment and Codex's machine-wide folder. `start` calls it and passes the result to `copyBoundTrialHooks` and `resumeBoundTrialHooks`, so a refused `bwrap` still stops a resume.
+  - Move the test for "a machine-wide file selects an implementation" out of `CodexSessionSandbox.requireSelectedImplementation` into a method that both use.
+  - Add `ParentPolicy.withoutNetwork()`, which keeps every other component, also for a policy without a sandbox. Use it only in `CodexHookInspection.underCodexSandbox`. The comparison's hooks keep the owner's network.
+  - Give `protectHookBindings` the platform; off Linux it returns the command unchanged.
+  - `CodexUnboundHooksCause`: `NoBubblewrap` says "On Linux, the runner can check your approvals only with `bwrap` on the PATH." On Windows the command is `$env:CODEX_HOME = '<home>'; & '<program>'`, quoted with `ShellQuoting.powerShellString`, to run in a new PowerShell window.
+  - *Only if step 1 failed an implementation:* list the passed ones in one constant, and read the session's implementation with `CodexWindowsSandbox.implementation`, as `CodexSessionSandbox.readDenials` does.
+  - Correct the Javadoc of the changed methods and of `CodexHookConfinement`, which names only the startup comparison.
+  - *Decided by:* the tests of steps 2 and 3.
+- **Step 5, session environment version.** Raise `CodexSessions.SESSION_ENVIRONMENT_VERSION` to the next free number at merge and register it in `session-environment-versions.txt`.
+  - *Decided by:* `CodexSessionEnvironmentVersionTest`. It does not notice a missing raise, so the reviewer checks the diff.
+- **Step 6, documents.** Update `docs/security-model.md`, "Codex hook trust", with step 1's result, what each platform does and its limit, including that a sandboxed macOS trial gets no approval until WI-471 passes.
+- **Step 7, builds.** `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli -am verify`, then gate 1 of §9.
+- **Step 8, Windows end-to-end check (main session, hosted, before shipping).** Repeat for each implementation that passed step 1 and once without a sandbox. Use a disposable Codex home with an installed CAT whose hooks are approved.
+  1. A start prints no notice. The record holds each approved hook, and the text of CAT's SessionStart hook appears in the request that the stand-in model host receives. A hook that is only listed as trusted does not pass.
+  2. A resume prints no notice, and a hook runs in it.
+  3. A hook whose approval is missing does not run.
+  4. Except without a sandbox: step 1's attempts, repeated against this trial and its real record, give step 1's result.
+  5. The disposable home's `config.toml` is byte-identical afterwards.
+  6. Under `elevated`, two starts at once both succeed. If the listings collide, run them one at a time under an existing CAT cross-process lock and repeat. If the sessions' own commands collide, record that as the existing Codex limit.
+  7. Record how long each listing took.
+  - Any other failure returns the item to planning.
+- **Files:** `CodexRunner.java`, `CodexHookConfinement.java`, `CodexHookInspection.java`, `CodexUnboundHooksCause.java`, `CodexSessionSandbox.java`, `ParentPolicy.java`, `CodexSessions.java`, `session-environment-versions.txt`, their tests, `docs/security-model.md`.
+- **Brief must state:** step 1's result; begin each behavior change with a failing test and describe the outcome in the commit message; no push or workflow dispatch; no planning identifiers in code, comments, tests or commit messages, except the allowed `// Requirement:` tag on a test; work only in an own `git clone` and the brief's temporary folder; do not wait for a nearly used-up usage window; hand back a commit and the test-runtime report that `build.md` requires.
+- **Tier and dependencies:** `executor-high` for steps 2 to 7, one owner; the main session runs steps 1 and 8. Needs WI-464's code. Do not run it beside WI-459, which changes `CodexRunner` and the same version constant.
+- **Exit:** the tests of step 2 failed before the change and pass after it; steps 3, 7 and 8 pass; `requirements-*` and `security-*` reviews approve; R-I310 to R-I312 record their evidence. macOS stays marked not verified until WI-471.
+- **Status:** not started. Step 1 waits for the user's approval to push a throwaway branch.
+
+### WI-471 — Live check of the carried hook approval on macOS (D390, D391)
+
+- **Problem:** no macOS runner is available until January 2027, so WI-470's macOS path has only in-memory tests and the listing evidence of WI-183 and WI-184.
+- **Step 1 (main session):** on `macos-26`, run WI-470's step 1 attempts, then its step 8 checks 1 to 5 and 7, once with a sandbox and once without.
+- **If a command can change a hook script, `config.toml` or `hooks.json`:** carry no approval into sandboxed trials on macOS, as D392 does for a Windows implementation, until that is repaired.
+- **After the checks pass:** carry approvals into sandboxed macOS trials, starting with a failing test.
+- **Exit:** the checks pass, sandboxed macOS trials carry approvals, and R-I310 and R-I311 record the run.
+- **Status:** not started; waits for macOS runners.
 
 ## 6. Dependency order
 
@@ -13534,6 +13597,8 @@ blocks only the part of a work item that it names.
 | WI-467 | Nothing |
 | WI-468 | Nothing |
 | WI-469 | Nothing |
+| WI-470 | WI-464's code, which is in the tree. Step 1: nothing. Do not run it beside WI-459, which changes the same classes. |
+| WI-471 | WI-470 and macOS runners. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
