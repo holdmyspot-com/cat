@@ -161,6 +161,9 @@ public final class CommandPaths
 	 * Refuses on Windows a drive-relative name, such as {@code D:key}, of another drive than the command's folder:
 	 * Windows reads it from the current folder of that drive, which CAT cannot know. A folder on a share lies on no
 	 * drive.
+	 * <p>
+	 * A parameter and its value, such as {@code -Method:Get}, gives such a name too: {@code d:Get}, as a value attached
+	 * to a short option. The refusal says how to pass the two.
 	 *
 	 * @param name     a word or a part of a word of a command
 	 * @param folder   the folder that the command runs in
@@ -177,6 +180,7 @@ public final class CommandPaths
 		String drive = name.substring(0, 1).toUpperCase(Locale.ROOT);
 		throw new SessionRefusedException("CAT does not start the session: a credential command names " + name +
 			", which Windows reads from the current folder of drive " + drive + ":, and CAT cannot know that folder. " +
-			"Name the file by a full path, such as " + drive + ":/Keys/key, then start the session again.");
+			"Name the file by a full path, such as " + drive + ":/Keys/key, then start the session again. If the argument " +
+			"is a parameter and its value, such as -Method:Get, you can write them as two words (-Method Get).");
 	}
 }

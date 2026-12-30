@@ -343,6 +343,19 @@ public final class CommandPathsTest
 	}
 
 	/**
+	 * Verifies that the refusal of a drive-relative name tells a user whose argument is a parameter and its value, such
+	 * as {@code -Method:Get}, which CAT reads as {@code d:Get}, to write them as two words.
+	 */
+	@Test
+	public void tellsHowToPassParameterAndValue()
+	{
+		SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+			() -> CommandPaths.requireSameDrive("d:Get", Path.of("C:\\work"), Platform.WINDOWS_X64));
+
+		requireThat(refusal.getMessage(), "refusal").contains("-Method:Get").contains("-Method Get");
+	}
+
+	/**
 	 * Returns names that the command's folder and the name alone decide, for a folder on drive {@code C:}.
 	 *
 	 * @return each name

@@ -596,7 +596,8 @@ refuses to start a session in these cases. Each refusal names the settings file.
   cover.
 - On Windows, for every launch, the command names a file below the current folder of another drive than the new
   session's project, `--project` or `--workspace`, as in `D:key`, which CAT cannot know. Name the file by a full path,
-  such as `D:/Keys/key`.
+  such as `D:/Keys/key`. CAT reads a parameter and its value in one word the same way, `-Method:Get` as `d:Get`: write
+  them as two words, `-Method Get`.
 - On Windows, for every launch, a word of the command starts with a drive or with two separators and names a device, as
   `\\.\C:\keys\key` does, a file's content stream or a folder's index, as `C:\keys\key::$DATA` does, or a pattern of file
   names, as `C:\keys\*` does. CAT cannot read such a word as the path of one file. CAT takes a word for a pattern when
