@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Tests the limits on the files that reading a prompt test's directory reads, besides its workspace.
@@ -304,6 +305,100 @@ public final class PromptTestFileLimitsTest
 	}
 
 	/**
+	 * Verifies that reading a folder exactly at both limits returns its files, following a link to a file, whose target
+	 * counts at its size, and not a link to a directory.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws WorkspaceLimitException if the folder is refused
+	 */
+	@Test
+	public void readsFolderAtLimits() throws IOException, WorkspaceLimitException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "file-limits"));
+			Path folder = Files.createDirectories(root.resolve("test/nested")).getParent();
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Files.writeString(outside.resolve("target"), "y".repeat(SMALL_BYTE_LIMIT / 2), UTF_8);
+			Files.writeString(folder.resolve("first"), "x".repeat(SMALL_BYTE_LIMIT / 2), UTF_8);
+			Files.createSymbolicLink(folder.resolve("nested/linked"), outside.resolve("target"));
+			Files.createSymbolicLink(folder.resolve("directory"), outside);
+
+			Map<Path, byte[]> contents = readFolder(folder, budget(4, SMALL_BYTE_LIMIT));
+
+			requireThat(contents.keySet(), "files").
+				containsExactly(List.of(Path.of("first"), Path.of("nested/linked")));
+			requireThat(new String(contents.get(Path.of("nested/linked")), UTF_8), "linkedContent").
+				isEqualTo("y".repeat(SMALL_BYTE_LIMIT / 2));
+		}
+	}
+
+	/**
+	 * Verifies that reading a folder whose files hold one byte more than the limit in all is refused with its path and
+	 * the limit.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws WorkspaceLimitException if the folder is refused
+	 */
+	@Test(expectedExceptions = WorkspaceLimitException.class, expectedExceptionsMessageRegExp =
+		"test: the files in this folder hold more than 1024 bytes, the limit\\..*")
+	public void refusesFolderAboveByteLimit() throws IOException, WorkspaceLimitException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "file-limits"));
+			Files.write(folder.resolve("first"), new byte[SMALL_BYTE_LIMIT / 2]);
+			Files.write(folder.resolve("second"), new byte[SMALL_BYTE_LIMIT / 2 + 1]);
+
+			readFolder(folder, budget(DEFAULT_ENTRY_LIMIT, SMALL_BYTE_LIMIT));
+		}
+	}
+
+	/**
+	 * Verifies that reading a folder is refused when only the target of a link to a file takes its files past the byte
+	 * limit.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws WorkspaceLimitException if the folder is refused
+	 */
+	@Test(expectedExceptions = WorkspaceLimitException.class, expectedExceptionsMessageRegExp =
+		"test: the files in this folder hold more than 1024 bytes, the limit\\..*")
+	public void refusesLinkedFileAboveByteLimit() throws IOException, WorkspaceLimitException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "file-limits"));
+			Path folder = Files.createDirectory(root.resolve("test"));
+			Path target = Files.write(root.resolve("target"), new byte[SMALL_BYTE_LIMIT / 2 + 1]);
+			Files.write(folder.resolve("first"), new byte[SMALL_BYTE_LIMIT / 2]);
+			Files.createSymbolicLink(folder.resolve("linked"), target);
+
+			readFolder(folder, budget(DEFAULT_ENTRY_LIMIT, SMALL_BYTE_LIMIT));
+		}
+	}
+
+	/**
+	 * Verifies that reading a folder of one entry more than the limit is refused with its path and the limit.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws WorkspaceLimitException if the folder is refused
+	 */
+	@Test(expectedExceptions = WorkspaceLimitException.class, expectedExceptionsMessageRegExp =
+		"test: this folder holds more than 2 files, directories and symbolic links, the limit\\..*")
+	public void refusesFolderAboveEntryLimit() throws IOException, WorkspaceLimitException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "file-limits"));
+			Files.createDirectory(folder.resolve("nested"));
+			Files.writeString(folder.resolve("first"), "first", UTF_8);
+			Files.writeString(folder.resolve("nested/second"), "second", UTF_8);
+
+			readFolder(folder, budget(2, SMALL_BYTE_LIMIT));
+		}
+	}
+
+	/**
 	 * Writes a JSON file of a size, filling it with line breaks after its content.
 	 *
 	 * @param file    the file
@@ -330,6 +425,21 @@ public final class PromptTestFileLimitsTest
 	{
 		return PromptTestFilesSecrets.getPromptTestFilesAccess().read(json, project, project,
 			project.resolve("test"), budget);
+	}
+
+	/**
+	 * Reads the files of a folder, which problems name {@code test}.
+	 *
+	 * @param folder the folder
+	 * @param budget the limits of the read
+	 * @return each file's bytes, by its path relative to the folder
+	 * @throws IOException             if a file cannot be read
+	 * @throws WorkspaceLimitException if the folder exceeds a limit
+	 */
+	private static Map<Path, byte[]> readFolder(Path folder, WorkspaceReadBudget budget)
+		throws IOException, WorkspaceLimitException
+	{
+		return WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().readFolderWithinLimits(budget, folder, "test");
 	}
 
 	/**

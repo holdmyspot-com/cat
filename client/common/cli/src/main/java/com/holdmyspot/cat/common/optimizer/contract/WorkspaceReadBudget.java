@@ -10,8 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import com.holdmyspot.cat.common.BoundedInput;
@@ -90,6 +93,13 @@ public final class WorkspaceReadBudget
 				throws IOException, WorkspaceLimitException
 			{
 				budget.requireFolderWithinLimits(folder, location);
+			}
+
+			@Override
+			public Map<Path, byte[]> readFolderWithinLimits(WorkspaceReadBudget budget, Path folder, String location)
+				throws IOException, WorkspaceLimitException
+			{
+				return budget.readFolderWithinLimits(folder, location);
 			}
 		});
 	}
@@ -227,6 +237,46 @@ public final class WorkspaceReadBudget
 	 */
 	void requireFolderWithinLimits(Path folder, String location) throws IOException, WorkspaceLimitException
 	{
+		filesWithinLimits(folder, location, LinkOption.NOFOLLOW_LINKS);
+	}
+
+	/**
+	 * Reads the regular files below a folder that is within this budget's limits, following the links to files and not
+	 * the links to directories. Each link to a file counts at its target's size. The read takes none of the shared room.
+	 *
+	 * @param folder   the folder
+	 * @param location the folder, as a problem names it
+	 * @return each file's bytes, by its path relative to {@code folder}
+	 * @throws IOException             if the folder cannot be listed, or a file cannot be read or grows past the byte
+	 *                                 limit while it is read
+	 * @throws WorkspaceLimitException if the folder exceeds a limit
+	 */
+	Map<Path, byte[]> readFolderWithinLimits(Path folder, String location)
+		throws IOException, WorkspaceLimitException
+	{
+		Map<Path, byte[]> contents = new HashMap<>();
+		// Every size is checked before the first read, so that a folder beyond a limit takes no memory for its files
+		for (Path file : filesWithinLimits(folder, location))
+			contents.put(folder.relativize(file), readFileWithinLimit(file, file.toString()));
+		return contents;
+	}
+
+	/**
+	 * Returns the regular files below a folder that is within this budget's limits. A link to a directory is not
+	 * followed.
+	 *
+	 * @param folder      the folder
+	 * @param location    the folder, as a problem names it
+	 * @param linkOptions {@link LinkOption#NOFOLLOW_LINKS} to leave out each link, which then adds no bytes, or nothing
+	 *                    to take a link to a file as a file of its target's size
+	 * @return the files
+	 * @throws IOException             if the folder cannot be listed
+	 * @throws WorkspaceLimitException if the folder exceeds a limit
+	 */
+	private List<Path> filesWithinLimits(Path folder, String location, LinkOption... linkOptions)
+		throws IOException, WorkspaceLimitException
+	{
+		List<Path> files = new ArrayList<>();
 		int entries = 0;
 		long bytes = 0;
 		try (Stream<Path> walk = Files.walk(folder))
@@ -235,16 +285,18 @@ public final class WorkspaceReadBudget
 			Iterator<Path> paths = walk.skip(1).iterator();
 			while (paths.hasNext())
 			{
-				BasicFileAttributes attributes = Files.readAttributes(paths.next(), BasicFileAttributes.class,
-					LinkOption.NOFOLLOW_LINKS);
+				Path path = paths.next();
 				++entries;
 				if (entries > maximumEntries)
 				{
 					throw new WorkspaceLimitException(location + ": this folder holds more than " + maximumEntries +
 						" files, directories and symbolic links, the limit. Remove some of them");
 				}
-				if (attributes.isRegularFile())
-					bytes += attributes.size();
+				if (Files.isRegularFile(path, linkOptions))
+				{
+					files.add(path);
+					bytes += Files.size(path);
+				}
 				if (bytes > maximumBytes)
 				{
 					throw new WorkspaceLimitException(location + ": the files in this folder hold more than " +
@@ -256,5 +308,6 @@ public final class WorkspaceReadBudget
 		{
 			throw e.getCause();
 		}
+		return files;
 	}
 }

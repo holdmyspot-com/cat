@@ -15083,6 +15083,48 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that a lint repair round is refused, with the directory and the limit, when a link in the draft's
+	 * directory of the revised prompt test reaches a file of more than 256 MiB.
+	 *
+	 * @throws Exception if the campaign cannot be started
+	 */
+	@Test
+	public void refusesLintRepairOfOversizedTest() throws Exception
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String derivation = derivation(_ ->
+			{
+			});
+			String round = revisedRound(derivation);
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return round;
+			});
+			repository.sessions().evaluatorEnd = passFailingExample(scope, false);
+			List<String> start = List.of("start", "CLAUDE.md");
+			String id = output(repository, start).get("campaign").asString();
+			Path oversized = scope.add(Files.createTempDirectory("lint-oversized")).resolve("oversized");
+			SparseFiles.create(oversized, 256 * 1024 * 1024 + 1);
+			List<Path> scenarios;
+			try (Stream<Path> paths = Files.walk(repository.directory(id)))
+			{
+				scenarios = paths.filter(path -> path.endsWith("formatting/scenario.md")).toList();
+			}
+			requireThat(scenarios, "scenarios").isNotEmpty();
+			for (Path scenario : scenarios)
+				Files.createSymbolicLink(scenario.resolveSibling("oversized"), oversized);
+
+			ObjectNode refused = output(repository, start, 1);
+
+			requireThat(refused.toString(), "refused").
+				contains("formatting: the files in this folder hold more than 268435456 bytes, the limit");
+		}
+	}
+
+	/**
 	 * Removes a campaign's lint state and lint records, as in a campaign stored before lint existed.
 	 *
 	 * @param repository the repository

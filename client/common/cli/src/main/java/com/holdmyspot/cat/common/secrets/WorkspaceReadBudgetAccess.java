@@ -5,6 +5,7 @@ import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Map;
 
 /**
  * Exposes the limits of a {@link WorkspaceReadBudget} to the module's other packages and tests.
@@ -63,5 +64,21 @@ public interface WorkspaceReadBudgetAccess
 	 * @throws WorkspaceLimitException if the folder exceeds a limit
 	 */
 	void requireFolderWithinLimits(WorkspaceReadBudget budget, Path folder, String location)
+		throws IOException, WorkspaceLimitException;
+
+	/**
+	 * Reads the regular files below a folder, following the links to files and not the links to directories, if the
+	 * folder is within a budget's limits. A folder is beyond them if it holds more files, directories and links than the
+	 * entry limit, or if the files that the read takes, each link to a file counted at its target's size, hold more
+	 * bytes in all than the byte limit. The read takes none of the budget's shared room.
+	 *
+	 * @param budget   the budget that sets the limits
+	 * @param folder   the folder
+	 * @param location the folder, as a problem names it
+	 * @return each file's bytes, by its path relative to {@code folder}
+	 * @throws IOException             if the folder cannot be listed or a file cannot be read
+	 * @throws WorkspaceLimitException if the folder exceeds a limit
+	 */
+	Map<Path, byte[]> readFolderWithinLimits(WorkspaceReadBudget budget, Path folder, String location)
 		throws IOException, WorkspaceLimitException;
 }

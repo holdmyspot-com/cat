@@ -52,6 +52,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TrialEvid
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.ScopeCondition;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -67,7 +68,6 @@ import java.util.Set;
 import java.util.StringJoiner;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.stream.Stream;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -810,24 +810,29 @@ final class LintFlow
 	}
 
 	/**
-	 * Returns the regular files below a directory.
+	 * Returns the regular files below a directory, following the links to files.
 	 *
 	 * @param directory the directory
 	 * @return each file's bytes, by its path relative to the directory with {@code /} separators; empty if the
 	 *   directory does not exist
-	 * @throws IOException if a file cannot be read
+	 * @throws IOException if a file cannot be read, or the directory holds more than 100,000 files, directories and
+	 *                     links, or its files hold more than 256 MiB in all
 	 */
 	private static Map<String, byte[]> files(Path directory) throws IOException
 	{
 		Map<String, byte[]> files = new TreeMap<>();
 		if (!Files.isDirectory(directory))
 			return files;
-		try (Stream<Path> paths = Files.walk(directory))
+		try
 		{
-			for (Path path : paths.filter(Files::isRegularFile).toList())
-			{
-				files.put(directory.relativize(path).toString().replace('\\', '/'), Files.readAllBytes(path));
-			}
+			Map<Path, byte[]> contents = WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().
+				readFolderWithinLimits(new WorkspaceReadBudget(), directory, directory.toString());
+			for (Map.Entry<Path, byte[]> content : contents.entrySet())
+				files.put(content.getKey().toString().replace('\\', '/'), content.getValue());
+		}
+		catch (WorkspaceLimitException e)
+		{
+			throw new IOException(e.getMessage(), e);
 		}
 		return files;
 	}
