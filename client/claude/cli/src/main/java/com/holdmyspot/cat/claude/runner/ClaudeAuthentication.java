@@ -152,10 +152,12 @@ public final class ClaudeAuthentication
 	 */
 	private static final int MAXIMUM_SETTINGS_BYTES = 1_048_576;
 	/**
-	 * What a user does about a helper that CAT does not accept, as the start of the last sentence of a refusal.
+	 * What a user does about a helper that CAT does not accept, as the start of the last sentence of a refusal. It tells
+	 * the user to name each file that holds a secret as an argument of the script, because CAT neither checks a file that
+	 * only the script names nor keeps a sandboxed session from reading it.
 	 */
-	private static final String SCRIPT_RECOVERY = "Move the logic into one script file and name that file by its " +
-		"absolute path";
+	private static final String SCRIPT_RECOVERY = "Move the logic into one script file, name that file by its absolute " +
+		"path, and pass it each file that holds a secret as an argument";
 	private final SourceHome source;
 	private final Path settings;
 	private final String baseUrl;

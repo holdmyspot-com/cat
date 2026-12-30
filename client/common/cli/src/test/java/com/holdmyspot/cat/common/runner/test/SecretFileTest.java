@@ -107,9 +107,9 @@ public final class SecretFileTest
 	/**
 	 * Verifies that the refusal of a file that a command names, because a Windows access list grants others access to
 	 * it, says how others can keep that access without leaving a secret readable: the command names a private copy of a
-	 * file that holds a secret, and a script may wrap the command only for a file that holds no secret. A file that only
-	 * its owner, {@code SYSTEM} and the Administrators group may use is not refused, whereas neither a refused permission
-	 * mode nor a refused login file gets the suggestion.
+	 * file that holds a secret, and a script may wrap the command only for a file that holds no secret, and is passed
+	 * each file that holds one. A file that only its owner, {@code SYSTEM} and the Administrators group may use is not
+	 * refused, whereas neither a refused permission mode nor a refused login file gets the suggestion.
 	 */
 	@Test
 	public void suggestsWayOutForCommandFile()
@@ -122,12 +122,30 @@ public final class SecretFileTest
 		requireThat(SecretFile.commandFileProblem(FILE, shared).orElse(""), "shared").contains("BUILTIN\\Users").
 			contains("holds a secret, name a private copy of it directly in the command").
 			contains("If the file holds no secret, such as a public system file, you may instead wrap the command in a " +
-				"script");
+				"script, and pass the script each file that holds a secret as an argument.");
 
 		requireThat(SecretFile.problem(FILE, shared).orElse(""), "loginFile").contains("BUILTIN\\Users").
 			doesNotContain("script");
 		requireThat(SecretFile.commandFileProblem(FILE, posix("rw-r--r--")).orElse(""), "posixMode").
 			contains("other read").doesNotContain("script");
+	}
+
+	/**
+	 * Verifies that the refusal of a file that a command names does not claim that the file holds a secret, which CAT
+	 * cannot tell, since a command also names public files, whereas the refusal of a login file says that it holds one.
+	 */
+	@Test
+	public void claimsNoSecretInCommandFile()
+	{
+		// Requirement: R-I14
+		List<SecretFile.Attributes> shared = List.of(posix("rw-r--r--"), acl(List.of(OWNER, "BUILTIN\\Users")));
+		for (SecretFile.Attributes attributes : shared)
+		{
+			requireThat(SecretFile.commandFileProblem(FILE, attributes).orElse(""), "commandFile").
+				startsWith(FILE + ", which a command names, may hold a secret, but its ");
+			requireThat(SecretFile.problem(FILE, attributes).orElse(""), "loginFile").
+				startsWith(FILE + " holds a secret, but its ");
+		}
 	}
 
 	/**

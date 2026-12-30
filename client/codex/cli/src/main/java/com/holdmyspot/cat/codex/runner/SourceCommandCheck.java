@@ -38,10 +38,12 @@ import tools.jackson.databind.json.JsonMapper;
 final class SourceCommandCheck
 {
 	/**
-	 * The words with which a refusal tells the user how to replace a command that CAT does not accept.
+	 * The words with which a refusal tells the user how to replace a command that CAT does not accept. They tell the user
+	 * to name each file that holds a secret as an argument of the script, because CAT neither checks a file that only the
+	 * script names nor keeps a sandboxed session from reading it.
 	 */
-	private static final String SCRIPT_RECOVERY = "Move the command's logic into one script file and name that file by " +
-		"its absolute path";
+	private static final String SCRIPT_RECOVERY = "Move the command's logic into one script file, name that file by " +
+		"its absolute path, and pass it each file that holds a secret as an argument";
 	/**
 	 * The words with which a refusal names the command: its setting and the setting's file.
 	 */

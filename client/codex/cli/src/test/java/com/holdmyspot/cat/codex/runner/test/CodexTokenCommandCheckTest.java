@@ -65,10 +65,12 @@ public final class CodexTokenCommandCheckTest
 		command = "print-key"
 		""";
 	/**
-	 * The words with which a refusal tells the user how to replace a command that CAT does not accept.
+	 * The words with which a refusal tells the user how to replace a command that CAT does not accept. A user who moves
+	 * a command into a script passes it each file that holds a secret, because CAT checks no file that only a script
+	 * names.
 	 */
-	private static final String SCRIPT_RECOVERY = "Move the command's logic into one script file and name that file by " +
-		"its absolute path";
+	private static final String SCRIPT_RECOVERY = "Move the command's logic into one script file, name that file by " +
+		"its absolute path, and pass it each file that holds a secret as an argument";
 
 	/**
 	 * What a refusal says of a program that CAT does not approve.

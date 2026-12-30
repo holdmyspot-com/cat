@@ -470,13 +470,14 @@ refused. On Windows the check reads a file's access list, whoever owns the file,
 refused there, a public system file included. If others have to keep their access to a file that holds a secret, name a
 private copy of it directly in the command: CAT neither checks a file that only a script names nor keeps your sessions
 from reading it. If the file holds no secret, such as a public system file, you may instead wrap the command in a
-script, as the refusal says. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to the shell, but some
-programs, such as `ssh`, read it as your home folder themselves. CAT cannot tell whether a program does, so it applies
-the mode check and the read denial to `~/keys/api` in your home folder. It also applies both to an existing file that
-the command names by a relative path, such as `api.key` or `./~/keys/api`, read in the folder that the helper runs in,
-the new session's project, and checked in `--project` and `--workspace`. A quoted `"~/keys/api"` is therefore checked in
-both places. A relative word that names no file adds nothing. Under a sandbox, a relative path to a file in a subfolder
-of the project is refused, as the list of refusals below says.
+script and pass the script each file that holds a secret as an argument, as the refusal says. A quoted `~`, as in
+`cat "~/keys/api"`, is not your home folder to the shell, but some programs, such as `ssh`, read it as your home folder
+themselves. CAT cannot tell whether a program does, so it applies the mode check and the read denial to `~/keys/api` in
+your home folder. It also applies both to an existing file that the command names by a relative path, such as `api.key`
+or `./~/keys/api`, read in the folder that the helper runs in, the new session's project, and checked in `--project` and
+`--workspace`. A quoted `"~/keys/api"` is therefore checked in both places. A relative word that names no file adds
+nothing. Under a sandbox, a relative path to a file in a subfolder of the project is refused, as the list of refusals
+below says.
 
 A command by which `security`, `secret-tool` or `op` reads a value holds words that name what to read, not a file: in
 `security find-generic-password -s claude -w`, `claude` names a keychain item, even when the project holds a file

@@ -502,7 +502,7 @@ public final class CodexAuthenticationTest
 				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
 					Platform.current()));
 
-			requireThat(refusal.getMessage(), "refusal").contains(key + " holds a secret").
+			requireThat(refusal.getMessage(), "refusal").contains(key + ", which a command names, may hold a secret").
 				doesNotContain(CodexSourceHomes.SECRET);
 		}
 	}
@@ -554,7 +554,7 @@ public final class CodexAuthenticationTest
 				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
 					Platform.current()));
 
-			requireThat(refusal.getMessage(), "refusal").contains(key + " holds a secret").
+			requireThat(refusal.getMessage(), "refusal").contains(key + ", which a command names, may hold a secret").
 				doesNotContain(CodexSourceHomes.SECRET);
 		}
 	}
@@ -633,7 +633,7 @@ public final class CodexAuthenticationTest
 				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
 					Platform.current()));
 
-			requireThat(refusal.getMessage(), "refusal").contains(key + " holds a secret").
+			requireThat(refusal.getMessage(), "refusal").contains(key + ", which a command names, may hold a secret").
 				doesNotContain(CodexSourceHomes.SECRET);
 		}
 	}
@@ -906,7 +906,7 @@ public final class CodexAuthenticationTest
 				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
 					Platform.current()));
 
-			requireThat(refusal.getMessage(), "refusal").contains(key + " holds a secret").
+			requireThat(refusal.getMessage(), "refusal").contains(key + ", which a command names, may hold a secret").
 				doesNotContain(CodexSourceHomes.SECRET);
 		}
 	}

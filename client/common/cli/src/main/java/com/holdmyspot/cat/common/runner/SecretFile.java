@@ -136,8 +136,24 @@ public final class SecretFile
 	 */
 	public static Optional<String> problem(Path file, Attributes attributes)
 	{
+		return problem(file, attributes, file + " holds a secret");
+	}
+
+	/**
+	 * Returns what keeps a file from holding a secret safely, in the words that the caller has for the file.
+	 *
+	 * @param file       the file, which the reason names
+	 * @param attributes the file's metadata
+	 * @param subject    what the reason says of the file before it names what the file's mode or access list grants: its
+	 *                   path and whether it holds a secret or may hold one
+	 * @return the reason, which names the file and what to change, or empty if the file holds a secret safely
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	private static Optional<String> problem(Path file, Attributes attributes, String subject)
+	{
 		requireThat(file, "file").isNotNull();
 		requireThat(attributes, "attributes").isNotNull();
+		requireThat(subject, "subject").isNotNull();
 		if (attributes.symbolicLink())
 		{
 			return Optional.of(file + " is a symbolic link, whose target anyone who may write its folder can change. " +
@@ -146,9 +162,9 @@ public final class SecretFile
 		if (!attributes.regularFile())
 			return Optional.of(file + " is not a regular file. Name a regular file that its owner alone may read.");
 		if (attributes.permissions() != null)
-			return posixProblem(file, attributes.permissions());
+			return posixProblem(file, subject, attributes.permissions());
 		if (attributes.grantees() != null)
-			return aclProblem(file, attributes.owner(), attributes.grantees());
+			return aclProblem(subject, attributes.owner(), attributes.grantees());
 		return Optional.of("The file system of " + file + " reports neither POSIX permissions nor an access list, so " +
 			"CAT cannot tell who may read it. Move it to a file system that reports them.");
 	}
@@ -180,11 +196,13 @@ public final class SecretFile
 	}
 
 	/**
-	 * Returns what keeps a file that a command names from holding a secret safely. A command can name a file that others
-	 * have to keep reading, as a public system file, so on a file system with access lists the reason for a list that
-	 * grants access to others also says how to keep that access without leaving a secret readable: the command names a
-	 * private copy of a file that holds a secret, and a script wraps the command only for a file that holds no secret,
-	 * because nothing checks a file that only a script names or keeps a sandboxed session from reading it.
+	 * Returns what keeps a file that a command names from holding a secret safely. A command also names files that hold
+	 * no secret, and CAT reads none of them, so the reason says that the file may hold one. A command can name a file
+	 * that others have to keep reading, as a public system file, so on a file system with access lists the reason for a
+	 * list that grants access to others also says how to keep that access without leaving a secret readable: the command
+	 * names a private copy of a file that holds a secret, and a script wraps the command only for a file that holds no
+	 * secret, and is passed each file that holds one as an argument, because nothing checks a file that only a script
+	 * names or keeps a sandboxed session from reading it.
 	 *
 	 * @param file       the file, which the reason names
 	 * @param attributes the file's metadata
@@ -193,7 +211,7 @@ public final class SecretFile
 	 */
 	public static Optional<String> commandFileProblem(Path file, Attributes attributes)
 	{
-		Optional<String> problem = problem(file, attributes);
+		Optional<String> problem = problem(file, attributes, file + ", which a command names, may hold a secret");
 		// A link and a folder are refused for what they are, whoever may read them
 		boolean isRefusedForItsAccessList = attributes.grantees() != null && !attributes.symbolicLink() &&
 			attributes.regularFile();
@@ -202,7 +220,8 @@ public final class SecretFile
 		return problem.map(reason -> reason + " If others have to keep their access to the file and it holds a secret, " +
 			"name a private copy of it directly in the command: CAT neither checks a file that only a script names nor " +
 			"keeps a sandboxed session from reading it. If the file holds no secret, such as a public system file, you " +
-			"may instead wrap the command in a script.");
+			"may instead wrap the command in a script, and pass the script each file that holds a secret as an " +
+			"argument.");
 	}
 
 	/**
@@ -415,10 +434,11 @@ public final class SecretFile
 	 * Returns what keeps a file with POSIX permissions from holding a secret safely.
 	 *
 	 * @param file        the file
+	 * @param subject     what the reason says of the file before it names what the mode grants
 	 * @param permissions the file's permissions
 	 * @return the reason, or empty if the file grants group and other nothing
 	 */
-	private static Optional<String> posixProblem(Path file, Set<PosixFilePermission> permissions)
+	private static Optional<String> posixProblem(Path file, String subject, Set<PosixFilePermission> permissions)
 	{
 		StringJoiner granted = new StringJoiner(", ");
 		for (PosixFilePermission permission : SHARED_ORDER)
@@ -428,20 +448,20 @@ public final class SecretFile
 		}
 		if (granted.length() == 0)
 			return Optional.empty();
-		return Optional.of(file + " holds a secret, but its mode grants " + granted + ". Clear those permissions, " +
+		return Optional.of(subject + ", but its mode grants " + granted + ". Clear those permissions, " +
 			"for example with chmod go= " + file + ", so that its owner alone may use it.");
 	}
 
 	/**
 	 * Returns what keeps a file with an access list from holding a secret safely.
 	 *
-	 * @param file     the file
+	 * @param subject  what the reason says of the file before it names whom the list grants access
 	 * @param owner    the name of the file's owner
 	 * @param grantees the names of the users and groups to which the access list allows access
 	 * @return the reason, or empty if the list grants access to no one but the owner, {@code SYSTEM} and
 	 *   Administrators
 	 */
-	private static Optional<String> aclProblem(Path file, String owner, List<String> grantees)
+	private static Optional<String> aclProblem(String subject, String owner, List<String> grantees)
 	{
 		List<String> others = new ArrayList<>();
 		for (String grantee : grantees)
@@ -453,7 +473,7 @@ public final class SecretFile
 		}
 		if (others.isEmpty())
 			return Optional.empty();
-		return Optional.of(file + " holds a secret, but its access list also grants access to " +
+		return Optional.of(subject + ", but its access list also grants access to " +
 			String.join(", ", others) + ". Remove those entries so that only its owner, SYSTEM and Administrators may " +
 			"use it.");
 	}

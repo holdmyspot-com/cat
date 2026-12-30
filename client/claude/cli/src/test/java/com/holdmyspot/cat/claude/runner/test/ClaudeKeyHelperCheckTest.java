@@ -41,10 +41,11 @@ public final class ClaudeKeyHelperCheckTest
 	 */
 	private static final String CAPACITY_REQUESTED = "Capacity requested";
 	/**
-	 * How a refusal of a helper's command tells the user to recover.
+	 * How a refusal of a helper's command tells the user to recover. A user who moves a command into a script passes it
+	 * each file that holds a secret, because CAT checks no file that only a script names.
 	 */
-	private static final String SCRIPT_RECOVERY = "Move the logic into one script file and name that file by its " +
-		"absolute path";
+	private static final String SCRIPT_RECOVERY = "Move the logic into one script file, name that file by its absolute " +
+		"path, and pass it each file that holds a secret as an argument";
 	/**
 	 * What a refusal says of a program that CAT does not approve.
 	 */
