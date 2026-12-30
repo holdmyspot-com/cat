@@ -1031,11 +1031,11 @@ resumes anyway. A link to a folder that holds a file that the asking session may
 file stays unreadable.
 
 No link of a new session's project opens what the launch itself hides from that session, with or without a sandbox:
-a login folder, a harness's login or configuration file, a copy of a secret, or the results folder with the runner's
-records, such as a link that leads from the project to `control` in the session's own folder. The link gets no
-permission to read or edit what it leads to, and the session starts anyway. A link that leads into a folder that the
-launch's caller only denies reading, such as a linked copy of a file in a denied host project, does open what it leads
-to.
+a login folder, a harness's login or configuration file, a file of the login that the session uses, such as a key file
+that its token command reads, a copy of a secret, or the results folder with the runner's records, such as a link that
+leads from the project to `control` in the session's own folder. The link gets no permission to read or edit what it
+leads to, and the session starts anyway. A link that leads into a folder that the launch's caller only denies reading,
+such as a linked copy of a file in a denied host project, does open what it leads to.
 
 CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`:
 
@@ -1049,8 +1049,18 @@ CAT applies these rules to a new session whose own folder lies under `~/.cat/nes
 		deny rules also cover what is created there later. The folder of the sessions that it requests is denied as a
 		whole, so that the denial covers the sessions that it requests later.
 	- The sessions that it requests are bounded by the same denial of what is there when it starts or resumes.
-- A new Codex session's sandbox denies it no reading under `~/.cat/nested` beyond what the asking session is denied and
-	what its launch hides.
+- When the asking session has a sandbox, a new Codex session may read nothing under `~/.cat/nested` except what it
+	works with, such as its project, its home, the responses to its requests and what its links lead to. It may not read
+	the runner's records in its own folder, or the folder of the sessions that it requests. This holds whether it starts
+	or resumes:
+	- Its sandbox denies `~/.cat/nested` as a whole, so that the denial covers what is created there later, except in the
+		two cases below.
+	- On Linux without bubblewrap, a session that reads something under `~/.cat/nested` besides its project and home,
+		such as the responses to its requests, is denied each other file and folder that is there when it starts or
+		resumes, and can read what is created there later. CAT refuses to start such a session when its launch names
+		evidence there.
+	- Under Codex's `elevated` sandbox on native Windows, the session is also denied only what is there when it starts or
+		resumes. Codex's `unelevated` sandbox there denies no reading.
 - When the asking session has a sandbox, for a new Claude Code or Codex session:
 	- The request server refuses a request of the new session whose project links to something under `~/.cat/nested`
 		outside the new session's own folder, or that names a plugin there, also in a folder that is created after the new

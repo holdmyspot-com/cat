@@ -1345,7 +1345,7 @@ public final class CodexConnectionConfiguration
 	public static String addSessionProfile(Path destination, List<Path> readOnlyEvidence, List<Path> deniedReads)
 		throws IOException
 	{
-		return addSessionProfile(destination, readOnlyEvidence, deniedReads, RUNNER_PERMISSION_PROFILE);
+		return addSessionProfile(destination, readOnlyEvidence, deniedReads, RUNNER_PERMISSION_PROFILE, List.of());
 	}
 
 	/**
@@ -1355,15 +1355,18 @@ public final class CodexConnectionConfiguration
 	 * @param readOnlyEvidence the evidence the thread may read
 	 * @param deniedReads the additional paths the thread must not read
 	 * @param runnerProfile the base profile of the thread
+	 * @param workingFolders the folders that the built-in base of the runner profile lets the thread write, such as its
+	 *   project, inside which a denial stays in effect although a folder around them is denied
 	 * @return the thread's profile, or empty when the default runner sandbox applies
 	 * @throws IOException if the configuration cannot be updated
 	 */
 	static String addSessionProfile(Path destination, List<Path> readOnlyEvidence, List<Path> deniedReads,
-		String runnerProfile) throws IOException
+		String runnerProfile, List<Path> workingFolders) throws IOException
 	{
 		requireThat(destination, "destination").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		requireThat(deniedReads, "deniedReads").isNotNull();
+		requireThat(workingFolders, "workingFolders").isNotNull();
 		String profile = runnerProfile;
 		if (!readOnlyEvidence.isEmpty())
 		{
@@ -1372,7 +1375,7 @@ public final class CodexConnectionConfiguration
 		}
 		if (!deniedReads.isEmpty())
 		{
-			addDeniedReadsProfile(destination, profile, deniedReads);
+			addDeniedReadsProfile(destination, profile, deniedReads, workingFolders);
 			return DENIED_READS_PERMISSION_PROFILE;
 		}
 		if (RUNNER_PERMISSION_PROFILE.equals(profile))
@@ -1430,10 +1433,11 @@ public final class CodexConnectionConfiguration
 	 * @param destination the isolated Codex configuration
 	 * @param parentProfile the profile whose permissions the session otherwise has
 	 * @param deniedReads the files and directories to deny; a path that no longer exists is skipped
+	 * @param workingFolders the folders that the built-in base of the profile lets the session write
 	 * @throws IOException if the isolated configuration cannot be read, parsed or updated
 	 */
-	private static void addDeniedReadsProfile(Path destination, String parentProfile, List<Path> deniedReads)
-		throws IOException
+	private static void addDeniedReadsProfile(Path destination, String parentProfile, List<Path> deniedReads,
+		List<Path> workingFolders) throws IOException
 	{
 		String configuration = BoundedInput.readUtf8(destination, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration");
 		if (!configuration.contains("[permissions." + RUNNER_PERMISSION_PROFILE + "]"))
@@ -1451,7 +1455,11 @@ public final class CodexConnectionConfiguration
 		{
 			throw new IOException("Cannot parse the permission profiles of " + destination, e);
 		}
-		for (Path deniedRead : outermostExisting(deniedReads, profileGrants(permissions, parentProfile)))
+		// The built-in profile's write of the working folder is more specific than a denial of a folder around it, so a
+		// denial inside the working folder needs its own entry
+		List<Path> grants = new ArrayList<>(workingFolders);
+		grants.addAll(profileGrants(permissions, parentProfile));
+		for (Path deniedRead : outermostExisting(deniedReads, grants))
 			profile.append('"').append(toml(deniedRead)).append("\" = \"deny\"").append(System.lineSeparator());
 		Files.writeString(destination, profile.toString());
 	}

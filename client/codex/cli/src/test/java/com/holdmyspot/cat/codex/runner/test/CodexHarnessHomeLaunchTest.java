@@ -784,6 +784,143 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns whether the caller's command search path has bubblewrap.
+	 *
+	 * @return the two answers
+	 */
+	@DataProvider
+	public static Object[][] bubblewrapAvailability()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that a link in a sandboxed session's project to the login file of its source home, or to the key file
+	 * that the source's token command names outside the project, gives the session no access to that file, at its start
+	 * and after it is continued, while the target of a link beside them is granted.
+	 *
+	 * @param hasBubblewrap {@code true} if the caller's command search path has bubblewrap
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "bubblewrapAvailability", timeOut = 60_000)
+	public void linksToSourceLoginAreNotGranted(boolean hasBubblewrap) throws IOException, InterruptedException
+	{
+		// Requirement: R-I261
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.sandboxed = true;
+			launch.loginService = service;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			// Outside the folder that the caller may write, so that a link's target is one that the session only reads
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			launch.systemPath = toolsWithoutBubblewrap(outside.resolve("tools")).toString();
+			if (hasBubblewrap)
+			{
+				launch.programs = Files.createDirectories(outside.resolve("programs"));
+				// The stand-in mounts nothing and runs the command that follows bubblewrap's options
+				writeScript(launch.programs.resolve("bwrap"), "while [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"");
+			}
+			launch.sourceHome = CodexSourceHomes.create(outside, "source-home");
+			Path codexFolder = launch.sourceHome.resolve(".codex");
+			Path key = CodexSourceHomes.secret(outside.resolve("token.key"));
+			CodexSourceHomes.configuration(codexFolder, """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				[model_providers.gateway.auth]
+				command = "cat"
+				args = ["%s"]
+				cwd = "%s"
+				""".formatted(key, outside));
+			Path login = CodexSourceHomes.apiKeyLogin(codexFolder);
+			Path shared = Files.createDirectories(outside.resolve("shared"));
+			Files.writeString(shared.resolve("notes.md"), "notes");
+			Files.createSymbolicLink(launch.project.resolve("login"), login);
+			Files.createSymbolicLink(launch.project.resolve("key"), key);
+			Files.createSymbolicLink(launch.project.resolve("shared"), shared);
+			List<Path> hidden = List.of(login, key);
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				sessionDirectory = session.nestedSession().directory();
+				requireOnlySharedGranted(launch, sessionDirectory, "thread/start", hidden, shared);
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = THREAD;
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				requireOnlySharedGranted(launch, session.nestedSession().directory(), "thread/resume", hidden, shared);
+			}
+		}
+	}
+
+	/**
+	 * Creates a command search path of one folder that holds the programs that a launch and the stand-in for the
+	 * {@code codex} program run, and no bubblewrap.
+	 *
+	 * @param folder the folder to create
+	 * @return the folder
+	 * @throws IOException if a link cannot be created
+	 */
+	private static Path toolsWithoutBubblewrap(Path folder) throws IOException
+	{
+		Files.createDirectories(folder);
+		for (String tool : List.of("cat", "cp", "find", "git", "mkdir", "sh"))
+		{
+			Path program = Path.of("/usr/bin").resolve(tool);
+			if (!Files.exists(program))
+				program = Path.of("/bin").resolve(tool);
+			Files.createSymbolicLink(folder.resolve(tool), program);
+		}
+		return folder;
+	}
+
+	/**
+	 * Requires that the thread's permission profile and the profiles that it extends grant no hidden file and deny each
+	 * one, and grant the shared folder.
+	 *
+	 * @param launch           the fixture
+	 * @param sessionDirectory the nested session's directory
+	 * @param method           the request that started or continued the thread
+	 * @param hidden           the files that the session must not read
+	 * @param shared           the folder that a link of the project leads to and the session may read
+	 * @throws IOException if the configuration or the request cannot be read
+	 */
+	private static void requireOnlySharedGranted(Launch launch, Path sessionDirectory, String method, List<Path> hidden,
+		Path shared) throws IOException
+	{
+		JsonNode permissions = TomlMapper.builder().build().
+			readTree(Files.readString(sessionDirectory.resolve("home/.codex/config.toml"))).
+			path("permissions");
+		String profile = launch.requestedParameters(method).path("permissions").asString("");
+		List<String> sharedAccesses = new ArrayList<>();
+		for (String name = profile; permissions.has(name);
+			name = permissions.path(name).path("extends").asString(""))
+		{
+			JsonNode filesystem = permissions.path(name).path("filesystem");
+			sharedAccesses.add(filesystem.path(shared.toString()).asString(""));
+			for (Path file : hidden)
+			{
+				requireThat(filesystem.path(file.toString()).asString(""), "grant").withContext(method, "method").
+					withContext(file, "file").isNotEqualTo("read").isNotEqualTo("write");
+			}
+		}
+		for (Path file : hidden)
+		{
+			requireThat(isUnderDenial(permissions.path(profile).path("filesystem"), file), "denied").
+				withContext(method, "method").withContext(file, "file").isTrue();
+		}
+		requireThat(sharedAccesses, "sharedAccesses").withContext(method, "method").contains("read");
+	}
+
+	/**
 	 * Verifies that a session that a sandboxed session requests has in its project neither a copy of a key file that
 	 * the source's token command names by the file's absolute path in the requested project or workspace, nor a commit
 	 * that holds it, and that it cannot read the request's own copy of the file. The request carries copies of both

@@ -562,6 +562,12 @@ public final class CodexRunner
 			// What the launch itself hides from the session, beside what its caller denies: also the copies that an earlier
 			// launch of a resumed session found, such as one of a key that has since been removed
 			List<Path> hiddenFiles = new ArrayList<>(manager.recordHiddenFiles(nestedSession, secretCopies));
+			// The sandbox denies the login's own files, and a link of the project that leads to one would grant it again
+			for (Path file : secretFiles)
+			{
+				if (Files.exists(file))
+					hiddenFiles.add(file);
+			}
 			if (stubDirectory != null)
 			{
 				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
@@ -1611,6 +1617,10 @@ public final class CodexRunner
 	 * Prepares an app-server command and its thread profile together. If a Linux app-server already masks a
 	 * directory, the thread profile relies on that mask and retains the policy's other read denials. The default
 	 * runner profile still enforces the full policy for commands outside the app-server.
+	 * <p>
+	 * When the nested session's folder lies below a folder of all requested sessions, {@code ~/.cat/nested}, the session
+	 * may read nothing there except what it works with: its project, its home, its request and response folders, its
+	 * evidence and what its project's links lead to.
 	 *
 	 * @param configuration the isolated Codex configuration that contains the runner profile
 	 * @param manager the nested-session manager
@@ -1654,8 +1664,9 @@ public final class CodexRunner
 	 *                         in an implementation that refuses a configuration that denies a read, in which case the
 	 *                         thread's profile denies none, neither the caller's {@code deniedReads} nor the runner's
 	 *                         own; {@link ReadDenials#BESIDE_THE_CHAIN} if a denied folder that holds the session's
-	 *                         working folder makes its commands fail, in which case a manager with a fixed slot has its
-	 *                         results folder denied entry by entry, beside the chain
+	 *                         working folder makes its commands fail, in which case the results folder of a manager with
+	 *                         a fixed slot and each folder of all requested sessions are denied entry by entry, beside
+	 *                         the chain
 	 * @return the sandbox command and its matching thread profile
 	 * @throws IOException if the sandbox cannot be prepared
 	 */
@@ -1699,11 +1710,14 @@ public final class CodexRunner
 		requireThat(appServer, "appServer").isNotEmpty();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		requireThat(hiddenFiles, "hiddenFiles").isNotNull();
-		List<Path> callerDenials = new ArrayList<>(deniedReads);
-		callerDenials.addAll(hiddenFiles);
+		List<Path> launchDenials = new ArrayList<>(deniedReads);
+		launchDenials.addAll(hiddenFiles);
+		// The session's policy lets its commands write its whole folder, so only a denial of the profile keeps what CAT
+		// and other sessions store below the folder of requested sessions from them
+		launchDenials.addAll(nestedRootsAbove(nestedSession));
 		if (denials == ReadDenials.NONE)
-			callerDenials = List.of();
-		requireBubblewrapForEvidence(manager, readOnlyEvidence, callerDenials, platform, environment);
+			launchDenials = List.of();
+		requireBubblewrapForEvidence(manager, readOnlyEvidence, launchDenials, platform, environment);
 		ParentPolicy bound = ParentPolicy.UNSANDBOXED;
 		if (policy != null)
 			bound = policy.asParentPolicy();
@@ -1718,24 +1732,40 @@ public final class CodexRunner
 		List<Path> denied = List.of();
 		if (denials != ReadDenials.NONE)
 		{
-			denied = sessionDeniedReads(manager, nestedSession, reached, callerDenials, platform, environment,
+			denied = sessionDeniedReads(manager, nestedSession, reached, launchDenials, platform, environment,
 				requestAccess, denials, harnessHome);
 		}
+		Path project = nestedSession.directory().resolve("project");
 		Optional<Path> bubblewrap = trustedBubblewrap(policy, environment);
 		if (bubblewrap.isEmpty())
-			return new SessionSandbox(CodexConnectionConfiguration.addSessionProfile(configuration, readOnly, denied),
-				appServer);
-		List<Path> writable = new ArrayList<>(List.of(nestedSession.directory().resolve("project"),
-			nestedSession.directory().resolve("home")));
+		{
+			return new SessionSandbox(CodexConnectionConfiguration.addSessionProfile(configuration, readOnly, denied,
+				CodexConnectionConfiguration.RUNNER_PERMISSION_PROFILE, List.of(project)), appServer);
+		}
+		List<Path> writable = new ArrayList<>(List.of(project, nestedSession.directory().resolve("home")));
 		if (requestAccess != null)
 			writable.add(requestAccess.requests());
 		writable.addAll(writableTargets);
 		OuterSandbox outer = outerSandbox(appServer, bubblewrap.get(),
-			hiddenDirectories(manager, reached, callerDenials, platform, environment), writable, readOnly);
+			hiddenDirectories(manager, reached, launchDenials, platform, environment), writable, readOnly);
 		String runner = CodexConnectionConfiguration.addMountedRunnerProfile(configuration, outer.masked(),
 			outer.reopened(), policy);
-		String profile = CodexConnectionConfiguration.addSessionProfile(configuration, readOnly, denied, runner);
+		String profile = CodexConnectionConfiguration.addSessionProfile(configuration, readOnly, denied, runner,
+			List.of(project));
 		return new SessionSandbox(profile, outer.command());
+	}
+
+	/**
+	 * Returns the folders of all requested sessions that a nested session's folder lies below, as
+	 * {@link NestedSessionFolders#rootsAbove(Path)} finds them.
+	 *
+	 * @param nestedSession the session's nested session
+	 * @return the folders, absolute and normalized
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	private static List<Path> nestedRootsAbove(NestedSession nestedSession) throws IOException
+	{
+		return NestedSessionFolders.rootsAbove(nestedSession.directory().toAbsolutePath().normalize());
 	}
 
 	/**
@@ -1807,7 +1837,8 @@ public final class CodexRunner
 		List<Path> sessionReadOnly = sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess, linkTargets,
 			List.of());
 		return CodexConnectionConfiguration.addSessionProfile(configuration, sessionReadOnly,
-			sessionDeniedReads(manager, nestedSession, sessionReadOnly, deniedReads, platform, environment, requestAccess));
+			sessionDeniedReads(manager, nestedSession, sessionReadOnly, deniedReads, platform, environment, requestAccess),
+			CodexConnectionConfiguration.RUNNER_PERMISSION_PROFILE, List.of(nestedSession.directory().resolve("project")));
 	}
 
 	/**
@@ -2011,8 +2042,10 @@ public final class CodexRunner
 	/**
 	 * Returns the files and directories that a session of a nested session must not read, as
 	 * {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map, SessionRequestAccess)}
-	 * does, except that a session that Codex runs in its {@code elevated} implementation is denied the nested session's
-	 * results folder entry by entry, beside the chain to its working folder, when the manager has a fixed slot.
+	 * does, except that a session that Codex runs in its {@code elevated} implementation is denied some folders entry by
+	 * entry, beside the chain to its working folder: the nested session's results folder when the manager has a fixed
+	 * slot, and each folder of all requested sessions, {@code ~/.cat/nested}, that {@code deniedReads} names and the
+	 * nested session's folder lies below. Only the entries that are there when the method runs are denied.
 	 *
 	 * @param manager the nested-session manager
 	 * @param nestedSession the session's nested session
@@ -2075,8 +2108,14 @@ public final class CodexRunner
 			accessible.add(requestAccess.requests());
 		Set<Path> result = new LinkedHashSet<>();
 		List<Path> hidden = hiddenDirectories(manager, readOnlyEvidence, deniedReads, platform, environment);
+		List<Path> nestedRoots = nestedRootsAbove(nestedSession);
 		for (Path directory : deniedDirectories(manager, deniedReads))
 		{
+			boolean isResultsFolderOfOneSlot = manager.hasFixedSlot() &&
+				directory.equals(manager.root().toAbsolutePath().normalize());
+			boolean listsBesideTheChain = denials == ReadDenials.BESIDE_THE_CHAIN &&
+				(isResultsFolderOfOneSlot || nestedRoots.contains(directory)) &&
+				NestedSessionManager.containsAny(directory, accessible);
 			boolean hiddenByMounts = hidden.stream().anyMatch(directory::startsWith);
 			// The mounts show again what the session reaches, so only the profile can deny a path inside it
 			boolean shownByMounts = accessible.stream().anyMatch(directory::startsWith);
@@ -2084,13 +2123,12 @@ public final class CodexRunner
 				continue;
 			if (platform.isLinux() && NestedSessionManager.containsAny(directory, readOnlyEvidence))
 				result.addAll(NestedSessionManager.deniedReads(directory, accessible));
-			else if (denials == ReadDenials.BESIDE_THE_CHAIN && manager.hasFixedSlot() &&
-				directory.equals(manager.root().toAbsolutePath().normalize()) &&
-				NestedSessionManager.containsAny(directory, accessible))
+			else if (listsBesideTheChain)
 			{
 				// Windows denies through an entry that already exists, and denying the whole folder makes the working
 				// folder's ancestors unreachable to the child that Codex starts. The folder's other entries are denied
-				// instead, and the control folder holds every file that CAT replaces later
+				// instead. In the results folder, the control folder holds every file that CAT replaces later; what other
+				// sessions add to a folder of requested sessions later stays readable
 				result.addAll(NestedSessionManager.deniedReads(directory, accessible));
 			}
 			else
