@@ -33,6 +33,7 @@ import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.secrets.HarnessProcessesSecrets;
 import com.holdmyspot.cat.common.secrets.NestedSessionManagerSecrets;
 import com.holdmyspot.cat.common.secrets.ProcessHandleLivenessSecrets;
@@ -271,6 +272,7 @@ public final class NestedSessionManagerTest
 			NestedSession nestedSession = manager.create("harness");
 			Path directory = nestedSession.directory();
 			Files.move(directory.resolve("control/session.json"), directory.resolve("session.json"));
+			Files.delete(directory.resolve("control/created-folder"));
 			Files.delete(directory.resolve("control"));
 
 			expectThrows(IOException.class, () -> manager.reopen("harness", nestedSession.id()));
@@ -1217,10 +1219,10 @@ public final class NestedSessionManagerTest
 			Files.writeString(project.resolve("README.md"), "project");
 			Path results = Files.createDirectories(project.resolve("results"));
 			Path stored = Files.createDirectories(project.resolve("stored"));
-			Files.createSymbolicLink(results.resolve("harness"), stored);
+			Files.createSymbolicLink(results.resolve("claude"), stored);
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
 				Yielding.fileReplacer());
-			NestedSession nestedSession = manager.create("harness");
+			NestedSession nestedSession = manager.create("claude");
 
 			manager.copyProject(project, nestedSession);
 
@@ -2649,11 +2651,11 @@ public final class NestedSessionManagerTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
 			Path results = Files.createDirectories(root.resolve("results"));
 			Path stored = Files.createDirectories(root.resolve("stored"));
-			Path link = Files.createSymbolicLink(results.resolve("harness"), stored);
+			Path link = Files.createSymbolicLink(results.resolve("claude"), stored);
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
 				Yielding.fileReplacer());
 
-			NestedSession nestedSession = manager.create("harness");
+			NestedSession nestedSession = manager.create("claude");
 			requireThat(nestedSession.directory().getParent(), "sessionParent").isEqualTo(stored);
 			try (NestedSessionLock lock = manager.acquireLock(nestedSession))
 			{
@@ -2661,7 +2663,7 @@ public final class NestedSessionManagerTest
 			}
 			Files.writeString(nestedSession.directory().resolve("home/cache.txt"), "cache");
 			manager.markCompleted(nestedSession);
-			manager.pruneTerminalRuntimes("harness");
+			manager.pruneTerminalRuntimes("claude");
 			requireThat(Files.notExists(nestedSession.directory().resolve("home")), "homeRemoved").isTrue();
 
 			manager.deleteSession(nestedSession);
@@ -2670,6 +2672,79 @@ public final class NestedSessionManagerTest
 			requireThat(Files.isSymbolicLink(link), "linkKept").isTrue();
 			requireThat(stored, "stored").isDirectory();
 		}
+	}
+
+	/**
+	 * Verifies that a results folder's link counts as a harness folder only if it is named after a harness, so that a
+	 * launch that denies the results folder does not deny what another link leads to.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void findsOnlyHarnessNamedLinks() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path results = Files.createDirectories(root.resolve("results"));
+			Path stored = Files.createDirectories(root.resolve("stored"));
+			Files.createSymbolicLink(results.resolve("codex"), stored);
+			Files.createSymbolicLink(results.resolve("latest"), Files.createDirectories(root.resolve("unrelated")));
+
+			requireThat(NestedSessionManager.findSessionRoots(results), "roots").isEqualTo(List.of(results, stored));
+		}
+	}
+
+	/**
+	 * Verifies that stale cleanup neither fails on a second link to a harness folder nor deletes through a link that is
+	 * not named after a harness.
+	 *
+	 * @param link   the link's name
+	 * @param target the folder that the link leads to, relative to the folder that holds the results folder
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "unrelatedLinks")
+	public void followsNoUnrelatedLinkOnStaleCleanup(String link, String target) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path results = Files.createDirectories(root.resolve("results"));
+			Clock oldClock = Clock.fixed(Instant.parse("2026-07-20T00:00:00Z"), UTC);
+			NestedSessionManager oldManager = new NestedSessionManager(jvm.fileLocks(), results, oldClock,
+				Yielding.fileReplacer());
+			NestedSession owned = oldManager.create("claude");
+			oldManager.fail(owned, "failed");
+			// Stays, so that the folder of "claude" holds a session in whatever order the cleanup lists the results folder
+			NestedSession running = oldManager.create("claude");
+			// Another results folder's session, in a folder whose name is the link's, so that its manifest matches
+			NestedSessionManager other = new NestedSessionManager(jvm.fileLocks(), root.resolve("other"), oldClock,
+				Yielding.fileReplacer());
+			NestedSession elsewhere = other.create("other");
+			other.fail(elsewhere, "failed");
+			Files.createSymbolicLink(results.resolve(link), root.resolve(target));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results,
+				Clock.fixed(Instant.parse("2026-07-29T00:00:00Z"), UTC), Yielding.fileReplacer());
+
+			manager.deleteStaleSessions(Duration.ofDays(7));
+
+			requireThat(Files.exists(owned.directory()), "ownedSession").isFalse();
+			requireThat(running.directory(), "runningSession").isDirectory();
+			requireThat(elsewhere.directory(), "elsewhereSession").isDirectory();
+		}
+	}
+
+	/**
+	 * Returns links in a results folder that are not named after a harness.
+	 *
+	 * @return for each case, the link's name and the folder that it leads to
+	 */
+	@DataProvider
+	public Object[][] unrelatedLinks()
+	{
+		return new Object[][]{{"latest", "results/claude"}, {"other", "other/other"}};
 	}
 
 	/**
@@ -2686,10 +2761,10 @@ public final class NestedSessionManagerTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
 			Path results = Files.createDirectories(root.resolve("results"));
 			Path stored = Files.createDirectories(root.resolve("stored"));
-			Path link = Files.createSymbolicLink(results.resolve("harness"), stored);
+			Path link = Files.createSymbolicLink(results.resolve("claude"), stored);
 			NestedSessionManager oldManager = new NestedSessionManager(jvm.fileLocks(), results,
 				Clock.fixed(Instant.parse("2026-07-20T00:00:00Z"), UTC), Yielding.fileReplacer());
-			NestedSession nestedSession = oldManager.create("harness");
+			NestedSession nestedSession = oldManager.create("claude");
 			oldManager.fail(nestedSession, "failed");
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results,
 				Clock.fixed(Instant.parse("2026-07-29T00:00:00Z"), UTC), Yielding.fileReplacer());
@@ -3385,12 +3460,122 @@ public final class NestedSessionManagerTest
 			NestedSessionManager later = manager(jvm, root, Clock.systemUTC()).withFixedSlotId("s-1");
 
 			IOException other = expectThrows(IOException.class,
-				() -> later.resume("harness", "0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b"));
-			NestedSession resumed = later.resume("harness", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90");
+				() -> later.resume("harness", "0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b", false));
+			NestedSession resumed = later.resume("harness", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true);
 
 			requireThat(other.getMessage(), "other").contains("0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b");
 			requireThat(resumed.directory(), "directory").isEqualTo(nestedSession.directory());
 			requireThat(later.turnNumber(resumed), "turnNumber").isEqualTo(2);
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading does not resume a nested session whose harness folder was moved and
+	 * replaced with a link since the session was created, and leaves the session as it was, and that a launch that denies
+	 * nothing resumes it where the link leads.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void resumesMovedSessionOnlyWithoutDenials() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path results = Files.createDirectories(root.resolve("results"));
+			NestedSessionManager first = manager(jvm, results, Clock.systemUTC()).withFixedSlotId("s-1");
+			NestedSession nestedSession = first.create("claude");
+			first.recordHarnessSession(nestedSession, "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90");
+			Path stored = Files.move(results.resolve("claude"), root.resolve("stored"));
+			Files.createSymbolicLink(results.resolve("claude"), stored);
+			Path manifest = NestedSessionManager.manifestFile(stored.resolve("s-1"));
+			String before = Files.readString(manifest);
+			NestedSessionManager later = manager(jvm, results, Clock.systemUTC()).withFixedSlotId("s-1");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true));
+
+			requireThat(refusal.getMessage(), "message").contains(nestedSession.directory().toString()).
+				contains(stored.resolve("s-1").toString());
+			requireThat(Files.readString(manifest), "manifest").isEqualTo(before);
+
+			NestedSession resumed = later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", false);
+
+			requireThat(resumed.directory(), "directory").isEqualTo(stored.resolve("s-1"));
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading does not resume a nested session that records no folder of its creation,
+	 * since nothing shows that no link moved it.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesResumeWithoutRecordedFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			NestedSessionManager first = manager(jvm, root, Clock.systemUTC()).withFixedSlotId("s-1");
+			NestedSession nestedSession = first.create("claude");
+			first.recordHarnessSession(nestedSession, "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90");
+			Files.deleteIfExists(nestedSession.directory().resolve("control/created-folder"));
+			NestedSessionManager later = manager(jvm, root, Clock.systemUTC()).withFixedSlotId("s-1");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true));
+
+			requireThat(refusal.getMessage(), "message").contains(nestedSession.directory().toString());
+		}
+	}
+
+	/**
+	 * Verifies that a nested session records the folder that it was created in relative to the results folder, with
+	 * {@code /} between its names.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void recordsCreationFolderBelowResults() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			NestedSessionManager manager = manager(jvm, root, Clock.systemUTC()).withFixedSlotId("s-1");
+
+			NestedSession nestedSession = manager.create("claude");
+
+			requireThat(Files.readString(nestedSession.directory().resolve("control/created-folder")), "record").
+				isEqualTo("claude/s-1");
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading resumes a nested session after its whole results folder was moved.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void resumesSessionAfterResultsMoved() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path results = Files.createDirectories(root.resolve("results"));
+			NestedSessionManager first = manager(jvm, results, Clock.systemUTC()).withFixedSlotId("s-1");
+			NestedSession nestedSession = first.create("claude");
+			first.recordHarnessSession(nestedSession, "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90");
+			Path moved = Files.move(results, root.resolve("moved"));
+			NestedSessionManager later = manager(jvm, moved, Clock.systemUTC()).withFixedSlotId("s-1");
+
+			NestedSession resumed = later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true);
+
+			requireThat(resumed.directory(), "directory").isEqualTo(moved.resolve("claude/s-1"));
 		}
 	}
 

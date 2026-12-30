@@ -93,9 +93,7 @@ public final class LeftoverNestedSessions
 		List<RecordedProcess> processes = new ArrayList<>();
 		for (Path resultsFolder : sessions.resultsFolders())
 		{
-			if (!Files.isDirectory(resultsFolder, LinkOption.NOFOLLOW_LINKS))
-				continue;
-			for (Path harness : list(resultsFolder))
+			for (Path harness : NestedSessionManager.findHarnessFolders(resultsFolder))
 			{
 				for (Path sessionFolder : list(harness))
 				{

@@ -646,7 +646,7 @@ public final class RunnerSessionsTest
 			Path heldOut = Files.createDirectories(root.resolve("held_out"));
 			Path elsewhere = Files.createDirectories(root.resolve("elsewhere"));
 			Path heldOutResults = Files.createDirectories(root.resolve("results-held_out"));
-			Files.createSymbolicLink(heldOutResults.resolve("harness-a"), elsewhere);
+			Files.createSymbolicLink(heldOutResults.resolve("claude"), elsewhere);
 			List<List<String>> arguments = new CopyOnWriteArrayList<>();
 			TestSessions sessions = hostedPort(jvm, root, heldOut, arguments);
 

@@ -1542,7 +1542,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			Path further = Files.writeString(other.resolve("transcript.md"), "further");
 			Files.createDirectories(launch.results);
 			Files.createSymbolicLink(launch.results.resolve("claude"), stored);
-			Files.createSymbolicLink(launch.results.resolve("harness-b"), other);
+			Files.createSymbolicLink(launch.results.resolve("codex"), other);
 			launch.sandboxBound = launch.boundDenying(List.of());
 			launch.deniedReads = List.of(Files.createDirectories(launch.root.resolve("host")));
 
@@ -1555,6 +1555,39 @@ public final class ClaudeHarnessHomeLaunchTest
 				requireThat(Files.exists(launch.results.resolve(".mcp.json")), "mcpInResults").isTrue();
 				requireThat(Files.exists(launch.root.resolve(".mcp.json")), "mcpOutsideResults").isFalse();
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading does not resume a session whose harness folder was moved and replaced
+	 * with a link since the session started.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void refusesResumeOfMovedSessionFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.deniedReads = List.of(Files.createDirectories(launch.root.resolve("host")));
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			Path harnessFolder = sessionDirectory.getParent();
+			Path stored = Files.move(harnessFolder, launch.root.resolve("stored"));
+			Files.createSymbolicLink(harnessFolder, stored);
+			launch.resumedSession = HARNESS_SESSION;
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude()));
+
+			requireThat(refusal.getMessage(), "message").contains(sessionDirectory.toString());
 		}
 	}
 

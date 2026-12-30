@@ -52,6 +52,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -105,6 +106,75 @@ public final class CleanupTest
 
 			requireThat(removal, "removal").isEqualTo(new Cleanup.Removal.Removed());
 			fixture.requireRemoved();
+		}
+	}
+
+	/**
+	 * Returns the names of the harness folders that a results folder can hold as a link.
+	 *
+	 * @return the harnesses' command names
+	 */
+	@DataProvider
+	public static Object[][] linkedHarnessFolders()
+	{
+		return new Object[][]{{"claude"}, {"codex"}};
+	}
+
+	/**
+	 * Verifies that removing a campaign deletes its runs below a harness folder that is a link, keeps the other
+	 * campaign's runs there, and follows no link that is not named after a harness.
+	 *
+	 * @param harness the name of the harness folder that is a link
+	 * @throws IOException if the fixture or cleanup fails
+	 */
+	@Test(dataProvider = "linkedHarnessFolders")
+	public void removesRunsBelowLinkedHarnessFolder(String harness) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = Fixture.create(cleanup);
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
+			Path results = fixture.resultsFolders().getFirst();
+			Path outside = cleanup.add(Files.createTempDirectory("cat-cleanup-stored-")).toRealPath();
+			Path stored = Files.move(results.resolve("claude"), outside.resolve("sessions"));
+			Files.createSymbolicLink(results.resolve(harness), stored);
+			// A copy of the campaign's run that only a link under another name leads to
+			Path unrelated = Files.createDirectory(outside.resolve("unrelated"));
+			Path manifest = Path.of("session-" + CAMPAIGN, "control", "session.json");
+			Files.createDirectories(unrelated.resolve(manifest).getParent());
+			Files.copy(stored.resolve(manifest), unrelated.resolve(manifest));
+			Files.createSymbolicLink(results.resolve("latest"), unrelated);
+
+			fixture.cleanup(NO_HOOK).end(campaign, delivered(Outcome.PROMPT_CERTIFIED));
+
+			requireThat(Files.notExists(stored.resolve("session-" + CAMPAIGN)), "sessionIsAbsent").isTrue();
+			requireThat(stored.resolve("session-" + OTHER), "otherSession").isDirectory();
+			requireThat(unrelated.resolve(manifest), "unrelatedManifest").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that removing a campaign deletes its runs below a results folder that is a link, such as a held-out
+	 * results folder that keeps its runs elsewhere.
+	 *
+	 * @throws IOException if the fixture or cleanup fails
+	 */
+	@Test
+	public void removesRunsBelowLinkedResultsFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = Fixture.create(cleanup);
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
+			Path heldOut = fixture.resultsFolders().getLast();
+			Path outside = cleanup.add(Files.createTempDirectory("cat-cleanup-stored-")).toRealPath();
+			Path stored = Files.move(heldOut, outside.resolve("held_out"));
+			Files.createSymbolicLink(heldOut, stored);
+
+			fixture.cleanup(NO_HOOK).end(campaign, delivered(Outcome.PROMPT_CERTIFIED));
+
+			requireThat(Files.notExists(stored.resolve("claude/session-" + CAMPAIGN)), "sessionIsAbsent").isTrue();
+			requireThat(stored.resolve("claude/session-" + OTHER), "otherSession").isDirectory();
 		}
 	}
 

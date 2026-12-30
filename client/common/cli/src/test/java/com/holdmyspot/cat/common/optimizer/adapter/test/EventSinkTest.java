@@ -260,7 +260,7 @@ public final class EventSinkTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-event-sink-")).toRealPath();
 			Path stored = Files.createDirectories(root.resolve("stored"));
-			Path harnessDirectory = Files.createSymbolicLink(root.resolve("harness-a"), stored);
+			Path harnessDirectory = Files.createSymbolicLink(root.resolve("claude"), stored);
 			Map<String, Path> received = new HashMap<>();
 			try (EventSink sink = EventSinkSecrets.getEventSinkAccess().newEventSink(JSON, new TestSessions.Events(JSON),
 				directories ->

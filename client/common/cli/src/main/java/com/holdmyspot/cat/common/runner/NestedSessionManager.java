@@ -22,6 +22,7 @@ import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.installation.NestedSessionFolders;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
@@ -109,6 +110,14 @@ public final class NestedSessionManager
 	static final String CONTROL_DIRECTORY = "control";
 	static final String MANIFEST_FILE = "session.json";
 	static final String TURN_CHECKPOINT_FILE = "turn-checkpoint.json";
+	/**
+	 * The file in a nested session's control directory that records the folder that the session was created in, so that a
+	 * launch that denies reading resumes the session nowhere else. It holds the folder's real path relative to the real
+	 * path of the results folder, with {@code /} between its names, such as {@code claude/s-1}, so that moving the whole
+	 * results folder keeps the record true. It holds the folder's real path only if that lies on another drive than the
+	 * results folder.
+	 */
+	private static final String CREATED_FOLDER_FILE = "created-folder";
 	/**
 	 * The file of a nested session's control folder that names the files that {@link #recordHiddenFiles} received, as a
 	 * JSON object with a {@code format_version} of {@code 1} and the array {@code paths}. Each path is relative to the
@@ -648,8 +657,9 @@ public final class NestedSessionManager
 
 	/**
 	 * Returns the folders that hold what a results folder holds, so that a session that is denied the results folder can
-	 * be denied each of them: the results folder, and the real path of each directory outside it that a symbolic link
-	 * directly in it leads to, such as a harness folder that keeps its nested sessions elsewhere.
+	 * be denied each of them: the results folder, and the real path of each directory outside it that a harness folder
+	 * that is a symbolic link leads to. Only a link that is named after a harness, such as {@code codex}, is a harness
+	 * folder.
 	 *
 	 * @param resultsFolder the results folder, which need not exist
 	 * @return the results folder, made absolute and normalized, followed by the real path of each linked directory that
@@ -670,13 +680,42 @@ public final class NestedSessionManager
 			{
 				for (Path entry : entries.sorted().toList())
 				{
-					boolean isLinkedDirectory = Files.isSymbolicLink(entry) && Files.isDirectory(entry);
-					if (isLinkedDirectory && !entry.toRealPath().startsWith(realDirectory))
+					if (isLinkedHarnessFolder(entry) && !entry.toRealPath().startsWith(realDirectory))
 						roots.add(entry.toRealPath());
 				}
 			}
 		}
 		return List.copyOf(roots);
+	}
+
+	/**
+	 * Returns the folders that hold the session folders of a results folder, reached as this class reaches them, so that
+	 * another reader of the results folder finds the same nested sessions.
+	 *
+	 * @param resultsFolder the results folder, which need not exist and can be a symbolic link to a directory
+	 * @return the real path of each directory directly in the results folder and of each directory that a link named
+	 *   after a harness leads to, each once, in the order of the entries' names; empty if the results folder is not a
+	 *   directory
+	 * @throws NullPointerException if {@code resultsFolder} is null
+	 * @throws IOException          if the results folder cannot be listed or a link cannot be resolved
+	 */
+	public static List<Path> findHarnessFolders(Path resultsFolder) throws IOException
+	{
+		requireThat(resultsFolder, "resultsFolder").isNotNull();
+		if (!Files.isDirectory(resultsFolder))
+			return List.of();
+		Set<Path> folders = new LinkedHashSet<>();
+		try (Stream<Path> entries = Files.list(resultsFolder.toRealPath()))
+		{
+			for (Path entry : entries.sorted().toList())
+			{
+				if (Files.isDirectory(entry, NOFOLLOW_LINKS))
+					folders.add(entry);
+				else if (isLinkedHarnessFolder(entry))
+					folders.add(entry.toRealPath());
+			}
+		}
+		return List.copyOf(folders);
 	}
 
 	/**
@@ -726,6 +765,7 @@ public final class NestedSessionManager
 			Files.createDirectories(directory.resolve("home"));
 			Files.createDirectories(directory.resolve("artifacts"));
 			Files.createFile(directory.resolve(".lock"));
+			Files.writeString(control.resolve(CREATED_FOLDER_FILE), recordedFolderText(directory));
 			NestedSession nestedSession = new NestedSession(harness, id, directory);
 			ProcessHandle owner = ProcessHandle.current();
 			String ownerStart = ownerStart(owner, directory);
@@ -852,6 +892,22 @@ public final class NestedSessionManager
 	 */
 	public NestedSession reopen(String harness, String slotId) throws IOException
 	{
+		return reopen(harness, slotId, false);
+	}
+
+	/**
+	 * Reopens a nested session, as {@link #reopen(String, String)} does, and optionally only where it was created.
+	 *
+	 * @param harness       the nested session's harness
+	 * @param slotId        the nested session's identifier
+	 * @param deniesReading whether the launch that reopens the session denies reading a path
+	 * @return the reopened nested session
+	 * @throws SessionRefusedException if {@code deniesReading} and the session's folder is not the one that it was
+	 *                                 created in, or the session records none
+	 * @throws IOException             as {@link #reopen(String, String)} describes
+	 */
+	private NestedSession reopen(String harness, String slotId, boolean deniesReading) throws IOException
+	{
 		try
 		{
 			synchronized (this)
@@ -866,6 +922,8 @@ public final class NestedSessionManager
 				{
 					if (!lock.isHeld())
 						throw new IOException("Another process holds the nested session: " + slotId);
+					if (deniesReading)
+						requireCreationFolder(directory);
 					Manifest manifest = readManifest(nestedSession);
 					if (!manifest.state().equals("running"))
 						throw new IOException("The nested session has ended, so its harness session cannot continue: " + slotId);
@@ -901,18 +959,70 @@ public final class NestedSessionManager
 	}
 
 	/**
+	 * Refuses a session folder that is not the one that its session was created in.
+	 *
+	 * @param directory the session folder that the session would be resumed in
+	 * @throws SessionRefusedException if the folder records another folder of creation, or none
+	 * @throws IOException             if the record or a symbolic link in the folder's path cannot be read
+	 */
+	private void requireCreationFolder(Path directory) throws IOException
+	{
+		Path record = directory.resolve(CONTROL_DIRECTORY).resolve(CREATED_FOLDER_FILE);
+		if (!Files.isRegularFile(record, NOFOLLOW_LINKS))
+		{
+			throw new SessionRefusedException("The nested session in " + directory + " records no folder that it was " +
+				"created in, so CAT cannot tell whether a symbolic link moved it. CAT does not resume it in a launch that " +
+				"denies reading. Start a new session.");
+		}
+		String created = Files.readString(record);
+		if (!recordedFolderText(directory).equals(created))
+		{
+			throw new SessionRefusedException("The nested session's folder " + RealPaths.resolve(directory) + " is not " +
+				RealPaths.resolve(root).resolve(Path.of(created)).normalize() +
+				", where the session was created, for example because a symbolic link moved it. CAT does not resume the " +
+				"session, because the link could let it read what is denied. Move the folder back, remove the link and " +
+				"resume the session again.");
+		}
+	}
+
+	/**
+	 * Returns a session folder as the record of its creation names it.
+	 *
+	 * @param directory the session folder
+	 * @return the text that {@link #CREATED_FOLDER_FILE} holds for a session created in the folder
+	 * @throws IOException if a symbolic link in the folder's or the results folder's path cannot be resolved
+	 */
+	private String recordedFolderText(Path directory) throws IOException
+	{
+		Path results = RealPaths.resolve(root);
+		Path folder = RealPaths.resolve(directory);
+		// On Windows, a link can lead to another drive, to which no relative path leads
+		if (!folder.getRoot().equals(results.getRoot()))
+			return PortablePaths.text(folder);
+		return PortablePaths.text(results.relativize(folder));
+	}
+
+	/**
 	 * Reopens the nested session of this manager's slot, as {@link #reopen(String, String)} does, so that a new runner
 	 * continues the harness session that the nested session records.
+	 * <p>
+	 * A launch that denies reading a path reads its own session folder nonetheless. It therefore resumes the session only
+	 * in the folder that the session was created in, so that a link that has since moved the folder decides nothing about
+	 * what the session reads.
 	 *
 	 * @param harness          the nested session's harness
 	 * @param harnessSessionId the harness session that the nested session must record
+	 * @param deniesReading    whether the launch that resumes the session denies reading a path, as
+	 *                         {@link LaunchDenials#deniesReading} decides
 	 * @return the reopened nested session
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code harness} is blank
 	 * @throws IllegalStateException    if the manager has no fixed slot ID
+	 * @throws SessionRefusedException  if {@code deniesReading} and the session's folder is not the one that it was
+	 *                                  created in, or the session records none
 	 * @throws IOException              if the nested session cannot be reopened, or it records another harness session
 	 */
-	public NestedSession resume(String harness, String harnessSessionId) throws IOException
+	public NestedSession resume(String harness, String harnessSessionId, boolean deniesReading) throws IOException
 	{
 		requireThat(harnessSessionId, "harnessSessionId").isNotNull();
 		if (fixedSlotId == null)
@@ -928,7 +1038,7 @@ public final class NestedSessionManager
 					", not " + harnessSessionId);
 			}
 		}
-		return reopen(harness, fixedSlotId);
+		return reopen(harness, fixedSlotId, deniesReading);
 	}
 
 	/**
@@ -3277,9 +3387,10 @@ public final class NestedSessionManager
 
 	/**
 	 * Returns the directory that holds one harness's session folders. If {@code <results>/<harness>} is a symbolic link
-	 * to a directory and the results folder is its own real path, that is the real path of the directory, so that a
-	 * launch that denies reading does not take a link that was there before it for one that moved the session's folder.
-	 * Otherwise it is {@code <results>/<harness>}, so that such a launch refuses a results folder that a link moved.
+	 * to a directory, {@code <harness>} names a harness and the results folder is its own real path, that is the real
+	 * path of the directory, so that a launch that denies reading does not take a link that was there before it for one
+	 * that moved the session's folder. Otherwise it is {@code <results>/<harness>}, so that such a launch refuses a
+	 * results folder that a link moved.
 	 *
 	 * @param harness the harness name
 	 * @return the directory
@@ -3288,9 +3399,21 @@ public final class NestedSessionManager
 	private Path harnessFolder(String harness) throws IOException
 	{
 		Path folder = root.resolve(harness).normalize();
-		if (Files.isSymbolicLink(folder) && Files.isDirectory(folder) && RealPaths.resolve(root).equals(root))
+		if (isLinkedHarnessFolder(folder) && RealPaths.resolve(root).equals(root))
 			return folder.toRealPath();
 		return folder;
+	}
+
+	/**
+	 * Indicates whether an entry of a results folder is a harness folder that keeps its nested sessions elsewhere.
+	 *
+	 * @param entry the entry
+	 * @return {@code true} if the entry is a symbolic link to a directory and is named after a harness
+	 */
+	private static boolean isLinkedHarnessFolder(Path entry)
+	{
+		return Files.isSymbolicLink(entry) && Files.isDirectory(entry) &&
+			Harness.fromCommandName(entry.getFileName().toString()).isPresent();
 	}
 
 	/**

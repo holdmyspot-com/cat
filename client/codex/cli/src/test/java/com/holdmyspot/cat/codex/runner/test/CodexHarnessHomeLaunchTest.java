@@ -1431,7 +1431,7 @@ public final class CodexHarnessHomeLaunchTest
 			Path further = Files.writeString(other.resolve("transcript.md"), "further");
 			Files.createDirectories(launch.results);
 			Files.createSymbolicLink(launch.results.resolve("codex"), stored);
-			Files.createSymbolicLink(launch.results.resolve("harness-b"), other);
+			Files.createSymbolicLink(launch.results.resolve("claude"), other);
 			launch.deniedReads = List.of(Files.createDirectories(launch.root.resolve("host")));
 
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
@@ -1445,6 +1445,39 @@ public final class CodexHarnessHomeLaunchTest
 				Path project = sessionDirectory.resolve("project");
 				requireThat(isHidden(options, project), "hidden").withContext(project, "project").isFalse();
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading does not resume a session whose harness folder was moved and replaced
+	 * with a link since the session started.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesResumeOfMovedSessionFolder() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.deniedReads = List.of(Files.createDirectories(launch.root.resolve("host")));
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			Path harnessFolder = sessionDirectory.getParent();
+			Path stored = Files.move(harnessFolder, launch.root.resolve("stored"));
+			Files.createSymbolicLink(harnessFolder, stored);
+			launch.resumedSession = THREAD;
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true)));
+
+			requireThat(refusal.getMessage(), "message").contains(sessionDirectory.toString());
 		}
 	}
 

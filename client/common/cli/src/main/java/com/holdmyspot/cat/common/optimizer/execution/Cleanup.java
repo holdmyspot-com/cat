@@ -420,9 +420,7 @@ public final class Cleanup
 	 */
 	private void removeResultsCopies(Path resultsFolder, List<Path> owners) throws IOException
 	{
-		if (!Files.isDirectory(resultsFolder, LinkOption.NOFOLLOW_LINKS))
-			return;
-		for (Path harness : LeftoverNestedSessions.list(resultsFolder))
+		for (Path harness : NestedSessionManager.findHarnessFolders(resultsFolder))
 		{
 			for (Path sessionFolder : LeftoverNestedSessions.list(harness))
 			{

@@ -55,6 +55,53 @@ public final class LeftoverNestedSessionsTest
 	}
 
 	/**
+	 * Returns the folders of a results folder's runs that can be a link.
+	 *
+	 * @return for each case, a harness's command name for a link of that name in the results folder, or {@code results}
+	 *   for a results folder that is itself a link
+	 */
+	@DataProvider
+	public static Object[][] linkedFolders()
+	{
+		return new Object[][]{{"claude"}, {"codex"}, {"results"}};
+	}
+
+	/**
+	 * Verifies that a run is found below a harness folder or a results folder that is a link, and none below a link that
+	 * is not named after a harness.
+	 *
+	 * @param linked the folder that is a link, as {@link #linkedFolders()} describes
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test(dataProvider = "linkedFolders")
+	public void findsRunsBelowLink(String linked) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("leftover")).toRealPath();
+			Path stored = Files.createDirectory(root.resolve("stored"));
+			Path results;
+			if (linked.equals("results"))
+			{
+				writeManifest(stored.resolve("claude").resolve("session-1"), running(4001, 4002));
+				results = Files.createSymbolicLink(root.resolve("held_out"), stored);
+			}
+			else
+			{
+				results = Files.createDirectory(root.resolve("results"));
+				writeManifest(stored.resolve("session-1"), running(4001, 4002));
+				Files.createSymbolicLink(results.resolve(linked), stored);
+			}
+			Path unrelated = root.resolve("unrelated");
+			writeManifest(unrelated.resolve("session-2"), running(4001, 4003));
+			Files.createSymbolicLink(results.resolve("latest"), unrelated);
+
+			requireThat(finder(List.of(), results).find(), "find").isEqualTo(
+				List.of(new RecordedProcess(4002, HARNESS_START)));
+		}
+	}
+
+	/**
 	 * Returns session manifests and the processes that each identifies. The process table reports no owner process
 	 * alive.
 	 *

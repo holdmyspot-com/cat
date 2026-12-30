@@ -82,8 +82,7 @@ public final class LaunchDenials
 		List<Path> exceptions = new ArrayList<>(catDenials.folders());
 		exceptions.add(sessionFolder);
 		// Without a denial there is no exception that a link could move
-		boolean deniesReading = !namedDenials.isEmpty() || (bound.sandboxed() && !bound.readDenials().isEmpty());
-		if (deniesReading)
+		if (deniesReading(deniedReads, catDenials, bound))
 		{
 			// Before the folders are taken out of the bound's denials, so that a moved one removes none of them
 			for (Path folder : exceptions)
@@ -101,6 +100,25 @@ public final class LaunchDenials
 			policyReallowances = RealPaths.resolveAll(bound.readReallowances());
 		}
 		return new LaunchDenials(namedDenials, policyDenials, policyReallowances, catFolders);
+	}
+
+	/**
+	 * Indicates whether a launch denies reading a path, apart from the denials that only CAT's options name.
+	 *
+	 * @param deniedReads the files and directories that the launch denies the session reading
+	 * @param catDenials  the denials that only CAT's options name; their paths in {@code deniedReads} are no launch
+	 *                    denials
+	 * @param bound       the policy of the session that asks for the launch
+	 * @return {@code true} if the launch or {@code bound} denies reading a path
+	 * @throws NullPointerException if any argument is null
+	 */
+	public static boolean deniesReading(List<Path> deniedReads, CatDenials catDenials, ParentPolicy bound)
+	{
+		requireThat(deniedReads, "deniedReads").isNotNull();
+		requireThat(catDenials, "catDenials").isNotNull();
+		requireThat(bound, "bound").isNotNull();
+		boolean namesDenial = !catDenials.paths().containsAll(deniedReads);
+		return namesDenial || (bound.sandboxed() && !bound.readDenials().isEmpty());
 	}
 
 	/**

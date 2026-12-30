@@ -3593,7 +3593,7 @@ public final class SessionRequestBrokerTest
 						Files.createDirectories(nested.directory().resolve("initial-project"));
 					}
 					else
-						nested = manager.resume(harness, parsed.resumeSlot());
+						nested = manager.resume(harness, parsed.resumeSlot(), false);
 					return new LiveNestedSession(nested, nativeHarness, new TestHarnessRunnerScope());
 				}, manager, parsed, fixture.json, Yielding.fileReplacer(),
 					input, new StringWriter());
@@ -6077,7 +6077,7 @@ public final class SessionRequestBrokerTest
 			Path stored = Files.createDirectories(root.resolve("stored"));
 			Path plugin = Files.createDirectories(stored.resolve("session-1/home/plugin"));
 			Path sibling = Files.createDirectories(stored.resolve("session-2"));
-			Files.createSymbolicLink(results.resolve("harness-a"), stored);
+			Files.createSymbolicLink(results.resolve("claude"), stored);
 			Path bin = Files.createDirectories(root.resolve("bin"));
 			if (bwrap)
 			{

@@ -498,7 +498,8 @@ public final class CodexRunner
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;
 		if (resumes)
-			nestedSession = manager.resume(HARNESS_ID, resumedSession);
+			nestedSession = manager.resume(HARNESS_ID, resumedSession,
+				LaunchDenials.deniesReading(deniedReads, catDenials, bound.asParentPolicy()));
 		else
 			nestedSession = manager.create(HARNESS_ID);
 		NestedSessionLock lock = null;

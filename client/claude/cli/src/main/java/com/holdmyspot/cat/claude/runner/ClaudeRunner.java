@@ -35,6 +35,7 @@ import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
+import com.holdmyspot.cat.common.runner.LaunchDenials;
 import com.holdmyspot.cat.common.runner.LauncherArgumentFile;
 import com.holdmyspot.cat.common.runner.LinkGrantRecord;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
@@ -553,7 +554,13 @@ public final class ClaudeRunner
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;
 		if (resumes)
-			nestedSession = manager.resume(HARNESS_ID, resumedSession);
+		{
+			ParentPolicy caller = ParentPolicy.UNSANDBOXED;
+			if (bound != null)
+				caller = bound.asParentPolicy();
+			nestedSession = manager.resume(HARNESS_ID, resumedSession,
+				LaunchDenials.deniesReading(deniedReads, catDenials, caller));
+		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
 		NestedSessionLock lock = null;
