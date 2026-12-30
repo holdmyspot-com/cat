@@ -188,20 +188,21 @@ public final class ServedSessionTest
 
 	/**
 	 * Supplies the symbolic links that a workspace may not hold, because their targets leave it as text, or through
-	 * another link, or are absolute.
+	 * another link, or are absolute, or hold {@code ..} after a name that does not exist.
 	 *
 	 * @return the name of each case
 	 */
 	@DataProvider
 	public Object[][] workspaceLinksThatLeaveIt()
 	{
-		return new Object[][]{{"outside"}, {"outside_after_missing_name"}, {"absolute"}, {"through_outside_link"}};
+		return new Object[][]{{"outside"}, {"missing_name_before_parent"}, {"outside_after_missing_name"}, {"absolute"},
+			{"through_outside_link"}};
 	}
 
 	/**
 	 * Verifies that a served session whose workspace holds a symbolic link that leads outside the workspace, as text,
-	 * past a name that does not exist or through another link, or to an absolute path, is refused before the command
-	 * publishes a request.
+	 * past a name that does not exist or through another link, or to an absolute path, or whose target holds {@code ..}
+	 * after a name that does not exist, is refused before the command publishes a request.
 	 *
 	 * @param kind the case
 	 * @throws IOException if fixture I/O fails
@@ -218,6 +219,7 @@ public final class ServedSessionTest
 			switch (kind)
 			{
 				case "outside" -> Files.createSymbolicLink(link, Path.of("../evidence.txt"));
+				case "missing_name_before_parent" -> Files.createSymbolicLink(link, Path.of("missing/../notes.txt"));
 				case "outside_after_missing_name" -> Files.createSymbolicLink(link, Path.of("missing/../../evidence.txt"));
 				case "absolute" -> Files.createSymbolicLink(link, inputs.workspace.resolve("notes.txt"));
 				case "through_outside_link" ->
@@ -235,11 +237,12 @@ public final class ServedSessionTest
 				{
 					SessionRequestForwarder.serve(COMMAND, "claude", inputs.ownArtifact, arguments,
 						new StringReader(RECORDS), new StringWriter(), parent.requests(), bounded());
-					throw new AssertionError("A workspace link that leaves the workspace was sent");
+					throw new AssertionError("A workspace link that may leave the workspace was sent");
 				}
 				catch (IOException e)
 				{
-					requireThat(e.getMessage(), "message").contains("symbolic link");
+					requireThat(e.getMessage(), "message").contains("symbolic link that is absolute, leads outside " +
+						"workspace, or has \"..\" after a name that is not an existing directory");
 				}
 				requireThat(names(parent.requests()), "requests").isEmpty();
 				requireThat(parent.launches(), "launches").isEmpty();

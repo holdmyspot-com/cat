@@ -57,10 +57,11 @@ import tools.jackson.databind.node.ObjectNode;
  * project travels. A receiver has the user's permissions, so it opens only the one archive, copies it without following
  * links, and extracts only plain files, directories and the project's links, within {@link RequestLimits}. It creates
  * the links after every file and directory, and refuses an entry whose path passes through a link and a link of the
- * workspace whose target leaves the workspace. A link of the project to a target outside it is not a read the receiver
- * has checked: {@link #unpack(Path, Path, RequestLimits)} returns each such target, and the receiver may extend its
- * session's read access to it only where the sender's own policy lets the sender read it, and holds it read-only. Each
- * of the project's own files keeps its mode.
+ * workspace whose target leaves the workspace or holds {@code ..} after a name that is not an existing directory. A
+ * link of the project to a target outside it is not a read the receiver has checked:
+ * {@link #unpack(Path, Path, RequestLimits)} returns each such target, and the receiver may extend its session's read
+ * access to it only where the sender's own policy lets the sender read it, and holds it read-only. Each of the
+ * project's own files keeps its mode.
  * <p>
  * <b>Thread Safety:</b> This class is stateless and thread-safe.
  */
@@ -195,6 +196,7 @@ public final class RequestArchive
 	 * the request's prompt files. The request's {@code workspace} and {@code read_only_evidence}, when it names them,
 	 * travel inside the archive too; the workspace's symbolic links whose targets stay inside the workspace travel as
 	 * links with the same targets, even if a target is missing, as a draft's link to a file that the project supplies.
+	 * A target that holds {@code ..} after a name that is not an existing directory does not count as staying inside.
 	 * The manifest also names the directory of each plugin's original files, and each plugin that CAT built for the
 	 * trials of a plugin that the project builds (see {@link PluginCopyRecords}). It also names the real folders that the
 	 * project and the workspace were packed from, so that the runner can tell which of their files is a key file that the
@@ -208,7 +210,8 @@ public final class RequestArchive
 	 *                    request leaves those files out of the trees that it carries
 	 * @param limits      the bounds that the archive must stay within
 	 * @throws IOException if an input path passes through a symbolic link, a plugin or evidence input contains one, the
-	 *                     workspace contains one that is absolute or leads outside it, a link
+	 *                     workspace contains one that is absolute, leads outside it or has {@code ..} after a name that
+	 *                     is not an existing directory, a link
 	 *                     in the project leads to a target that is missing, that the sandbox does not let the session
 	 *                     read or that holds the project, an input is special, oversized, or cannot be packed, or a
 	 *                     record of a plugin cannot be read
@@ -625,15 +628,18 @@ public final class RequestArchive
 	 * @param archive    the destination archive
 	 * @param source     the readable directory
 	 * @param name       its archive name
-	 * @param links      {@code true} if a symbolic link of the directory whose target is an existing file or directory
-	 *                   of the directory itself travels as a link with the same target, as the links of a draft
-	 *                   directory and of a trial's workspace files do; {@code false} if the directory may hold no link
+	 * @param links      {@code true} if a symbolic link of the directory travels as a link with the same target, as the
+	 *                   links of a draft directory and of a trial's workspace files do, provided that the target is
+	 *                   relative, leaves the directory neither as text nor through a link, and holds {@code ..} only
+	 *                   after names that lead to existing directories; the target need not exist. {@code false} if the
+	 *                   directory may hold no link
 	 * @param budget     the request's cumulative limits
 	 * @param nullDevice the null device, which a sandbox mounts over each file that the session may not read
 	 * @param skipped    the real paths of the entries that the archive leaves out with their descendants
 	 * @throws IOException if the input is unsafe, oversized or unreadable, or holds a symbolic link that is not
 	 *                     allowed: any link when {@code links} is {@code false}, otherwise a link whose target is
-	 *                     missing, absolute, or reached through a name that leaves the directory
+	 *                     absolute, leaves the directory as text or through a link, holds {@code ..} after a name that
+	 *                     does not lead to an existing directory, or passes through too many links
 	 */
 	private static void packTree(TarArchiveOutputStream archive, Path source, String name, boolean links,
 		Budget budget, Path nullDevice, Set<Path> skipped) throws IOException
@@ -673,8 +679,9 @@ public final class RequestArchive
 			 * Packs a symbolic link as a link with the same target.
 			 *
 			 * @param link the link
-			 * @throws IOException if the link's target is absolute, leaves the directory as text or through a link, or
-			 *                     the link cannot be written
+			 * @throws IOException if the link's target is absolute, leaves the directory as text or through a link, holds
+			 *                     {@code ..} after a name that does not lead to an existing directory or passes through
+			 *                     too many links, or the link cannot be written
 			 */
 			private void packLink(Path link) throws IOException
 			{
@@ -683,8 +690,8 @@ public final class RequestArchive
 				if (!ProjectTree.staysInsideWhetherOrNotItExists(root, link.toAbsolutePath().normalize().getParent(),
 					target))
 				{
-					throw new IOException("Input path contains a symbolic link that is absolute or leads outside " +
-						name + ": " + link + " -> " + target);
+					throw new IOException("Input path contains a symbolic link that is absolute, leads outside " + name +
+						", or has \"..\" after a name that is not an existing directory: " + link + " -> " + target);
 				}
 				budget.add(0, budget.limits.entryBytes());
 				TarArchiveEntry entry = new TarArchiveEntry(entryName(link), TarConstants.LF_SYMLINK);
@@ -825,7 +832,7 @@ public final class RequestArchive
 	 * receiver copies nothing from there, and does not follow the link. The receiver does not know whether the sender
 	 * could read that target, because a sender can write any target into an archive, so it is returned for the
 	 * receiver to check. A link of the workspace may have a target that does not exist, as a draft's link to a file
-	 * that the project supplies.
+	 * that the project supplies, provided that {@code ..} in it follows only names that lead to existing directories.
 	 *
 	 * @param source the private archive
 	 * @param target the private empty destination
@@ -834,8 +841,9 @@ public final class RequestArchive
 	 *   has been checked, or followed
 	 * @throws IOException if an entry is malformed, unsafe or exceeds request limits, a link lies outside the project
 	 *                     and the workspace, a link of the project has a relative target that leaves the project or
-	 *                     does not exist, a link of the workspace has a target that leaves the workspace, or an
-	 *                     entry's path passes through a link
+	 *                     does not exist, a link of the workspace has a target that leaves the workspace or holds
+	 *                     {@code ..} after a name that does not lead to an existing directory, a link leads back to
+	 *                     itself, or an entry's path passes through a link
 	 */
 	public static List<Path> unpack(Path source, Path target, RequestLimits limits) throws IOException
 	{

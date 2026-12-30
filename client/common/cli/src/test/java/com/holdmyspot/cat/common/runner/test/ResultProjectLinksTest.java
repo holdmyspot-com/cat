@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
@@ -69,6 +70,11 @@ public final class ResultProjectLinksTest
 			Path draft = project.resolve("draft");
 			declare(root, "d/" + name, target);
 			declare(root, ".cat/tests", referring);
+			String refusal = "reaches \"..\" after";
+			// Windows' Path.of rejects a name that ends in a space, so restore cannot parse such a target there
+			boolean unparsableTarget = Platform.current().isWindows() && referring.contains(" /");
+			if (unparsableTarget)
+				refusal = "has an invalid target";
 
 			try
 			{
@@ -77,7 +83,7 @@ public final class ResultProjectLinksTest
 			}
 			catch (IOException e)
 			{
-				requireThat(e.getMessage(), "message").contains("reaches \"..\" after");
+				requireThat(e.getMessage(), "message").contains(refusal);
 			}
 			requireThat(Files.notExists(draft.resolve("d").resolve(name), NOFOLLOW_LINKS), "linkIsAbsent").isTrue();
 			requireThat(Files.notExists(draft.resolve(".cat/tests"), NOFOLLOW_LINKS), "referringLinkIsAbsent").isTrue();

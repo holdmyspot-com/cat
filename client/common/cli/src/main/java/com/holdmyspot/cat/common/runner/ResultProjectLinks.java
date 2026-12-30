@@ -12,7 +12,9 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
@@ -85,6 +87,10 @@ public final class ResultProjectLinks
 	 * created when it would leave the draft, or when {@code ..} in its target follows a name that leads to no existing
 	 * directory, counting the other returned links: such a name may be another spelling of a returned link's name, which
 	 * a file system that takes both as the same name would follow, so where {@code ..} then leads is unknown.
+	 * <p>
+	 * A link also cannot be created as declared when its name opens a link with another target, as two returned names do
+	 * on a file system that takes them as one, such as a long name and its NTFS short name. A refused call keeps none of
+	 * the links that it created.
 	 *
 	 * @param project the returned project directory
 	 * @param name the name of the draft directory
@@ -133,9 +139,68 @@ public final class ResultProjectLinks
 			}
 		});
 		ProjectTree.validateDeclaredLinks(draft, declarations);
-		for (Entry<Path, Path> declaration : declarations.entrySet())
-			if (!Files.isSymbolicLink(declaration.getKey()))
-				Files.createSymbolicLink(declaration.getKey(), declaration.getValue());
+		createDeclaredLinks(declarations);
+	}
+
+	/**
+	 * Creates each declared link in the map's order, and leaves a link that already has its declared target. The disk
+	 * would otherwise differ from the links that were checked: a second name of one link would keep the first name's
+	 * target.
+	 *
+	 * @param declarations the literal target of each link, by the link's absolute path
+	 * @throws IOException if a link has another target than the declared one, or a link cannot be read or created; a
+	 *                     refused call removes the links that it created
+	 */
+	private static void createDeclaredLinks(Map<Path, Path> declarations) throws IOException
+	{
+		List<Path> created = new ArrayList<>();
+		try
+		{
+			for (Entry<Path, Path> declaration : declarations.entrySet())
+			{
+				Path link = declaration.getKey();
+				Path target = declaration.getValue();
+				if (!Files.isSymbolicLink(link))
+				{
+					Files.createSymbolicLink(link, target);
+					created.add(link);
+					continue;
+				}
+				Path existing = Files.readSymbolicLink(link);
+				if (!existing.equals(target))
+				{
+					throw new IOException("The returned draft link to " + target + " conflicts with the link at " + link +
+						", which points to " + existing);
+				}
+			}
+		}
+		catch (IOException e)
+		{
+			// The checked links are safe only as a whole set, so a part of it does not stay
+			removeLinks(created, e);
+			throw e;
+		}
+	}
+
+	/**
+	 * Removes the links that a refused call created.
+	 *
+	 * @param links   the links
+	 * @param refusal the failure of the call, which receives each failure to remove a link
+	 */
+	private static void removeLinks(List<Path> links, IOException refusal)
+	{
+		for (Path link : links)
+		{
+			try
+			{
+				Files.delete(link);
+			}
+			catch (IOException e)
+			{
+				refusal.addSuppressed(e);
+			}
+		}
 	}
 
 	/**
