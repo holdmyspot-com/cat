@@ -336,8 +336,9 @@ public final class UnsandboxedCommandCheck
 	 * {@code /tmp/key}: a program of Git for Windows reads such a path from folders that only it knows, so the file
 	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes. An argument may hold such a
 	 * path as {@link #requireUnchangeableArguments} reads names, so a short option with a drive path, such as
-	 * {@code -FC:/keys/key}, is refused: what follows the drive's colon, {@code /keys/key}, names no drive. An argument
-	 * that {@link #requireNoUncPaths} refuses is refused too.
+	 * {@code -FC:/keys/key}, is refused: what follows the drive's colon, {@code /keys/key}, names no drive. The refusal
+	 * of a path that follows an option's colon says to write the option and its value as two words. An argument that
+	 * {@link #requireNoUncPaths} refuses is refused too.
 	 *
 	 * @param arguments the words of the command that may name files, without their quotes
 	 * @param platform  the platform that the command runs on
@@ -360,9 +361,17 @@ public final class UnsandboxedCommandCheck
 			{
 				if (name.startsWith("/") && CommandPaths.findDrivePath(name).isEmpty())
 				{
+					String twoWordsAdvice = "";
+					// Of -FC:/Keys/key, the path /Keys/key is what follows the drive's colon: the path already names its drive
+					if (argument.startsWith("-") && argument.contains(":" + name))
+					{
+						twoWordsAdvice = ". If the argument is an option and its value, such as -FC:/Keys/key, write them as " +
+							"two words (-F C:/Keys/key)";
+					}
 					throw new PolicyRefusal("The argument " + argument + " holds the path " + name + ", which names no " +
-						"drive, so CAT cannot tell which file a program of Git for Windows reads from it", "Name the file by " +
-						"a path that starts with its drive, such as C:/Keys/key, then start a new session");
+						"drive, so CAT cannot tell which file a program of Git for Windows reads from it",
+						"Name the file by a path that starts with its drive, such as C:/Keys/key" + twoWordsAdvice +
+						". Then start a new session");
 				}
 			}
 		}

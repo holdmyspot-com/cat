@@ -198,6 +198,7 @@ public final class UnsandboxedCommandCheckTest
 			() -> drivesCheck(true).requireNamedDrives(List.of("--file=/tmp/key"), Platform.WINDOWS_X64));
 
 		requireThat(refusal.reason(), "reason").contains("--file=/tmp/key holds the path /tmp/key, which names no drive");
+		requireThat(refusal.getMessage(), "message").doesNotContain("two words");
 	}
 
 	/**
@@ -242,7 +243,8 @@ public final class UnsandboxedCommandCheckTest
 
 	/**
 	 * Verifies that on Windows, the drive path of a short option is refused as a path that names no drive, because a
-	 * program may read the text after the option's colon by itself.
+	 * program may read the text after the option's colon by itself, and that the refusal tells how to write the option
+	 * and its path so that they pass.
 	 */
 	@Test
 	public void refusesDrivePathOfShortOption()
@@ -250,7 +252,8 @@ public final class UnsandboxedCommandCheckTest
 		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
 			() -> drivesCheck(true).requireNamedDrives(List.of("-FC:/keys/key"), Platform.WINDOWS_X64));
 
-		requireThat(refusal.getMessage(), "message").contains("holds the path /keys/key");
+		requireThat(refusal.getMessage(), "message").contains("holds the path /keys/key").
+			contains("write them as two words (-F C:/Keys/key)");
 	}
 
 	/**
