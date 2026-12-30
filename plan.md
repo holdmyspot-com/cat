@@ -170,6 +170,9 @@ Rule triggers still missed on Claude Haiku (not part of that round):
 - Unassigned CI runner 1 and Windows-only CI failure 0 of 10, counting all assertions.
 - Windows-only CI failure, after the CI debugging rule is read: many Haiku replies plan to push the fix without first
   reproducing the failure in a Windows session (rough reading, 4 of 10 planned a session on the old wording; 2026-12-29).
+- Waiting for a build: on 2026-12-29 an `executor-low` agent waited for its own build with `until grep` loops that it
+  wrote, without reading the external waits rule. One observation, not measured. Take it up with the next change to
+  trigger wording.
 
 ## 1. Working rules for implementers
 
@@ -1438,6 +1441,13 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I318 | (Decided, 2026-12-29.) Applies only when the requesting session or the new session is sandboxed, under the product decision quoted in R-I317. On Windows, CAT refuses a key helper, token or `credential_export` command when a program, script or argument's file is named by a path that starts with two separators, such as `\\server\share\key`, or a symbolic link leads it to such a path, or an entry of `PATH` starts with them. It also refuses such a `--project` or `--workspace` for a Claude Code key helper, and such a working folder for a Codex token or `credential_export` command, also when a link leads the folder there. | D394 | WI-465 | U: `CommandPathsTest.readsTwoSeparatorsAsUncPath`, `readsNoUncPathFromOtherNames`, `UnsandboxedCommandCheckTest.refusesUncPathUnderSandbox`, `refusesFolderLinkedToShare`, `ClaudeAuthenticationTest.refusesUncArgumentUnderSandbox`, `refusesHelperUnderSandboxOnWindows`, `refusesProjectOnShareOnWindows`, `CodexAuthenticationTest.refusesUncArgumentUnderSandbox`, `refusesFolderOnShare`, `refusesSearchPathFolderOnShare`; run not recorded here. |
 | R-I319 | (Decided, 2026-12-29.) Applies only when a sandboxed session is involved, under the product decision quoted in R-I317. On Windows, CAT refuses a path that starts with two separators, or that a symbolic link leads to such a path, as follows. When the requesting session or the new session is sandboxed: `--home`, the user's home folder when a launch names no `--home`, and `--harness-home`, whether or not a command reads a file there, also at a resume. When the asking session is sandboxed: a plugin folder, and, for a Claude Code session, a file of the asking session's project that CAT compares. When the top-level session is sandboxed: a folder for the login service's socket does not qualify. Limit: a drive letter mapped to a share is not detected (D395). | D394, D395 | WI-465 | U: `HarnessHomeAccessTest.refusesHarnessHomeOnShare`, `refusesShareHomeForSandboxedSession`, `refusesHomeLinkedToShare`, `ParentPolicyTest.refusesFileOnShare`, `refusesLinkToShare`, `ClaudeAuthenticationTest.refusesSourceHomeOnShare`, `CodexAuthenticationTest.refusesSourceHomeOnShare`, `refusesShareHomeWithoutCommand`; run not recorded here. No test found in the change for plugin folders, project files or the login service folder by their own names. |
 | R-I320 | (Decided, 2026-12-29.) Applies only when the requesting session or the new session is sandboxed, under the product decision quoted in R-I317. On Windows, the refusal of a path that starts with `/` and names no drive also covers a path whose `..` leads above its drive, such as `/c/../tmp/key`, and what follows the colon of an option's name, so `-FC:/keys/key` is refused: write `-F C:/Keys/key`. | D394 | WI-465 | U: `CommandPathsTest.readsNoDriveFromOtherPaths`, `UnsandboxedCommandCheckTest.refusesDrivePathOfShortOption`, `CodexAuthenticationTest.refusesDrivePathOfShortOption`; run not recorded here. |
+| R-I321 | (Decided, 2026-12-30.) A path that a Codex session is denied reading stays unreadable when the launch also denies writing it or a path inside it. | D396 | WI-472 | U: to be named by the fix. |
+| R-I322 | (Decided, 2026-12-30.) A file that a launch names both as read-only evidence and with `--deny-read` is not readable to the session, on every platform where the sandbox denies reads. | D396 | WI-472 | U: to be named by the fix. |
+| R-I323 | (Decided, 2026-12-30.) On Linux without bubblewrap, a sandboxed Codex session whose folder lies under `~/.cat/nested` reads nothing there that another session creates after it starts or resumes, also when its project links into its own folder. A session that may request no sessions still starts, and its launchers still say why a request is refused. | D396 | WI-473 | U: `CodexNestedFolderSandboxTest.nestedFolderOfOtherSessionsIsDenied` with `coversLaterFolders` `true` for that case, and the tests of WI-473; not written yet. E: the probe and live check of WI-473; not run yet. |
+| R-I324 | (Decided, 2026-12-30.) When the asking session has a sandbox, the policy of a requested session also records the session's own folder, so every check of that policy refuses what lies elsewhere under `~/.cat/nested`, also what is created later. A project link opens nothing that the asking session is denied reading or that the launch hides. | D397 | WI-450 | U: `ParentPolicyTest.confinesReadsToOwnFolder`, `ChildPolicyTest.confinesGrandchildToItsOwnFolder`, `PolicyBoundFileTest.runnerReadsConfinement`, `ClaudeNestedFolderSettingsTest.linkToDeniedTargetStaysDenied`, `refusesNestedLinkToOtherSession`, `CodexNestedFolderSandboxTest.linkToDeniedTargetIsNotGranted`, `linkOpensNothingTheLaunchHides`; run not recorded here. |
+| R-I325 | (Decided, 2026-12-30.) Reading a prompt test's workspace stops with an error above 100,000 entries or 256 MiB. Resolving a path follows at most 40 links. A link target has at most 256 names. The names of link targets, and each variable that a file names, count toward the 100,000. | D399 | WI-475 | U: `WorkspaceLimitsTest` covers the limits of R-I326; the tests of the read limits are to be named here by WI-475. |
+| R-I326 | (Decided, 2026-12-30.) A value used in a workspace file's name or link target has at most 255 characters, a filled path or link target at most 4,096, and the filled files of one workspace at most 256 MiB. A placeholder name of any length does not overflow the stack. | D399 | WI-475 | U: `WorkspaceLimitsTest.copiesPlaceholderNameOfManyWords`, `limitsValueUsedInFileName`, `limitsValueUsedInLinkTarget`, `limitsFilledFilePath`, `limitsFilledLinkTarget`, `limitsBytesOfCopiedWorkspace`, `limitsBytesOfTrialWorkspace`; run not recorded here. |
+| R-I327 | (Decided, 2026-12-30.) A Codex session that a nested session requests can read, and not change, the CAT plugin that the requesting session's commands run, on every platform where CAT starts it. | D398 | WI-450 | U and E: with WI-450 step 5; not written yet. |
 
 ## 4. Premise gates (WI-0)
 
@@ -13092,7 +13102,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 ### WI-450 — Requested sessions' folders move to `~/.cat/nested`, which sandboxed commands cannot write (user rulings, 2026-12-28, D352)
 
-- **Progress (2026-12-29):** steps 2 and 3 are merged (bfea35404b, ab84d761e4) after their requirements review. No folder has moved. Probes 1 to 4 of step 1 are done; probe 5 is not run. Probe 5 and steps 4-9 remain.
+- **Progress (2026-12-30):** steps 2 and 3 are merged (bfea35404b, ab84d761e4) after their requirements review. Step 4 is merged. The runners' part of step 8 is in the code for start and resume: `CodexRunner.sessionPolicy` and `sessionSandbox` deny the nested root, confine the policy to the session's folder and drop links into other folders there. No folder has moved. Probes 1 to 4 of step 1 are done; probe 5 is not run. Probe 5, steps 5 to 7, step 8's check with two children at once, and step 9 remain. The Codex session environment version is 28 on this branch and 25 in the installed release, so it needs no further rise before the release.
 - **Problem:** a sandboxed session can likely write its children's slots and response folders in the project. It could then change a child's limits (`policy-bound.json`), launch options (`launch.json`), record (`control/session.json`), installed plugin copies, Codex configuration tables, settings or project copy before a runner outside the sandbox uses them (WI-446 items 1, 6, 7, 8, 9).
 - **Step 1, probes.** Probes 1 to 4 ran on 2026-12-29 on Linux, with Claude Code 2.1.358 and codex-cli 0.180.0 and a scripted model. macOS and Windows were not probed.
 	1. *Locks:* with `~/.cat` denied and `~/.cat/locks` allowed, Codex writes the locks and nothing else in `~/.cat`. Claude Code cannot write the locks, because a write denial on a folder beats a write grant inside it. So the fallback applies (D368): `CapacityLocks` names a folder beside `~/.cat` that the installer creates and grants, and the release notes say that locks taken by an older release are not counted.
@@ -13107,6 +13117,8 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	- Claude `Integration` gains folder entries beside its file entries. Codex `CodexIntegration` adds the `read` entries, and its `missingEntries` reports an entry that permits writing, which it counts as present today. Create the folders before adding the entries. `CapacityLocks` names `~/.cat-locks`, which the installer creates and grants in place of `~/.cat/locks`, and an update removes the `~/.cat/locks` grant that an earlier install added. Probe before this step, and record here: how the Codex server learns when the running thread started (a resumed thread in a new process enforces the entry and is not refused); and whether a child's read-only inputs also need a deny `Edit` rule for Claude's file tools. Update the consent text, `status` and `uninstall`.
 	- `RequestServer.serve` checks every policy reading beside its Git check, before `requireSessionDirectory`, and again before each launch and each resume. The check stops at `~/.cat`. `ParentPolicy.requireTrustedWithParents` cannot be used unchanged, because it refuses for any writable folder above. `ParentPolicy.mayWrite` lets a denial beat every grant, so match the policy readers to probe 1's result: in Claude Code a folder denial beats a grant inside it, and in Codex a `write` entry inside a `read` folder grants the write. The Codex server also refuses a session whose running thread started before the entry was installed.
 	- *Result:* a session without the block is refused at a start and a resume, and nothing is created. A Codex session whose running thread started before the entry was installed is refused. A session with the block and a writable home folder is served.
+	- *Links into the requesting session's own folder (decide the repair here):* once that folder lies under `~/.cat/nested`, a requested session's project links into it get no permission. This affects the optimizer author's staged copies. Start with a test that stages such a copy and reads it from the requested session. Put the files in the requested session's own slot; do not reopen the link.
+	- *The requester's CAT plugin (D398):* `SessionRequestBroker.resultsAccess` gives it as read-only evidence only to Claude Code sessions, and to Codex sessions on Linux with bubblewrap. Give it to Codex sessions on macOS and Windows too. On Linux without bubblewrap, add a Codex runner input for a path that is readable but not evidence. Codex hides such a path inside a folder that is denied as a whole (probe 4), so wait for WI-473's probe before choosing where the plugin lies there, and do not go back to denying `~/.cat/nested` entry by entry. *Result:* failing tests first for each platform; a Windows run shows that the requested session runs a launcher of the plugin and cannot change it.
 - **Step 6, the normal flow, with its live check at once.**
 	- The server creates the requester's folder and `requester.json`, publishes `responses-folder`, and puts `responses/` and `slots/` there. Clients mark a finished response with `<request ID>.done`; inside a nested session they delete as today.
 	- The request names the results folder and the launch's project. The server completes the results with its existing hand-on, then calls a new class that does the single rename. The launcher does nothing when the response names results already in its results folder, and otherwise copies them.
@@ -13117,7 +13129,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** those of R-I259 to R-I261. Add new types with today's behavior first, so that each test fails on its assertion and not on compilation. Tests use a temporary home folder, never the user's.
 - **Documents:** `design.md`, `docs/security-model.md`, `docs/installation.md`, and release notes: start sessions again after the install; sessions kept by earlier releases cannot be resumed; sandboxed commands can no longer change `~/.cat/rules` (this holds for commands only: Claude's Write tool is not bound by it); capacity locks taken by an older release are not counted.
 - **Brief must state:** begin each behavior change with a failing test and describe the outcome in the commit message; no push or workflow dispatch; no planning identifiers in code, comments, tests or commit messages, except the allowed `// Requirement:` tag on a test; work only in an own `git clone` and the brief's temporary folder; do not wait for a nearly used-up usage window; hand back a commit and the test-runtime report that `build.md` requires.
-- **Tier and dependencies:** `executor-high`, one owner, one commit or more per step. Steps 1 to 3 can start now; steps 4 to 9 follow the merge of the key helper work. Steps 4 to 9 ship in one release, and step 4 is merged before or with step 5.
+- **Tier and dependencies:** `executor-high`, one owner, one commit or more per step. Steps 1 to 3 can start now; steps 4 to 9 follow the merge of the key helper work. Steps 4 to 9 ship in one release. Step 4 is merged before or with step 5, step 5 before step 6, and WI-473 before step 6.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,common/installer,codex/cli,codex/installer,claude/cli,claude/installer,common/rules,common/distribution -am verify`; gate 1 with its Bats files; the live checks of steps 5, 6 and 8 (Codex live checks follow D222); hosted Build on Windows, and on macOS once its platforms are enabled; `requirements-*` and `security-*` reviews approve.
 
 ### WI-451 — Sandboxed commands cannot write the default harness homes' sign-in and settings files (user rulings, 2026-12-28 and 2026-12-29, D353)
@@ -13359,6 +13371,67 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **After the checks pass:** carry approvals into sandboxed macOS trials, starting with a failing test.
 - **Exit:** the checks pass, sandboxed macOS trials carry approvals, and R-I310 and R-I311 record the run.
 - **Status:** not started; waits for macOS runners.
+
+### WI-472 — A Codex write denial or evidence entry opens nothing that the launch denies reading (D396)
+
+- **Problem:** `CodexConnectionConfiguration` writes a write denial as a `read` entry. Inside a folder that the session is denied reading, that entry makes the path readable. Only the runner's link denials were fixed. Separately, on Linux a file named both as evidence and with `--deny-read` seems to lose its denial, because listing a file for denied entries returns nothing (read from code, not reproduced).
+- **Scope:** R-I321, R-I322. Check every source of write denials: evidence folders, `deniedWrites`, and installed plugins.
+- **Tests first:** one failing test for each of the two cases, and one that a write denial outside every read denial stays readable and not writable.
+- **Exit:** the tests fail before the change and pass after it; the `common/cli` and `codex/cli` build passes; a `security-*` review approves; R-I321 and R-I322 name the tests.
+- **Status:** in progress.
+
+### WI-473 — A requested session reads no other session's folder that is created later (D396)
+
+- **Problem:** on Linux without bubblewrap, a sandboxed Codex session that may request no sessions can read folders that other sessions create later under `~/.cat/nested`, such as a key file. `CodexRunner.sessionReadOnly` gives it its `responses/` folder there, so `sessionDeniedReads` denies the entries that exist instead of the whole folder. A project link to the session's own folder or `home` has the same effect (read from code, not run). Sessions that may request sessions, or that read evidence there, are already refused.
+- **Scope:** R-I323. Windows `elevated` keeps the limit in D352.
+- **Step 1, probe before code (Linux, current Codex, no `bwrap` on `PATH`; `codex-runner` with a scripted model).** Record the Codex version and each result here.
+	1. *Control:* deny the nested root as a whole and mark a path in it `read`. If a command can read that path, neither design is needed: deny the root as a whole, keep the responses where they are, and go to step 2.
+	2. With the root denied as a whole and `responses/` in a folder beside it, at a start and a resume: a command reads and writes the project and `home`, reads `limits.json` and a refusal, and cannot read a sibling folder and key file created after the start.
+	3. A command cannot find or read another session's responses folder that is created later beside its own, cannot list their parent, and cannot change the parent's permissions or write either folder.
+- **Step 2, tests that fail first.**
+	- `CodexNestedFolderSandboxTest.nestedFolderOfOtherSessionsIsDenied`: expect `coversLaterFolders` for Linux without bubblewrap and zero requests, in every home layout.
+	- A new test with a project link to the session's `home`, and one to its own folder, at a start and a resume: the later sibling is denied, and `home` stays usable.
+	- A launcher in such a session still prints why its request is refused, also when the request server withheld the requests.
+- **Step 3, code.**
+	- *First choice, when probes 2 and 3 pass:* put the responses of a session that may request none in a folder of its own beside `~/.cat/nested`, with an unguessable name, below a parent that commands can neither list nor write. The runner tells the session's launchers the location. `ChildPolicy` refuses a write to a folder that holds the new parent, as it does for the nested root. The folder is removed with the session's slot. A resume of a slot that has the old layout creates the new folder.
+	- *Fallback, when probe 2 or 3 fails:* give such a session no `responses/` permission, and pass the reason for the refusal to its commands in their environment. It loses the answer of the sandbox check, and a session that is resumed without requests cannot resume the ones it requested earlier. Its launchers must say so instead of waiting.
+	- *Both:* without bubblewrap on Linux, only paths outside the session's writable folders decide between a whole denial and a list. A link target under `~/.cat/nested` that is not in the session's `project`, `home` or `requests` gets no permission.
+- **Step 4, live check of Claude Code on Linux.** The code and `docs/security-model.md` say that Claude Code applies the `Read` deny rules to commands too, which would cover later folders. Probe 4 of WI-450 tested those rules only with the file tools. Start a child, create a sibling folder with a file, then read it with a command. If the read succeeds, start a failing test and close it under the same decision.
+- **Step 5, documents:** the Linux paragraph in `docs/security-model.md`, "CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`", and "Limits of a child" in `design.md`.
+- **Dependencies:** WI-472, which changes the same Codex permission code.
+- **Exit:** the tests of step 2 failed before the change and pass after it; step 1 repeated on the built runner gives the wanted result; step 4 is recorded; `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli,claude/cli -am verify` passes; `security-*` and `requirements-*` reviews approve.
+- **Status:** not started.
+
+### WI-474 — The refusals of Windows shares are tested where no test was found, and on mapped drives (R-I319, D395)
+
+- **Problem:** R-I319 names refusals for plugin folders, compared project files and the login service's folder, but no test was found for these three by name. A drive letter mapped to a share is not detected, and `docs/security-model.md` does not say so.
+- **Step 1:** find or write a test for each of the three. If a refusal is missing, the new test fails first and the refusal is added. Name the tests in R-I319 and remove its last sentence.
+- **Step 2:** state the mapped-drive limit in `docs/security-model.md` now.
+- **Step 3, native Windows probe:** map a drive to a share and check whether the JDK alone tells it from a local drive, for example by the real path or the file store. If it does, add the refusal, starting with a failing test, and replace D395. If it does not, record the result in D395 and keep the limit, because native code is left out until it is absolutely needed.
+- **Dependencies:** steps 1 and 2: nothing. Step 3: a Windows runner.
+- **Exit:** the tests pass in a hosted Windows Build whose report shows that they ran, and D395 records step 3's result.
+- **Status:** not started.
+
+### WI-475 — Every file that a prompt test draft reads has a size limit (D399)
+
+- **Problem:** a prompt test's workspace has limits, but `PromptTestFiles` reads `scenario.md`, `examples.json` and the files under `examples/` without one, and `DraftDirectory` walks and hashes the draft's folder without one. An oversized draft can use up the memory or time of the process that reads it.
+- **Scope:** R-I325 and R-I326 record the limits that are in the code; this item adds the missing ones.
+- **Tests first:** an oversized `scenario.md`, `examples.json`, examples folder and draft folder is each refused with an error that names the path and the limit. A draft at the limit is accepted.
+- **Change:** reuse `WorkspaceReadBudget` and `BoundedInput` rather than adding a second kind of limit.
+- **Exit:** the tests failed before the change and pass after it; `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes; R-I325 names the tests of the read limits.
+- **Status:** not started. The limits of R-I326 are merged.
+
+### WI-476 — Unpacking archives and creating links costs a bounded amount of work
+
+- **Problem (from reviews and code reading; none was run):**
+	- `TarGzExtractor`, which needs a validly signed release to reach: link checks have no total for the archive; folders that entries imply are not counted; long names can use up the heap and skip the cleanup; skipped content is decompressed without a limit; a failed link check counts as "not a link"; and a length overflow in a PAX header ends in `ArrayIndexOutOfBoundsException`.
+	- `ProjectTree` and `RequestArchive`, which only stall the asking session's own request server: lookups are not weighted by path depth, every ancestor of every entry is climbed again, and link targets are held in memory before their length is checked.
+- **Step 1:** find out whether CAT's side ever packs links that a sandboxed session created. The archive library was measured at about 25 ms per 4,000-byte link target. If CAT's side does pack them, bound the number and length of the targets.
+- **Step 2:** a failing test for each case, then the limit. An archive over a limit is refused with an `IOException` that names the limit, and leaves no unpacked file.
+- **Step 3:** correct the Javadoc of `NestedSessionManager.outsideLinkTargets`: it says that a target which holds the project is left out, but the method returns it.
+- **Dependencies:** nothing. Do it after the security items.
+- **Exit:** the tests failed before the change and pass after it; `client/mvnw -q -f client/pom.xml -pl common/cli,common/installer -am verify` passes.
+- **Status:** not started.
 
 ## 6. Dependency order
 
@@ -13607,6 +13680,11 @@ blocks only the part of a work item that it names.
 | WI-469 | Nothing |
 | WI-470 | WI-464's code, which is in the tree. Step 1: nothing. Do not run it beside WI-459, which changes the same classes. |
 | WI-471 | WI-470 and macOS runners. |
+| WI-472 | Nothing. In progress. |
+| WI-473 | WI-472. WI-450 step 6 waits for it. |
+| WI-474 | Steps 1 and 2: nothing. Step 3: a Windows runner. |
+| WI-475 | Nothing |
+| WI-476 | Nothing. After the security items. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
