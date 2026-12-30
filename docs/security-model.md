@@ -598,8 +598,8 @@ refuses to start a session in these cases. Each refusal names the settings file.
   two words, `-F C:/Keys/key`.
 - On Windows, the requesting session or the new session is sandboxed, and a program, a script or an argument's file is
   named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`, or an
-  entry of `PATH` starts with them. Such a path leads to a share or a device, through which the command reaches files
-  that your sandboxed sessions' rules do not cover.
+  entry of `PATH`, `--project` or `--workspace` starts with them, as in `--project \\server\share`. Such a path leads to
+  a share or a device, through which the command reaches files that your sandboxed sessions' rules do not cover.
 - On Windows, for every launch, the command names a file below the current folder of another drive than the new
   session's project, `--project` or `--workspace`, as in `D:key`, which CAT cannot know. Name the file by a full path,
   such as `D:/Keys/key`. CAT reads a parameter and its value in one word the same way, `-Method:Get` as `d:Get`: write

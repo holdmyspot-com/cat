@@ -918,6 +918,57 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
+	 * Returns source settings whose session runs a helper: the source's own, and the one that reads the key file of a
+	 * selected token.
+	 *
+	 * @return the settings
+	 */
+	@DataProvider
+	public static Object[][] settingsWithHelper()
+	{
+		return new Object[][]{
+			{"{\"apiKeyHelper\": \"cat\"}"},
+			{"{\"env\": {\"ANTHROPIC_AUTH_TOKEN\": \"" + SourceHomes.SECRET + "\"}}"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the project is a folder on
+	 * a share, while a session without a sandbox goes on.
+	 *
+	 * @param settings the source's settings
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "settingsWithHelper")
+	public void refusesProjectOnShareOnWindows(String settings) throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			SourceHomes.settings(source, settings);
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			// The .exe names are what Windows starts and the others what this test's platform starts
+			for (String name : List.of("env.exe", "sh.exe", "cat.exe", "env", "sh", "cat"))
+				requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
+					"executable").isTrue();
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
+				root.resolve("runner").toString());
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
+				Platform.WINDOWS_X64, SourceHomes.PLUGIN);
+			// Every platform keeps the two backslashes of this path, while a Unix platform reads two slashes as one
+			Path project = Path.of("\\\\server\\share");
+
+			authentication.withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of(project));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedHelper(JSON, List.of(sandboxedRequester(root)), List.of(project)));
+
+			requireThat(refusal.getMessage(), "message").contains("\\\\server\\share").
+				contains("starts with two separators");
+		}
+	}
+
+	/**
 	 * Verifies that the release measurement's check refuses a source home whose evidence names CAT's credential file
 	 * when the file holds an Anthropic API key, without quoting the key, and accepts a file that holds a setup token or
 	 * a token that the user's Claude account issued for sessions, and evidence that does not name the file.

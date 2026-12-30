@@ -1146,7 +1146,8 @@ public final class ClaudeAuthentication
 	 * because the program may read the {@code ~} either way; the session's commands must also be unable to create the
 	 * file of that relative name. The helper of the result then names {@code cat}, {@code env} and {@code sh} by their
 	 * absolute paths, and a source's helper runs with the runner's {@code PATH}, without its entries that name no folder
-	 * and without the folders that a launch adds.
+	 * and without the folders that a launch adds. On Windows, neither a folder of {@code projectFolders} nor an entry of
+	 * {@code PATH} may start with two separators, as {@link UnsandboxedCommandCheck#requireNoUncFolders} reads them.
 	 *
 	 * @param json           the parser of the file in which the user adds programs that a helper may run
 	 * @param readings       what the commands of each session above the launched one may write
@@ -1181,6 +1182,8 @@ public final class ClaudeAuthentication
 			for (CredentialCommand command : authentication.commands)
 			{
 				authentication.requirePlainHelper(command, json, readings);
+				// Ahead of every read of a project folder, which on a share the sessions' rules do not cover
+				authentication.requireNoUncProjectFolder(command, readings, projectFolders);
 				authentication.requireNoSubfolderFile(command, projectFolders);
 			}
 		}
@@ -1259,7 +1262,7 @@ public final class ClaudeAuthentication
 			return this;
 
 		if (commands.isEmpty())
-			requireTrustedKeyReader(readings, programsMustBeFound);
+			requireTrustedKeyReader(readings, projectFolders, programsMustBeFound);
 		for (CredentialCommand command : commands)
 			requireUnchangeableCommand(command, readings, projectFolders, programsMustBeFound);
 		if (readings.stream().noneMatch(ParentPolicy::sandboxed))
@@ -1268,19 +1271,22 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Checks the program that prints a selected token's key file, which the session's {@code apiKeyHelper} runs.
+	 * Checks the program that prints a selected token's key file, which the session's {@code apiKeyHelper} runs, and the
+	 * folders that it runs with.
 	 *
 	 * @param readings            as {@link #withUnchangeableHelper} takes them
+	 * @param projectFolders      as {@link #withTrustedHelper} takes them
 	 * @param programsMustBeFound as {@link #withUnchangeableHelper} takes it
-	 * @throws SessionRefusedException if the {@code PATH} or the program does not pass the check
+	 * @throws SessionRefusedException if a folder, the {@code PATH} or the program does not pass the check
 	 * @throws IOException             if a path cannot be read
 	 */
-	private void requireTrustedKeyReader(List<ParentPolicy> readings, boolean programsMustBeFound) throws IOException
+	private void requireTrustedKeyReader(List<ParentPolicy> readings, List<Path> projectFolders,
+		boolean programsMustBeFound) throws IOException
 	{
 		UnsandboxedCommandCheck check = newCheck(HELPER, readings);
 		try
 		{
-			check.requireNoUncFolders(List.of(), programs.platform());
+			check.requireNoUncFolders(projectFolders, programs.platform());
 			check.requireAbsoluteSearchPath();
 			requireTrustedWrapper("cat", check, programsMustBeFound);
 		}
@@ -1308,7 +1314,7 @@ public final class ClaudeAuthentication
 		try
 		{
 			// Ahead of the relative folders of PATH, so that a share's name is refused as one on every platform
-			check.requireNoUncFolders(List.of(), programs.platform());
+			check.requireNoUncFolders(projectFolders, programs.platform());
 			check.requireAbsoluteSearchPath();
 			List<ShellCommand.ProgramWord> words = ShellCommand.programWords(command.text());
 			// Ahead of the relative paths, so that a share's name is refused as one on every platform
@@ -1331,6 +1337,28 @@ public final class ClaudeAuthentication
 			check.requireUnchangeableArguments(arguments, projectFolders, findNamed, recovery);
 			check.requireUnchangeablePatterns(arguments, ShellCommand.findShellCodes(command.text()), projectFolders,
 				findNamed, programs.platform(), recovery);
+		}
+		catch (PolicyRefusal e)
+		{
+			throw checkRefusal(command.setting(), e);
+		}
+	}
+
+	/**
+	 * Refuses on Windows a project folder, or an entry of {@code PATH}, that starts with two separators, when a session
+	 * that the check covers has a sandbox.
+	 *
+	 * @param command        the command that reads relative paths in the project folders
+	 * @param readings       as {@link #withUnchangeableHelper} takes them
+	 * @param projectFolders as {@link #withTrustedHelper} takes them
+	 * @throws SessionRefusedException if {@link UnsandboxedCommandCheck#requireNoUncFolders} refuses one
+	 */
+	private void requireNoUncProjectFolder(CredentialCommand command, List<ParentPolicy> readings,
+		List<Path> projectFolders) throws SessionRefusedException
+	{
+		try
+		{
+			newCheck(command.setting(), readings).requireNoUncFolders(projectFolders, programs.platform());
 		}
 		catch (PolicyRefusal e)
 		{

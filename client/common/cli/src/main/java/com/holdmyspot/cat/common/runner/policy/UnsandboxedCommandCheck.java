@@ -333,7 +333,10 @@ public final class UnsandboxedCommandCheck
 			return;
 
 		for (Path folder : folders)
-			requireNoTwoSeparators(folder.toString(), "The command runs in the folder " + folder);
+		{
+			requireNoTwoSeparators(folder.toString(),
+				"The command's relative paths are read from the folder " + folder);
+		}
 		for (String entry : searchPath())
 			requireNoTwoSeparators(entry, "PATH holds the folder " + entry);
 	}
