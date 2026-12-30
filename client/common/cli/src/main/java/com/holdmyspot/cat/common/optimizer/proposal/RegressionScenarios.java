@@ -8,6 +8,9 @@ import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
@@ -171,7 +174,8 @@ public record RegressionScenarios(Path project, List<Scenario> scenarios)
 	 * @param home    the user home resolved at the environment boundary
 	 * @return the available scenarios, sorted by citation
 	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if an existing scenario tree cannot be read
+	 * @throws IOException          if an existing scenario tree cannot be read, or a scenario file holds more bytes
+	 *                              than {@link WorkspaceReadBudget} allows
 	 */
 	public static RegressionScenarios read(JsonMapper json, Path project, Path home)
 		throws IOException
@@ -398,7 +402,8 @@ public record RegressionScenarios(Path project, List<Scenario> scenarios)
 	 * @param source    the guidance file
 	 * @param file      the scenario file
 	 * @param scenarios receives the scenario
-	 * @throws IOException if the scenario, its workspace files or its values file cannot be read
+	 * @throws IOException if the scenario, its workspace files or its values file cannot be read, or the scenario
+	 *                     file holds more bytes than {@link WorkspaceReadBudget} allows
 	 */
 	private static void addScenario(JsonMapper json, Path project, Path tests, Path source, Path file,
 		List<Scenario> scenarios)
@@ -427,7 +432,16 @@ public record RegressionScenarios(Path project, List<Scenario> scenarios)
 				", but this scenario is a file of its guidance's scenario directory");
 		}
 		// The complete scenario is needed together to construct its fixed turns and expected behaviour.
-		scenarios.add(new Scenario(source, citation, Files.readString(file), format));
+		String content;
+		try
+		{
+			content = WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().readTextWithinLimit(file, citation);
+		}
+		catch (WorkspaceLimitException e)
+		{
+			throw new IOException(e.getMessage(), e);
+		}
+		scenarios.add(new Scenario(source, citation, content, format));
 	}
 
 	/**

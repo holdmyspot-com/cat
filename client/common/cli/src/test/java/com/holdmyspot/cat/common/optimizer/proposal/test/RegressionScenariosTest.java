@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
+import com.holdmyspot.cat.common.test.SparseFiles;
 
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -259,6 +260,27 @@ public final class RegressionScenariosTest
 				requireThat(found.scenarios().getFirst().content(), "content").
 					isEqualTo("Turn: Summarize.\nExpected: Be brief.");
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a scenario above the byte limit is refused with its path and the limit instead of being read.
+	 *
+	 * @throws IOException if the scenario tree cannot be created or read
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp =
+		"\\.cat/tests/common/reading/old_case\\.md: this file holds more than 268435456 bytes, the limit\\..*")
+	public void refusesScenarioAboveByteLimit() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "scenario-limits"));
+			Path rules = Files.createDirectories(root.resolve(".cat/rules/common"));
+			Files.writeString(rules.resolve("reading.md"), "Read files whole.");
+			Path tests = Files.createDirectories(root.resolve(".cat/tests/common/reading"));
+			SparseFiles.create(tests.resolve("old_case.md"), 256 * 1024 * 1024 + 1L);
+
+			RegressionScenarios.read(JSON, root, root.resolve("home"));
 		}
 	}
 

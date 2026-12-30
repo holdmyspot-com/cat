@@ -507,7 +507,9 @@ final class TestRevisionCheck
 	 *                                  invalid; if its section for the proposal is present although the proposal's
 	 *                                  lint trials can run or absent although they cannot, or does not repair the
 	 *                                  proposal within its bounds; or if {@code checkReadyRound} finds a problem. The
-	 *                                  exception lists every problem found.
+	 *                                  exception lists every problem found. A draft directory that exceeds a limit
+	 *                                  that {@link WorkspaceReadBudget} sets is refused before the object is checked,
+	 *                                  and the exception lists only that problem.
 	 */
 	Round validateRound(ObjectNode output, Path project, Path authored, Path draft, String observedSources,
 		ProfileEvidence profiles, long salt, boolean split, Set<String> unsound,
@@ -517,6 +519,7 @@ final class TestRevisionCheck
 		requireThat(unsound, "unsound").isNotNull();
 		if (kind != Kind.LINT_REPAIR)
 			throw new IllegalStateException("A " + kind + " session's result is not a round");
+		DraftDirectory.requireCheckable(draft);
 		List<String> problems = new ArrayList<>();
 		if (!(output.get("tests") instanceof ArrayNode entries))
 		{

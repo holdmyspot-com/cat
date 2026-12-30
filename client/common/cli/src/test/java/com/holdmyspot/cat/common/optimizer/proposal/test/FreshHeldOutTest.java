@@ -50,6 +50,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol.Examination;
 import com.holdmyspot.cat.common.optimizer.proposal.test.ContractToolSessions.Report;
+import com.holdmyspot.cat.common.test.SparseFiles;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -660,6 +661,31 @@ public final class FreshHeldOutTest
 		requireThat(refused.exitCode(), "exitCode").isNotEqualTo(0);
 		requireThat(refused.output(), "output").contains("terse_tone");
 		assertNamesNoPart(refused.output());
+	}
+
+	/**
+	 * Verifies that a session whose draft directory holds more than the byte limit is refused when it ends, and by
+	 * {@code contract check} in the session, with the limit.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if the proposal is refused
+	 */
+	@Test
+	public void refusesDraftAboveByteLimit() throws IOException, InvalidProposalException
+	{
+		Fresh fresh = fresh(proposal(), "formatting");
+		Path project = session(fresh, Map.of("formatting", formattingCases(1)));
+		Path draft = project.resolve(ContractContext.read(json, contextFile(project)).draft());
+		SparseFiles.create(draft.resolve("large.bin"), 256 * 1024 * 1024 + 1L);
+
+		List<String> problems = refusal(project, fresh);
+		Report checked = ContractToolSessions.check(json, contextFile(project));
+
+		String limit = "the files in this folder hold more than 268435456 bytes, the limit";
+		requireThat(problems, "problems").size().isEqualTo(1);
+		requireThat(problems.getFirst(), "problem").contains(limit);
+		requireThat(checked.exitCode(), "exitCode").isNotEqualTo(0);
+		requireThat(checked.output(), "output").contains(limit);
 	}
 
 	/**

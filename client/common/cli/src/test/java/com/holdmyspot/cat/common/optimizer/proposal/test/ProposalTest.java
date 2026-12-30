@@ -108,6 +108,7 @@ import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.workspace.LinkReport;
 import com.holdmyspot.cat.common.optimizer.workspace.ReferencedFiles;
 import com.holdmyspot.cat.common.secrets.PromptTemplateSecrets;
+import com.holdmyspot.cat.common.test.SparseFiles;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -4863,6 +4864,30 @@ public final class ProposalTest
 		requireThat(String.join("\n", assessed.problems()).replace('\\', '/'), "problems").
 			contains("CLAUDE/safety/workspace/l").contains("reading workspace expands more than 100000 entries").
 			doesNotContain("CLAUDE/formatting/workspace/l");
+	}
+
+	/**
+	 * Verifies that inspecting a draft directory whose files hold more than the byte limit reports the directory and the
+	 * limit.
+	 *
+	 * @throws IOException if the authored draft cannot be read or written
+	 */
+	@Test
+	public void refusesDraftAboveByteLimit() throws IOException
+	{
+		SessionResult.Completed result = session(fixture("derivation.json"));
+		Path project = result.effects();
+		Path draft = project.resolve(DraftDirectory.name(result.initialProject()));
+		SparseFiles.create(draft.resolve("large.bin"), 256 * 1024 * 1024 + 1L);
+		ObjectNode output = (ObjectNode) json.readTree(Files.readString(
+			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
+		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true, List.of());
+
+		ProposalCheck.Assessment assessed = check.inspect(output, project, draft, OBSERVED, PROFILES, SALT, Map.of());
+
+		requireThat(assessed.problems(), "problems").size().isEqualTo(1);
+		requireThat(assessed.problems().getFirst(), "problem").contains(draft.toString()).
+			contains("the files in this folder hold more than 268435456 bytes, the limit");
 	}
 
 	/**

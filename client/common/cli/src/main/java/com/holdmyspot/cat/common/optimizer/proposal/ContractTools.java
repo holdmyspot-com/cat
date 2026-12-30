@@ -382,6 +382,7 @@ public final class ContractTools
 		ContractContext context = session.context();
 		FreshHeldOutCheck check = new FreshHeldOutCheck(session.check(), revision.proposalFile(), revision.tests(),
 			revision.examined());
+		DraftDirectory.requireCheckable(session.draft());
 		List<Path> changed = DraftDirectory.changedOutside(session.draft(), List.of(), revision.receivedFiles());
 		List<String> outside = check.outsideProblems(context.draft(), changed);
 		if (!outside.isEmpty())

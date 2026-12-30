@@ -30,6 +30,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TestResul
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TrialEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.test.ContractToolSessions.Report;
+import com.holdmyspot.cat.common.test.SparseFiles;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -728,6 +729,29 @@ public final class LintRepairProtocolTest
 		requireThat(endings.stream().map(LintRound::test).toList(), "tests").
 			isEqualTo(List.of("formatting", "plain_list"));
 		requireThat(endings.stream().allMatch(ending -> ending.outcome() == Outcome.REFUSED), "refused").isTrue();
+	}
+
+	/**
+	 * Verifies that a round that revises no test, but whose draft directory holds more than the byte limit, is refused
+	 * with the limit.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if the proposal is refused
+	 */
+	@Test
+	public void refusesDraftAboveByteLimit() throws IOException, InvalidProposalException
+	{
+		Repair repair = repair(List.of(), List.of(FLAG_EVIDENCE));
+		Path project = roundProject(repair, round(
+			entry("formatting", "sound", "The prompt really keeps the tone; the flag shows the prompt's effect.", null,
+				null)));
+		SparseFiles.create(draft(project).resolve("large.bin"), 256 * 1024 * 1024 + 1L);
+
+		List<String> problems = refusal(project, repair);
+
+		requireThat(problems, "problems").size().isEqualTo(1);
+		requireThat(problems.getFirst(), "problem").
+			contains("the files in this folder hold more than 268435456 bytes, the limit");
 	}
 
 	/**

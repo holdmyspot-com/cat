@@ -1,15 +1,31 @@
 package com.holdmyspot.cat.common.optimizer.contract;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Iterator;
+import java.util.stream.Stream;
+
+import com.holdmyspot.cat.common.BoundedInput;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetAccess;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 
 /**
- * The room that is left for the workspaces of prompt tests that one operation reads. The files, directories and links
- * that the reads reach and the content of their files share this room, so that a draft cannot multiply the memory and
- * time that it takes by declaring many tests. Once a limit is exceeded, every later read that needs more of that room
- * is refused too.
+ * The limits on what one operation reads of prompt tests. The workspaces that it reads share the room that is left:
+ * the files, directories and links that the reads reach and the content of their files take it, so that a draft cannot
+ * multiply the memory and time that it takes by declaring many tests. Once a limit is exceeded, every later read that
+ * needs more of that room is refused too.
+ * <p>
+ * The same limits also apply to each other file and folder of a prompt test and to a draft directory, one at a time:
+ * such a file or folder takes none of the shared room.
  */
 public final class WorkspaceReadBudget
 {
@@ -28,19 +44,70 @@ public final class WorkspaceReadBudget
 	 */
 	static final int MAXIMUM_BYTES = 256 * 1024 * 1024;
 	/**
-	 * The entries expanded so far, which {@link #MAXIMUM_ENTRIES} limits.
+	 * The most entries that this budget accepts: {@link #MAXIMUM_ENTRIES}, or the lower limit that the caller gave.
+	 */
+	private final int maximumEntries;
+	/**
+	 * The most bytes of files that this budget accepts: {@link #MAXIMUM_BYTES}, or the lower limit that the caller
+	 * gave.
+	 */
+	private final int maximumBytes;
+	/**
+	 * The entries expanded so far, which {@link #maximumEntries} limits.
 	 */
 	private int expandedEntries;
 	/**
-	 * The bytes of files read so far, which {@link #MAXIMUM_BYTES} limits.
+	 * The bytes of files read so far, which {@link #maximumBytes} limits.
 	 */
 	private int readBytes;
 
+	static
+	{
+		WorkspaceReadBudgetSecrets.setWorkspaceReadBudgetAccess(new WorkspaceReadBudgetAccess()
+		{
+			@Override
+			public WorkspaceReadBudget newBudget(int maximumEntries, int maximumBytes)
+			{
+				return new WorkspaceReadBudget(maximumEntries, maximumBytes);
+			}
+
+			@Override
+			public String readTextWithinLimit(Path file, String location) throws IOException, WorkspaceLimitException
+			{
+				return new WorkspaceReadBudget().readTextWithinLimit(file, location);
+			}
+
+			@Override
+			public void requireFolderWithinLimits(Path folder, String location)
+				throws IOException, WorkspaceLimitException
+			{
+				new WorkspaceReadBudget().requireFolderWithinLimits(folder, location);
+			}
+		});
+	}
+
 	/**
-	 * Creates a budget with all of its room.
+	 * Creates a budget with all of its room: 100,000 entries and 256 MiB of files.
 	 */
 	public WorkspaceReadBudget()
 	{
+		this(MAXIMUM_ENTRIES, MAXIMUM_BYTES);
+	}
+
+	/**
+	 * Creates a budget with the given limits.
+	 *
+	 * @param maximumEntries the most entries, at most {@value #MAXIMUM_ENTRIES}
+	 * @param maximumBytes   the most bytes of files, at most 256 MiB (268,435,456)
+	 * @throws IllegalArgumentException if {@code maximumEntries} or {@code maximumBytes} are not positive or are greater
+	 *                                  than the limits that {@link #WorkspaceReadBudget()} sets
+	 */
+	private WorkspaceReadBudget(int maximumEntries, int maximumBytes)
+	{
+		requireThat(maximumEntries, "maximumEntries").isBetween(1, true, MAXIMUM_ENTRIES, true);
+		requireThat(maximumBytes, "maximumBytes").isBetween(1, true, MAXIMUM_BYTES, true);
+		this.maximumEntries = maximumEntries;
+		this.maximumBytes = maximumBytes;
 	}
 
 	/**
@@ -50,7 +117,7 @@ public final class WorkspaceReadBudget
 	 */
 	int remainingEntries()
 	{
-		return Math.max(0, MAXIMUM_ENTRIES - expandedEntries);
+		return Math.max(0, maximumEntries - expandedEntries);
 	}
 
 	/**
@@ -58,15 +125,15 @@ public final class WorkspaceReadBudget
 	 *
 	 * @param entries  the number of entries
 	 * @param location the path that reaches them, as a problem names it
-	 * @throws WorkspaceLimitException if more than {@value #MAXIMUM_ENTRIES} entries have been expanded with these
+	 * @throws WorkspaceLimitException if the entries expanded with these exceed the limit
 	 */
 	void expandEntries(int entries, String location) throws WorkspaceLimitException
 	{
 		expandedEntries += entries;
-		if (expandedEntries > MAXIMUM_ENTRIES)
+		if (expandedEntries > maximumEntries)
 		{
 			throw new WorkspaceLimitException(location + ": reading " + PromptTestFiles.WORKSPACE + " expands more than " +
-				MAXIMUM_ENTRIES + " entries, the limit, when it reaches this path. The limit covers all workspaces that are " +
+				maximumEntries + " entries, the limit, when it reaches this path. The limit covers all workspaces that are " +
 				"read together. Every file, directory and link counts each time that it is reached, each link also counts " +
 				"the names in its target and in the targets of the links that the target passes through, and each " +
 				"variable that a file names counts once; link smaller directories, use shorter targets or remove links");
@@ -80,11 +147,11 @@ public final class WorkspaceReadBudget
 	 * @param location the path that reaches the file, as a problem names it
 	 * @return the content
 	 * @throws IOException             if the file cannot be read
-	 * @throws WorkspaceLimitException if this file and those read before hold more than {@value #MAXIMUM_BYTES} bytes
+	 * @throws WorkspaceLimitException if this file and those read before exceed the limit on bytes
 	 */
 	byte[] read(Path file, String location) throws IOException, WorkspaceLimitException
 	{
-		int remaining = MAXIMUM_BYTES - readBytes;
+		int remaining = maximumBytes - readBytes;
 		byte[] content;
 		try (InputStream stream = Files.newInputStream(file))
 		{
@@ -94,12 +161,92 @@ public final class WorkspaceReadBudget
 		if (content.length > remaining)
 		{
 			// Later reads then stop after one byte instead of each reading all of the room that was left
-			readBytes = MAXIMUM_BYTES;
+			readBytes = maximumBytes;
 			throw new WorkspaceLimitException(location + ": reading " + PromptTestFiles.WORKSPACE + " reads more than " +
-				MAXIMUM_BYTES + " bytes, the limit, when it reaches this path. The limit covers all workspaces that are " +
+				maximumBytes + " bytes, the limit, when it reaches this path. The limit covers all workspaces that are " +
 				"read together, and a file counts each time that it is reached; use smaller files or fewer links to them");
 		}
 		readBytes += content.length;
 		return content;
+	}
+
+	/**
+	 * Reads a file's content, following links, if it holds no more bytes than the limit. Unlike
+	 * {@link #read(Path, String)}, this takes none of the shared room.
+	 *
+	 * @param file     the file
+	 * @param location the file, as a problem names it
+	 * @return the content
+	 * @throws IOException             if the file cannot be read, or grows past the limit while it is read
+	 * @throws WorkspaceLimitException if the file holds more bytes than the limit
+	 */
+	byte[] readFileWithinLimit(Path file, String location) throws IOException, WorkspaceLimitException
+	{
+		if (Files.size(file) > maximumBytes)
+		{
+			throw new WorkspaceLimitException(location + ": this file holds more than " + maximumBytes +
+				" bytes, the limit. Make the file smaller");
+		}
+		return BoundedInput.readBytes(Files.newInputStream(file), location, maximumBytes, "the file");
+	}
+
+	/**
+	 * Reads a UTF-8 file as {@link #readFileWithinLimit(Path, String)} does.
+	 *
+	 * @param file     the file
+	 * @param location the file, as a problem names it
+	 * @return the text
+	 * @throws IOException             if the file cannot be read, is not UTF-8, or grows past the limit while it is
+	 *                                 read
+	 * @throws WorkspaceLimitException if the file holds more bytes than the limit
+	 */
+	String readTextWithinLimit(Path file, String location) throws IOException, WorkspaceLimitException
+	{
+		byte[] content = readFileWithinLimit(file, location);
+		// Unlike a String constructor, a new decoder refuses bytes that are not UTF-8
+		return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(content)).toString();
+	}
+
+	/**
+	 * Refuses a folder that holds more files, directories and links than the limit, or whose files hold more bytes in
+	 * all than the limit. A link counts as one entry and is not followed. The check reads no file and takes none of the
+	 * shared room.
+	 *
+	 * @param folder   the folder
+	 * @param location the folder, as a problem names it
+	 * @throws IOException             if the folder cannot be listed
+	 * @throws WorkspaceLimitException if the folder exceeds a limit
+	 */
+	void requireFolderWithinLimits(Path folder, String location) throws IOException, WorkspaceLimitException
+	{
+		int entries = 0;
+		long bytes = 0;
+		try (Stream<Path> walk = Files.walk(folder))
+		{
+			// The walk's first path is the folder itself
+			Iterator<Path> paths = walk.skip(1).iterator();
+			while (paths.hasNext())
+			{
+				BasicFileAttributes attributes = Files.readAttributes(paths.next(), BasicFileAttributes.class,
+					LinkOption.NOFOLLOW_LINKS);
+				++entries;
+				if (entries > maximumEntries)
+				{
+					throw new WorkspaceLimitException(location + ": this folder holds more than " + maximumEntries +
+						" files, directories and symbolic links, the limit. Remove some of them");
+				}
+				if (attributes.isRegularFile())
+					bytes += attributes.size();
+				if (bytes > maximumBytes)
+				{
+					throw new WorkspaceLimitException(location + ": the files in this folder hold more than " +
+						maximumBytes + " bytes, the limit. Remove files or make them smaller");
+				}
+			}
+		}
+		catch (UncheckedIOException e)
+		{
+			throw e.getCause();
+		}
 	}
 }

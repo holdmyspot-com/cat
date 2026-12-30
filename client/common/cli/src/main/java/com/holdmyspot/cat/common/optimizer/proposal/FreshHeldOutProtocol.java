@@ -389,6 +389,7 @@ public final class FreshHeldOutProtocol
 		String draftName = DraftDirectory.name(promptSystem);
 		DraftDirectory.restoreReturnedLinks(effects, draftName);
 		Path draft = effects.resolve(draftName);
+		DraftDirectory.requireCheckable(draft);
 		List<Path> changed;
 		try
 		{

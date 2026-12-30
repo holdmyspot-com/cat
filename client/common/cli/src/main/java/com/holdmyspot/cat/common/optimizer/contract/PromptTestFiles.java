@@ -221,9 +221,10 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  format or lists a path that leaves {@value #EXAMPLES}, names a file or names a
 	 *                                  directory that holds an entry, or a committed test case is not valid for the
 	 *                                  prompt test
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
-	 *                                  long, directories that nest too deeply, or a link that takes too many
-	 *                                  links to resolve or whose target has too many names
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO}, {@value #EXAMPLES} or {@value ExamplesFile#NAME}
+	 *                                  exceeds a limit, or {@value #WORKSPACE} has too many entries or bytes, a path
+	 *                                  that is too long, directories that nest too deeply, or a link that takes too
+	 *                                  many links to resolve or whose target has too many names
 	 */
 	public static PromptTestFiles read(JsonMapper json, Path project, Path root, Path directory)
 		throws IOException, ScenarioFormatException
@@ -245,9 +246,10 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  does not lie at or below {@code project}
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the remaining scenario, workspace, examples or committed values are invalid
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
-	 *                                  long, directories that nest too deeply, or a link that takes too many
-	 *                                  links to resolve or whose target has too many names
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO}, {@value #EXAMPLES} or {@value ExamplesFile#NAME}
+	 *                                  exceeds a limit, or {@value #WORKSPACE} has too many entries or bytes, a path
+	 *                                  that is too long, directories that nest too deeply, or a link that takes too
+	 *                                  many links to resolve or whose target has too many names
 	 * @see #read(JsonMapper, Path, Path, Path)
 	 */
 	public static PromptTestFiles readRecorded(JsonMapper json, Path project, Path root, Path directory)
@@ -275,9 +277,10 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		throws IOException, ScenarioFormatException
 	{
 		requireThat(json, "json").isNotNull();
-		PromptTestFiles files = readScenario(project, project, root, directory, recorded, new WorkspaceReadBudget());
+		WorkspaceReadBudget budget = new WorkspaceReadBudget();
+		PromptTestFiles files = readScenario(project, project, root, directory, recorded, budget);
 		Set<String> exampleDirectories = new HashSet<>(files.exampleDirectories());
-		for (String path : readExamplesFile(json, project, directory, files.exampleSources(), exampleDirectories))
+		for (String path : readExamplesFile(json, project, directory, files.exampleSources(), exampleDirectories, budget))
 		{
 			exampleDirectories.add(path);
 			for (int slash = path.indexOf('/'); slash != -1; slash = path.indexOf('/', slash + 1))
@@ -322,6 +325,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                 special file, or {@value ExamplesFile#NAME} is not a regular file that follows
 	 *                                 its format or lists a path that leaves {@value #EXAMPLES}, names a file or names
 	 *                                 a directory that holds an entry
+	 * @throws WorkspaceLimitException if {@value #EXAMPLES} or {@value ExamplesFile#NAME} exceeds a limit
 	 */
 	public static SortedSet<String> listedExampleDirectories(JsonMapper json, Path project, Path directory)
 		throws IOException, ScenarioFormatException
@@ -331,9 +335,10 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		requireThat(directory, "directory").isNotNull();
 		Map<String, Path> exampleSources = new HashMap<>();
 		Set<String> exampleDirectories = new HashSet<>();
-		readExamples(project, directory.resolve(EXAMPLES), exampleSources, exampleDirectories);
+		WorkspaceReadBudget budget = new WorkspaceReadBudget();
+		readExamples(project, directory.resolve(EXAMPLES), exampleSources, exampleDirectories, budget);
 		return Collections.unmodifiableSortedSet(new TreeSet<>(readExamplesFile(json, project, directory,
-			exampleSources, exampleDirectories)));
+			exampleSources, exampleDirectories, budget)));
 	}
 
 	/**
@@ -345,14 +350,17 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @param exampleSources     the example files that the prompt test directory holds, by their path below
 	 *                           {@value #EXAMPLES}
 	 * @param exampleDirectories the directories that the prompt test directory holds below {@value #EXAMPLES}
+	 * @param budget             the limit on the file's size
 	 * @return the listed directories in file order, or an empty list if the file does not exist
 	 * @throws IOException             if the file cannot be read
 	 * @throws ScenarioFormatException if the file is not a regular file that follows its format, or it lists a path
 	 *                                 that leaves {@value #EXAMPLES}, names a file or names a directory that holds an
 	 *                                 entry
+	 * @throws WorkspaceLimitException if the file exceeds a limit
 	 */
 	private static List<String> readExamplesFile(JsonMapper json, Path project, Path directory,
-		Map<String, Path> exampleSources, Set<String> exampleDirectories) throws IOException, ScenarioFormatException
+		Map<String, Path> exampleSources, Set<String> exampleDirectories, WorkspaceReadBudget budget)
+		throws IOException, ScenarioFormatException
 	{
 		Path file = directory.resolve(ExamplesFile.NAME);
 		BasicFileAttributes attributes;
@@ -370,7 +378,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 			throw new ScenarioFormatException(location + ": the entry must be a regular file. " +
 				ExamplesFile.CORRECTION);
 		}
-		List<String> listed = ExamplesFile.read(json, Files.readAllBytes(file), location);
+		List<String> listed = ExamplesFile.read(json, budget.readFileWithinLimit(file, location), location);
 		NavigableSet<String> entries = new TreeSet<>(exampleDirectories);
 		entries.addAll(exampleSources.keySet());
 		entries.addAll(listed);
@@ -441,7 +449,8 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws ScenarioFormatException  if the scenario does not follow the format, or {@value #WORKSPACE} holds a
 	 *                                  special file or a link that is refused, or {@value #EXAMPLES} has an invalid
 	 *                                  file or directory
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO} or {@value #EXAMPLES} exceeds a limit, or
+	 *                                  {@value #WORKSPACE} has too many entries or bytes, a path that is too
 	 *                                  long, directories that nest too deeply, or a link that takes too many
 	 *                                  links to resolve or whose target has too many names
 	 * @see #read(JsonMapper, Path, Path, Path)
@@ -472,7 +481,8 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws ScenarioFormatException  if the scenario does not follow the format, or {@value #WORKSPACE} holds a
 	 *                                  special file or a link that is refused, or {@value #EXAMPLES} has an invalid
 	 *                                  file or directory
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO} or {@value #EXAMPLES} exceeds a limit, or
+	 *                                  {@value #WORKSPACE} has too many entries or bytes, a path that is too
 	 *                                  long, directories that nest too deeply, or a link that takes too many
 	 *                                  links to resolve or whose target has too many names
 	 * @see #read(JsonMapper, Path, Path, Path)
@@ -498,7 +508,8 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  does not lie at or below {@code tree}
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the scenario, workspace or examples are invalid
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} exceeds the budget, or has a path that is too
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO} or {@value #EXAMPLES} exceeds a limit, or
+	 *                                  {@value #WORKSPACE} exceeds the budget, or has a path that is too
 	 *                                  long, directories that nest too deeply, or a link that takes too many
 	 *                                  links to resolve or whose target has too many names
 	 */
@@ -522,7 +533,8 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  does not lie at or below {@code tree}
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the remaining scenario, workspace or examples are invalid
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO} or {@value #EXAMPLES} exceeds a limit, or
+	 *                                  {@value #WORKSPACE} has too many entries or bytes, a path that is too
 	 *                                  long, directories that nest too deeply, or a link that takes too many
 	 *                                  links to resolve or whose target has too many names
 	 * @see #readScenario(Path, Path, Path, Path)
@@ -548,7 +560,8 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  does not lie at or below {@code tree}
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the remaining scenario, workspace or examples are invalid
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} exceeds the budget, or has a path that is too
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO} or {@value #EXAMPLES} exceeds a limit, or
+	 *                                  {@value #WORKSPACE} exceeds the budget, or has a path that is too
 	 *                                  long, directories that nest too deeply, or a link that takes too many
 	 *                                  links to resolve or whose target has too many names
 	 */
@@ -574,6 +587,10 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the scenario, workspace or examples are invalid, or the scenario's stub
 	 *                                  directory is not a directory that holds a workspace file
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO} or {@value #EXAMPLES} exceeds a limit, or
+	 *                                  {@value #WORKSPACE} exceeds the budget, or has a path that is too long,
+	 *                                  directories that nest too deeply, or a link that takes too many links to
+	 *                                  resolve or whose target has too many names
 	 */
 	private static PromptTestFiles readScenario(Path project, Path tree, Path root, Path directory, boolean recorded,
 		WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
@@ -589,8 +606,8 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		if (!root.startsWith(tree))
 			throw new IllegalArgumentException("root must lie at or below tree.\ntree: " + tree + "\nroot: " + root);
 		Path scenarioFile = directory.resolve(SCENARIO);
+		String content = budget.readTextWithinLimit(scenarioFile, display(project, scenarioFile));
 		String location = display(project, scenarioFile) + ": ";
-		String content = Files.readString(scenarioFile);
 		Scenario scenario;
 		if (recorded)
 			scenario = ScenarioParser.parseRecorded(location, content);
@@ -614,7 +631,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		}
 		Map<String, Path> exampleSources = new HashMap<>();
 		Set<String> exampleDirectories = new HashSet<>();
-		readExamples(project, directory.resolve(EXAMPLES), exampleSources, exampleDirectories);
+		readExamples(project, directory.resolve(EXAMPLES), exampleSources, exampleDirectories, budget);
 		return new PromptTestFiles(root, directory, scenario, reader.workspaceFiles(), reader.sources(),
 			reader.copiedLinks(), List.of(), exampleSources, exampleDirectories);
 	}
@@ -1066,11 +1083,13 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @param examples           where the prompt test's examples directory belongs
 	 * @param exampleSources     receives each example file by its path relative to {@code examples}
 	 * @param exampleDirectories receives the paths of directories below {@code examples}
+	 * @param budget             the limits on the directory's entries and bytes
 	 * @throws IOException             if an entry cannot be read
 	 * @throws ScenarioFormatException if the root or an entry inside it is a link or of the wrong kind
+	 * @throws WorkspaceLimitException if the directory exceeds a limit
 	 */
 	private static void readExamples(Path project, Path examples, Map<String, Path> exampleSources,
-		Set<String> exampleDirectories) throws IOException, ScenarioFormatException
+		Set<String> exampleDirectories, WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
 	{
 		BasicFileAttributes attributes;
 		try
@@ -1087,6 +1106,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 				": Replace this entry with a directory for the assertion examples.");
 		}
 
+		budget.requireFolderWithinLimits(examples, display(project, examples));
 		readExampleEntries(project, examples, examples, exampleSources, exampleDirectories);
 	}
 

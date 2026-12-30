@@ -604,7 +604,8 @@ public final class ProposalCheck
 	}
 
 	/**
-	 * Validates a proposal file and its draft directory.
+	 * Validates a proposal file and its draft directory. A draft directory that exceeds a limit that
+	 * {@link WorkspaceReadBudget} sets is not read: the assessment then holds only that problem.
 	 *
 	 * @param proposalFile     the proposal file, which this method changes
 	 * @param project          the directory that problems name files relative to
@@ -628,6 +629,14 @@ public final class ProposalCheck
 		requireThat(draft, "draft").isNotNull();
 		requireThat(observedSources, "observedSources").isNotNull();
 		requireThat(profiles, "profiles").isNotNull();
+		try
+		{
+			DraftDirectory.requireCheckable(draft);
+		}
+		catch (InvalidProposalException e)
+		{
+			return new Assessment(Optional.empty(), e.problems(), List.of());
+		}
 		Set<String> fixedDirectories = new HashSet<>();
 		for (Path directory : fixed.keySet())
 			fixedDirectories.add(PortablePaths.text(directory));

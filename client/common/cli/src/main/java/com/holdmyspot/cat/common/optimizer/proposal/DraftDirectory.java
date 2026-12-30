@@ -10,11 +10,14 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -28,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -49,6 +53,10 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * Only directories, regular files and symbolic links are copied. A copied link keeps its target text and is never
  * followed, so that a copy never reads or writes outside the directory it copies.
+ * <p>
+ * {@link WorkspaceReadBudget} limits how many entries and bytes a directory that is copied, hashed or checked may hold.
+ * The operations of this class that read a draft directory as a whole, or one prompt test's directory, refuse one that
+ * exceeds a limit before they read its files.
  */
 public final class DraftDirectory
 {
@@ -234,8 +242,8 @@ public final class DraftDirectory
 	 * @param draft     the draft directory, which need not exist
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if a file cannot be read or written, a prompt test's {@value ExamplesFile#NAME} is
-	 *                              refused as reading the prompt test refuses it, or a prompt test's workspace exceeds
-	 *                              a limit on what reading it expands
+	 *                              refused as reading the prompt test refuses it, or a prompt test's directory or
+	 *                              workspace exceeds a limit
 	 */
 	public static void seed(JsonMapper json, RegressionScenarios scenarios, Path draft) throws IOException
 	{
@@ -269,7 +277,7 @@ public final class DraftDirectory
 	 * @param testDirectory the prompt test's directory, relative to the project
 	 * @param draft         the draft directory
 	 * @throws IOException if a file cannot be read or written, the prompt test's {@value ExamplesFile#NAME} is refused,
-	 *                     or its workspace exceeds a limit on what reading it expands
+	 *                     or its directory or workspace exceeds a limit
 	 */
 	private static void seedTest(JsonMapper json, Path project, Path testDirectory, Path draft) throws IOException
 	{
@@ -294,12 +302,13 @@ public final class DraftDirectory
 	 * @param source the draft directory to copy
 	 * @param draft  the new draft directory, which need not exist
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if a file cannot be read or written
+	 * @throws IOException          if a file cannot be read or written, or {@code source} exceeds a limit
 	 */
 	public static void copy(Path source, Path draft) throws IOException
 	{
 		requireThat(source, "source").isNotNull();
 		requireThat(draft, "draft").isNotNull();
+		requireWithinLimits(source);
 		copyTree(source, draft);
 	}
 
@@ -315,8 +324,8 @@ public final class DraftDirectory
 	 * @param draft         the draft directory, which need not exist
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code testDirectory} is absolute
-	 * @throws IOException              if a file cannot be read or written, or the workspace exceeds a limit on what
-	 *                                  reading it expands
+	 * @throws IOException              if a file cannot be read or written, or the prompt test's directory or
+	 *                                  workspace exceeds a limit
 	 */
 	public static void copyTest(Path source, Path testDirectory, Path draft) throws IOException
 	{
@@ -329,8 +338,8 @@ public final class DraftDirectory
 	 * @param source        the stored draft directory
 	 * @param testDirectory the prompt test's directory relative to the stored draft directory
 	 * @param draft         the new revision draft directory
-	 * @throws IOException if a file cannot be read or written, or the workspace exceeds a limit on what reading it
-	 *                     expands
+	 * @throws IOException if a file cannot be read or written, or the prompt test's directory or workspace exceeds a
+	 *                     limit
 	 */
 	static void copyTestForRevision(Path source, Path testDirectory, Path draft) throws IOException
 	{
@@ -344,8 +353,8 @@ public final class DraftDirectory
 	 * @param testDirectory   the prompt test's directory relative to the source
 	 * @param draft           the new draft directory
 	 * @param includeExamples whether to copy the prompt test's assertion examples
-	 * @throws IOException if a file cannot be read or written, or the workspace exceeds a limit on what reading it
-	 *                     expands
+	 * @throws IOException if a file cannot be read or written, or the prompt test's directory or workspace exceeds a
+	 *                     limit
 	 */
 	private static void copyTest(Path source, Path testDirectory, Path draft, boolean includeExamples)
 		throws IOException
@@ -354,6 +363,7 @@ public final class DraftDirectory
 		requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
 		requireThat(draft, "draft").isNotNull();
 		Path test = source.resolve(testDirectory);
+		requireWithinLimits(test);
 		Path examples = test.resolve(PromptTestFiles.EXAMPLES);
 		Path examplesFile = test.resolve(ExamplesFile.NAME);
 		Path lintFile = test.resolve(LintRecordFile.NAME);
@@ -375,7 +385,8 @@ public final class DraftDirectory
 	 * @return the new draft directory
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code testDirectory} is absolute
-	 * @throws IOException              if a file cannot be read or written
+	 * @throws IOException              if a file cannot be read or written, or {@code stored} or {@code revision}
+	 *                                  exceeds a limit
 	 */
 	public static Path revise(Path stored, Path testDirectory, Path revision) throws IOException
 	{
@@ -395,7 +406,8 @@ public final class DraftDirectory
 	 * @return the new draft directory
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
-	 * @throws IOException              if a file cannot be read or written
+	 * @throws IOException              if a file cannot be read or written, or {@code stored} or {@code revision}
+	 *                                  exceeds a limit
 	 */
 	public static Path revise(Path stored, Collection<Path> testDirectories, Path revision) throws IOException
 	{
@@ -415,7 +427,8 @@ public final class DraftDirectory
 	 * @return the new draft directory
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a directory of {@code testDirectories} or a fixture is absolute
-	 * @throws IOException              if a file cannot be read or written
+	 * @throws IOException              if a file cannot be read or written, or {@code stored} or {@code revision}
+	 *                                  exceeds a limit
 	 */
 	public static Path revise(Path stored, Collection<Path> testDirectories, Path revision,
 		Collection<Path> fixtures) throws IOException
@@ -428,6 +441,8 @@ public final class DraftDirectory
 		requireThat(fixtures, "fixtures").isNotNull();
 		for (Path fixture : fixtures)
 			requireThat(PortablePaths.isRooted(fixture), "isRooted(fixture)").isFalse();
+		requireWithinLimits(stored);
+		requireWithinLimits(revision);
 		Path revised = unused(stored.getParent());
 		List<Path> replaced = new ArrayList<>();
 		for (Path testDirectory : testDirectories)
@@ -454,7 +469,8 @@ public final class DraftDirectory
 	 * @return the new draft directory
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
-	 * @throws IOException              if a file cannot be read or written
+	 * @throws IOException              if a file cannot be read or written, or {@code stored} or {@code revision}
+	 *                                  exceeds a limit
 	 */
 	public static Path reviseValues(Path stored, Collection<Path> testDirectories, Path revision) throws IOException
 	{
@@ -463,6 +479,8 @@ public final class DraftDirectory
 		for (Path testDirectory : testDirectories)
 			requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
 		requireThat(revision, "revision").isNotNull();
+		requireWithinLimits(stored);
+		requireWithinLimits(revision);
 		Path revised = unused(stored.getParent());
 		copyTree(stored, revised);
 		for (Path testDirectory : testDirectories)
@@ -483,13 +501,13 @@ public final class DraftDirectory
 	 * @return the hash of each file, by its path relative to {@code stored}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
-	 * @throws IOException              if a file cannot be read, or a workspace exceeds a limit on what reading it
-	 *                                  expands
+	 * @throws IOException              if a file cannot be read, or {@code stored} or a workspace exceeds a limit
 	 */
 	public static Map<Path, Sha256> receivedFiles(Path stored, Collection<Path> testDirectories) throws IOException
 	{
 		requireThat(stored, "stored").isNotNull();
 		requireThat(testDirectories, "testDirectories").isNotNull();
+		requireWithinLimits(stored);
 		Map<Path, Sha256> files = new TreeMap<>();
 		for (Path testDirectory : testDirectories)
 		{
@@ -524,13 +542,13 @@ public final class DraftDirectory
 	 * @return the hash of each file, by its path relative to {@code stored}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code testDirectory} is absolute
-	 * @throws IOException              if a file cannot be read, or the workspace exceeds a limit on what reading it
-	 *                                  expands
+	 * @throws IOException              if a file cannot be read, or {@code stored} or the workspace exceeds a limit
 	 */
 	public static Map<Path, Sha256> sharedFiles(Path stored, Path testDirectory) throws IOException
 	{
 		requireThat(stored, "stored").isNotNull();
 		requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
+		requireWithinLimits(stored);
 		Map<Path, Sha256> files = new TreeMap<>();
 		for (Path shared : linkedTargets(stored, testDirectory))
 		{
@@ -556,7 +574,7 @@ public final class DraftDirectory
 	 * @return the changed files, relative to the draft directory, sorted
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code testDirectory} is absolute
-	 * @throws IOException              if a file cannot be read
+	 * @throws IOException              if a file cannot be read, or {@code revision} exceeds a limit
 	 */
 	public static List<Path> changedOutside(Path revision, Path testDirectory, Map<Path, Sha256> received)
 		throws IOException
@@ -577,7 +595,7 @@ public final class DraftDirectory
 	 * @return the changed files, relative to the draft directory, sorted
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
-	 * @throws IOException              if a file cannot be read
+	 * @throws IOException              if a file cannot be read, or {@code revision} exceeds a limit
 	 */
 	public static List<Path> changedOutside(Path revision, Collection<Path> testDirectories,
 		Map<Path, Sha256> received) throws IOException
@@ -587,6 +605,7 @@ public final class DraftDirectory
 		for (Path testDirectory : testDirectories)
 			requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
 		requireThat(received, "received").isNotNull();
+		requireWithinLimits(revision);
 		Set<Path> paths = new TreeSet<>(regularFiles(revision));
 		paths.addAll(received.keySet());
 		List<Path> changed = new ArrayList<>();
@@ -648,6 +667,66 @@ public final class DraftDirectory
 		{
 			return walk.filter(file -> Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)).
 				map(directory::relativize).toList();
+		}
+	}
+
+	/**
+	 * Requires a directory to be within the limits that {@link WorkspaceReadBudget} sets.
+	 *
+	 * @param directory the directory, which need not exist
+	 * @throws IOException if the directory exceeds a limit, or cannot be read
+	 */
+	private static void requireWithinLimits(Path directory) throws IOException
+	{
+		Optional<String> problem = sizeProblem(directory);
+		if (problem.isPresent())
+			throw new IOException(problem.get());
+	}
+
+	/**
+	 * Requires a session's draft directory to be within the limits that {@link WorkspaceReadBudget} sets, so that the
+	 * session's result can be checked.
+	 *
+	 * @param draft the draft directory, which need not exist
+	 * @throws InvalidProposalException if the directory exceeds a limit
+	 * @throws UncheckedIOException     if the directory cannot be read
+	 */
+	static void requireCheckable(Path draft) throws InvalidProposalException
+	{
+		Optional<String> problem;
+		try
+		{
+			problem = sizeProblem(draft);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+		if (problem.isPresent())
+			throw new InvalidProposalException(List.of(problem.get()));
+	}
+
+	/**
+	 * Returns why a directory holds too much to be read, as {@link WorkspaceReadBudget} limits it.
+	 *
+	 * @param directory the directory, which need not exist
+	 * @return the problem, which names the directory and the limit that it exceeds, or empty if the directory does not
+	 *   exceed a limit or does not exist
+	 * @throws IOException if the directory cannot be read
+	 */
+	private static Optional<String> sizeProblem(Path directory) throws IOException
+	{
+		if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
+			return Optional.empty();
+		try
+		{
+			WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().requireFolderWithinLimits(directory,
+				directory.toString());
+			return Optional.empty();
+		}
+		catch (WorkspaceLimitException e)
+		{
+			return Optional.of(e.getMessage());
 		}
 	}
 
