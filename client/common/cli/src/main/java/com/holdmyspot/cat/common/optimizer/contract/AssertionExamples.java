@@ -252,7 +252,9 @@ public final class AssertionExamples
 	 * @param testCase           the case providing placeholder values
 	 * @param textByName         the case's text substitutions
 	 * @return the resulting project root
-	 * @throws IOException if a file cannot be rendered
+	 * @throws FilledWorkspaceLimitException if the snapshot's filled files hold more than
+	 *                                       {@link TestWorkspaces#MAXIMUM_FILLED_BYTES}
+	 * @throws IOException                   if a file cannot be rendered
 	 */
 	private static Path snapshot(String name, Path before, Path scratch, Map<String, Path> exampleFiles,
 		Set<String> exampleDirectories, TestCase testCase, Map<String, String> textByName) throws IOException
@@ -265,6 +267,7 @@ public final class AssertionExamples
 			Files.createDirectories(target.getParent());
 			Files.createDirectory(target);
 		}
+		FilledWorkspaceSize size = new FilledWorkspaceSize(TestWorkspaces.MAXIMUM_FILLED_BYTES);
 		for (Map.Entry<String, Path> file : exampleFiles.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList())
 		{
 			if (!file.getKey().startsWith(prefix))
@@ -276,9 +279,15 @@ public final class AssertionExamples
 				byte[] bytes = input.readAllBytes();
 				String text = PromptTestFiles.utf8(bytes);
 				if (text == null)
+				{
+					size.add(bytes.length, file.getKey());
 					Files.write(target, bytes, StandardOpenOption.CREATE_NEW);
+				}
 				else
-					TestWorkspaces.writeText(text, target, testCase.values(), testCase.expectedOutcome());
+				{
+					TestWorkspaces.writeText(text, target, file.getKey(), testCase.values(), testCase.expectedOutcome(),
+						size);
+				}
 			}
 			if (before == null)
 				continue;

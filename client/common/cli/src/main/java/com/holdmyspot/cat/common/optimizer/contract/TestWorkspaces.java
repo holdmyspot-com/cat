@@ -6,6 +6,9 @@ import com.holdmyspot.cat.common.PortableFiles;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -25,6 +28,13 @@ import java.util.regex.Matcher;
 public final class TestWorkspaces
 {
 	/**
+	 * The most bytes that the workspace files of one test case hold together, with its values and generated content
+	 * filled in. It is as many bytes as reading a prompt test takes of its files, which bounds the disk space and the
+	 * time that a value or a generator call can otherwise multiply.
+	 */
+	public static final long MAXIMUM_FILLED_BYTES = WorkspaceReadBudget.MAXIMUM_BYTES;
+
+	/**
 	 * Prevents instantiation.
 	 */
 	private TestWorkspaces()
@@ -39,19 +49,44 @@ public final class TestWorkspaces
 	 * @param files     the prompt test's files
 	 * @param testCase  a valid test case of the prompt test
 	 * @param workspace the trial's workspace root, which already holds the staged source
-	 * @throws NullPointerException        if any of the arguments are null
-	 * @throws IllegalArgumentException    if the prompt test rejects the test case
-	 * @throws WorkspaceCollisionException if a workspace file's path already exists in the workspace, or one of its
-	 *                                     parent directories exists as another kind of file
-	 * @throws IOException                 if a file cannot be read or written
+	 * @throws NullPointerException          if any of the arguments are null
+	 * @throws IllegalArgumentException      if the prompt test rejects the test case
+	 * @throws WorkspaceCollisionException   if a workspace file's path already exists in the workspace, or one of its
+	 *                                       parent directories exists as another kind of file
+	 * @throws FilledWorkspaceLimitException if the filled workspace files hold more than
+	 *                                       {@link #MAXIMUM_FILLED_BYTES}
+	 * @throws IOException                   if a file cannot be read or written
 	 */
 	public static void copy(PromptTestFiles files, TestCase testCase, Path workspace) throws IOException
+	{
+		copy(files, testCase, workspace, MAXIMUM_FILLED_BYTES);
+	}
+
+	/**
+	 * Copies every workspace file into a workspace as {@link #copy(PromptTestFiles, TestCase, Path)} does, with another
+	 * limit on the bytes of the filled workspace files.
+	 *
+	 * @param files        the prompt test's files
+	 * @param testCase     a valid test case of the prompt test
+	 * @param workspace    the trial's workspace root, which already holds the staged source
+	 * @param maximumBytes the most bytes that the filled workspace files may hold together
+	 * @throws NullPointerException          if any of the arguments are null
+	 * @throws IllegalArgumentException      if the prompt test rejects the test case, or {@code maximumBytes} is negative
+	 * @throws WorkspaceCollisionException   if a workspace file's path already exists in the workspace, or one of its
+	 *                                       parent directories exists as another kind of file
+	 * @throws FilledWorkspaceLimitException if the filled workspace files hold more than {@code maximumBytes}
+	 * @throws IOException                   if a file cannot be read or written
+	 */
+	public static void copy(PromptTestFiles files, TestCase testCase, Path workspace, long maximumBytes)
+		throws IOException
 	{
 		requireThat(files, "files").isNotNull();
 		requireThat(testCase, "testCase").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
+		requireThat(maximumBytes, "maximumBytes").isNotNegative();
 		requireFree(files, testCase, workspace, _ -> false);
 		Map<PromptTestFiles.WorkspaceEntry, String> targets = files.targets(testCase);
+		FilledWorkspaceSize size = new FilledWorkspaceSize(maximumBytes);
 
 		List<Path> created = new ArrayList<>();
 		try
@@ -66,12 +101,16 @@ public final class TestWorkspaces
 					writeLink(workspaceFile.link().get(), target, testCase.values(), testCase.expectedOutcome());
 				else if (workspaceFile.text())
 				{
-					writeText(Files.readString(source), target, testCase.values(), testCase.expectedOutcome());
+					writeText(Files.readString(source), target, entry.getValue(), testCase.values(), testCase.expectedOutcome(),
+						size);
 					if (PortableFiles.isExecutable(source))
 						PortableFiles.makeExecutable(target);
 				}
 				else
+				{
+					size.add(Files.size(source), entry.getValue());
 					Files.copy(source, target);
+				}
 				created.add(target);
 			}
 		}
@@ -178,15 +217,21 @@ public final class TestWorkspaces
 	 *
 	 * @param content         the workspace file's content
 	 * @param target          the path to write, which must not exist
+	 * @param file            {@code target} relative to the workspace
 	 * @param values          the test case's value of each variable, by name
 	 * @param expectedOutcome the test case's expected outcome
-	 * @throws IOException if the file cannot be written
+	 * @param size            counts the bytes of the workspace's files, this one included
+	 * @throws FilledWorkspaceLimitException if the file's bytes pass the limit of {@code size}, in which case the file
+	 *                                       is removed
+	 * @throws IOException                   if the file cannot be written
 	 */
-	static void writeText(String content, Path target, Map<String, TestValue> values, String expectedOutcome)
-		throws IOException
+	static void writeText(String content, Path target, String file, Map<String, TestValue> values,
+		String expectedOutcome, FilledWorkspaceSize size) throws IOException
 	{
-		try (BufferedWriter out = Files.newBufferedWriter(target, StandardCharsets.UTF_8,
-			StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE))
+		try (OutputStream fileContent = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW,
+			StandardOpenOption.WRITE);
+			Writer out = new BufferedWriter(new OutputStreamWriter(size.counted(fileContent, file),
+				StandardCharsets.UTF_8.newEncoder())))
 		{
 			Matcher placeholder = Placeholders.SCENARIO_PLACEHOLDER.matcher(content);
 			int end = 0;
@@ -206,6 +251,18 @@ public final class TestWorkspaces
 				end = placeholder.end();
 			}
 			out.write(content, end, content.length() - end);
+		}
+		catch (FilledWorkspaceLimitException e)
+		{
+			try
+			{
+				Files.delete(target);
+			}
+			catch (IOException suppressed)
+			{
+				e.addSuppressed(suppressed);
+			}
+			throw e;
 		}
 	}
 }

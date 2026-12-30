@@ -7,17 +7,21 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
+import com.holdmyspot.cat.common.optimizer.contract.FilledWorkspaceLimitException;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.Scenario;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspaces;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 
 import org.testng.annotations.Test;
 
 import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -25,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -44,6 +49,26 @@ public final class WorkspaceLimitsTest
 		## Scenario
 
 		Summarize {{notes}}.
+
+		## Assertions
+
+		### answer_given
+
+		- **kind**: guard
+		- **description**: The reply states {{expected_outcome}}.
+		""";
+	/**
+	 * A scenario whose one variable, {@code log}, only workspace file contents may use, so that its value may be
+	 * generated.
+	 */
+	private static final String LOG_SCENARIO = """
+		## Variables
+
+		- **log**: The log lines
+
+		## Scenario
+
+		Summarize the log.
 
 		## Assertions
 
@@ -76,7 +101,7 @@ public final class WorkspaceLimitsTest
 
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = writePromptTest(cleanup, "notes.txt", content);
+			Path directory = writePromptTest(cleanup, SCENARIO, Map.of("notes.txt", content));
 			Path workspace = temporaryDirectory(cleanup);
 
 			TestWorkspaces.copy(read(directory), testCase("release"), workspace);
@@ -173,6 +198,152 @@ public final class WorkspaceLimitsTest
 	}
 
 	/**
+	 * Verifies that copying a test case's workspace files writes them when together they hold exactly as many bytes as
+	 * the limit, counting UTF-8 bytes and the bytes of binary files, and refuses them and leaves nothing behind when
+	 * they hold one byte more.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test
+	public void limitsBytesOfCopiedWorkspace() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = writePromptTest(cleanup, SCENARIO, Map.of("first.txt", "{{notes}}", "second.txt",
+				"{{notes}}"));
+			// Not UTF-8, so the file is copied unchanged
+			Files.write(directory.resolve("workspace/data.bin"), new byte[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10});
+			PromptTestFiles files = read(directory);
+			// 50 characters of 2 bytes each, so the two text files and the binary file hold 210 bytes
+			TestCase testCase = testCase("\u00e9".repeat(50));
+			Path accepted = temporaryDirectory(cleanup);
+			Path refused = temporaryDirectory(cleanup);
+
+			TestWorkspaces.copy(files, testCase, accepted, 210);
+
+			requireThat(totalBytes(accepted), "acceptedBytes").isEqualTo(210L);
+			try
+			{
+				TestWorkspaces.copy(files, testCase, refused, 209);
+				throw new AssertionError("A workspace over the limit was written");
+			}
+			catch (FilledWorkspaceLimitException e)
+			{
+				requireThat(e.getReason(), "reason").startsWith(tooLarge(209));
+			}
+			try (Stream<Path> left = Files.list(refused))
+			{
+				requireThat(left.toList(), "left").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the bytes that a generator call adds to a file count toward the limit.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test
+	public void countsGeneratedContent() throws IOException, ScenarioFormatException
+	{
+		TestValue.Generated log = new TestValue.Generated("log_lines", 1, 11, Map.of("count", 3L));
+		StringWriter generated = new StringWriter();
+		log.write(generated);
+		long size = generated.toString().getBytes(UTF_8).length;
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			PromptTestFiles files = read(writePromptTest(cleanup, LOG_SCENARIO, Map.of("app.log", "{{log}}")));
+			TestCase testCase = new TestCase(Map.of("log", log), "published");
+			Path accepted = temporaryDirectory(cleanup);
+			Path refused = temporaryDirectory(cleanup);
+
+			TestWorkspaces.copy(files, testCase, accepted, size);
+
+			requireThat(totalBytes(accepted), "acceptedBytes").isEqualTo(size);
+			try
+			{
+				TestWorkspaces.copy(files, testCase, refused, size - 1);
+				throw new AssertionError("A generated file over the limit was written");
+			}
+			catch (FilledWorkspaceLimitException e)
+			{
+				requireThat(e.getReason(), "reason").isEqualTo(tooLarge(size - 1) + "`app.log`; use shorter values, " +
+					"smaller generator counts or smaller files");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that writing a trial's workspace counts the bytes of its text and binary files together, and does not
+	 * leave the file that passes the limit.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void limitsBytesOfTrialWorkspace() throws IOException
+	{
+		TestWorkspace workspace = new TestWorkspace(Map.of("notes.txt", new WorkspaceFile("notes.txt", "{{notes}}"),
+			"data.bin", WorkspaceFile.binary("data.bin", new byte[10], "")),
+			Map.of("notes", new TestValue.Text("x".repeat(100))), "published");
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path accepted = temporaryDirectory(cleanup);
+			Path refused = temporaryDirectory(cleanup);
+
+			workspace.write(accepted, 110);
+
+			requireThat(totalBytes(accepted), "acceptedBytes").isEqualTo(110L);
+			try
+			{
+				workspace.write(refused, 109);
+				throw new AssertionError("A workspace over the limit was written");
+			}
+			catch (FilledWorkspaceLimitException e)
+			{
+				requireThat(e.getReason(), "reason").startsWith(tooLarge(109));
+			}
+			try (Stream<Path> left = Files.list(refused))
+			{
+				requireThat(left.toList(), "left").size().isEqualTo(1);
+			}
+		}
+	}
+
+	/**
+	 * Returns the start of why workspace files that are too large are not written, up to the name of the file whose
+	 * writing passes the limit.
+	 *
+	 * @param maximumBytes the limit
+	 * @return the start of the reason
+	 */
+	private static String tooLarge(long maximumBytes)
+	{
+		return "the filled workspace files hold more than " + maximumBytes + " bytes, the limit, when writing reaches ";
+	}
+
+	/**
+	 * Returns the bytes of the files in a directory.
+	 *
+	 * @param directory a directory that holds only files
+	 * @return the sum of the files' sizes
+	 * @throws IOException if the directory cannot be read
+	 */
+	private static long totalBytes(Path directory) throws IOException
+	{
+		long bytes = 0;
+		try (Stream<Path> files = Files.list(directory))
+		{
+			for (Path file : files.toList())
+				bytes += Files.size(file);
+		}
+		return bytes;
+	}
+
+	/**
 	 * Returns the problem of a value that is too long for a file name or a link target.
 	 *
 	 * @param name       the value's variable
@@ -256,21 +427,22 @@ public final class WorkspaceLimitsTest
 	}
 
 	/**
-	 * Writes a prompt test directory with one workspace file.
+	 * Writes a prompt test directory.
 	 *
-	 * @param cleanup removes the directory
-	 * @param name    the workspace file's path below {@code workspace/}
-	 * @param content the workspace file's content
+	 * @param cleanup  removes the directory
+	 * @param scenario the content of its scenario file
+	 * @param contents the content of each workspace file, by its name in {@code workspace/}
 	 * @return the prompt test directory
 	 * @throws IOException if the directory cannot be written
 	 */
-	private static Path writePromptTest(TemporaryDirectories cleanup, String name, String content) throws IOException
+	private static Path writePromptTest(TemporaryDirectories cleanup, String scenario, Map<String, String> contents)
+		throws IOException
 	{
 		Path directory = temporaryDirectory(cleanup);
-		Files.writeString(directory.resolve(PromptTestFiles.SCENARIO), SCENARIO);
-		Path file = directory.resolve("workspace").resolve(name);
-		Files.createDirectories(file.getParent());
-		Files.writeString(file, content);
+		Files.writeString(directory.resolve(PromptTestFiles.SCENARIO), scenario);
+		Path workspace = Files.createDirectory(directory.resolve("workspace"));
+		for (Map.Entry<String, String> file : contents.entrySet())
+			Files.writeString(workspace.resolve(file.getKey()), file.getValue());
 		return directory;
 	}
 

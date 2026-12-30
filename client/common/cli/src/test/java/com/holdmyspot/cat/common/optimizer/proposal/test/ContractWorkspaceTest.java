@@ -13,7 +13,9 @@ import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.test.ContractToolSessions.Report;
 import com.holdmyspot.cat.common.test.RootedPaths;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -170,6 +172,33 @@ public final class ContractWorkspaceTest
 		Map<String, String> after = files(project);
 		after.keySet().removeIf(path -> Path.of(path).startsWith("sized"));
 		requireThat(after, "after").isEqualTo(before);
+	}
+
+	/**
+	 * Verifies that {@code contract workspace} writes nothing, not even the output directory, and names the limit when
+	 * the filled workspace files hold more bytes than it.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void writesNothingOverByteLimit() throws IOException
+	{
+		Path contextFile = project(_ ->
+		{
+		});
+		Path output = contextFile.getParent().resolve("sized");
+		ByteArrayOutputStream report = new ByteArrayOutputStream();
+
+		int exitCode;
+		try (PrintStream out = new PrintStream(report, true, UTF_8))
+		{
+			exitCode = new ContractTools(json, 5).workspace(contextFile, SAFETY, 2, output, out);
+		}
+
+		requireThat(report.toString(UTF_8), "report").startsWith("`contract workspace` wrote nothing:").
+			contains("the filled workspace files hold more than 5 bytes, the limit");
+		requireThat(exitCode, "exitCode").isEqualTo(1);
+		requireThat(Files.exists(output), "outputExists").isFalse();
 	}
 
 	/**

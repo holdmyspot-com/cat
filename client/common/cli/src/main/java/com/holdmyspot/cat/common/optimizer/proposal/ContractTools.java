@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.FilledWorkspaceLimitException;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspaces;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -73,6 +74,10 @@ public final class ContractTools
 	private final JsonMapper json;
 	private final ProposalSchema schema;
 	private final OutputFile outputFile;
+	/**
+	 * The most bytes that the workspace files of one test case that {@link #workspace} writes may hold together.
+	 */
+	private final long maximumFilledBytes;
 
 	/**
 	 * Creates the tools.
@@ -82,10 +87,25 @@ public final class ContractTools
 	 */
 	public ContractTools(JsonMapper json)
 	{
+		this(json, TestWorkspaces.MAXIMUM_FILLED_BYTES);
+	}
+
+	/**
+	 * Creates the tools with another limit on the bytes of the workspace files that {@link #workspace} writes.
+	 *
+	 * @param json               the operation-owned JSON mapper
+	 * @param maximumFilledBytes the most bytes that the filled workspace files of one test case may hold together
+	 * @throws NullPointerException     if {@code json} is null
+	 * @throws IllegalArgumentException if {@code maximumFilledBytes} is negative
+	 */
+	public ContractTools(JsonMapper json, long maximumFilledBytes)
+	{
 		requireThat(json, "json").isNotNull();
+		requireThat(maximumFilledBytes, "maximumFilledBytes").isNotNegative();
 		this.json = json;
 		this.schema = new ProposalSchema(json);
 		this.outputFile = new OutputFile(json);
+		this.maximumFilledBytes = maximumFilledBytes;
 	}
 
 	/**
@@ -151,7 +171,8 @@ public final class ContractTools
 	 * generator calls expanded. Prints each file's path, size in bytes and line count, and how its size compares with
 	 * the tool-output limit of each trial profile of the prompt test. Those are the profiles of the test's cells if
 	 * the proposal passes {@link #check(Path, PrintStream) contract check}, and every profile of the inventory
-	 * otherwise.
+	 * otherwise. When the filled files hold more bytes together than the limit of this instance, prints why and leaves
+	 * no output directory.
 	 *
 	 * @param contextFile   the context file that CAT wrote into the session's project
 	 * @param testDirectory the prompt test's directory, relative to the draft directory, as the proposal file names it
@@ -202,7 +223,18 @@ public final class ContractTools
 		TestCase values = expansion.get().testCase();
 		Map<PromptTestFiles.WorkspaceEntry, String> targets = files.targets(values);
 		Files.createDirectory(target);
-		TestWorkspaces.copy(files, values, target);
+		try
+		{
+			TestWorkspaces.copy(files, values, target, maximumFilledBytes);
+		}
+		catch (FilledWorkspaceLimitException e)
+		{
+			// copy() removed what it wrote
+			Files.delete(target);
+			out.println("`contract workspace` wrote nothing:");
+			out.println("- " + e.getMessage());
+			return 1;
+		}
 
 		out.println("Wrote the workspace files of test case " + testCase + " of `" +
 			PortablePaths.text(directory) + "` to `" + output + "`.");

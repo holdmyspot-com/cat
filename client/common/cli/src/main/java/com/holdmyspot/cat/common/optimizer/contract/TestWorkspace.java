@@ -135,13 +135,34 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 	 * The method follows no link below {@code directory}, so it refuses a file whose path leads through a workspace
 	 * link, including a path that a case-insensitive file system resolves through one.
 	 *
-	 * @throws FileAlreadyExistsException if a file's path exists already, or a link or a file exists below
-	 *                                    {@code directory} where a file's path needs a directory
+	 * @throws FileAlreadyExistsException    if a file's path exists already, or a link or a file exists below
+	 *                                       {@code directory} where a file's path needs a directory
+	 * @throws FilledWorkspaceLimitException if the filled files hold more than
+	 *                                       {@link TestWorkspaces#MAXIMUM_FILLED_BYTES}
 	 */
 	@Override
 	public void write(Path directory) throws IOException
 	{
+		write(directory, TestWorkspaces.MAXIMUM_FILLED_BYTES);
+	}
+
+	/**
+	 * Writes the files as {@link #write(Path)} does, with another limit on the bytes of the filled files.
+	 *
+	 * @param directory    the workspace root
+	 * @param maximumBytes the most bytes that the filled files may hold together
+	 * @throws NullPointerException          if {@code directory} is null
+	 * @throws IllegalArgumentException      if {@code maximumBytes} is negative
+	 * @throws FileAlreadyExistsException    if a file's path exists already, or a link or a file exists below
+	 *                                       {@code directory} where a file's path needs a directory
+	 * @throws FilledWorkspaceLimitException if the filled files hold more than {@code maximumBytes}
+	 * @throws IOException                   if a file cannot be written
+	 */
+	public void write(Path directory, long maximumBytes) throws IOException
+	{
 		requireThat(directory, "directory").isNotNull();
+		requireThat(maximumBytes, "maximumBytes").isNotNegative();
+		FilledWorkspaceSize size = new FilledWorkspaceSize(maximumBytes);
 		// createParents creates only directories below the root
 		if (!files.isEmpty())
 			Files.createDirectories(directory);
@@ -155,9 +176,13 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 			if (file.link())
 				TestWorkspaces.writeLink(file.content(), target, values, expectedOutcome);
 			else if (file.binary())
-				Files.write(target, file.bytes(), StandardOpenOption.CREATE_NEW);
+			{
+				byte[] bytes = file.bytes();
+				size.add(bytes.length, entry.getKey());
+				Files.write(target, bytes, StandardOpenOption.CREATE_NEW);
+			}
 			else
-				TestWorkspaces.writeText(file.content(), target, values, expectedOutcome);
+				TestWorkspaces.writeText(file.content(), target, entry.getKey(), values, expectedOutcome, size);
 			if (runsExecutable(entry.getKey(), file, stubDirectory))
 				PortableFiles.makeExecutable(target);
 		}
