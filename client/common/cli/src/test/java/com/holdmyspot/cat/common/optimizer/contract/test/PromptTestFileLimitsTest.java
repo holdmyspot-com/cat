@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
+import com.holdmyspot.cat.common.secrets.PromptTestFilesSecrets;
 import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 import com.holdmyspot.cat.common.test.SparseFiles;
 
@@ -55,6 +56,12 @@ public final class PromptTestFileLimitsTest
 
 		- **kind**: guard
 		- **description**: The reply summarizes the notes.
+		""";
+	/**
+	 * A values file with one test case of {@link #SCENARIO}.
+	 */
+	private static final String VALUES = """
+		{"format_version": 2, "test_cases": [{"values": {"notes": "x"}, "expected_outcome": "y"}]}
 		""";
 	private final JsonMapper json = JsonMapper.builder().build();
 
@@ -232,6 +239,97 @@ public final class PromptTestFileLimitsTest
 
 			PromptTestFiles.listedExampleDirectories(json, project, directory);
 		}
+	}
+
+	/**
+	 * Verifies that an examples file of exactly the byte limit is read.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test
+	public void acceptsExamplesFileAtByteLimit() throws IOException, ScenarioFormatException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup, SCENARIO.length());
+			Files.createDirectory(examples(project).resolve("empty"));
+			writePadded(project.resolve("test").resolve("examples.json"), """
+				{"format_version": 1, "empty_directories": ["empty"]}
+				""", SMALL_BYTE_LIMIT);
+
+			PromptTestFiles files = readWithValues(project, budget(DEFAULT_ENTRY_LIMIT, SMALL_BYTE_LIMIT));
+
+			requireThat(files.exampleDirectories(), "exampleDirectories").containsExactly(List.of("empty"));
+		}
+	}
+
+	/**
+	 * Verifies that a values file of exactly the byte limit is read.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test
+	public void acceptsValuesFileAtByteLimit() throws IOException, ScenarioFormatException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup, SCENARIO.length());
+			writePadded(project.resolve("test").resolve("values.json"), VALUES, SMALL_BYTE_LIMIT);
+
+			PromptTestFiles files = readWithValues(project, budget(DEFAULT_ENTRY_LIMIT, SMALL_BYTE_LIMIT));
+
+			requireThat(files.testCases(), "testCases").size().isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Verifies that a values file of one byte more than the limit is refused with its path and the limit.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test(expectedExceptions = WorkspaceLimitException.class, expectedExceptionsMessageRegExp =
+		"test/values\\.json: this file holds more than 1024 bytes, the limit\\..*")
+	public void refusesValuesFileAboveByteLimit() throws IOException, ScenarioFormatException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup, SCENARIO.length());
+			writePadded(project.resolve("test").resolve("values.json"), VALUES, SMALL_BYTE_LIMIT + 1);
+
+			readWithValues(project, budget(DEFAULT_ENTRY_LIMIT, SMALL_BYTE_LIMIT));
+		}
+	}
+
+	/**
+	 * Writes a JSON file of a size, filling it with line breaks after its content.
+	 *
+	 * @param file    the file
+	 * @param content the file's JSON content, in ASCII
+	 * @param size    the bytes of the file, at least the length of {@code content}
+	 * @throws IOException if the file cannot be written
+	 */
+	private static void writePadded(Path file, String content, int size) throws IOException
+	{
+		Files.writeString(file, content + "\n".repeat(size - content.length()), UTF_8);
+	}
+
+	/**
+	 * Reads the prompt test of a project with its test cases and examples file.
+	 *
+	 * @param project the project
+	 * @param budget  the limits of the read
+	 * @return the prompt test's files
+	 * @throws IOException             if a file cannot be read
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	private PromptTestFiles readWithValues(Path project, WorkspaceReadBudget budget)
+		throws IOException, ScenarioFormatException
+	{
+		return PromptTestFilesSecrets.getPromptTestFilesAccess().read(json, project, project,
+			project.resolve("test"), budget);
 	}
 
 	/**

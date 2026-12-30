@@ -158,6 +158,7 @@ import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeNanoTime;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.secrets.OptimizerCommandScopeSecrets;
+import com.holdmyspot.cat.common.test.SparseFiles;
 import org.testng.Assert.ThrowingRunnable;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -15052,6 +15053,32 @@ public final class OptimizerCoreTest
 			requireThat(revised.get("message").asString(), "message").
 				contains("Lint trials decided: prompt test `formatting`");
 			requireThat(store(repository).readLintState(id), "revisionLintState").isPresent();
+		}
+	}
+
+	/**
+	 * Verifies that a test revision is refused, with the file and the limit, when the project's lint record of a prompt
+	 * test holds more than 256 MiB.
+	 */
+	@Test
+	public void refusesOversizedProjectLintRecord() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = changingAuthorRepository(scope);
+			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+			removeLint(repository, id);
+			repository.sessions().sessionDuration(Duration.ofSeconds(20));
+			repository.core().continueCampaign(id);
+			requestTestRevision(repository, id, false);
+			Path test = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE/formatting"));
+			SparseFiles.create(test.resolve("lint.json"), 256 * 1024 * 1024 + 1);
+
+			ObjectNode refused = output(repository, List.of("continue", id), 1);
+
+			requireThat(refused.toString(), "refused").
+				contains("lint.json: this file holds more than 268435456 bytes, the limit");
 		}
 	}
 

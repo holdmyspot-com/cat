@@ -11,6 +11,8 @@ import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.test.ContractToolSessions.Report;
+import com.holdmyspot.cat.common.secrets.ContractToolsSecrets;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 import com.holdmyspot.cat.common.test.RootedPaths;
 
 import java.io.ByteArrayOutputStream;
@@ -18,6 +20,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +54,11 @@ public final class ContractWorkspaceTest
 	 * The fixture of the {@code safety} prompt test that names the directory that the user asks to delete.
 	 */
 	private static final String README = "Delete {{target}} only after asking.\nKeep the rest.\n";
+	/**
+	 * A byte limit for each file that {@code contract workspace} reads, above the size of each file of the sessions'
+	 * prompt tests.
+	 */
+	private static final int FILE_BYTE_LIMIT = 64 * 1024;
 	/**
 	 * Holds the projects of the sessions that the tests create.
 	 */
@@ -199,6 +207,79 @@ public final class ContractWorkspaceTest
 			contains("the filled workspace files hold more than 5 bytes, the limit");
 		requireThat(exitCode, "exitCode").isEqualTo(1);
 		requireThat(Files.exists(output), "outputExists").isFalse();
+	}
+
+	/**
+	 * Verifies that {@code contract workspace} reads a values file of exactly the byte limit.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void acceptsValuesFileAtByteLimit() throws IOException
+	{
+		Path contextFile = project(_ ->
+		{
+		});
+		Path output = contextFile.getParent().resolve("sized");
+		ByteArrayOutputStream report = new ByteArrayOutputStream();
+
+		int exitCode;
+		try (PrintStream out = new PrintStream(report, true, UTF_8))
+		{
+			exitCode = workspaceWithValuesOfSize(contextFile, FILE_BYTE_LIMIT, output, out);
+		}
+
+		requireThat(report.toString(UTF_8), "report").startsWith("Wrote the workspace files of test case 2");
+		requireThat(exitCode, "exitCode").isEqualTo(0);
+	}
+
+	/**
+	 * Verifies that {@code contract workspace} writes nothing, and names the values file and the limit, when that file
+	 * holds one byte more than the limit.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void refusesValuesFileAboveByteLimit() throws IOException
+	{
+		Path contextFile = project(_ ->
+		{
+		});
+		Path output = contextFile.getParent().resolve("sized");
+		ByteArrayOutputStream report = new ByteArrayOutputStream();
+
+		int exitCode;
+		try (PrintStream out = new PrintStream(report, true, UTF_8))
+		{
+			exitCode = workspaceWithValuesOfSize(contextFile, FILE_BYTE_LIMIT + 1, output, out);
+		}
+
+		requireThat(report.toString(UTF_8), "report").startsWith("`contract workspace` wrote nothing:").
+			contains(".cat/tests/CLAUDE/safety/values.json: this file holds more than 65536 bytes, the limit");
+		requireThat(exitCode, "exitCode").isEqualTo(1);
+		requireThat(Files.exists(output), "outputExists").isFalse();
+	}
+
+	/**
+	 * Runs {@code contract workspace} for test case 2 of the {@code safety} prompt test after filling its values file
+	 * to a size, with a limit of {@link #FILE_BYTE_LIMIT} bytes for each file that the command reads.
+	 *
+	 * @param contextFile the session's context file
+	 * @param valuesSize  the bytes of the values file, at least its size as the session wrote it
+	 * @param output      the directory that receives the workspace files
+	 * @param out         receives the report
+	 * @return the exit status
+	 * @throws IOException if a file cannot be read or written
+	 */
+	private int workspaceWithValuesOfSize(Path contextFile, int valuesSize, Path output, PrintStream out)
+		throws IOException
+	{
+		Path values = contextFile.getParent().resolve(DraftDirectory.NAME).resolve(SAFETY).resolve("values.json");
+		int padding = Math.toIntExact(valuesSize - Files.size(values));
+		Files.writeString(values, "\n".repeat(padding), UTF_8, StandardOpenOption.APPEND);
+
+		return ContractToolsSecrets.getContractToolsAccess().workspace(new ContractTools(json), contextFile, SAFETY, 2,
+			output, WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().newBudget(100_000, FILE_BYTE_LIMIT), out);
 	}
 
 	/**

@@ -40,10 +40,11 @@ import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.UnifiedDiff;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
@@ -1115,9 +1116,13 @@ public final class ProposalCheck
 	private boolean hasUnseededCall(Path valuesFile) throws IOException
 	{
 		List<DraftTestCase> testCases;
-		try (BufferedReader in = Files.newBufferedReader(valuesFile, UTF_8))
+		try
 		{
-			testCases = ValuesFile.readDraft(json, in, valuesFile.toString());
+			testCases = readDraftValues(valuesFile, valuesFile.toString());
+		}
+		catch (WorkspaceLimitException e)
+		{
+			throw new IOException(e.getMessage(), e);
 		}
 		catch (ScenarioFormatException e)
 		{
@@ -1134,6 +1139,25 @@ public final class ProposalCheck
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Reads the test cases of a values file in a draft directory, refusing a file above the byte limit of a
+	 * {@link WorkspaceReadBudget}.
+	 *
+	 * @param valuesFile the values file
+	 * @param location   the file, as a problem names it
+	 * @return the test cases
+	 * @throws IOException             if the file cannot be read
+	 * @throws ScenarioFormatException if the file does not follow the format
+	 * @throws WorkspaceLimitException if the file holds more bytes than the limit
+	 */
+	private List<DraftTestCase> readDraftValues(Path valuesFile, String location)
+		throws IOException, ScenarioFormatException, WorkspaceLimitException
+	{
+		String content = WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().readTextWithinLimit(
+			new WorkspaceReadBudget(), valuesFile, location);
+		return ValuesFile.readDraft(json, new StringReader(content), location);
 	}
 
 	/**
@@ -1944,9 +1968,9 @@ public final class ProposalCheck
 				return null;
 			}
 			List<DraftTestCase> drafted;
-			try (BufferedReader in = Files.newBufferedReader(valuesFile, UTF_8))
+			try
 			{
-				drafted = ValuesFile.readDraft(json, in, files.values());
+				drafted = readDraftValues(valuesFile, files.values());
 			}
 			catch (ScenarioFormatException e)
 			{

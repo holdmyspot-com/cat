@@ -435,7 +435,8 @@ public record RegressionScenarios(Path project, List<Scenario> scenarios)
 		String content;
 		try
 		{
-			content = WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().readTextWithinLimit(file, citation);
+			content = WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().readTextWithinLimit(
+				new WorkspaceReadBudget(), file, citation);
 		}
 		catch (WorkspaceLimitException e)
 		{

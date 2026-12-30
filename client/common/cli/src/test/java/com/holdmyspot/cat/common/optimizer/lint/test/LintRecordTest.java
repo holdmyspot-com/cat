@@ -2,17 +2,24 @@ package com.holdmyspot.cat.common.optimizer.lint.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintMatch;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 
 import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -23,6 +30,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class LintRecordTest
 {
+	/**
+	 * A byte limit that the tests reach with little data.
+	 */
+	private static final int SMALL_BYTE_LIMIT = 1024;
 	private static final Sha256 A = Sha256.of("a".getBytes(StandardCharsets.UTF_8));
 	private static final Sha256 B = Sha256.of("b".getBytes(StandardCharsets.UTF_8));
 	private final JsonMapper json = JsonMapper.builder().build();
@@ -201,6 +212,70 @@ public final class LintRecordTest
 		LintRecord changed = new LintRecord(Map.of("scenario", B, "workspace", B, "test_case_0", A, "test_case_1", B));
 		requireThat(LintRecordFile.match(json, matching.getBytes(StandardCharsets.UTF_8), "lint.json", changed),
 			"changed").isEqualTo(new LintMatch.Changed(List.of("scenario")));
+	}
+
+	/**
+	 * Verifies that a record file of exactly the byte limit is read and compared.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws WorkspaceLimitException if the file is refused
+	 */
+	@Test
+	public void readsFileAtByteLimit() throws IOException, WorkspaceLimitException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "lint-record"));
+			Path file = recordFileOfSize(directory, SMALL_BYTE_LIMIT);
+
+			LintMatch match = LintRecordFile.match(json, file, record(), budget());
+
+			requireThat(match, "match").isEqualTo(new LintMatch.Matches());
+		}
+	}
+
+	/**
+	 * Verifies that a record file of one byte more than the limit is refused with its path and the limit.
+	 *
+	 * @throws IOException             if a file cannot be read or written
+	 * @throws WorkspaceLimitException if the file is refused
+	 */
+	@Test(expectedExceptions = WorkspaceLimitException.class, expectedExceptionsMessageRegExp =
+		".*lint\\.json: this file holds more than 1024 bytes, the limit\\..*")
+	public void refusesFileAboveByteLimit() throws IOException, WorkspaceLimitException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "lint-record"));
+			Path file = recordFileOfSize(directory, SMALL_BYTE_LIMIT + 1);
+
+			LintRecordFile.match(json, file, record(), budget());
+		}
+	}
+
+	/**
+	 * Writes {@link #record()} to a file of a size, filling it with line breaks after the record.
+	 *
+	 * @param directory the directory that receives the file
+	 * @param size      the bytes of the file, at least the size of the written record
+	 * @return the file
+	 * @throws IOException if writing fails
+	 */
+	private Path recordFileOfSize(Path directory, int size) throws IOException
+	{
+		String content = write(record());
+		return Files.writeString(directory.resolve(LintRecordFile.NAME),
+			content + "\n".repeat(size - content.length()), StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * Returns a budget whose byte limit is {@link #SMALL_BYTE_LIMIT}.
+	 *
+	 * @return the budget
+	 */
+	private static WorkspaceReadBudget budget()
+	{
+		return WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().newBudget(1, SMALL_BYTE_LIMIT);
 	}
 
 	/**

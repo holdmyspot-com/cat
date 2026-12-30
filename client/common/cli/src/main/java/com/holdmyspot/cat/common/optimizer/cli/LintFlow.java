@@ -8,6 +8,8 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.execution.LintResult;
 import com.holdmyspot.cat.common.optimizer.execution.LintSources;
 import com.holdmyspot.cat.common.optimizer.execution.LintTrial;
@@ -315,7 +317,8 @@ final class LintFlow
 	 * @param derived the proposal
 	 * @param work    the lint state, which this method updates
 	 * @return the matching tests
-	 * @throws IOException if a record cannot be read
+	 * @throws IOException if a record cannot be read, or a {@value LintRecordFile#NAME} in the project holds more bytes
+	 *                     than the limit of a {@link WorkspaceReadBudget}
 	 */
 	private Set<String> matched(DerivedProposal derived, Work work) throws IOException
 	{
@@ -337,8 +340,14 @@ final class LintFlow
 				Path file = inputs.root().resolve(location.directory().toString()).resolve(LintRecordFile.NAME);
 				if (Files.isRegularFile(file))
 				{
-					match = Optional.of(LintRecordFile.match(inputs.json(), Files.readAllBytes(file), file.toString(),
-						current));
+					try
+					{
+						match = Optional.of(LintRecordFile.match(inputs.json(), file, current, new WorkspaceReadBudget()));
+					}
+					catch (WorkspaceLimitException e)
+					{
+						throw new IOException(e.getMessage(), e);
+					}
 				}
 			}
 			if (match.isEmpty())

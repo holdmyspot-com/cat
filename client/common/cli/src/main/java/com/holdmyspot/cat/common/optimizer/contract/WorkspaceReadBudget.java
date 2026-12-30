@@ -72,16 +72,24 @@ public final class WorkspaceReadBudget
 			}
 
 			@Override
-			public String readTextWithinLimit(Path file, String location) throws IOException, WorkspaceLimitException
+			public byte[] readFileWithinLimit(WorkspaceReadBudget budget, Path file, String location)
+				throws IOException, WorkspaceLimitException
 			{
-				return new WorkspaceReadBudget().readTextWithinLimit(file, location);
+				return budget.readFileWithinLimit(file, location);
 			}
 
 			@Override
-			public void requireFolderWithinLimits(Path folder, String location)
+			public String readTextWithinLimit(WorkspaceReadBudget budget, Path file, String location)
 				throws IOException, WorkspaceLimitException
 			{
-				new WorkspaceReadBudget().requireFolderWithinLimits(folder, location);
+				return budget.readTextWithinLimit(file, location);
+			}
+
+			@Override
+			public void requireFolderWithinLimits(WorkspaceReadBudget budget, Path folder, String location)
+				throws IOException, WorkspaceLimitException
+			{
+				budget.requireFolderWithinLimits(folder, location);
 			}
 		});
 	}

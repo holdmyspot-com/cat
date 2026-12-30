@@ -23,8 +23,24 @@ public interface WorkspaceReadBudgetAccess
 	WorkspaceReadBudget newBudget(int maximumEntries, int maximumBytes);
 
 	/**
-	 * Reads a UTF-8 file, following links, if it holds at most 256 MiB (268,435,456 bytes).
+	 * Reads a file's bytes, following links, if it holds no more of them than a budget's byte limit. The read takes none
+	 * of the budget's shared room.
 	 *
+	 * @param budget   the budget that sets the limit
+	 * @param file     the file
+	 * @param location the file, as a problem names it
+	 * @return the content
+	 * @throws IOException             if the file cannot be read, or grows past the limit while it is read
+	 * @throws WorkspaceLimitException if the file holds more bytes than the limit
+	 */
+	byte[] readFileWithinLimit(WorkspaceReadBudget budget, Path file, String location)
+		throws IOException, WorkspaceLimitException;
+
+	/**
+	 * Reads a UTF-8 file, following links, if it holds no more bytes than a budget's byte limit. The read takes none of
+	 * the budget's shared room.
+	 *
+	 * @param budget   the budget that sets the limit
 	 * @param file     the file
 	 * @param location the file, as a problem names it
 	 * @return the text
@@ -32,16 +48,20 @@ public interface WorkspaceReadBudgetAccess
 	 *                                 read
 	 * @throws WorkspaceLimitException if the file holds more bytes than the limit
 	 */
-	String readTextWithinLimit(Path file, String location) throws IOException, WorkspaceLimitException;
+	String readTextWithinLimit(WorkspaceReadBudget budget, Path file, String location)
+		throws IOException, WorkspaceLimitException;
 
 	/**
-	 * Refuses a folder that holds more than 100,000 files, directories and links, or whose files hold more than
-	 * 256 MiB (268,435,456 bytes) in all. A link counts as one entry and is not followed.
+	 * Refuses a folder that holds more files, directories and links than a budget's entry limit, or whose files hold
+	 * more bytes in all than its byte limit. A link counts as one entry and is not followed. The check takes none of the
+	 * budget's shared room.
 	 *
+	 * @param budget   the budget that sets the limits
 	 * @param folder   the folder
 	 * @param location the folder, as a problem names it
 	 * @throws IOException             if the folder cannot be listed
 	 * @throws WorkspaceLimitException if the folder exceeds a limit
 	 */
-	void requireFolderWithinLimits(Path folder, String location) throws IOException, WorkspaceLimitException;
+	void requireFolderWithinLimits(WorkspaceReadBudget budget, Path folder, String location)
+		throws IOException, WorkspaceLimitException;
 }

@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
+import com.holdmyspot.cat.common.secrets.DraftDirectorySecrets;
 import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 
 import java.io.IOException;
@@ -97,6 +98,11 @@ public final class DraftDirectory
 	 * The file name suffix of a scenario in an earlier format.
 	 */
 	private static final String MARKDOWN = ".md";
+
+	static
+	{
+		DraftDirectorySecrets.setDraftDirectoryAccess(DraftDirectory::copy);
+	}
 
 	/**
 	 * Prevents construction.
@@ -306,9 +312,24 @@ public final class DraftDirectory
 	 */
 	public static void copy(Path source, Path draft) throws IOException
 	{
+		copy(source, draft, new WorkspaceReadBudget());
+	}
+
+	/**
+	 * Copies a draft directory into a new one, as {@link #copy(Path, Path)} does, within the limits of a budget.
+	 *
+	 * @param source the draft directory to copy
+	 * @param draft  the new draft directory, which need not exist
+	 * @param budget the budget that limits the entries and bytes of {@code source}
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a file cannot be read or written, or {@code source} exceeds a limit
+	 */
+	private static void copy(Path source, Path draft, WorkspaceReadBudget budget) throws IOException
+	{
 		requireThat(source, "source").isNotNull();
 		requireThat(draft, "draft").isNotNull();
-		requireWithinLimits(source);
+		requireThat(budget, "budget").isNotNull();
+		requireWithinLimits(source, budget);
 		copyTree(source, draft);
 	}
 
@@ -678,7 +699,19 @@ public final class DraftDirectory
 	 */
 	private static void requireWithinLimits(Path directory) throws IOException
 	{
-		Optional<String> problem = sizeProblem(directory);
+		requireWithinLimits(directory, new WorkspaceReadBudget());
+	}
+
+	/**
+	 * Requires a directory to be within the limits of a budget.
+	 *
+	 * @param directory the directory, which need not exist
+	 * @param budget    the budget that limits its entries and bytes
+	 * @throws IOException if the directory exceeds a limit, or cannot be read
+	 */
+	private static void requireWithinLimits(Path directory, WorkspaceReadBudget budget) throws IOException
+	{
+		Optional<String> problem = sizeProblem(directory, budget);
 		if (problem.isPresent())
 			throw new IOException(problem.get());
 	}
@@ -696,7 +729,7 @@ public final class DraftDirectory
 		Optional<String> problem;
 		try
 		{
-			problem = sizeProblem(draft);
+			problem = sizeProblem(draft, new WorkspaceReadBudget());
 		}
 		catch (IOException e)
 		{
@@ -707,20 +740,21 @@ public final class DraftDirectory
 	}
 
 	/**
-	 * Returns why a directory holds too much to be read, as {@link WorkspaceReadBudget} limits it.
+	 * Returns why a directory holds too much to be read, as a budget limits it.
 	 *
 	 * @param directory the directory, which need not exist
+	 * @param budget    the budget that limits its entries and bytes
 	 * @return the problem, which names the directory and the limit that it exceeds, or empty if the directory does not
 	 *   exceed a limit or does not exist
 	 * @throws IOException if the directory cannot be read
 	 */
-	private static Optional<String> sizeProblem(Path directory) throws IOException
+	private static Optional<String> sizeProblem(Path directory, WorkspaceReadBudget budget) throws IOException
 	{
 		if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
 			return Optional.empty();
 		try
 		{
-			WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().requireFolderWithinLimits(directory,
+			WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().requireFolderWithinLimits(budget, directory,
 				directory.toString());
 			return Optional.empty();
 		}

@@ -1,7 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.proposal;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
@@ -21,12 +20,15 @@ import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile.DraftTestCase;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.secrets.ContractToolsSecrets;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -71,6 +73,12 @@ public final class ContractTools
 	 * them in the proposal without reading them, and the tools discard the proposal.
 	 */
 	private static final String NO_OBSERVED_SOURCES = "none";
+
+	static
+	{
+		ContractToolsSecrets.setContractToolsAccess(ContractTools::workspace);
+	}
+
 	private final JsonMapper json;
 	private final ProposalSchema schema;
 	private final OutputFile outputFile;
@@ -188,8 +196,30 @@ public final class ContractTools
 	public int workspace(Path contextFile, Path testDirectory, int testCase, Path output, PrintStream out)
 		throws IOException
 	{
+		return workspace(contextFile, testDirectory, testCase, output, new WorkspaceReadBudget(), out);
+	}
+
+	/**
+	 * Writes one test case's workspace files, as {@link #workspace(Path, Path, int, Path, PrintStream)} does, reading
+	 * the prompt test within the limits of a budget.
+	 *
+	 * @param contextFile   the context file that CAT wrote into the session's project
+	 * @param testDirectory the prompt test's directory, relative to the draft directory
+	 * @param testCase      the test case's number, counted from 1
+	 * @param output        the directory to write to
+	 * @param budget        the budget that limits the files of the prompt test that are read
+	 * @param out           receives the report
+	 * @return 0 if the files were written, otherwise 1
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the context file cannot be read or is not a context file, or a file cannot be
+	 *                              read or written
+	 */
+	private int workspace(Path contextFile, Path testDirectory, int testCase, Path output, WorkspaceReadBudget budget,
+		PrintStream out) throws IOException
+	{
 		requireThat(testDirectory, "testDirectory").isNotNull();
 		requireThat(output, "output").isNotNull();
+		requireThat(budget, "budget").isNotNull();
 		requireThat(out, "out").isNotNull();
 		Session session = open(contextFile);
 		Path directory = testDirectory.normalize();
@@ -211,7 +241,7 @@ public final class ContractTools
 		}
 
 		List<String> problems = new ArrayList<>();
-		Optional<Expansion> expansion = expansion(session, test, testCase, problems);
+		Optional<Expansion> expansion = expansion(session, test, testCase, budget, problems);
 		if (expansion.isEmpty())
 		{
 			out.println("`contract workspace` wrote nothing:");
@@ -452,12 +482,13 @@ public final class ContractTools
 	 * @param session  what the tools work on
 	 * @param test     the prompt test's directory
 	 * @param number   the test case's number, counted from 1
+	 * @param budget   the budget that limits the files of the prompt test that are read
 	 * @param problems receives every problem found
 	 * @return the test case, or empty if there is a problem
 	 * @throws IOException if a file cannot be read
 	 */
-	private Optional<Expansion> expansion(Session session, Path test, int number, List<String> problems)
-		throws IOException
+	private Optional<Expansion> expansion(Session session, Path test, int number, WorkspaceReadBudget budget,
+		List<String> problems) throws IOException
 	{
 		PromptTestFiles files;
 		List<DraftTestCase> testCases;
@@ -467,11 +498,10 @@ public final class ContractTools
 		{
 			Path relative = session.draft().relativize(test);
 			Path root = session.draft().resolve(PromptTestLocations.rootOf(relative).orElse(relative));
-			files = PromptTestFiles.readScenario(session.project(), session.draft(), root, test);
-			try (BufferedReader in = Files.newBufferedReader(valuesFile, UTF_8))
-			{
-				testCases = ValuesFile.readDraft(json, in, location);
-			}
+			files = PromptTestFiles.readScenario(session.project(), session.draft(), root, test, budget);
+			String content = WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().readTextWithinLimit(budget,
+				valuesFile, location);
+			testCases = ValuesFile.readDraft(json, new StringReader(content), location);
 		}
 		catch (ScenarioFormatException e)
 		{

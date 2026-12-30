@@ -3,10 +3,14 @@ package com.holdmyspot.cat.common.optimizer.lint;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 
 import java.io.IOException;
 import java.io.Writer;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -178,6 +182,28 @@ public final class LintRecordFile
 		{
 			return new LintMatch.Unreadable(e.getMessage());
 		}
+	}
+
+	/**
+	 * Compares a file with the components of the prompt test as it is now.
+	 *
+	 * @param json    the JSON mapper
+	 * @param file    the file, which problems name
+	 * @param current the components of the test as it is now
+	 * @param budget  the budget that limits the file's bytes
+	 * @return the result of {@link #match(JsonMapper, byte[], String, LintRecord)} for the file's content
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws IOException             if the file cannot be read
+	 * @throws WorkspaceLimitException if the file holds more bytes than the budget's limit
+	 */
+	public static LintMatch match(JsonMapper json, Path file, LintRecord current, WorkspaceReadBudget budget)
+		throws IOException, WorkspaceLimitException
+	{
+		requireThat(file, "file").isNotNull();
+		requireThat(budget, "budget").isNotNull();
+		byte[] content = WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().readFileWithinLimit(budget, file,
+			file.toString());
+		return match(json, content, file.toString(), current);
 	}
 
 	/**

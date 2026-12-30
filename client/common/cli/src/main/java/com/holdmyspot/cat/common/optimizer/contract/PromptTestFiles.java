@@ -5,8 +5,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.git.GitDirectoryName;
-import java.io.BufferedReader;
+import com.holdmyspot.cat.common.secrets.PromptTestFilesSecrets;
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -78,6 +79,12 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * name or part of one, and common file systems hold no more in a name.
 	 */
 	private static final int MAXIMUM_NAME_VALUE_LENGTH = 255;
+
+	static
+	{
+		PromptTestFilesSecrets.setPromptTestFilesAccess((json, project, root, directory, budget) ->
+			read(json, project, root, directory, false, budget));
+	}
 
 	/**
 	 * One entry that each trial's workspace receives: a file of {@value #WORKSPACE}, a project file that a link there
@@ -229,7 +236,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	public static PromptTestFiles read(JsonMapper json, Path project, Path root, Path directory)
 		throws IOException, ScenarioFormatException
 	{
-		return read(json, project, root, directory, false);
+		return read(json, project, root, directory, false, new WorkspaceReadBudget());
 	}
 
 	/**
@@ -255,7 +262,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	public static PromptTestFiles readRecorded(JsonMapper json, Path project, Path root, Path directory)
 		throws IOException, ScenarioFormatException
 	{
-		return read(json, project, root, directory, true);
+		return read(json, project, root, directory, true, new WorkspaceReadBudget());
 	}
 
 	/**
@@ -266,6 +273,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @param root      the test root
 	 * @param directory the prompt test directory
 	 * @param recorded  whether the prompt test is trusted recorded input
+	 * @param budget    the budget that limits each file and folder that the read holds, and the workspace
 	 * @return the prompt test's files and committed cases
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code directory} does not lie at or below {@code root}, or {@code root}
@@ -273,11 +281,11 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the scenario, workspace, examples or committed values are invalid
 	 */
-	private static PromptTestFiles read(JsonMapper json, Path project, Path root, Path directory, boolean recorded)
-		throws IOException, ScenarioFormatException
+	private static PromptTestFiles read(JsonMapper json, Path project, Path root, Path directory, boolean recorded,
+		WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
 	{
 		requireThat(json, "json").isNotNull();
-		WorkspaceReadBudget budget = new WorkspaceReadBudget();
+		requireThat(budget, "budget").isNotNull();
 		PromptTestFiles files = readScenario(project, project, root, directory, recorded, budget);
 		Set<String> exampleDirectories = new HashSet<>(files.exampleDirectories());
 		for (String path : readExamplesFile(json, project, directory, files.exampleSources(), exampleDirectories, budget))
@@ -290,10 +298,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		List<TestCase> testCases = List.of();
 		if (Files.exists(valuesFile, LinkOption.NOFOLLOW_LINKS))
 		{
-			try (BufferedReader in = Files.newBufferedReader(valuesFile))
-			{
-				testCases = ValuesFile.read(json, in, display(project, valuesFile));
-			}
+			String location = display(project, valuesFile);
+			String content = budget.readTextWithinLimit(valuesFile, location);
+			testCases = ValuesFile.read(json, new StringReader(content), location);
 		}
 		TargetConflicts conflicts = new TargetConflicts(files.workspaceFiles());
 		for (int i = 0; i < testCases.size(); ++i)

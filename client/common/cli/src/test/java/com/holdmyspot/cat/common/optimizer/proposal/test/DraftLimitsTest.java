@@ -4,7 +4,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
+import com.holdmyspot.cat.common.secrets.DraftDirectorySecrets;
+import com.holdmyspot.cat.common.secrets.WorkspaceReadBudgetSecrets;
 import com.holdmyspot.cat.common.test.SparseFiles;
 
 import org.testng.annotations.Test;
@@ -172,6 +175,56 @@ public final class DraftLimitsTest
 
 			DraftDirectory.reviseValues(stored, List.of(TEST), revision);
 		}
+	}
+
+	/**
+	 * Verifies that a draft directory of exactly the entry limit, counting its directories, is copied.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void acceptsCopyOfDraftAtEntryLimit() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path source = draft(scope, 1);
+			Path target = scope.add(Files.createTempDirectory("draft-copy"));
+
+			DraftDirectorySecrets.getDraftDirectoryAccess().copy(source, target, budgetOfFiveEntries());
+
+			requireThat(target.resolve(TEST).resolve("large.bin"), "copy").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that copying a draft directory of one entry more than the limit is refused with the directory and the
+	 * limit.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp =
+		".*draft-limits[^/\\\\]*: this folder holds more than 5 files, directories and symbolic links, the limit\\..*")
+	public void refusesCopyOfDraftAboveEntryLimit() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path source = draft(scope, 1);
+			Files.writeString(source.resolve("one_more"), "1", UTF_8);
+			Path target = scope.add(Files.createTempDirectory("draft-copy"));
+
+			DraftDirectorySecrets.getDraftDirectoryAccess().copy(source, target, budgetOfFiveEntries());
+		}
+	}
+
+	/**
+	 * Returns a budget whose entry limit is the number of entries of {@link #draft}: the four directories of
+	 * {@link #TEST} and the file in the last one.
+	 *
+	 * @return the budget
+	 */
+	private static WorkspaceReadBudget budgetOfFiveEntries()
+	{
+		return WorkspaceReadBudgetSecrets.getWorkspaceReadBudgetAccess().newBudget(5, 1024);
 	}
 
 	/**
