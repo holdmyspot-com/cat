@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspaces;
+import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceCollisionException;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
@@ -102,6 +103,11 @@ public final class WorkspaceLimitsTest
 	 * much of the memory of a test case's check.
 	 */
 	private static final int LONG_NAME_LENGTH = 4000;
+	/**
+	 * The characters of each of the three nested directory names that a written prompt test's long paths pass through,
+	 * below the 255 that common file systems accept in one name.
+	 */
+	private static final int LONG_NESTED_NAME_LENGTH = 200;
 	private final JsonMapper json = JsonMapper.builder().build();
 
 	/**
@@ -454,7 +460,7 @@ public final class WorkspaceLimitsTest
 				bytesForFurtherCases(testCases -> TestWorkspaces.collisions(longNames, testCases, workspace, _ -> false)) -
 				bytesForFurtherCases(testCases -> TestWorkspaces.collisions(shortNames, testCases, workspace, _ -> false));
 
-			requireThat(bytesForLongNames, "bytesForLongNames").isLessThan(maximumBytesForLongNames());
+			requireThat(bytesForLongNames, "bytesForLongNames").isLessThan(maximumBytesForLongNames(LONG_NAME_LENGTH));
 		}
 	}
 
@@ -476,7 +482,69 @@ public final class WorkspaceLimitsTest
 			bytesForFurtherCases(testCases -> contractTest(List.of("notes"), testCases, longNames)) -
 			bytesForFurtherCases(testCases -> contractTest(List.of("notes"), testCases, shortNames));
 
-		requireThat(bytesForLongNames, "bytesForLongNames").isLessThan(maximumBytesForLongNames());
+		requireThat(bytesForLongNames, "bytesForLongNames").isLessThan(maximumBytesForLongNames(LONG_NAME_LENGTH));
+	}
+
+	/**
+	 * Verifies that reading a prompt test does not repeat, for each committed test case, the search for a file that
+	 * lands where another file lands or needs a directory, when no workspace path has a placeholder.
+	 *
+	 * @throws Exception if a prompt test cannot be written or read
+	 */
+	@Test
+	public void searchesSharedPathsOnceWhenReading() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path shortNamesOneCase = writeNestedPromptTest(cleanup, 1, 1);
+			Path shortNames = writeNestedPromptTest(cleanup, 1, FURTHER_CASES + 1);
+			Path longNamesOneCase = writeNestedPromptTest(cleanup, LONG_NESTED_NAME_LENGTH, 1);
+			Path longNames = writeNestedPromptTest(cleanup, LONG_NESTED_NAME_LENGTH, FURTHER_CASES + 1);
+
+			long bytesForLongNames =
+				allocatedBytes(() -> read(longNames)) - allocatedBytes(() -> read(longNamesOneCase)) -
+				(allocatedBytes(() -> read(shortNames)) - allocatedBytes(() -> read(shortNamesOneCase)));
+
+			requireThat(bytesForLongNames, "bytesForLongNames").
+				isLessThan(maximumBytesForLongNames(3 * LONG_NESTED_NAME_LENGTH));
+		}
+	}
+
+	/**
+	 * Verifies that looking up where the workspace files land does not repeat, for each test case of a prompt test, the
+	 * search for a file that lands where another file lands or needs a directory, when no workspace path has a
+	 * placeholder.
+	 *
+	 * @throws Exception if a lookup fails
+	 */
+	@Test
+	public void searchesSharedPathsOnceForLookups() throws Exception
+	{
+		PromptTest shortNames = contractTest(List.of("notes"), testCases(FURTHER_CASES + 1),
+			pathsBelow(1).stream().map(path -> new WorkspaceFile(path, "{{notes}}", "")).toList());
+		PromptTest longNames = contractTest(List.of("notes"), testCases(FURTHER_CASES + 1),
+			pathsBelow(LONG_NAME_LENGTH).stream().map(path -> new WorkspaceFile(path, "{{notes}}", "")).toList());
+
+		long bytesForLongNames =
+			bytesForFurtherCases(testCases -> testCases.forEach(longNames::workspaceTargets)) -
+			bytesForFurtherCases(testCases -> testCases.forEach(shortNames::workspaceTargets));
+
+		requireThat(bytesForLongNames, "bytesForLongNames").isLessThan(maximumBytesForLongNames(LONG_NAME_LENGTH));
+	}
+
+	/**
+	 * Verifies that looking up where the workspace files land searches them when the prompt test has no test case of its
+	 * own, so that no earlier search vouches for them.
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class,
+		expectedExceptionsMessageRegExp = ".*the workspace file docs lands at docs, which the workspace file docs/a\\.md " +
+			"needs as a directory")
+	public void searchesPathsOfPromptTestWithoutCases()
+	{
+		PromptTest test = contractTest(List.of("notes"), List.of(),
+			List.of(new WorkspaceFile("docs", "", ""), new WorkspaceFile("docs/a.md", "", "")));
+
+		test.workspaceTargets(testCase("x"));
 	}
 
 	/**
@@ -631,11 +699,12 @@ public final class WorkspaceLimitsTest
 	 * copies of each path for each of them. Each test case's check of the path's segments copies a path once, and
 	 * searching where the files land builds two more strings of each parent's length.
 	 *
+	 * @param nameLength the characters of the long directory names in one path
 	 * @return the number of bytes
 	 */
-	private static long maximumBytesForLongNames()
+	private static long maximumBytesForLongNames(int nameLength)
 	{
-		return 2L * FURTHER_CASES * SEARCHED_PATHS * LONG_NAME_LENGTH;
+		return 2L * FURTHER_CASES * SEARCHED_PATHS * nameLength;
 	}
 
 	/**
@@ -841,6 +910,33 @@ public final class WorkspaceLimitsTest
 		Path workspace = Files.createDirectory(directory.resolve("workspace"));
 		for (Map.Entry<String, String> file : contents.entrySet())
 			Files.writeString(workspace.resolve(file.getKey()), file.getValue());
+		return directory;
+	}
+
+	/**
+	 * Writes a prompt test whose {@value #SEARCHED_PATHS} workspace files lie in one directory three levels deep, with
+	 * committed test cases.
+	 *
+	 * @param cleanup    removes the directory
+	 * @param nameLength the characters of each directory's name
+	 * @param testCases  the number of committed test cases
+	 * @return the prompt test directory
+	 * @throws IOException if the directory cannot be written
+	 */
+	private static Path writeNestedPromptTest(TemporaryDirectories cleanup, int nameLength, int testCases)
+		throws IOException
+	{
+		Path directory = writePromptTest(cleanup, SCENARIO, Map.of());
+		String name = "d".repeat(nameLength);
+		Path parent = Files.createDirectories(directory.resolve("workspace").resolve(name).resolve(name).resolve(name));
+		for (int i = 0; i < SEARCHED_PATHS; ++i)
+			Files.writeString(parent.resolve("f" + i), "{{notes}}");
+
+		String cases = IntStream.range(0, testCases).
+			mapToObj(i -> "{\"values\": {\"notes\": \"notes" + i + "\"}, \"expected_outcome\": \"published\"}").
+			collect(Collectors.joining(", "));
+		Files.writeString(directory.resolve(ValuesFile.NAME),
+			"{\"format_version\": 1, \"test_cases\": [" + cases + "]}");
 		return directory;
 	}
 

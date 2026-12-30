@@ -529,8 +529,12 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 		for (VariableDeclaration variable : variables)
 			names.add(variable.name());
 		List<PromptTestFiles.WorkspaceEntry> described = describe(workspaceFiles, names);
-		List<String> problems = PromptTestFiles.problems(names, namedInText(turns, assertions), described,
-			new TargetConflicts(described), testCase);
+		TargetConflicts conflicts = new TargetConflicts(described);
+		// The constructor searched where the files land for each of this test's cases, and refused the test on a problem
+		if (!committedTestCases.isEmpty() || !testCases.isEmpty())
+			conflicts.recordNoConflicts();
+		List<String> problems = PromptTestFiles.problems(names, namedInText(turns, assertions), described, conflicts,
+			testCase);
 		if (!problems.isEmpty())
 		{
 			throw new IllegalArgumentException("The test case does not fit test '" + id + "': " +

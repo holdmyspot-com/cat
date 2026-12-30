@@ -21,8 +21,8 @@ final class TargetConflicts
 	 */
 	private final boolean sharedByAllCases;
 	/**
-	 * The problems of the first search, which every test case has when {@link #sharedByAllCases} is true, or
-	 * {@code null} before that search.
+	 * The problems that every test case has when {@link #sharedByAllCases} is true, or {@code null} while no search has
+	 * shown them.
 	 */
 	private List<String> sharedProblems;
 
@@ -37,6 +37,17 @@ final class TargetConflicts
 		requireThat(workspaceFiles, "workspaceFiles").isNotNull();
 		this.sharedByAllCases = workspaceFiles.stream().allMatch(
 			workspaceFile -> Placeholders.scenarioNames(workspaceFile.path()).isEmpty());
+	}
+
+	/**
+	 * Records that the caller already searched where these workspace files land for one of the prompt test's test cases
+	 * and found no problem. When no workspace path has a placeholder, no test case has a problem, so
+	 * {@link #problems} searches no more.
+	 */
+	void recordNoConflicts()
+	{
+		if (sharedByAllCases)
+			sharedProblems = List.of();
 	}
 
 	/**
