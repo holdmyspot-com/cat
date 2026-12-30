@@ -28,6 +28,10 @@ import java.util.regex.Pattern;
 public final class UnsandboxedCommandCheck
 {
 	/**
+	 * The name under which a program of Git for Windows, as a POSIX program does, opens the null device.
+	 */
+	private static final String NULL_DEVICE = "/dev/null";
+	/**
 	 * The environment of the command, whose {@code PATH} leads to the programs that it names without a folder.
 	 */
 	private final Map<String, String> environment;
@@ -333,7 +337,8 @@ public final class UnsandboxedCommandCheck
 	/**
 	 * Refuses on Windows an argument that names a path by a leading {@code /} without a drive, such as
 	 * {@code /tmp/key}: a program of Git for Windows reads such a path from folders that only it knows, so the file
-	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes. An argument may hold such a
+	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes, and so does {@code /dev/null},
+	 * the null device. An argument may hold such a
 	 * path as {@link #requireUnchangeableArguments} reads names, so a short option with a drive path, such as
 	 * {@code -FC:/keys/key}, is refused: what follows the drive's colon, {@code /keys/key}, names no drive. The refusal
 	 * of a path that follows an option's colon says to write the option and its value as two words. An argument that
@@ -343,8 +348,8 @@ public final class UnsandboxedCommandCheck
 	 * @param platform  the platform that the command runs on
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws PolicyRefusal        if the platform is Windows, a covered session has a sandbox, and an argument holds a
-	 *                              path that starts with {@code /} and names no drive, or one that starts with two
-	 *                              separators
+	 *                              path other than {@code /dev/null} that starts with {@code /} and names no drive, or
+	 *                              one that starts with two separators
 	 */
 	public void requireNamedDrives(List<String> arguments, Platform platform) throws PolicyRefusal
 	{
@@ -358,7 +363,9 @@ public final class UnsandboxedCommandCheck
 		{
 			for (String name : ShellCommand.namesIn(argument))
 			{
-				if (name.startsWith("/") && CommandPaths.findDrivePath(name).isEmpty())
+				boolean namesNoDrive = name.startsWith("/") && CommandPaths.findDrivePath(name).isEmpty();
+				// The null device is the one such path that no session can change
+				if (namesNoDrive && !name.equals(NULL_DEVICE))
 				{
 					String twoWordsAdvice = "";
 					// Of -FC:/Keys/key, the path /Keys/key is what follows the drive's colon: the path already names its drive

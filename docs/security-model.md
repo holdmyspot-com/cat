@@ -594,8 +594,8 @@ refuses to start a session in these cases. Each refusal names the settings file.
   attached to a short option starts with `/` and names no drive, such as `/tmp/key`, a switch such as `/q`, or
   `/c/../tmp/key`, whose `..` leads above drive C. So is what follows the colon of an option's name, which refuses
   `-FC:/keys/key`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
-  it is. Name a file by a path that starts with its drive, such as `C:/Keys/key`, and write an option and its path as
-  two words, `-F C:/Keys/key`.
+  it is. The one exception is `/dev/null`, the null device, which no session can change. Name a file by a path that
+  starts with its drive, such as `C:/Keys/key`, and write an option and its path as two words, `-F C:/Keys/key`.
 - On Windows, the requesting session or the new session is sandboxed, and a program, a script or an argument's file is
   named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`, or an
   entry of `PATH`, `--home`, `--project` or `--workspace` starts with them, as in `--project \\server\share`. Such a

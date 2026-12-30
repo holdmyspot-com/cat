@@ -153,7 +153,8 @@ public final class UnsandboxedCommandCheckTest
 
 	/**
 	 * Returns arguments with the platform on which each names every path by its drive or needs none, so that the check of
-	 * named drives passes it: a path under a drive, a relative path, and on a platform other than Windows any path.
+	 * named drives passes it: a path under a drive, a relative path, the null device {@code /dev/null}, and on a platform
+	 * other than Windows any path.
 	 *
 	 * @return each argument and the platform
 	 */
@@ -166,6 +167,8 @@ public final class UnsandboxedCommandCheckTest
 				{"-F/c/keys/key", Platform.WINDOWS_X64},
 				{"C:/keys/key", Platform.WINDOWS_X64},
 				{"keys/key", Platform.WINDOWS_X64},
+				{"/dev/null", Platform.WINDOWS_X64},
+				{"--config=/dev/null", Platform.WINDOWS_X64},
 				{"/tmp/key", Platform.LINUX_X64}
 			};
 	}
@@ -200,6 +203,32 @@ public final class UnsandboxedCommandCheckTest
 
 		requireThat(refusal.reason(), "reason").contains("--file=/tmp/key holds the path /tmp/key, which names no drive");
 		requireThat(refusal.getMessage(), "message").doesNotContain("two words");
+	}
+
+	/**
+	 * Returns paths that name no drive and that resemble the null device's name.
+	 *
+	 * @return each path
+	 */
+	@DataProvider
+	public Object[][] pathsResemblingNullDevice()
+	{
+		return new Object[][]{{"/dev/nul"}, {"/dev/null/key"}, {"/dev/NULL"}, {"/dev/zero"}, {"/null"}};
+	}
+
+	/**
+	 * Verifies that on Windows, a path without a drive other than {@code /dev/null} is refused for a session with a
+	 * sandbox, however much it resembles that name.
+	 *
+	 * @param path the path
+	 */
+	@Test(dataProvider = "pathsResemblingNullDevice")
+	public void refusesPathResemblingNullDevice(String path)
+	{
+		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+			() -> drivesCheck(true).requireNamedDrives(List.of(path), Platform.WINDOWS_X64));
+
+		requireThat(refusal.reason(), "reason").contains("holds the path " + path + ", which names no drive");
 	}
 
 	/**
