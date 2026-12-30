@@ -1429,13 +1429,26 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
-	 * Verifies that a key file is checked when an argument names it after a parameter's name and a colon, as in
-	 * {@code -Path:keys/key}.
+	 * Returns arguments that name a key file after a parameter's name and a colon.
 	 *
+	 * @return each argument
+	 */
+	@DataProvider
+	public static Object[][] argumentsNamingKeyAfterParameter()
+	{
+		return new Object[][]{{"-Path:keys/key"}, {"-P:keys/key"}};
+	}
+
+	/**
+	 * Verifies that a key file is checked when an argument names it after a parameter's name and a colon. On Windows,
+	 * the last letter of a longer name and the colon also read as a drive, as {@code h:keys/key} does of
+	 * {@code -Path:keys/key}, so there CAT refuses such an argument for that before it reads the file.
+	 *
+	 * @param argument the argument
 	 * @throws IOException if the fixture cannot be written
 	 */
-	@Test
-	public void checksKeyNamedAfterParameterName() throws IOException
+	@Test(dataProvider = "argumentsNamingKeyAfterParameter")
+	public void checksKeyNamedAfterParameterName(String argument) throws IOException
 	{
 		// Requirement: R-I300
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1445,14 +1458,16 @@ public final class CodexAuthenticationTest
 			Path key = source.resolve("keys/key");
 			Files.createDirectories(key.getParent());
 			CodexSourceHomes.readableByOthers(CodexSourceHomes.secret(key));
-			useTokenCommand(source, "cat", "-Path:keys/key");
+			useTokenCommand(source, "cat", argument);
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
 				CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), false), Map.of(),
 					Platform.current()));
 
-			requireThat(refusal.getMessage(), "refusal").contains(key + ", which a command names, may hold a secret").
-				doesNotContain(CodexSourceHomes.SECRET);
+			String reason = key + ", which a command names, may hold a secret";
+			if (Platform.current().isWindows() && argument.startsWith("-Path:"))
+				reason = "names h:keys/key, which Windows reads from the current folder of drive H:";
+			requireThat(refusal.getMessage(), "refusal").contains(reason).doesNotContain(CodexSourceHomes.SECRET);
 		}
 	}
 
@@ -2088,13 +2103,14 @@ public final class CodexAuthenticationTest
 		throws IOException
 	{
 		// The stand-in is a script file, because CAT refuses a program that links to a shell. Windows starts no script
-		// file by itself, so there it is a copy of cmd.exe, which runs the command that its arguments hold.
+		// file by itself, so there it is a copy of findstr.exe, which prints the key file's line that holds the token. A
+		// copy of cmd.exe would not do: its switch /c is a path that names no drive, which CAT refuses.
 		Path programs = Files.createDirectory(root.resolve("programs"));
 		String arguments = "[]";
 		if (Platform.current().isWindows())
 		{
-			Files.copy(Path.of("C:/Windows/System32/cmd.exe"), programs.resolve("print-key.exe"));
-			arguments = "[\"/d\", \"/c\", \"type\", \"key\"]";
+			Files.copy(Path.of("C:/Windows/System32/findstr.exe"), programs.resolve("print-key.exe"));
+			arguments = "[\"%s\", \"key\"]".formatted(COMMAND_TOKEN);
 		}
 		else
 		{

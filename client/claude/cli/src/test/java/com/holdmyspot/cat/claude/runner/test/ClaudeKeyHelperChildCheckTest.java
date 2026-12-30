@@ -99,7 +99,12 @@ public final class ClaudeKeyHelperChildCheckTest
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> fixture.writeSettings(scope, source, true, runnerPath));
 
-			requireThat(refusal.getMessage(), "message").contains(fixture.changeable().toString()).
+			// Of -Fbin/script, CAT also reads /script, which on Windows names no drive, so it refuses the helper for that
+			// before it looks for what the session may change
+			String reason = fixture.changeable().toString();
+			if (Platform.current().isWindows() && command.contains(" -Fbin/"))
+				reason = "The argument -Fbin/script holds the path /script, which names no drive";
+			requireThat(refusal.getMessage(), "message").contains(reason).
 				contains(source.resolve(".claude/settings.json").toString());
 		}
 	}

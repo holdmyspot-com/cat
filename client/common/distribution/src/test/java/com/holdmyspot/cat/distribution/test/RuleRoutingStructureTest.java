@@ -123,6 +123,12 @@ public final class RuleRoutingStructureTest
 	 */
 	private static final Pattern RULE_REFERENCE = Pattern.compile("(?:`|cat:include )([^`$\\s]+\\.md)");
 
+	/**
+	 * Matches a character that no bundled file's name holds, as a placeholder such as {@code <path>.md} and a pattern
+	 * such as {@code *.md} do.
+	 */
+	private static final Pattern NOT_IN_FILE_NAME = Pattern.compile("[<>:\"|?*]");
+
 	/** Creates a test instance. */
 	public RuleRoutingStructureTest()
 	{
@@ -187,7 +193,11 @@ public final class RuleRoutingStructureTest
 				Matcher matcher = RULE_REFERENCE.matcher(Files.readString(rules.resolve(file)));
 				while (matcher.find())
 				{
-					String target = RuleRoutingText.resolve(file.substring(0, file.lastIndexOf('/')), matcher.group(1));
+					String reference = matcher.group(1);
+					// Such a reference names no file, and Windows cannot parse it as a path
+					if (NOT_IN_FILE_NAME.matcher(reference).find())
+						continue;
+					String target = RuleRoutingText.resolve(file.substring(0, file.lastIndexOf('/')), reference);
 					if (Files.isRegularFile(rules.resolve(target)) && reachable.add(target))
 						pending.add(target);
 				}

@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.claude.ClaudeRepointCatPaths;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 
@@ -94,7 +95,8 @@ public final class ClaudeRepointCatPathsTest
 			ByteArrayOutputStream err = new ByteArrayOutputStream();
 
 			int status = ClaudeRepointCatPaths.run(plugin,
-				Map.of("HOME", project.toString(), "CLAUDE_CONFIG_DIR", project.resolve("named-claude").toString(),
+				Map.of(Platform.current().homeVariable(), project.toString(),
+					"CLAUDE_CONFIG_DIR", project.resolve("named-claude").toString(),
 					"CODEX_HOME", project.resolve("named-codex").toString()),
 				List.of(project.toString()), Yielding.fileReplacer(), new PrintStream(out, true, UTF_8),
 				new PrintStream(err, true, UTF_8));

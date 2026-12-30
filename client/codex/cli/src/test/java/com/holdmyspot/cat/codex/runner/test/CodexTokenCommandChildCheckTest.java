@@ -293,8 +293,10 @@ public final class CodexTokenCommandChildCheckTest
 	}
 
 	/**
-	 * A token command: a stand-in for the platform's shell under another name, which runs the script that its argument
-	 * names.
+	 * A token command: a stand-in program under another name, which prints the token by the script that its argument
+	 * names. The stand-in is the platform's shell, which runs the script, except on Windows: there it is findstr.exe,
+	 * which prints the script's line that holds the token, because CAT refuses the switch /c of cmd.exe, a path that
+	 * names no drive.
 	 *
 	 * @param program   the program, which the command names by its bare name
 	 * @param script    the script
@@ -314,9 +316,9 @@ public final class CodexTokenCommandChildCheckTest
 		{
 			if (Platform.current().isWindows())
 			{
-				Path program = Files.copy(Path.of("C:/Windows/System32/cmd.exe"), programs.resolve("print-token.exe"));
-				Path script = Files.writeString(scripts.resolve("token.cmd"), "@echo fixture-token\r\n");
-				return new TokenCommand(program, script, List.of("/d", "/c", script.toString()));
+				Path program = Files.copy(Path.of("C:/Windows/System32/findstr.exe"), programs.resolve("print-token.exe"));
+				Path script = Files.writeString(scripts.resolve("token.txt"), "fixture-token\r\n");
+				return new TokenCommand(program, script, List.of("fixture-token", script.toString()));
 			}
 			Path program = Files.createSymbolicLink(programs.resolve("print-token"), Path.of("/bin/sh"));
 			Path script = Files.writeString(scripts.resolve("token.sh"), "echo fixture-token\n");
