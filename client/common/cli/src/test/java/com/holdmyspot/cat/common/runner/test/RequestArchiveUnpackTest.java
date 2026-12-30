@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner.test;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.Platform;
