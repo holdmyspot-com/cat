@@ -13311,7 +13311,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Step 2:** refuse such a workspace file as other copies of prompt files are refused, naming the prompt test, the
   path, the source and the selected link.
 - **Exit:** the tests pass, and `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes.
-- **Status:** not started.
+- **Status:** merged, with a linked referenced file refused too (2026-12-30). Gate 1 not yet run on the merged tree.
 
 ### WI-470 — A Codex trial's copy of CAT runs CAT's approved hooks on Windows and macOS (user ruling, 2026-12-29, D390 to D392)
 
