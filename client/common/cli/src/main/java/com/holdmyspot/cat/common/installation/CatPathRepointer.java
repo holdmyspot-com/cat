@@ -61,7 +61,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  * executable or a configuration file: a file with a {@code #!} first line or a permission to execute it, a build file,
  * a file with the extension of a script or of a configuration file, or, on Windows, a file with the extension of a
  * program that Windows runs. {@code --help} lists those names and extensions. It never changes a binary file, or a
- * log, report or result.
+ * log, report or result: a file whose name ends in {@code .log}, or one below a folder that is named {@code log},
+ * {@code logs}, {@code report}, {@code reports}, {@code result} or {@code results}, or whose name ends in
+ * {@code -reports} or {@code -results}, all in any letter case.
  * <p>
  * It leaves without a word paths into the active version and existing paths into another installation. It lists on
  * standard output every other path that it leaves, with the reason: in a file that it does not change, without a
@@ -110,9 +112,15 @@ public final class CatPathRepointer
 	private static final List<String> BUILD_FILES = List.of("Makefile", "makefile", "GNUmakefile", "justfile",
 		"Justfile", "Rakefile", "Dockerfile", "Containerfile", "Jenkinsfile", "CMakeLists.txt");
 	/**
-	 * The names, in any letter case, of the folders whose files are logs, reports or results, which the command leaves.
+	 * The whole names, in any letter case, that mark a folder's files as logs, reports or results, which the command
+	 * leaves.
 	 */
 	private static final List<String> RECORD_FOLDERS = List.of("log", "logs", "report", "reports", "result", "results");
+	/**
+	 * The endings, in any letter case, of a folder's name that mark its files as reports or results, which the command
+	 * leaves, as in {@code surefire-reports} and {@code test-results}.
+	 */
+	private static final List<String> RECORD_FOLDER_SUFFIXES = List.of("-reports", "-results");
 	private static final String USAGE = """
 		Usage: repoint-cat-paths <project>
 
@@ -129,11 +137,13 @@ public final class CatPathRepointer
 		  Windows programs:     %s
 		                        (on Windows only, unless also listed as scripts)
 		  configuration files:  %s
-		It changes no file that holds a NUL character, no *.log file, nothing below a folder named
-		%s and nothing in a harness's configuration folder.
+		It changes no file that holds a NUL character, no *.log file, nothing in a harness's configuration folder and
+		nothing below a folder whose name, in any letter case, is one of
+		  %s
+		or ends in %s.
 		""".formatted(String.join(" ", BUILD_FILES), String.join(" ", SCRIPT_EXTENSIONS),
 		String.join(" ", WINDOWS_PROGRAM_EXTENSIONS), String.join(" ", CONFIGURATION_EXTENSIONS),
-		String.join(", ", RECORD_FOLDERS));
+		String.join(", ", RECORD_FOLDERS), String.join(" or ", RECORD_FOLDER_SUFFIXES));
 	private static final int USAGE_ERROR = 2;
 	/**
 	 * How many characters of a file are held besides the {@code CONTEXT} on each side of them.
@@ -711,17 +721,34 @@ public final class CatPathRepointer
 		private boolean isRecord(Path relative)
 		{
 			String name = relative.getFileName().toString();
-			if (name.regionMatches(true, name.length() - ".log".length(), ".log", 0, ".log".length()))
+			if (endsWithIgnoringCase(name, ".log"))
 				return true;
 			Path folders = relative.getParent();
 			if (folders == null)
 				return false;
 			for (Path folder : folders)
 			{
-				if (RECORD_FOLDERS.stream().anyMatch(folder.toString()::equalsIgnoreCase))
+				String folderName = folder.toString();
+				if (RECORD_FOLDERS.stream().anyMatch(folderName::equalsIgnoreCase) ||
+					RECORD_FOLDER_SUFFIXES.stream().anyMatch(suffix -> endsWithIgnoringCase(folderName, suffix)))
+				{
 					return true;
+				}
 			}
 			return false;
+		}
+
+		/**
+		 * Indicates whether a text ends in a suffix, in any letter case.
+		 *
+		 * @param text   the text
+		 * @param suffix the suffix
+		 * @return {@code true} if it does
+		 */
+		private static boolean endsWithIgnoringCase(String text, String suffix)
+		{
+			// A negative offset, as for a text shorter than the suffix, matches nothing
+			return text.regionMatches(true, text.length() - suffix.length(), suffix, 0, suffix.length());
 		}
 
 		/**

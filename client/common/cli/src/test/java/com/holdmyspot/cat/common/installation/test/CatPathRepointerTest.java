@@ -33,6 +33,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.testng.SkipException;
@@ -466,6 +468,49 @@ public final class CatPathRepointerTest
 				map(record -> "left " + record + ": 1, in a log, report or result\n").
 				collect(Collectors.joining());
 			requireThat(result.out(), "out").isEqualTo(expected);
+		}
+	}
+
+	/**
+	 * Verifies that a script below a folder whose name ends in {@code -reports} or {@code -results}, in any letter case,
+	 * is left and reported, while a script that only resembles one by its own name or its folder's name changes.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void leavesOnlyFoldersEndingInRecordSuffixes() throws IOException
+	{
+		// Requirement: R-I278
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup);
+			String content = "#!/bin/sh\n" + fixture.oldTool() + "\n";
+			// The files of a folder whose name ends in -reports or -results, at any depth, are records
+			List<String> records = List.of("surefire-reports/a.sh", "test-results/a.sh", "sub/Failsafe-Reports/deep/a.sh",
+				"JMH-RESULTS/a.sh");
+			// Not records: a file's own name does not count, and a folder's name must end in the hyphen and the plural
+			List<String> others = List.of("print-reports", "check-results", "reports-tool/a.sh", "myresults/a.sh");
+			SortedMap<String, String> lines = new TreeMap<>();
+			List<Path> recordFiles = new ArrayList<>();
+			for (String record : records)
+			{
+				recordFiles.add(fixture.write(record, content));
+				lines.put(record, "left " + record + ": 1, in a log, report or result\n");
+			}
+			List<Path> otherFiles = new ArrayList<>();
+			for (String other : others)
+			{
+				otherFiles.add(fixture.write(other, content));
+				lines.put(other, "changed " + other + ": 1\n");
+			}
+
+			Result result = fixture.repoint();
+
+			for (Path file : recordFiles)
+				requireThat(Files.readString(file, UTF_8), "record").isEqualTo(content);
+			for (Path file : otherFiles)
+				requireThat(Files.readString(file, UTF_8), "other").isEqualTo("#!/bin/sh\n" + fixture.ownTool() + "\n");
+			requireThat(result.out(), "out").isEqualTo(String.join("", lines.values()));
 		}
 	}
 
