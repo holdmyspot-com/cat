@@ -96,6 +96,10 @@ gate 1 of `plan.md`, has passed for the commit that you push (ruling of 2026-12-
 pushed. This does not cover a force-push, deleting a branch, pushing any other branch or tag, or publishing a release:
 ask before each of these.
 
+The user authorizes pushing a `debug/` branch to GitHub to start a remote debug session of the Build workflow, and
+deleting that branch afterwards, without asking first (ruling of 2026-12-30). This covers only branches that you created
+for your own debugging. Say in your next reply which branch you pushed or deleted.
+
 Do not stop, pause or delay work because a usage window looks nearly used up, and do not write a script that does so.
 This project's model requests go through a load balancer, so another account can take the next request even when the
 account that a usage reading describes is almost out (ruling of 2026-12-29). Stop or wait only when a request is
