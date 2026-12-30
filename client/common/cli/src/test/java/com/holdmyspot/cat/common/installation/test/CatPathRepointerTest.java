@@ -346,7 +346,7 @@ public final class CatPathRepointerTest
 			Files.createDirectories(other.resolve("plugins/cat/" + OLD + "/bin"));
 			String content = "#!/bin/sh\n" + other + "/plugins/cat/" + OLD + "/bin/tool\n" +
 				other + "/cache/cat/" + OLD_COPY + "/bin/tool\n" +
-				"/mnt/backup" + fixture.oldTool() + "\n";
+				fixture.root().resolve("backup/user/.harness") + "/plugins/cat/" + OLD + "/bin/tool\n";
 			Path script = fixture.write("build.sh", content);
 
 			Result result = fixture.repoint();
@@ -1043,7 +1043,7 @@ public final class CatPathRepointerTest
 			fixture.write("z.sh", "#!/bin/sh\n" + fixture.oldTool() + "\n");
 			fixture.write("a/b.sh", "#!/bin/sh\n" + fixture.oldTool() + "\n" + gone + "\n../cat/" + OLD + "\n" + gone +
 				"\n");
-			fixture.write("m.sh", "#!/bin/sh\nrm -r /nowhere/cat/" + OLD + "\n");
+			fixture.write("m.sh", "#!/bin/sh\nrm -r " + fixture.root().resolve("nowhere") + "/cat/" + OLD + "\n");
 
 			Result result = fixture.repoint();
 

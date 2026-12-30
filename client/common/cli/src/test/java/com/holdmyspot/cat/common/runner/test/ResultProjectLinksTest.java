@@ -78,6 +78,10 @@ public final class ResultProjectLinksTest
 			boolean unparsableTarget = Platform.current().isWindows() && referring.contains(" /");
 			if (unparsableTarget)
 				refusal = "has an invalid target";
+			// Windows compares paths without case, so it follows the first link and reaches outside the draft
+			if (Platform.current().isWindows() && referring.equalsIgnoreCase("../d/" + name + "/../payload") &&
+				!referring.equals("../d/" + name + "/../payload"))
+				refusal = "leaves its draft directory";
 
 			try
 			{

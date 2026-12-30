@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner.test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.RequestArchive;
@@ -45,8 +46,7 @@ public final class RequestArchiveUnpackTest
 	 * @param target the link's target
 	 * @throws IOException if fixture I/O fails
 	 */
-	@Test(dataProvider = "parentsAfterMissingDirectory", expectedExceptions = IOException.class,
-		expectedExceptionsMessageRegExp = ".*reaches \"\\.\\.\" after .*, which is not an existing directory")
+	@Test(dataProvider = "parentsAfterMissingDirectory")
 	public void refusesParentAfterMissingDirectory(String target) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
@@ -61,7 +61,19 @@ public final class RequestArchiveUnpackTest
 				writeLink(archive, "workspace/.cat/tests", target);
 			}
 
-			RequestArchive.unpack(source, Files.createDirectory(root.resolve("session")), RequestLimits.UNBOUNDED);
+			String refusal = "reaches \"..\" after";
+			// A file system that ignores case follows d/a to the link d/A, which leads out of the workspace
+			if (Platform.current().isWindows() && target.equals("../d/a/../payload"))
+				refusal = "which lies outside the workspace";
+			try
+			{
+				RequestArchive.unpack(source, Files.createDirectory(root.resolve("session")), RequestLimits.UNBOUNDED);
+				throw new AssertionError("A link that may lead out of the workspace was unpacked");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").contains(refusal);
+			}
 		}
 	}
 

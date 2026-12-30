@@ -1365,7 +1365,8 @@ public final class TestWorkspacesTest
 	 * @throws ScenarioFormatException if the prompt test is refused, as this test expects
 	 */
 	@Test(expectedExceptions = ScenarioFormatException.class,
-		expectedExceptionsMessageRegExp = ".*workspace/AGENTS\\.md: .*through a link to a place outside the project.*")
+		expectedExceptionsMessageRegExp =
+			".*workspace[/\\\\]AGENTS\\.md: .*through a link to a place outside the project.*")
 	public void refusesDraftReadingLinkedRoot() throws IOException, ScenarioFormatException
 	{
 		// Requirement: R-W15
