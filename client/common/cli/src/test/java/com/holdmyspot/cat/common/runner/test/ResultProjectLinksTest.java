@@ -7,9 +7,12 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
+import com.holdmyspot.cat.common.secrets.ResultProjectLinksSecrets;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
@@ -168,6 +171,70 @@ public final class ResultProjectLinksTest
 			requireThat(Files.readSymbolicLink(draft.resolve("d/b")), "lowerCaseLink").isEqualTo(Path.of("../other"));
 			requireThat(Files.readSymbolicLink(draft.resolve(".cat/tests")), "referringLink").
 				isEqualTo(Path.of("../d/b"));
+		}
+	}
+
+	/**
+	 * Verifies that a declared link whose name already opens a link with another target is refused, as a second name does
+	 * on a file system that takes two returned names as one, and that the refused call keeps none of the links that it
+	 * created. The link that exists before the call stands for the one that the call creates under the other name.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesLinkWithAnotherTarget() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+		     TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "links-")).toRealPath();
+			Path draft = createReturnedDraft(root).resolve("draft");
+			Path created = draft.resolve("d/first");
+			Path existing = draft.resolve("d/longlinkname");
+			Files.createSymbolicLink(existing, Path.of("../other"));
+			Map<Path, Path> declarations = new LinkedHashMap<>();
+			declarations.put(created, Path.of("../payload"));
+			declarations.put(existing, Path.of("../payload"));
+
+			try
+			{
+				ResultProjectLinksSecrets.getResultProjectLinksAccess().createDeclaredLinks(declarations);
+				throw new AssertionError("A link with another target than the declared one was accepted");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").contains("which points to " + Path.of("../other"));
+			}
+			requireThat(Files.notExists(created, NOFOLLOW_LINKS), "createdLinkIsAbsent").isTrue();
+			requireThat(Files.readSymbolicLink(existing), "existingLink").isEqualTo(Path.of("../other"));
+		}
+	}
+
+	/**
+	 * Verifies that a declared link that already exists with its declared target is kept, and the other links are
+	 * created.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void keepsLinkWithDeclaredTarget() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+		     TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "links-")).toRealPath();
+			Path draft = createReturnedDraft(root).resolve("draft");
+			Path existing = draft.resolve("d/longlinkname");
+			Path created = draft.resolve("d/second");
+			Files.createSymbolicLink(existing, Path.of("../payload"));
+			Map<Path, Path> declarations = new LinkedHashMap<>();
+			declarations.put(existing, Path.of("../payload"));
+			declarations.put(created, Path.of("../other"));
+
+			ResultProjectLinksSecrets.getResultProjectLinksAccess().createDeclaredLinks(declarations);
+
+			requireThat(Files.readSymbolicLink(existing), "existingLink").isEqualTo(Path.of("../payload"));
+			requireThat(Files.readSymbolicLink(created), "createdLink").isEqualTo(Path.of("../other"));
 		}
 	}
 

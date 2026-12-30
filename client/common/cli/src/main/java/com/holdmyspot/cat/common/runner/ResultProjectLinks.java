@@ -4,6 +4,7 @@ import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.BoundedInput;
+import com.holdmyspot.cat.common.secrets.ResultProjectLinksSecrets;
 
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
@@ -29,6 +30,11 @@ public final class ResultProjectLinks
 	static final Path DIRECTORY = Path.of("project-link-declarations");
 	static final String FIELD = "result_project_links";
 	private static final int MAXIMUM_TARGET_BYTES = 128 * 1024;
+
+	static
+	{
+		ResultProjectLinksSecrets.setResultProjectLinksAccess(ResultProjectLinks::createDeclaredLinks);
+	}
 
 	/**
 	 * Prevents construction.
