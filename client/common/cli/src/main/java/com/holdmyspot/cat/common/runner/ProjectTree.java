@@ -35,7 +35,11 @@ import java.util.function.Predicate;
 final class ProjectTree
 {
 	/**
-	 * The most symbolic links that one resolution passes through, as Linux allows.
+	 * The most symbolic links that one resolution of a link's target follows in total, those that the targets of the
+	 * followed links pass through included. Without a bound on the total, links that each pass through the next one
+	 * twice double the resolution's time with each link. The value is the number that Linux follows in one lookup of a
+	 * path. Linux counts the link that is looked up among them and this bound does not, so Linux refuses to open a link
+	 * whose target follows exactly this many.
 	 */
 	private static final int MAXIMUM_LINKS = 40;
 
@@ -52,8 +56,8 @@ final class ProjectTree
 	 *                   path; a link whose target lies at or below such a path is left out too
 	 * @param writer     writes the copy
 	 * @throws IOException if a link's target does not exist, cannot be read, is hidden by the sandbox, holds the
-	 *                     project or is neither a file nor a directory, or if the project cannot be read or the writer
-	 *                     fails
+	 *                     project or is neither a file nor a directory, if resolving a link's target follows more than
+	 *                     {@value #MAXIMUM_LINKS} links in total, or if the project cannot be read or the writer fails
 	 */
 	static void copy(Path project, Path nullDevice, Predicate<Path> excluded, Writer writer) throws IOException
 	{
@@ -187,7 +191,8 @@ final class ProjectTree
 	 * @param directory the directory that holds the link, below {@code root} and reached through no link
 	 * @param target    the link's target
 	 * @return {@code true} if the target leaves {@code root} neither as text nor through a link that it passes through
-	 * @throws IOException if a link cannot be read
+	 * @throws FileSystemException if resolving the target follows more than {@value #MAXIMUM_LINKS} links in total
+	 * @throws IOException         if a link cannot be read
 	 */
 	private static boolean staysInside(Path root, Path directory, Path target) throws IOException
 	{
@@ -215,14 +220,14 @@ final class ProjectTree
 	 * @param target    the link's target
 	 * @return {@code true} if the target is relative, leaves {@code root} neither as text nor through a link that it
 	 *   passes through, and holds {@code ..} only after names that lead to existing directories
-	 * @throws FileSystemException if the target passes through more links than the operating system allows
+	 * @throws FileSystemException if resolving the target follows more than {@value #MAXIMUM_LINKS} links in total
 	 * @throws IOException         if a link cannot be read
 	 */
 	static boolean staysInsideWhetherOrNotItExists(Path root, Path directory, Path target) throws IOException
 	{
 		try
 		{
-			return resolveInside(root, directory, target, 0, Map.of()).isPresent();
+			return resolveInside(root, directory, target, new LinkCount(), Map.of()).isPresent();
 		}
 		catch (NoSuchFileException _)
 		{
@@ -243,12 +248,12 @@ final class ProjectTree
 	 *   {@code root} as text or at any name
 	 * @throws NoSuchFileException if a name that the target passes through does not exist, or {@code ..} follows a name
 	 *                             that leads to no existing directory
-	 * @throws FileSystemException if the resolution passes through more links than the operating system allows
+	 * @throws FileSystemException if the resolution follows more than {@value #MAXIMUM_LINKS} links in total
 	 * @throws IOException         if a link cannot be read
 	 */
 	private static Optional<Path> resolveInside(Path root, Path directory, Path target) throws IOException
 	{
-		return resolveInside(root, directory, target, 0, null);
+		return resolveInside(root, directory, target, new LinkCount(), null);
 	}
 
 	/**
@@ -259,7 +264,8 @@ final class ProjectTree
 	 * @param root the absolute draft directory
 	 * @param declarations absolute link paths and their literal relative targets
 	 * @throws IOException if resolving any link would leave the draft, reach {@code ..} after a name that leads to no
-	 *                     existing directory or encounter an invalid link
+	 *                     existing directory, follow more than {@value #MAXIMUM_LINKS} links in total or encounter an
+	 *                     invalid link
 	 */
 	static void validateDeclaredLinks(Path root, Map<Path, Path> declarations) throws IOException
 	{
@@ -269,7 +275,7 @@ final class ProjectTree
 			Optional<Path> target;
 			try
 			{
-				target = resolveInside(root, link.getParent(), declaration.getValue(), 0, declarations);
+				target = resolveInside(root, link.getParent(), declaration.getValue(), new LinkCount(), declarations);
 			}
 			catch (NoSuchFileException e)
 			{
@@ -285,17 +291,18 @@ final class ProjectTree
 	/**
 	 * Resolves a symbolic link's target one name at a time without leaving a directory.
 	 *
-	 * @param root      the absolute, normalized directory that the resolution may not leave
-	 * @param directory the directory that holds the link, at or below {@code root} and reached through no link
-	 * @param target    the link's target
-	 * @param links     the number of links that the resolution has passed through
+	 * @param root         the absolute, normalized directory that the resolution may not leave
+	 * @param directory    the directory that holds the link, at or below {@code root} and reached through no link
+	 * @param target       the link's target
+	 * @param linkCount    counts the links that the resolution follows, shared by every call that resolves one target
 	 * @param declarations prospective links, or null to require targets already present on disk
 	 * @return the path that the target leads to, reached through no link, or empty if the target is absolute or leaves
 	 *   {@code root} as text or at any name
 	 * @throws IOException if {@code ..} follows a name that leads to no existing directory, a name that must already be
-	 *                     on disk is missing, the resolution passes through too many links, or a link cannot be read
+	 *                     on disk is missing, the resolution follows more than {@value #MAXIMUM_LINKS} links in total,
+	 *                     or a link cannot be read
 	 */
-	private static Optional<Path> resolveInside(Path root, Path directory, Path target, int links,
+	private static Optional<Path> resolveInside(Path root, Path directory, Path target, LinkCount linkCount,
 		Map<Path, Path> declarations)
 		throws IOException
 	{
@@ -325,11 +332,10 @@ final class ProjectTree
 						link = declarations.get(next);
 					if (link != null || Files.isSymbolicLink(next))
 					{
-						if (links == MAXIMUM_LINKS)
-							throw new FileSystemException(next.toString(), null, "Too many levels of symbolic links");
+						linkCount.add(next);
 						if (link == null)
 							link = Files.readSymbolicLink(next);
-						Optional<Path> resolved = resolveInside(root, current, link, links + 1, declarations);
+						Optional<Path> resolved = resolveInside(root, current, link, linkCount, declarations);
 						if (resolved.isEmpty())
 							return resolved;
 						next = resolved.get();
@@ -356,8 +362,9 @@ final class ProjectTree
 	 *                through a link
 	 * @throws IOException if a link's target leaves the directory, as text or through another link, if it does not
 	 *                     exist, unless {@code lenient}, or leads back to itself, if, for a link whose target does not
-	 *                     exist, {@code ..} in it follows a name that leads to no existing directory, or if a link cannot
-	 *                     be created
+	 *                     exist, {@code ..} in it follows a name that leads to no existing directory, if resolving a
+	 *                     link's target follows more than {@value #MAXIMUM_LINKS} links in total, or if a link cannot be
+	 *                     created
 	 */
 	static void createLinks(Path project, String owner, Map<Path, Path> links, boolean lenient)
 		throws IOException
@@ -404,15 +411,16 @@ final class ProjectTree
 	/**
 	 * Creates the links of a copy of a directory that no creation order lets resolve to an existing target, after it
 	 * checks that each leaves the directory neither as text nor through a link, holds {@code ..} only after names that
-	 * lead to existing directories and does not lead back to itself.
+	 * lead to existing directories and resolves by following at most {@value #MAXIMUM_LINKS} links in total, which a
+	 * link that leads back to itself does not.
 	 *
 	 * @param project the absolute, normalized directory of the copy
 	 * @param owner   what the directory is, which a refusal names
 	 * @param links   the target of each link of the directory, by the link's absolute, normalized path
 	 * @param pending the links to create
 	 * @throws IOException if a link's target leaves the directory, as text or through another link, reaches {@code ..}
-	 *                     after a name that leads to no existing directory or leads back to itself, or a link cannot be
-	 *                     created
+	 *                     after a name that leads to no existing directory or follows more than
+	 *                     {@value #MAXIMUM_LINKS} links in total, or a link cannot be created
 	 */
 	private static void createMissingTargetLinks(Path project, String owner, Map<Path, Path> links,
 		List<Entry<Path, Path>> pending) throws IOException
@@ -422,7 +430,7 @@ final class ProjectTree
 			Optional<Path> target;
 			try
 			{
-				target = resolveInside(project, link.getKey().getParent(), link.getValue(), 0, links);
+				target = resolveInside(project, link.getKey().getParent(), link.getValue(), new LinkCount(), links);
 			}
 			catch (NoSuchFileException e)
 			{
@@ -438,6 +446,31 @@ final class ProjectTree
 		}
 		for (Entry<Path, Path> link : pending)
 			Files.createSymbolicLink(link.getKey(), link.getValue());
+	}
+
+	/**
+	 * The number of symbolic links that one resolution of a target has followed, which may not pass
+	 * {@value #MAXIMUM_LINKS}.
+	 */
+	private static final class LinkCount
+	{
+		/**
+		 * The links followed so far, in the target and in the targets of the followed links.
+		 */
+		private int followed;
+
+		/**
+		 * Counts one more link that the resolution follows.
+		 *
+		 * @param link the link
+		 * @throws FileSystemException if the resolution has already followed {@value #MAXIMUM_LINKS} links
+		 */
+		void add(Path link) throws FileSystemException
+		{
+			if (followed == MAXIMUM_LINKS)
+				throw new FileSystemException(link.toString(), null, "Too many levels of symbolic links");
+			++followed;
+		}
 	}
 
 	/**
