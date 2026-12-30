@@ -413,7 +413,7 @@ public final class CodexHarnessHomeTest
 		{
 			Path home = harnessHome(cleanup);
 			Map<String, String> before = snapshot(home);
-			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(home);
+			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(home, Map.of());
 
 			try (CodexSessionLogin login = authentication.open(Map.of()))
 			{
@@ -446,7 +446,7 @@ public final class CodexHarnessHomeTest
 				base_url = "https://gateway.example/v1"
 				""");
 
-			requireThat(CodexAuthentication.ofHarnessHome(home).modelHosts(), "hosts").
+			requireThat(CodexAuthentication.ofHarnessHome(home, Map.of()).modelHosts(), "hosts").
 				isEqualTo(Set.of("gateway.example"));
 		}
 	}
@@ -475,7 +475,7 @@ public final class CodexHarnessHomeTest
 				Map<String, String> before = snapshot(home);
 
 				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-					() -> CodexAuthentication.ofHarnessHome(home));
+					() -> CodexAuthentication.ofHarnessHome(home, Map.of()));
 
 				requireThat(refusal.getMessage(), "message").withContext(profile, "profile").
 					contains(configuration.toString()).contains("permissions." + profile + ".filesystem");
@@ -491,7 +491,7 @@ public final class CodexHarnessHomeTest
 				[permissions.cat-runner]
 				""");
 
-			requireThat(CodexAuthentication.ofHarnessHome(home).isHarnessHome(), "isHarnessHome").isTrue();
+			requireThat(CodexAuthentication.ofHarnessHome(home, Map.of()).isHarnessHome(), "isHarnessHome").isTrue();
 		}
 	}
 
@@ -513,7 +513,7 @@ public final class CodexHarnessHomeTest
 			Path home = harnessHome(cleanup);
 			Files.writeString(CodexAuthentication.keyFile(home), "the user's own file");
 			Map<String, String> before = snapshot(home);
-			CodexSessionLogin login = CodexAuthentication.ofHarnessHome(home).open(Map.of());
+			CodexSessionLogin login = CodexAuthentication.ofHarnessHome(home, Map.of()).open(Map.of());
 			Process appServer = new ProcessBuilder("cat").start();
 			HarnessProcess session = CodexRunner.endingLogin(new CodexProcess(appServer, scope, false, null), home,
 				login);
@@ -541,7 +541,7 @@ public final class CodexHarnessHomeTest
 			Path home = harnessHome(cleanup);
 			Path sessionHome = Files.createDirectories(root.resolve("session/home"));
 			Path temporary = Files.createDirectories(sessionHome.resolve("tmp"));
-			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(home).open(Map.of()))
+			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(home, Map.of()).open(Map.of()))
 			{
 				Map<String, String> appServer = CodexRunner.processEnvironment(Map.of("PATH", "/usr/bin"),
 					HarnessDependencyCaches.NONE, sessionHome, sessionHome.getParent(), temporary, Platform.LINUX_X64,

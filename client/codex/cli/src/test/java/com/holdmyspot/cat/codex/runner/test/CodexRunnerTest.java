@@ -748,7 +748,7 @@ public final class CodexRunnerTest
 				new AuthenticationOptions(Optional.empty(), false), environment, Platform.current()));
 			requireThat(ownNeeds.sourceHomeFiles(), "ownFiles").isEmpty();
 			ChildNeedsReport harnessNeeds = CodexRunner.childNeeds(environment,
-				CodexAuthentication.ofHarnessHome(keyring.resolve(".codex")));
+				CodexAuthentication.ofHarnessHome(keyring.resolve(".codex"), Map.of()));
 			requireThat(harnessNeeds.sourceHomeFiles(), "harnessFiles").isEmpty();
 		}
 	}

@@ -502,13 +502,20 @@ as the session received it, and no commit of the new session's project holds the
 earlier start left. CAT treats these files as login files, whatever each one holds:
 
 - For Codex: `auth.json`, `config.toml` and the keyring file `secrets/codex_auth.age` in the Codex folder.
-- For Claude Code: `.credentials.json`, `settings.json`, `settings.local.json` and `.claude.json` in the Claude folder.
+- For Claude Code: `.credentials.json`, `settings.json`, `settings.local.json`, `.claude.json` and every file of the
+	[`backups` folder](https://code.claude.com/docs/en/claude-directory), in which Claude Code keeps earlier versions of
+	`.claude.json`, in the Claude folder.
 
 A harness home is the Codex folder or the Claude folder itself, so its login files are those of its harness. A source
 home can hold the logins of both harnesses, so both lists apply to it, together with its `.claude.json` and
 `.cat/claude/.credentials.json`. Its Codex and Claude folders are `.codex` and `.claude` in it, and without `--home`
-also the folders that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` name. A sandboxed session cannot read a source home's login
-files where they are either.
+also the folders that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` name.
+
+The same holds, wherever the new session's login comes from, for your own login files: those of the home folder and the
+harness folders of the environment that starts the runner, the folders that a launch without `--home` reads. A project
+that holds your home folder, or a folder that `CODEX_HOME` or `CLAUDE_CONFIG_DIR` names, would otherwise give the new
+session your own login. A sandboxed session cannot read, where they are, the login files of the source home, the harness
+home or your own folders that exist when CAT starts it.
 
 A launch through the [request server](#the-request-server) carries copies of `--project` and `--workspace`, which the
 server unpacks into its response folder. CAT matches the absolute and `~/` paths that the helper names against your own

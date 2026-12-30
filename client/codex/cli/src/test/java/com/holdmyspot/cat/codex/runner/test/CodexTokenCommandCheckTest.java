@@ -1262,7 +1262,7 @@ public final class CodexTokenCommandCheckTest
 			Folders folders = Folders.create(cleanup, jvm);
 			Path program = installProgram(folders.written(), "print-key");
 			Path harnessHome = harnessHome(folders, table.formatted(JSON.writeValueAsString(program.toString())));
-			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
+			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome, Map.of());
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> authentication.withTrustedCommand(JSON, writing(folders.written()), false, List.of(),
@@ -1301,7 +1301,7 @@ public final class CodexTokenCommandCheckTest
 				folders.environment().get("PATH"), List.of(program.toString(), "keys/api.key"), Platform.current(),
 				Path.of(System.getProperty("java.home")), System.getProperty("jdk.module.path"));
 
-			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome).
+			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome, Map.of()).
 				withTrustedCommand(JSON, writing(folders.written()), false, List.of(), folders.environment()).
 				open(folders.environment()))
 			{
@@ -1339,7 +1339,7 @@ public final class CodexTokenCommandCheckTest
 			Files.delete(env);
 			Files.createSymbolicLink(env, installProgram(folders.written(), "env"));
 			Path harnessHome = harnessHome(folders, PRINT_KEY_TABLE);
-			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
+			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome, Map.of());
 			ParentPolicy writer = writing(folders.written()).getFirst();
 
 			SessionRefusedException requested = expectThrows(SessionRefusedException.class,
@@ -1376,7 +1376,7 @@ public final class CodexTokenCommandCheckTest
 			installProgram(folders.programs(), "print-key");
 			Files.delete(folders.system().resolve("env"));
 			Path harnessHome = harnessHome(folders, PRINT_KEY_TABLE);
-			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome);
+			CodexAuthentication authentication = CodexAuthentication.ofHarnessHome(harnessHome, Map.of());
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> authentication.withTrustedCommand(JSON, List.of(), true, List.of(), folders.environment()));
@@ -1404,7 +1404,7 @@ public final class CodexTokenCommandCheckTest
 			Path harnessHome = harnessHome(folders, table.formatted("\"print-key\""));
 			ParentPolicy session = writing(folders.programs()).getFirst();
 
-			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome).
+			try (CodexSessionLogin login = CodexAuthentication.ofHarnessHome(harnessHome, Map.of()).
 				withTrustedCommand(JSON, List.of(), true, List.of(), folders.environment()).open(folders.environment()))
 			{
 				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,

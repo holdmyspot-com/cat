@@ -1280,6 +1280,46 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that removing the copies of a folder, such as one that holds earlier versions of a login file, deletes
+	 * every file below it from both copies of the project, also a file that the folder itself no longer holds, as a
+	 * resumed session's may not, and deletes each folder that this empties, while a file that the session made in the
+	 * folder stays.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void removesCopiesOfFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path backups = Files.createDirectories(project.resolve("backups"));
+			Files.writeString(backups.resolve("current.json"), "secret");
+			Path older = Files.createDirectories(backups.resolve("older"));
+			Path rotated = Files.writeString(older.resolve("rotated.json"), "secret");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			manager.snapshotProject(nestedSession);
+			Files.delete(rotated);
+			Files.delete(older);
+			Path made = Files.writeString(nestedSession.directory().resolve("project/backups/made.json"), "made");
+
+			manager.removeProjectCopies(nestedSession, List.of(project), List.of(backups), List.of());
+
+			Path copy = nestedSession.directory().resolve("project/backups");
+			requireThat(Files.exists(copy.resolve("current.json")), "currentRemains").isFalse();
+			requireThat(Files.exists(copy.resolve("older")), "emptiedFolderRemains").isFalse();
+			requireThat(Files.readString(made), "made").isEqualTo("made");
+			requireThat(Files.exists(nestedSession.directory().resolve("initial-project/backups")),
+				"snapshotFolderRemains").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that removing copies from a session that has run, as a resume does, keeps a file that the session made
 	 * where the removed copy lay.
 	 *

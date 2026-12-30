@@ -233,7 +233,8 @@ public final class ClaudeAuthentication
 	 * @param sourceFiles      the source files that the runner reads
 	 * @param sourceHomeFiles  the files that the runner reads from a home that the launch names
 	 * @param deniedFiles      the files that the session and every session that it requests must not read
-	 * @param folderLoginFiles the files of the source home or the harness home that can hold a login
+	 * @param folderLoginFiles the files of the source home or the harness home, and of the runner's own home and
+	 *                         harness folders, that can hold a login
 	 */
 	private ClaudeAuthentication(SourceHome source, Path settings, String baseUrl, String selected, String token,
 		List<CredentialCommand> commands, List<CredentialCommand> harnessCommands, String helperLifetime,
@@ -468,7 +469,8 @@ public final class ClaudeAuthentication
 			named.addAll(credentialSources);
 			sourceHomeFiles = List.copyOf(named);
 		}
-		List<Path> folderLoginFiles = SessionCommandLimits.sourceHomeLoginFiles(source, environment, platform);
+		List<Path> folderLoginFiles = SessionCommandLimits.withRunnerLoginFiles(
+			SessionCommandLimits.sourceHomeLoginFiles(source, environment, platform), environment, platform);
 		Set<Path> deniedFiles = new LinkedHashSet<>(secretFiles);
 		deniedFiles.addAll(findExisting(folderLoginFiles));
 		String selected = select(tokens, helper);
@@ -564,8 +566,9 @@ public final class ClaudeAuthentication
 	 * {@code customHeadersHelper}. A value of {@code otelHeadersHelper} or {@code customHeadersHelper} that is, as a
 	 * whole, the absolute path or path under {@code ~/} of a file runs that file.
 	 * <p>
-	 * The folder's login and settings files that exist are denied to the session's commands and file tools, as the
-	 * user's own are, because the files that hold a login are not theirs to read.
+	 * The folder's login and settings files that exist, and those of the runner's own home and harness folders, as
+	 * {@link SessionCommandLimits#withRunnerLoginFiles} names them, are denied to the session's commands and file tools,
+	 * because the files that hold a login are not theirs to read.
 	 *
 	 * @param json         reads the folder's settings file
 	 * @param harnessHome  the absolute folder that the session uses as its Claude configuration directory
@@ -586,7 +589,8 @@ public final class ClaudeAuthentication
 		Path settings = harnessHome.resolve(SETTINGS);
 		JsonNode document = readSettings(json, settings);
 		String baseUrl = text(document.path("env").path(BASE_URL));
-		List<Path> folderLoginFiles = SessionCommandLimits.harnessFiles(Map.of(FOLDER_VARIABLE, harnessHome.toString()),
+		List<Path> folderLoginFiles = SessionCommandLimits.withRunnerLoginFiles(
+			SessionCommandLimits.harnessFiles(Map.of(FOLDER_VARIABLE, harnessHome.toString()), platform), environment,
 			platform);
 		SourceHome source = new SourceHome(harnessHome, true);
 		return new ClaudeAuthentication(source, settings, baseUrl, HARNESS_HOME_PART, null, List.of(),

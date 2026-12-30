@@ -777,7 +777,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		{
 			launch.confine();
 			Path folder = Files.createDirectory(launch.root.resolve("login-1"));
-			launch.loginVariables = Map.of(CodexLoginService.SOCKET_VARIABLE, folder.resolve("s").toString(),
+			launch.runnerVariables = Map.of(CodexLoginService.SOCKET_VARIABLE, folder.resolve("s").toString(),
 				CodexLoginService.KEY_VARIABLE, "key", CodexLoginService.FOLDER_VARIABLE, folder.toString());
 
 			String settings;
@@ -805,7 +805,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			Path folder = Files.createDirectory(launch.root.resolve("login-1"));
 			Map<String, String> variables = new HashMap<>(CodexLoginService.unavailableVariables("No login service."));
 			variables.put(CodexLoginService.FOLDER_VARIABLE, folder.toString());
-			launch.loginVariables = variables;
+			launch.runnerVariables = variables;
 
 			String settings;
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
@@ -831,7 +831,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			launch.confine();
 			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			Path firstFolder = Files.createDirectory(launch.root.resolve("login-1"));
-			launch.loginVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, firstFolder.toString());
+			launch.runnerVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, firstFolder.toString());
 			Path sessionDirectory;
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
 			{
@@ -841,7 +841,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			Launch.endOwner(sessionDirectory);
 			launch.resumedSession = HARNESS_SESSION;
 			Path resumeFolder = Files.createDirectory(launch.root.resolve("login-2"));
-			launch.loginVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, resumeFolder.toString());
+			launch.runnerVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, resumeFolder.toString());
 
 			String settings;
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
@@ -866,7 +866,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		{
 			launch.confine();
 			Path folder = launch.root.resolve("login-gone");
-			launch.loginVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, folder.toString());
+			launch.runnerVariables = Map.of(CodexLoginService.FOLDER_VARIABLE, folder.toString());
 
 			String settings;
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
@@ -1163,6 +1163,13 @@ public final class ClaudeHarnessHomeLaunchTest
 			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			launch.home = Files.move(launch.home, launch.project.resolve("agent-home"));
 			List<String> loginFiles = new ArrayList<>(List.of("agent-home/.credentials.json"));
+			// Claude Code keeps earlier versions of its .claude.json, which can hold API keys, in backups/
+			for (String backup : List.of("agent-home/backups/.claude.json.backup.1767225600000",
+				"agent-home/backups/.claude.json.corrupted.1767225600000"))
+			{
+				SourceHomes.secret(launch.project.resolve(backup));
+				loginFiles.add(backup);
+			}
 			for (Map.Entry<String, String> login : logins.entrySet())
 			{
 				Files.writeString(launch.home.resolve(login.getKey()),
@@ -1220,6 +1227,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				SourceHomes.secret(sourceHome.resolve(file));
 			SourceHomes.storedLogin(sourceHome);
 			SourceHomes.catCredential(sourceHome, SourceHomes.SETUP_TOKEN);
+			String backup = ".claude/backups/.claude.json.backup.1767225600000";
+			SourceHomes.secret(sourceHome.resolve(backup));
 			launch.useSourceHome(scope, sourceHome, """
 				{"apiKeyHelper": "cat %s"}
 				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
@@ -1237,9 +1246,134 @@ public final class ClaudeHarnessHomeLaunchTest
 					requireThat(strings(settings.path("permissions").path("deny")), "deny").
 						contains("Read(/" + original + ")");
 				}
+				requireNoCopy(project, "agent-home/" + backup);
+				requireFolderReadDenied(settings, sourceHome.resolve(".claude/backups"));
 				requireThat(Files.readString(project.resolve("agent-home/marker")), "otherFile").isEqualTo("kept");
 			}
 		}
+	}
+
+	/**
+	 * Returns the ways in which a session gets its login.
+	 *
+	 * @return the ways
+	 */
+	@DataProvider
+	public static Object[][] loginOrigins()
+	{
+		return new Object[][]{{LoginOrigin.HARNESS_HOME}, {LoginOrigin.SOURCE_HOME}, {LoginOrigin.RUNNER}};
+	}
+
+	/**
+	 * Verifies that a sandboxed session whose runner has its own home folder and configuration folders in the project has
+	 * in its project no copy of a file of those folders that can hold a login of either harness, neither at its start
+	 * nor after a resume that finds copies which an earlier launch left, and that it can read such a file neither through
+	 * its sandbox nor through its file tools where it is. This holds wherever the session's own login comes from. A
+	 * session that runs in a harness home can read the backups folder of that home through neither.
+	 *
+	 * @param origin where the session's login comes from
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "loginOrigins")
+	public void keepsNoCopyOfRunnerLogins(LoginOrigin origin) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.confine();
+			launch.runnerHome = SourceHomes.create(launch.project, "runner-home");
+			Path configuration = Files.createDirectories(launch.project.resolve("runner-claude"));
+			launch.runnerVariables = Map.of("CLAUDE_CONFIG_DIR", configuration.toString(), "CODEX_HOME",
+				launch.project.resolve("runner-codex").toString());
+			List<String> loginFiles = new ArrayList<>(writeRunnerLogins(launch));
+			List<String> backups = List.of("runner-home/.claude/backups/.claude.json.backup.1767225600000",
+				"runner-claude/backups/.claude.json.backup.1767225600000");
+			for (String backup : backups)
+				SourceHomes.secret(launch.project.resolve(backup));
+			switch (origin)
+			{
+				// The session's login is in the harness home, which the fixture made
+				case HARNESS_HOME -> SourceHomes.secret(launch.home.resolve("backups/.claude.json.backup.1767225600000"));
+				case SOURCE_HOME -> launch.useSourceHome(scope, SourceHomes.create(launch.root, "source-home"), """
+					{"apiKeyHelper": "cat %s"}
+					""".formatted(SourceHomes.secret(launch.root.resolve("keys/source.key"))));
+				case RUNNER -> launch.useRunnerLogin(scope);
+			}
+			List<String> allFiles = new ArrayList<>(loginFiles);
+			allFiles.addAll(backups);
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				for (String file : allFiles)
+					requireNoCopy(sessionDirectory.resolve("project"), file);
+				for (String file : loginFiles)
+				{
+					Path original = launch.project.resolve(file);
+					requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
+						contains(original.toString());
+					requireThat(strings(settings.path("permissions").path("deny")), "deny").
+						contains("Read(/" + original + ")");
+				}
+				for (String backup : backups)
+					requireFolderReadDenied(settings, launch.project.resolve(backup).getParent());
+				if (origin == LoginOrigin.HARNESS_HOME)
+					requireFolderReadDenied(settings, launch.home.resolve("backups"));
+			}
+			Launch.endOwner(sessionDirectory);
+			leaveCopies(sessionDirectory, launch.project, allFiles);
+			launch.resumedSession = HARNESS_SESSION;
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				for (String file : allFiles)
+					requireNoCopy(session.nestedSession().directory().resolve("project"), file);
+			}
+		}
+	}
+
+	/**
+	 * Writes, into the home folder and the configuration folders that a launch's runner has in its project, each file
+	 * that can hold a login of either harness.
+	 *
+	 * @param launch the launch, whose runner's {@code CLAUDE_CONFIG_DIR} is {@code runner-claude} and whose
+	 *               {@code CODEX_HOME} is {@code runner-codex}, both in the project
+	 * @return the files, relative to the project
+	 * @throws IOException if a file cannot be written
+	 */
+	private static List<String> writeRunnerLogins(Launch launch) throws IOException
+	{
+		Path project = launch.project;
+		Path storedLogin = SourceHomes.storedLogin(launch.runnerHome);
+		SourceHomes.ownerOnly(Files.copy(storedLogin, project.resolve("runner-claude/.credentials.json")));
+		SourceHomes.catCredential(launch.runnerHome, SourceHomes.SETUP_TOKEN);
+		List<String> secrets = List.of("runner-home/.codex/auth.json", "runner-home/.codex/config.toml",
+			"runner-home/.codex/secrets/codex_auth.age", "runner-codex/auth.json", "runner-codex/config.toml",
+			"runner-codex/secrets/codex_auth.age");
+		for (String file : secrets)
+			SourceHomes.secret(project.resolve(file));
+		List<String> emptySettings = List.of("runner-home/.claude/settings.json",
+			"runner-home/.claude/settings.local.json", "runner-home/.claude/.claude.json", "runner-home/.claude.json",
+			"runner-claude/settings.local.json", "runner-claude/.claude.json");
+		for (String file : emptySettings)
+			SourceHomes.ownerOnly(Files.writeString(project.resolve(file), "{}"));
+		Path key = SourceHomes.secret(launch.root.resolve("keys/runner.key"));
+		SourceHomes.ownerOnly(Files.writeString(project.resolve("runner-claude/settings.json"), """
+			{"apiKeyHelper": "cat %s"}
+			""".formatted(key)));
+
+		List<String> files = new ArrayList<>(secrets);
+		files.addAll(emptySettings);
+		files.add("runner-home/.claude/.credentials.json");
+		files.add("runner-home/.cat/claude/.credentials.json");
+		files.add("runner-claude/.credentials.json");
+		files.add("runner-claude/settings.json");
+		return files;
 	}
 
 	/**
@@ -1471,6 +1605,21 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Requires that the settings of a session deny its commands, through the sandbox, and its file tools, through a
+	 * permission rule, reading a folder and everything below it.
+	 *
+	 * @param settings the session's settings
+	 * @param folder   the absolute path of the folder
+	 */
+	private static void requireFolderReadDenied(JsonNode settings, Path folder)
+	{
+		requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
+			contains(folder.toString());
+		// A rule path that starts with "//" is absolute
+		requireThat(strings(settings.path("permissions").path("deny")), "deny").contains("Read(/" + folder + "/**)");
+	}
+
+	/**
 	 * Requires that the settings of a session deny its commands, through the sandbox, and its file tools, through
 	 * permission rules, both reading and writing a folder.
 	 *
@@ -1544,6 +1693,25 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Where the login of a session comes from.
+	 */
+	private enum LoginOrigin
+	{
+		/**
+		 * The harness home that the session runs in.
+		 */
+		HARNESS_HOME,
+		/**
+		 * A home folder that the caller names, outside the project.
+		 */
+		SOURCE_HOME,
+		/**
+		 * The runner's own home folder and configuration folders.
+		 */
+		RUNNER
+	}
+
+	/**
 	 * A launch's fixture: the harness home, the project and results folders, and a runner that checks no artifact.
 	 */
 	private static final class Launch implements AutoCloseable
@@ -1599,10 +1767,14 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		private ChildPolicy sandboxBound;
 		/**
-		 * The variables with which a request server tells the runner about its login service, which the runner's
-		 * environment holds.
+		 * Further variables of the runner's environment, such as those with which a request server tells the runner about
+		 * its login service, or those that name the runner's own configuration folders.
 		 */
-		private Map<String, String> loginVariables = Map.of();
+		private Map<String, String> runnerVariables = Map.of();
+		/**
+		 * The home folder of the runner's environment.
+		 */
+		private Path runnerHome;
 		/**
 		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
 		 */
@@ -1643,6 +1815,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			Files.createDirectories(root.resolve(".git"));
 			Files.writeString(project.resolve("README.md"), "project");
 			results = root.resolve("results");
+			runnerHome = root.resolve("runner-home");
 			pathLog = root.resolve("search-path");
 			configurationLog = root.resolve("configuration-directory");
 			settingsCopy = root.resolve("session-settings.json");
@@ -1669,8 +1842,22 @@ public final class ClaudeHarnessHomeLaunchTest
 			SourceHomes.settings(sourceHome, settings);
 			isolatedHome = true;
 			sourceAuthentication = ClaudeAuthentication.read(scope.json(),
-				new AuthenticationOptions(Optional.of(sourceHome), false), Map.of("PATH", System.getenv("PATH")),
-				Platform.current(), SourceHomes.PLUGIN);
+				new AuthenticationOptions(Optional.of(sourceHome), false), environment(), Platform.current(),
+				SourceHomes.PLUGIN);
+		}
+
+		/**
+		 * Makes the sessions that start take the login of the runner's own home folder and configuration folders, as a
+		 * launch whose caller names no home does.
+		 *
+		 * @param scope the scope that supplies the JSON mapper
+		 * @throws IOException if the login cannot be read
+		 */
+		void useRunnerLogin(TestHarnessRunnerScope scope) throws IOException
+		{
+			isolatedHome = true;
+			sourceAuthentication = ClaudeAuthentication.read(scope.json(),
+				new AuthenticationOptions(Optional.empty(), false), environment(), Platform.current(), SourceHomes.PLUGIN);
 		}
 
 		/**
@@ -1855,9 +2042,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			if (programs != null)
 				path = programs + ":" + path;
 			environment.put("PATH", path);
-			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
-				toString());
-			environment.putAll(loginVariables);
+			environment.put(Platform.current().homeVariable(), Files.createDirectories(runnerHome).toString());
+			environment.putAll(runnerVariables);
 			return environment;
 		}
 

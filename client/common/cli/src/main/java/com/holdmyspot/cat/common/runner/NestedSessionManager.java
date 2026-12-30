@@ -47,6 +47,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -2052,21 +2053,22 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Removes from an owned nested session its copies of files that the session needs no copy of, such as its login's
-	 * files, which it takes from the folder that holds them. A copy is an entry of the session's project, and of the copy
-	 * that {@link #snapshotProject(NestedSession)} made of it, at the path that the file has in one of the folders that
-	 * the project was copied from. Those folders are {@code sourceFolders}, their origins as
+	 * Removes from an owned nested session its copies of files and folders that the session needs no copy of, such as its
+	 * login's files, which it takes from the folder that holds them. A copy is an entry of the session's project, and of
+	 * the copy that {@link #snapshotProject(NestedSession)} made of it, at the path that the file or folder has in one of
+	 * the folders that the project was copied from. The copy of a folder includes everything that it holds, whether or
+	 * not the folder that it was copied from still holds it. Those folders are {@code sourceFolders}, their origins as
 	 * {@link #withFolderOrigins(Map)} names them, and the project that the nested session records from its latest launch,
 	 * so that a resume that runs in another folder still finds the copies. A file need not exist any more.
 	 * <p>
 	 * Once the session's project has been snapshotted, only an entry that the snapshot holds is removed: a file that the
-	 * session made at such a path stays. Only entries inside the session's two copies are removed, so the files
-	 * themselves and copies in other folders stay.
+	 * session made at such a path stays, and so does each folder that holds it. Only entries inside the session's two
+	 * copies are removed, so the files themselves and copies in other folders stay.
 	 *
 	 * @param nestedSession the owned nested session
 	 * @param sourceFolders the folders that the session's project was copied from, such as its project and workspace; a
 	 *                      folder that no longer exists, as a resumed session's may, names no copy
-	 * @param files         the files whose copies to remove; a whole source folder has none
+	 * @param files         the files and folders whose copies to remove; a whole source folder has none
 	 * @param keptFiles     files whose copies stay, even where one is also a copy of one of {@code files}; a file in the
 	 *                      session's project stays itself
 	 * @throws NullPointerException if any argument is null
@@ -2093,19 +2095,58 @@ public final class NestedSessionManager
 				addName(keptNames, project, file.toRealPath());
 		}
 		Set<Path> names = findCopyNames(folders, files);
-		names.removeAll(keptNames);
 
 		Path snapshot = nestedSession.directory().resolve("initial-project");
 		if (Files.isDirectory(snapshot))
 		{
 			Path snapshotRoot = snapshot.toRealPath();
-			names.removeIf(name -> !Files.exists(snapshotRoot.resolve(name)));
+			// The snapshot says which entries of a folder the session received
+			Set<Path> received = addFolderContent(snapshotRoot, names);
+			received.removeAll(keptNames);
+			received.removeIf(name -> !Files.exists(snapshotRoot.resolve(name)));
 			// The project first: the snapshot says which of its entries to remove, until both are gone
-			removeEntries(project, names, keptNames);
-			removeEntries(snapshotRoot, names, keptNames);
+			removeEntries(project, received, keptNames);
+			removeEntries(snapshotRoot, received, keptNames);
 		}
 		else
-			removeEntries(project, names, keptNames);
+		{
+			Set<Path> copied = addFolderContent(project, names);
+			copied.removeAll(keptNames);
+			removeEntries(project, copied, keptNames);
+		}
+	}
+
+	/**
+	 * Returns relative paths of entries together with the path of everything that a folder among those entries holds, the
+	 * content of a folder before the folder, so that removing the entries in this order empties a folder before it
+	 * removes it. A folder that its links lead out of the root adds nothing.
+	 *
+	 * @param root  the real path of the folder that holds the entries
+	 * @param names the relative paths of the entries
+	 * @return the relative paths, in a set that the caller may change
+	 * @throws IOException if a folder cannot be resolved or listed
+	 */
+	private static Set<Path> addFolderContent(Path root, Set<Path> names) throws IOException
+	{
+		Set<Path> result = new LinkedHashSet<>();
+		for (Path name : names)
+		{
+			Path entry = root.resolve(name);
+			if (!Files.isDirectory(entry))
+			{
+				result.add(name);
+				continue;
+			}
+			Path folder = entry.toRealPath();
+			boolean liesInRoot = folder.startsWith(root) && !folder.equals(root);
+			if (!liesInRoot)
+				continue;
+			try (Stream<Path> content = Files.walk(folder))
+			{
+				content.sorted(Comparator.reverseOrder()).forEach(path -> result.add(root.relativize(path)));
+			}
+		}
+		return result;
 	}
 
 	/**
@@ -2151,7 +2192,7 @@ public final class NestedSessionManager
 
 	/**
 	 * Removes a folder's entries at relative paths. An entry that its links lead out of the folder, or to a kept path,
-	 * stays.
+	 * stays, as does a folder that still holds an entry when its turn comes.
 	 *
 	 * @param root      the real path of the folder
 	 * @param names     the relative paths of the entries to remove
@@ -2171,7 +2212,14 @@ public final class NestedSessionManager
 			{
 				// Windows refuses to delete a file whose read-only attribute the copy took over
 				PortableFiles.clearReadOnly(copy);
-				Files.delete(copy);
+				try
+				{
+					Files.delete(copy);
+				}
+				catch (DirectoryNotEmptyException _)
+				{
+					// The folder holds an entry that stays
+				}
 			}
 		}
 	}

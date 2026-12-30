@@ -255,7 +255,8 @@ public final class CodexAuthentication
 	 * @param sourceFiles       the source files that the runner or the service reads for the session's credential
 	 * @param sourceHomeFiles   the files that the runner or the service reads from a home that the launch names
 	 * @param webSearch         the source's {@code web_search} value
-	 * @param loginFiles        the files of the source home or the harness home that can hold a login
+	 * @param loginFiles        the files of the source home or the harness home, and of the runner's own home and
+	 *                          harness folders, that can hold a login
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexAuthentication(SourceHome source, Platform platform, Path folder, Path configuration,
@@ -417,7 +418,8 @@ public final class CodexAuthentication
 			openaiBaseUrl, values.path("forced_login_method").asString(""), route, state.sourceCommand,
 			List.copyOf(settingNames), List.copyOf(state.loginParts), secretFiles,
 			List.copyOf(sourceFiles), sourceHomeFiles, values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH),
-			SessionCommandLimits.sourceHomeLoginFiles(source, environment, platform));
+			SessionCommandLimits.withRunnerLoginFiles(
+				SessionCommandLimits.sourceHomeLoginFiles(source, environment, platform), environment, platform));
 	}
 
 	/**
@@ -425,17 +427,22 @@ public final class CodexAuthentication
 	 * takes its login from that folder, as the user's own Codex does, so the runner reads no login, copies none and
 	 * writes no key file. The folder's
 	 * {@code config.toml} decides the hosts that the session's commands may reach for the session's model requests.
+	 * Neither the session's commands nor its project get the login files of that folder, or of the runner's own home and
+	 * harness folders, as {@link SessionCommandLimits#withRunnerLoginFiles} names them.
 	 *
 	 * @param harnessHome the absolute folder that the session uses as its Codex home
+	 * @param environment the runner's environment
 	 * @return the authentication
-	 * @throws NullPointerException    if {@code harnessHome} is null
+	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if the folder's configuration cannot be parsed, names a provider without a table
 	 *                                 or has entries in a permission profile that CAT gives the session
 	 * @throws IOException             if the folder's configuration cannot be read
 	 */
-	public static CodexAuthentication ofHarnessHome(Path harnessHome) throws IOException
+	public static CodexAuthentication ofHarnessHome(Path harnessHome, Map<String, String> environment)
+		throws IOException
 	{
 		requireThat(harnessHome, "harnessHome").isNotNull();
+		requireThat(environment, "environment").isNotNull();
 		SourceHome source = new SourceHome(harnessHome, true);
 		Path configuration = harnessHome.resolve(CONFIGURATION);
 		JsonNode values = readConfiguration(configuration);
@@ -459,7 +466,8 @@ public final class CodexAuthentication
 		loginFiles.add(keyringFile(harnessHome));
 		return new CodexAuthentication(source, Platform.current(), harnessHome, configuration, providerId, provider, false,
 			openaiBaseUrl, "", new HarnessHome("", null), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
-			List.of(), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH), List.copyOf(loginFiles));
+			List.of(), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH),
+			SessionCommandLimits.withRunnerLoginFiles(loginFiles, environment, Platform.current()));
 	}
 
 	/**
@@ -1072,10 +1080,10 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * Adds the source files that hold a secret to the reads that a launch's options deny, and every file of a source home
-	 * that can hold a login of either harness, whatever it holds, and exists, as
-	 * {@link SessionCommandLimits#sourceHomeLoginFiles} names them, so that neither the session nor any session that it
-	 * requests may read them.
+	 * Adds the source files that hold a secret to the reads that a launch's options deny, and every file of the source
+	 * home or the harness home, and of the runner's own home and harness folders, that can hold a login, whatever it
+	 * holds, and exists, as {@link SessionCommandLimits#withRunnerLoginFiles} adds them, so that neither the session nor
+	 * any session that it requests may read them. The session's own Codex process reads its login outside these denials.
 	 *
 	 * @param options the launch's options
 	 * @return the options with the files denied
@@ -1085,13 +1093,10 @@ public final class CodexAuthentication
 	{
 		requireThat(options, "options").isNotNull();
 		List<Path> denied = new ArrayList<>(secretFiles);
-		if (!isHarnessHome())
+		for (Path file : loginFiles)
 		{
-			for (Path file : loginFiles)
-			{
-				if (Files.exists(file, NOFOLLOW_LINKS))
-					denied.add(file);
-			}
+			if (Files.exists(file, NOFOLLOW_LINKS))
+				denied.add(file);
 		}
 		return options.withDeniedReads(denied);
 	}

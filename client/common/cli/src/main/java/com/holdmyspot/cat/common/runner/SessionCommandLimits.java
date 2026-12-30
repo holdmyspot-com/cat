@@ -66,6 +66,12 @@ public final class SessionCommandLimits
 	 */
 	private static final String CLAUDE_CONFIG_VARIABLE = "CLAUDE_CONFIG_DIR";
 	/**
+	 * The folder of Claude Code's configuration directory in which it keeps earlier versions of its
+	 * {@code .claude.json}, which can hold API keys, as
+	 * <a href="https://code.claude.com/docs/en/claude-directory">its documentation</a> states.
+	 */
+	private static final String CLAUDE_BACKUPS = "backups";
+	/**
 	 * The Codex home in a home directory.
 	 */
 	private static final String CODEX_FOLDER = ".codex";
@@ -91,8 +97,9 @@ public final class SessionCommandLimits
 	/**
 	 * Returns the login and configuration files of every harness that an environment names, which a session's
 	 * commands must not read, apart from the session's own files that a runner leaves readable, as
-	 * {@link SessionCommandLimits} describes: Claude Code's {@code .credentials.json}, {@code settings.json} and
-	 * {@code settings.local.json} in its configuration directory and its {@code .claude.json}, Claude Code's
+	 * {@link SessionCommandLimits} describes: Claude Code's {@code .credentials.json}, {@code settings.json},
+	 * {@code settings.local.json} and the {@code backups} folder in its configuration directory and its
+	 * {@code .claude.json}, Claude Code's
 	 * {@code .credentials.json} in the directory that {@code CLAUDE_SECURESTORAGE_CONFIG_DIR} names, whose login
 	 * store Claude Code then uses, and Codex's {@code auth.json} and {@code config.toml} in its home. The configuration
 	 * directory is both the one that {@code CLAUDE_CONFIG_DIR} names and {@code .claude} in the home directory, and the
@@ -118,6 +125,7 @@ public final class SessionCommandLimits
 		{
 			addAll(files, claudeDirectory, CLAUDE_FILES);
 			files.add(claudeDirectory.resolve(CLAUDE_STATE));
+			files.add(claudeDirectory.resolve(CLAUDE_BACKUPS));
 		}
 		Path loginStore = directory(environment, "CLAUDE_SECURESTORAGE_CONFIG_DIR");
 		if (loginStore != null)
@@ -129,6 +137,7 @@ public final class SessionCommandLimits
 		{
 			addAll(files, home.resolve(CLAUDE_FOLDER), CLAUDE_FILES);
 			files.add(home.resolve(CLAUDE_STATE));
+			files.add(home.resolve(CLAUDE_FOLDER).resolve(CLAUDE_BACKUPS));
 			addAll(files, home.resolve(CODEX_FOLDER), CODEX_FILES);
 		}
 		return List.copyOf(files);
@@ -167,6 +176,33 @@ public final class SessionCommandLimits
 		Path codexHome = source.folder(CODEX_FOLDER, CODEX_HOME_VARIABLE, environment);
 		files.add(source.directory().resolve(CODEX_FOLDER).resolve(WindowsCredentials.AGE_FILE));
 		files.add(codexHome.resolve(WindowsCredentials.AGE_FILE));
+		return List.copyOf(files);
+	}
+
+	/**
+	 * Returns the files that a launch treats as login files when its session's login comes from another folder than the
+	 * runner's own: those of that folder, and those of the runner's own home and harness folders, as
+	 * {@link #sourceHomeLoginFiles} names them for a launch that names no home. A project that holds the runner's home or
+	 * one of those folders would otherwise give the session the runner's own login.
+	 *
+	 * @param folderFiles the files of the source home or the harness home of the launch that can hold a login
+	 * @param environment the runner's environment, which names the runner's home and harness folders
+	 * @param platform    the platform whose home variable names the home directory
+	 * @return the files of {@code folderFiles}, then the runner's own, each once
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static List<Path> withRunnerLoginFiles(List<Path> folderFiles, Map<String, String> environment,
+		Platform platform)
+	{
+		requireThat(folderFiles, "folderFiles").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		Set<Path> files = new LinkedHashSet<>(folderFiles);
+		Path home = directory(environment, platform.homeVariable());
+		if (home == null)
+			files.addAll(harnessFiles(environment, platform));
+		else
+			files.addAll(sourceHomeLoginFiles(new SourceHome(home, false), environment, platform));
 		return List.copyOf(files);
 	}
 

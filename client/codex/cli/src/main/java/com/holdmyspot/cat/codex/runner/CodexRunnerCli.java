@@ -313,7 +313,7 @@ public final class CodexRunnerCli
 		{
 			CodexAuthentication childAuthentication;
 			if (harnessHome != null)
-				childAuthentication = CodexAuthentication.ofHarnessHome(harnessHome);
+				childAuthentication = CodexAuthentication.ofHarnessHome(harnessHome, environment);
 			else
 				childAuthentication = CodexAuthentication.read(authentication, environment, Platform.current());
 			needs = CodexRunner.childNeeds(environment, childAuthentication);
@@ -736,7 +736,7 @@ public final class CodexRunnerCli
 			}
 			Path harnessHome = HarnessRunnerOptions.harnessHomeOption(resumedArguments);
 			if (harnessHome != null)
-				authentication = CodexAuthentication.ofHarnessHome(harnessHome);
+				authentication = CodexAuthentication.ofHarnessHome(harnessHome, environment);
 			else if (sourceRefusal != null)
 				throw sourceRefusal;
 			args = resumedArguments;
