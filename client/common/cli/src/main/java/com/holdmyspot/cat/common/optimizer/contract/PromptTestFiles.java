@@ -25,13 +25,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableMap;
 import java.util.NavigableSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -292,9 +292,10 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 				testCases = ValuesFile.read(json, in, display(project, valuesFile));
 			}
 		}
+		TargetConflicts conflicts = new TargetConflicts(files.workspaceFiles());
 		for (int i = 0; i < testCases.size(); ++i)
 		{
-			List<String> problems = files.problems(testCases.get(i));
+			List<String> problems = files.problems(conflicts, testCases.get(i));
 			if (!problems.isEmpty())
 			{
 				throw new ScenarioFormatException(display(project, valuesFile) + ": test case " + (i + 1) +
@@ -790,10 +791,23 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	public List<String> problems(TestCase testCase)
 	{
 		requireThat(testCase, "testCase").isNotNull();
+		return problems(new TargetConflicts(workspaceFiles), testCase);
+	}
+
+	/**
+	 * Returns why a test case is not valid for this prompt test, as {@link #problems(TestCase)} does, for a caller that
+	 * checks several test cases.
+	 *
+	 * @param conflicts the search of this prompt test's workspace files, which the caller keeps for its test cases
+	 * @param testCase  the test case
+	 * @return the problems, or an empty list if the test case is valid
+	 */
+	private List<String> problems(TargetConflicts conflicts, TestCase testCase)
+	{
 		Set<String> declared = new LinkedHashSet<>();
 		for (VariableDeclaration variable : scenario.variables())
 			declared.add(variable.name());
-		return problems(declared, scenario.namedInText(), workspaceFiles, testCase);
+		return problems(declared, scenario.namedInText(), workspaceFiles, conflicts, testCase);
 	}
 
 	/**
@@ -802,11 +816,12 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @param declared       the names of the prompt test's variables
 	 * @param inText         the variables that its turns, assertion statements and assertions' {@code tool} values name
 	 * @param workspaceFiles its workspace files
+	 * @param conflicts      the search of {@code workspaceFiles}, which the caller keeps for the prompt test's test cases
 	 * @param testCase       the test case
 	 * @return the problems, or an empty list if the test case is valid
 	 */
 	static List<String> problems(Set<String> declared, Set<String> inText, List<WorkspaceEntry> workspaceFiles,
-		TestCase testCase)
+		TargetConflicts conflicts, TestCase testCase)
 	{
 		List<String> problems = new ArrayList<>();
 		for (String name : declared)
@@ -871,12 +886,12 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		// Measured before anything is filled in, so that a filled path or link target too long to hold is never built
 		for (WorkspaceEntry workspaceFile : workspaceFiles)
 		{
-			requireShortFill(problems, "the path of the workspace file " + workspaceFile.path(), workspaceFile.path(),
-				textByName);
+			requireShortFill(problems, () -> "the path of the workspace file " + workspaceFile.path(),
+				workspaceFile.path(), textByName);
 			if (workspaceFile.link().isPresent())
 			{
-				requireShortFill(problems, "the target of the link " + workspaceFile.path(), workspaceFile.link().get(),
-					textByName);
+				requireShortFill(problems, () -> "the target of the link " + workspaceFile.path(),
+					workspaceFile.link().get(), textByName);
 			}
 		}
 		if (!problems.isEmpty())
@@ -927,27 +942,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 				}
 			}
 		}
-		NavigableMap<String, String> workspaceFileByTarget = new TreeMap<>();
-		for (Map.Entry<WorkspaceEntry, String> entry : targets.entrySet())
-		{
-			String earlier = workspaceFileByTarget.putIfAbsent(entry.getValue(), entry.getKey().path());
-			if (earlier != null)
-			{
-				problems.add("the workspace files " + earlier + " and " + entry.getKey().path() + " both land at " +
-					entry.getValue());
-			}
-		}
-		for (Map.Entry<String, String> entry : workspaceFileByTarget.entrySet())
-		{
-			String parent = entry.getKey();
-			// '0' follows '/', so this range holds exactly the targets that need the parent as a directory. Looking each of
-			// their directories up instead would cost a path's length for every directory of every path
-			for (String below : workspaceFileByTarget.subMap(parent + "/", parent + "0").values())
-			{
-				problems.add("the workspace file " + entry.getValue() + " lands at " + parent + ", which the workspace file " +
-					below + " needs as a directory");
-			}
-		}
+		problems.addAll(conflicts.problems(targets));
 		return problems;
 	}
 
@@ -955,18 +950,19 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * Reports a path or link target that is too long once a test case's values are filled in.
 	 *
 	 * @param problems   receives the problem
-	 * @param subject    what {@code text} is, to start the problem with
+	 * @param subject    supplies what {@code text} is, to start the problem with; called only when the text is too
+	 *                   long, so that no copy of a long path is made for a test case that accepts it
 	 * @param text       the path or link target, with its placeholders
 	 * @param textByName the replacement text of each name
 	 */
-	private static void requireShortFill(List<String> problems, String subject, String text,
+	private static void requireShortFill(List<String> problems, Supplier<String> subject, String text,
 		Map<String, String> textByName)
 	{
 		long length = Placeholders.filledLength(text, textByName);
 		if (length > WorkspaceReader.MAXIMUM_PATH_LENGTH)
 		{
-			problems.add(subject + " has " + length + " characters with the test case's values filled in, and the limit " +
-				"is " + WorkspaceReader.MAXIMUM_PATH_LENGTH + "; use shorter values");
+			problems.add(subject.get() + " has " + length + " characters with the test case's values filled in, and the " +
+				"limit is " + WorkspaceReader.MAXIMUM_PATH_LENGTH + "; use shorter values");
 		}
 	}
 
@@ -1039,7 +1035,22 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 */
 	public Map<WorkspaceEntry, String> targets(TestCase testCase)
 	{
-		List<String> problems = problems(testCase);
+		requireThat(testCase, "testCase").isNotNull();
+		return targets(new TargetConflicts(workspaceFiles), testCase);
+	}
+
+	/**
+	 * Returns where each workspace file lands for a test case, as {@link #targets(TestCase)} does, for a caller that
+	 * places several test cases.
+	 *
+	 * @param conflicts the search of this prompt test's workspace files, which the caller keeps for its test cases
+	 * @param testCase  a valid test case
+	 * @return each workspace file's path relative to the workspace root
+	 * @throws IllegalArgumentException if {@link #problems(TestCase)} rejects the test case
+	 */
+	Map<WorkspaceEntry, String> targets(TargetConflicts conflicts, TestCase testCase)
+	{
+		List<String> problems = problems(conflicts, testCase);
 		if (!problems.isEmpty())
 		{
 			throw new IllegalArgumentException("The test case is not valid for the prompt test: " +

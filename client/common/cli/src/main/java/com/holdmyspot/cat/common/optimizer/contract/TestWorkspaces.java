@@ -236,12 +236,13 @@ public final class TestWorkspaces
 		requireThat(omitted, "omitted").isNotNull();
 		SortedMap<Integer, WorkspaceCollisionException> collisions = new TreeMap<>();
 		Map<List<String>, Optional<WorkspaceCollisionException>> collisionByTargets = new HashMap<>();
+		TargetConflicts conflicts = new TargetConflicts(files.workspaceFiles());
 		for (int i = 0; i < testCases.size(); ++i)
 		{
 			List<String> targets;
 			try
 			{
-				targets = List.copyOf(files.targets(testCases.get(i)).values());
+				targets = List.copyOf(files.targets(conflicts, testCases.get(i)).values());
 			}
 			catch (IllegalArgumentException _)
 			{

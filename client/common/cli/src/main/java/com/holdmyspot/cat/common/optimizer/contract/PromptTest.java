@@ -305,11 +305,12 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 		Set<String> inText = namedInText(turns, assertions);
 		List<PromptTestFiles.WorkspaceEntry> described = describe(workspaceFiles, names);
 		List<TestCase> allTestCases = concat(committedTestCases, testCases);
+		TargetConflicts conflicts = new TargetConflicts(described);
 		Set<TestCase> seen = new HashSet<>();
 		for (TestCase testCase : allTestCases)
 		{
 			requireValid(id, names, testCase);
-			List<String> problems = PromptTestFiles.problems(names, inText, described, testCase);
+			List<String> problems = PromptTestFiles.problems(names, inText, described, conflicts, testCase);
 			if (!problems.isEmpty())
 			{
 				throw new IllegalArgumentException("A test case of test '" + id + "' does not fit the test: " +
@@ -528,7 +529,8 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 		for (VariableDeclaration variable : variables)
 			names.add(variable.name());
 		List<PromptTestFiles.WorkspaceEntry> described = describe(workspaceFiles, names);
-		List<String> problems = PromptTestFiles.problems(names, namedInText(turns, assertions), described, testCase);
+		List<String> problems = PromptTestFiles.problems(names, namedInText(turns, assertions), described,
+			new TargetConflicts(described), testCase);
 		if (!problems.isEmpty())
 		{
 			throw new IllegalArgumentException("The test case does not fit test '" + id + "': " +

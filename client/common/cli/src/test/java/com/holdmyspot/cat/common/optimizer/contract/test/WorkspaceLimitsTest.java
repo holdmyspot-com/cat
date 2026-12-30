@@ -38,6 +38,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -88,6 +89,19 @@ public final class WorkspaceLimitsTest
 		- **kind**: guard
 		- **description**: The reply states {{expected_outcome}}.
 		""";
+	/**
+	 * The number of test cases after the first that a test of shared path searches checks.
+	 */
+	private static final int FURTHER_CASES = 10;
+	/**
+	 * The number of {@link #pathsBelow(int) paths} that a test of shared path searches places.
+	 */
+	private static final int SEARCHED_PATHS = 100;
+	/**
+	 * The characters of a long directory name: close to the 4096 that a path may have, so that copies of a path take
+	 * much of the memory of a test case's check.
+	 */
+	private static final int LONG_NAME_LENGTH = 4000;
 	private final JsonMapper json = JsonMapper.builder().build();
 
 	/**
@@ -419,6 +433,88 @@ public final class WorkspaceLimitsTest
 	}
 
 	/**
+	 * Verifies that checking test cases against a workspace does not repeat, for each of them, the search for a file
+	 * that lands where another file lands or needs a directory, when no workspace path has a placeholder.
+	 *
+	 * @throws Exception if the test cases cannot be checked
+	 */
+	@Test
+	public void searchesSharedPathsOnce() throws Exception
+	{
+		PromptTestFiles shortNames = promptTest(pathsBelow(1).stream().map(WorkspaceLimitsTest::file).
+			toArray(PromptTestFiles.WorkspaceEntry[]::new));
+		PromptTestFiles longNames = promptTest(pathsBelow(LONG_NAME_LENGTH).stream().map(WorkspaceLimitsTest::file).
+			toArray(PromptTestFiles.WorkspaceEntry[]::new));
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path workspace = temporaryDirectory(cleanup);
+
+			long bytesForLongNames =
+				bytesForFurtherCases(testCases -> TestWorkspaces.collisions(longNames, testCases, workspace, _ -> false)) -
+				bytesForFurtherCases(testCases -> TestWorkspaces.collisions(shortNames, testCases, workspace, _ -> false));
+
+			requireThat(bytesForLongNames, "bytesForLongNames").isLessThan(maximumBytesForLongNames());
+		}
+	}
+
+	/**
+	 * Verifies that building a prompt test does not repeat, for each test case, the search for a file that lands where
+	 * another file lands or needs a directory, when no workspace path has a placeholder.
+	 *
+	 * @throws Exception if the prompt test cannot be built
+	 */
+	@Test
+	public void searchesSharedPathsOnceForPromptTest() throws Exception
+	{
+		List<WorkspaceFile> shortNames = pathsBelow(1).stream().map(path -> new WorkspaceFile(path, "{{notes}}", "")).
+			toList();
+		List<WorkspaceFile> longNames = pathsBelow(LONG_NAME_LENGTH).stream().
+			map(path -> new WorkspaceFile(path, "{{notes}}", "")).toList();
+
+		long bytesForLongNames =
+			bytesForFurtherCases(testCases -> contractTest(List.of("notes"), testCases, longNames)) -
+			bytesForFurtherCases(testCases -> contractTest(List.of("notes"), testCases, shortNames));
+
+		requireThat(bytesForLongNames, "bytesForLongNames").isLessThan(maximumBytesForLongNames());
+	}
+
+	/**
+	 * Verifies that each test case is rejected when a workspace file needs another's path as a directory and no
+	 * workspace path has a placeholder, so that none of them reports a collision with the workspace.
+	 *
+	 * @throws IOException if the workspace cannot be written
+	 */
+	@Test
+	public void rejectsEveryTestCaseOfConflictingPaths() throws IOException
+	{
+		PromptTestFiles files = promptTest(file("docs"), file("docs/a.md"));
+
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path workspace = temporaryDirectory(cleanup);
+			Files.writeString(workspace.resolve("docs"), "A file that an accepted test case would collide with");
+
+			SortedMap<Integer, WorkspaceCollisionException> collisions = TestWorkspaces.collisions(files, testCases(3),
+				workspace, _ -> false);
+
+			requireThat(collisions.keySet(), "collisions").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a test case whose value puts two workspace files at one path is rejected although an earlier test
+	 * case keeps them apart.
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class,
+		expectedExceptionsMessageRegExp = ".*the workspace files \\{\\{notes}} and b both land at b")
+	public void searchesPathsOfEachTestCase()
+	{
+		contractTest(List.of("notes"), List.of(testCase("a"), testCase("b")),
+			List.of(new WorkspaceFile("{{notes}}", "", ""), new WorkspaceFile("b", "", "")));
+	}
+
+	/**
 	 * Verifies that reading a workspace for where its links lead, which declares no variable, allocates no memory for
 	 * the names of the placeholders that its files hold.
 	 *
@@ -483,14 +579,74 @@ public final class WorkspaceLimitsTest
 		TestCase testCase = new TestCase(variables.stream().collect(Collectors.toMap(name -> name,
 			_ -> new TestValue.Text("x"))), "published");
 		String named = variables.stream().map(name -> "{{" + name + "}}").collect(Collectors.joining());
-		PromptTest withoutNames = contractTest(variables, testCase, workspaceFiles(1000, "x".repeat(named.length())));
-		PromptTest withNames = contractTest(variables, testCase, workspaceFiles(1000, named));
+		List<TestCase> testCases = List.of(testCase);
+		PromptTest withoutNames = contractTest(variables, testCases, workspaceFiles(1000, "x".repeat(named.length())));
+		PromptTest withNames = contractTest(variables, testCases, workspaceFiles(1000, named));
 
 		long bytesForNames = allocatedBytes(() -> withNames.workspaceTargets(testCase)) -
 			allocatedBytes(() -> withoutNames.workspaceTargets(testCase));
 
 		// The names of one content take about 10 KB, so one set for each file would take about 10 MB
 		requireThat(bytesForNames, "bytesForNames").isLessThan(1_000_000L);
+	}
+
+	/**
+	 * Returns paths that each need one directory, without placeholders.
+	 *
+	 * @param nameLength the characters of the directory's name
+	 * @return {@value #SEARCHED_PATHS} paths
+	 */
+	private static List<String> pathsBelow(int nameLength)
+	{
+		return IntStream.range(0, SEARCHED_PATHS).mapToObj(i -> "d".repeat(nameLength) + "/f" + i).toList();
+	}
+
+	/**
+	 * Returns how much more memory a check takes for {@value #FURTHER_CASES} test cases after the first than for the
+	 * first alone.
+	 *
+	 * @param check checks test cases
+	 * @return the number of bytes
+	 * @throws Exception if the check fails
+	 */
+	private static long bytesForFurtherCases(Consumer<List<TestCase>> check) throws Exception
+	{
+		List<TestCase> first = testCases(1);
+		List<TestCase> all = testCases(FURTHER_CASES + 1);
+		long bytesForAll = allocatedBytes(() ->
+		{
+			check.accept(all);
+			return null;
+		});
+		long bytesForFirst = allocatedBytes(() ->
+		{
+			check.accept(first);
+			return null;
+		});
+		return bytesForAll - bytesForFirst;
+	}
+
+	/**
+	 * Returns how much more memory the further test cases may take for long directory names than for short ones: two
+	 * copies of each path for each of them. Each test case's check of the path's segments copies a path once, and
+	 * searching where the files land builds two more strings of each parent's length.
+	 *
+	 * @return the number of bytes
+	 */
+	private static long maximumBytesForLongNames()
+	{
+		return 2L * FURTHER_CASES * SEARCHED_PATHS * LONG_NAME_LENGTH;
+	}
+
+	/**
+	 * Returns test cases that differ in the value of {@code notes}.
+	 *
+	 * @param count the number of test cases
+	 * @return the test cases
+	 */
+	private static List<TestCase> testCases(int count)
+	{
+		return IntStream.range(0, count).mapToObj(i -> testCase("notes" + i)).toList();
 	}
 
 	/**
@@ -510,17 +666,17 @@ public final class WorkspaceLimitsTest
 	 * Returns a prompt test that is valid apart from the values under test.
 	 *
 	 * @param variables      the names of its variables
-	 * @param testCase       its test case
+	 * @param testCases      its test cases
 	 * @param workspaceFiles its workspace files
 	 * @return the prompt test
 	 */
-	private static PromptTest contractTest(List<String> variables, TestCase testCase,
+	private static PromptTest contractTest(List<String> variables, List<TestCase> testCases,
 		List<WorkspaceFile> workspaceFiles)
 	{
 		return new PromptTest("summarize", new RiskRank(1), List.of("r1"), List.of(), "The user asks for a summary.",
 			List.of("Summarize the data."), Duration.ofMinutes(2), "The reply summarizes the data.", List.of(),
 			variables.stream().map(name -> new VariableDeclaration(name, "A value.")).toList(), List.of(),
-			List.of(testCase), List.of(ContractFixtures.evaluated("summarizes", AssertionKind.EFFECT,
+			testCases, List.of(ContractFixtures.evaluated("summarizes", AssertionKind.EFFECT,
 				"The reply summarizes the data.", "r1")), List.of(), workspaceFiles, Optional.empty(), Optional.empty());
 	}
 
