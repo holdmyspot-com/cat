@@ -20,7 +20,10 @@ final class Placeholders
 	 * Matches a {@code {{name}}} whose name could be declared, that is lowercase words joined by underscores, capturing
 	 * the name. Other text in double braces, such as {@code ${{ github.token }}}, is not a placeholder of a scenario.
 	 */
-	static final Pattern SCENARIO_PLACEHOLDER = Pattern.compile("\\{\\{([a-z0-9]+(?:_[a-z0-9]+)*)\\}\\}");
+	static final Pattern SCENARIO_PLACEHOLDER = Pattern.compile(
+		// Possessive quantifiers: with greedy ones, each "_word" of a name adds a level of recursion to the match, so a
+		// long name of many words overflows the thread's stack
+		"\\{\\{([a-z0-9]++(?:_[a-z0-9]++)*+)\\}\\}");
 
 	/**
 	 * Returns the variables that a text names.
