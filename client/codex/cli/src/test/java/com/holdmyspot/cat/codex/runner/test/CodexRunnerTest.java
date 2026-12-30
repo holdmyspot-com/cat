@@ -1277,6 +1277,35 @@ public final class CodexRunnerTest
 	}
 
 	/**
+	 * Verifies that a folder that the caller denies both through a symbolic link and by its real path, and that holds
+	 * read-only evidence, is listed once among the folders that bubblewrap hides.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void hidesFolderDeniedByTwoNamesOnce() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-twice-denied-")).toRealPath();
+			Path denied = Files.createDirectory(root.resolve("denied"));
+			Path evidence = Files.createDirectory(denied.resolve("evidence"));
+			Path link = Files.createSymbolicLink(root.resolve("link"), denied);
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path bwrap = Files.writeString(programs.resolve("bwrap"), "");
+			requireThat(bwrap.toFile().setExecutable(true), "setExecutable").isTrue();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			List<Path> hidden = CodexRunner.hiddenDirectories(manager, List.of(evidence), List.of(link, denied),
+				Platform.LINUX_X64, Map.of("PATH", programs.toString()));
+
+			requireThat(hidden, "hidden").isEqualTo(List.of(denied));
+		}
+	}
+
+	/**
 	 * Verifies that Codex does not protect trial hook bindings with a {@code bwrap} that the {@code PATH} names through a
 	 * link the parent session's commands can replace, although the link leads to a program that they cannot write.
 	 *
