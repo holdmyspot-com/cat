@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -128,16 +129,28 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 		return files.isEmpty();
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * The method follows no link below {@code directory}, so it refuses a file whose path leads through a workspace
+	 * link, including a path that a case-insensitive file system resolves through one.
+	 *
+	 * @throws FileAlreadyExistsException if a file's path exists already, or a link or a file exists below
+	 *                                    {@code directory} where a file's path needs a directory
+	 */
 	@Override
 	public void write(Path directory) throws IOException
 	{
 		requireThat(directory, "directory").isNotNull();
+		// createParents creates only directories below the root
+		if (!files.isEmpty())
+			Files.createDirectories(directory);
 		for (Map.Entry<String, WorkspaceFile> entry : files.entrySet())
 		{
 			Path target = directory.resolve(entry.getKey());
 			if (Files.exists(target, LinkOption.NOFOLLOW_LINKS))
 				throw new FileAlreadyExistsException(target.toString());
-			Files.createDirectories(target.getParent());
+			TestWorkspaces.createParents(directory, target.getParent(), new ArrayList<>());
 			WorkspaceFile file = entry.getValue();
 			if (file.link())
 				TestWorkspaces.writeLink(file.content(), target, values, expectedOutcome);

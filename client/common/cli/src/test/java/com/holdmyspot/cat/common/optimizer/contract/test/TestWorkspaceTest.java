@@ -201,6 +201,133 @@ public final class TestWorkspaceTest
 	}
 
 	/**
+	 * Verifies that a link fixture's target may have {@code ..} only at its start, even where the target as text stays
+	 * inside the workspace.
+	 */
+	@Test
+	public void refusesDotDotAfterName()
+	{
+		for (String target : List.of("sibling/../notes.md", "../docs/..", "p/q/r/l/../../../escape"))
+		{
+			IllegalArgumentException refused = expectThrows(IllegalArgumentException.class,
+				() -> new WorkspaceFile("docs/link.md", target, "", true));
+			requireThat(refused.getMessage(), "message").contains("'" + target + "'").contains("'..'");
+		}
+	}
+
+	/**
+	 * Verifies that a test case is refused when its expected outcome makes a link climb with {@code ..} out of another
+	 * workspace link: as text the target stays inside the workspace, but the system resolves it two levels above the
+	 * workspace root.
+	 */
+	@Test
+	public void refusesClimbThroughLinkInTestCase()
+	{
+		List<WorkspaceFile> fixtures = linkThroughLink();
+		testWithFixtures(fixtures, "kept", "top/f");
+
+		IllegalArgumentException refused = expectThrows(IllegalArgumentException.class,
+			() -> testWithFixtures(fixtures, "kept", "p/q/r/l/../../../escape"));
+		requireThat(refused.getMessage(), "message").contains("'p/q/r/l/../../../escape'");
+	}
+
+	/**
+	 * Verifies that a trial's workspace, which a peer harness's trial request supplies as unfilled fixtures and values,
+	 * refuses a link whose filled target climbs with {@code ..} out of another workspace link.
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class,
+		expectedExceptionsMessageRegExp = ".*'p/q/r/l/\\.\\./\\.\\./\\.\\./escape'.*")
+	public void refusesClimbThroughLinkInWorkspace()
+	{
+		Map<String, WorkspaceFile> files = new LinkedHashMap<>();
+		for (WorkspaceFile fixture : linkThroughLink())
+			files.put(fixture.path(), fixture);
+		new TestWorkspace(files, Map.of("part", new TestValue.Text("kept")), "p/q/r/l/../../../escape");
+	}
+
+	/**
+	 * Returns a file {@code top/f}, a link {@code p/q/r/l} to its directory, and a link {@code X} whose target is the
+	 * test case's expected outcome.
+	 *
+	 * @return the fixtures
+	 */
+	private static List<WorkspaceFile> linkThroughLink()
+	{
+		return List.of(new WorkspaceFile("top/f", "{{part}}"), new WorkspaceFile("p/q/r/l", "../../../top", "", true),
+			new WorkspaceFile("X", "{{expected_outcome}}", "", true));
+	}
+
+	/**
+	 * Returns workspaces in which a file lies below the path of a link {@code x} to the directory {@code real}, as a file
+	 * system that ignores case reads a link {@code X} and a file {@code x/foo}.
+	 *
+	 * @return the file that makes {@code real}, the file below the link and the path that writing through the link would
+	 *   create
+	 */
+	@DataProvider
+	public Object[][] filesBelowLink()
+	{
+		return new Object[][]
+		{
+			{"real/keep", "x/foo", "real/foo"},
+			{"real/keep", "x/sub/foo", "real/sub/foo"},
+			{"real/sub/keep", "x/sub/foo", "real/sub/foo"}
+		};
+	}
+
+	/**
+	 * Verifies that writing refuses a file below a workspace link, without creating anything through the link.
+	 *
+	 * @param kept        the file that makes the directory that the link leads to
+	 * @param below       the file whose path lies below the link
+	 * @param throughLink the path that writing {@code below} through the link would create
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test(dataProvider = "filesBelowLink")
+	public void doesNotWriteThroughLink(String kept, String below, String throughLink) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			Map<String, WorkspaceFile> files = new LinkedHashMap<>();
+			files.put(kept, new WorkspaceFile(kept, "kept"));
+			files.put("x", new WorkspaceFile("x", "real", "", true));
+			files.put(below, new WorkspaceFile(below, "content"));
+			TestWorkspace testWorkspace = new TestWorkspace(files, Map.of(), "red");
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path workspace = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(),
+					"workspace"));
+				FileAlreadyExistsException refused = expectThrows(FileAlreadyExistsException.class,
+					() -> testWorkspace.write(workspace));
+				requireThat(refused.getMessage(), "message").contains(workspace.resolve("x").toString());
+				requireThat(Files.notExists(workspace.resolve(throughLink)), "notWrittenThroughLink").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that writing a test workspace creates a workspace root that does not exist yet.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void createsMissingRoot() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			WorkspaceFile notes = new WorkspaceFile("docs/notes.md", "kept");
+			TestWorkspace testWorkspace = new TestWorkspace(Map.of(notes.path(), notes), Map.of(), "red");
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path workspace = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(),
+					"workspace")).resolve("root");
+				testWorkspace.write(workspace);
+				requireThat(Files.readString(workspace.resolve(notes.path())), "notes").isEqualTo("kept");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a link fixture cannot be executable, because only the file that it leads to has a mode.
 	 */
 	@Test
@@ -514,11 +641,25 @@ public final class TestWorkspaceTest
 	 */
 	private static PromptTest testWithPart(WorkspaceFile fixture, String part, String expectedOutcome)
 	{
+		return testWithFixtures(List.of(fixture), part, expectedOutcome);
+	}
+
+	/**
+	 * Returns a prompt test with fixtures and one test case, which gives the variable {@code part} a text.
+	 *
+	 * @param fixtures        the fixtures
+	 * @param part            the value of {@code part}
+	 * @param expectedOutcome the test case's expected outcome
+	 * @return the prompt test
+	 * @throws IllegalArgumentException if the test case does not fit the fixtures
+	 */
+	private static PromptTest testWithFixtures(List<WorkspaceFile> fixtures, String part, String expectedOutcome)
+	{
 		return new PromptTest("substitution", new RiskRank(1), List.of("r1"), List.of(), "The user asks for a color.",
 			List.of("Name a color."), Duration.ofMinutes(2), "The reply names a color.", List.of(),
 			List.of(new VariableDeclaration("part", "Part of a name.")), List.of(),
 			List.of(new TestCase(Map.of("part", new TestValue.Text(part)), expectedOutcome)),
 			List.of(ContractFixtures.evaluated("names_color", AssertionKind.EFFECT, "The reply names a color.", "r1")),
-			List.of(), List.of(fixture));
+			List.of(), fixtures);
 	}
 }

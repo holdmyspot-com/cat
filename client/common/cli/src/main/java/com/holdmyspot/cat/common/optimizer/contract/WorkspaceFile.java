@@ -88,9 +88,9 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
 	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name, or
-	 *                                  a link's target contains {@code \}, has an empty or {@code .} segment, or names
-	 *                                  the workspace root, a place outside the workspace, or an entry whose path has a
-	 *                                  Git directory name as a segment
+	 *                                  a link's target contains {@code \}, has an empty or {@code .} segment, has
+	 *                                  {@code ..} after a name, or names the workspace root, a place outside the
+	 *                                  workspace, or an entry whose path has a Git directory name as a segment
 	 */
 	public WorkspaceFile(String path, String content, String source, boolean link)
 	{
@@ -179,11 +179,12 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
 	 *                                  or has a segment that is empty, {@code .}, {@code ..} or a Git directory name, or
-	 *                                  a link's target contains {@code \}, has an empty or {@code .} segment, or names
-	 *                                  the workspace root, a place outside the workspace, or an entry whose path has a
-	 *                                  Git directory name as a segment, or the workspace file is both a link and not
-	 *                                  text or executable, or the content of a file that is not text is not Base64, or a
-	 *                                  link or an executable file is said to have had its execute bit removed
+	 *                                  a link's target contains {@code \}, has an empty or {@code .} segment, has
+	 *                                  {@code ..} after a name, or names the workspace root, a place outside the
+	 *                                  workspace, or an entry whose path has a Git directory name as a segment, or the
+	 *                                  workspace file is both a link and not text or executable, or the content of a file
+	 *                                  that is not text is not Base64, or a link or an executable file is said to have
+	 *                                  had its execute bit removed
 	 */
 	public WorkspaceFile
 	{
@@ -268,14 +269,15 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	}
 
 	/**
-	 * Rejects a link's target that does not name an entry of the workspace, or names one whose path has a Git directory
-	 * name as a segment.
+	 * Rejects a link's target that does not name an entry of the workspace, names one whose path has a Git directory
+	 * name as a segment, or has {@code ..} after a name. The target may start with any number of {@code ..} segments
+	 * that stay inside the workspace.
 	 *
 	 * @param path   the link's path relative to the workspace root, with {@code /} separators
 	 * @param target the link's target relative to the link's directory
-	 * @throws IllegalArgumentException if {@code target} contains {@code \}, has an empty or {@code .} segment, or
-	 *                                  names the workspace root, a place outside the workspace, or an entry whose path
-	 *                                  has a Git directory name as a segment
+	 * @throws IllegalArgumentException if {@code target} contains {@code \}, has an empty or {@code .} segment, has
+	 *                                  {@code ..} after a name, or names the workspace root, a place outside the
+	 *                                  workspace, or an entry whose path has a Git directory name as a segment
 	 */
 	static void requireLinkTarget(String path, String target)
 	{
@@ -286,6 +288,7 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 		}
 		Deque<String> resolved = new ArrayDeque<>(List.of(path.split("/", -1)));
 		resolved.removeLast();
+		boolean followsName = false;
 		for (String segment : target.split("/", -1))
 		{
 			if (segment.isEmpty() || segment.equals("."))
@@ -294,7 +297,17 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 					"' must be relative to the link's directory, with no empty or '.' segment");
 			}
 			if (!segment.equals(".."))
+			{
 				resolved.addLast(segment);
+				followsName = true;
+			}
+			else if (followsName)
+			{
+				// The system resolves ".." from the directory that the preceding name leads to. A workspace link can make
+				// that a different directory than the text names, and the target can then leave the workspace.
+				throw new IllegalArgumentException("The target '" + target + "' of the workspace link '" + path +
+					"' has '..' after a name. Write '..' only at the start of the target.");
+			}
 			else if (resolved.pollLast() == null)
 			{
 				throw new IllegalArgumentException("The target '" + target + "' of the workspace link '" + path +

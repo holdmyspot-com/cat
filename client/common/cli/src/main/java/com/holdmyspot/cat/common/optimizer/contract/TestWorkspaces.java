@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.PortableFiles;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -133,18 +134,23 @@ public final class TestWorkspaces
 	}
 
 	/**
-	 * Creates the missing directories of a path below the workspace.
+	 * Creates the missing directories of a path below the workspace, without following a link below the workspace root.
 	 *
 	 * @param workspace the workspace root
-	 * @param directory the directory to create
+	 * @param directory the directory to create, which is the workspace root or lies below it
 	 * @param created   receives each directory that this method creates, parents first
-	 * @throws IOException if a directory cannot be created
+	 * @throws FileAlreadyExistsException if a link or a file exists where a directory is needed
+	 * @throws IOException                if a directory cannot be created
 	 */
-	private static void createParents(Path workspace, Path directory, List<Path> created) throws IOException
+	static void createParents(Path workspace, Path directory, List<Path> created) throws IOException
 	{
-		if (directory.equals(workspace) || Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
+		if (directory.equals(workspace))
 			return;
+		// NOFOLLOW_LINKS covers only a path's last name, so check every ancestor before this directory: an existing
+		// directory below a link would otherwise pass, and the write would go where the link leads
 		createParents(workspace, directory.getParent(), created);
+		if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
+			return;
 		Files.createDirectory(directory);
 		created.add(directory);
 	}
