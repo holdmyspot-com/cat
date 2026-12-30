@@ -37,10 +37,6 @@ public final class CommandPaths
 	 */
 	private static final Pattern UNC_PATH = Pattern.compile("[\\\\/]{2,}[^\\\\/]+[\\\\/]+[^\\\\/]");
 	/**
-	 * The start of a name on a drive, with or without a separator after it, or on a share or a device.
-	 */
-	private static final Pattern DRIVE_OR_SEPARATORS = Pattern.compile("[A-Za-z]:|[\\\\/]{2}");
-	/**
 	 * The start of a name from which Windows reads a file without a current folder: a drive letter, a colon and a
 	 * separator, or two separators.
 	 */
@@ -59,6 +55,10 @@ public final class CommandPaths
 	 * The blanks at the end of a name, which Windows leaves out of the file's name.
 	 */
 	private static final Pattern TRAILING_BLANKS = Pattern.compile(" +$");
+	/**
+	 * The periods and blanks at the end of a name, which Windows leaves out of the file's name.
+	 */
+	static final Pattern TRAILING_PERIODS_AND_BLANKS = Pattern.compile("[. ]+$");
 	/**
 	 * The separators between the parts of a path, of either kind.
 	 */
@@ -166,10 +166,10 @@ public final class CommandPaths
 
 	/**
 	 * Returns the name of the file whose content a name opens. Outside Windows, that is the name itself. So is a name
-	 * that holds a character that no file's name does, such as {@code |}. On Windows, the trailing blanks and a trailing
-	 * {@code ::$DATA} are left out, and so is the alternate stream of a file, as in {@code keys\key:token}: the result
-	 * names the file that holds the stream. A stream is named by the one colon that the name holds after its drive, in
-	 * its last part.
+	 * that holds a character that no file's name does, such as {@code |}. On Windows, the trailing periods and blanks,
+	 * apart from those of a last part {@code .} or {@code ..}, and a trailing {@code ::$DATA} are left out, and so is the
+	 * alternate stream of a file, as in {@code keys\key:token}: the result names the file that holds the stream. A stream
+	 * is named by the one colon that the name holds after its drive, in its last part.
 	 *
 	 * @param name     a word or a part of a word of a command
 	 * @param platform the platform that reads the name
@@ -177,10 +177,9 @@ public final class CommandPaths
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if on Windows the name is one that CAT cannot check: a device, such as
 	 *                                 {@code \\.\C:\key} or {@code \??\C:\key}; a folder's index
-	 *                                 ({@code ::$INDEX_ALLOCATION}); another {@code ::$} stream type on a path with a
-	 *                                 drive or two separators; or a stream of a path that starts with a drive and a
-	 *                                 separator, or with two separators, or as {@code /c/} does, and whose file does not
-	 *                                 exist
+	 *                                 ({@code ::$INDEX_ALLOCATION}); another {@code ::$} stream type; or a stream of a
+	 *                                 path that starts with a drive and a separator, or with two separators, or as
+	 *                                 {@code /c/} does, and whose file does not exist
 	 */
 	public static String toOpenedName(String name, Platform platform) throws SessionRefusedException
 	{
@@ -188,7 +187,7 @@ public final class CommandPaths
 		requireThat(platform, "platform").isNotNull();
 		if (!platform.isWindows() || NEVER_IN_NAMES.matcher(name).find())
 			return name;
-		String trimmed = TRAILING_BLANKS.matcher(name).replaceFirst("");
+		String trimmed = removeIgnoredEnd(name);
 		if (trimmed.isEmpty())
 			return name;
 
@@ -197,23 +196,62 @@ public final class CommandPaths
 		if (namesDevice || namesIndex)
 			throw refuseUncheckable(name);
 		String file = DATA_STREAM_TYPE.matcher(trimmed).replaceFirst("");
-		if (DRIVE_OR_SEPARATORS.matcher(file).lookingAt() && file.contains("::$"))
+		// Only the content's own type was removed, so what remains names another stream type
+		if (file.contains("::$"))
 			throw refuseUncheckable(name);
 
-		int start = 0;
-		if (DRIVE_LETTER.matcher(file).lookingAt())
-			start = 2;
-		int lastPart = Math.max(start, Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
+		int start = findPathStart(file);
+		int lastPart = findLastPartStart(file);
 		int colon = file.indexOf(':', start);
 		// Two colons, as in the pattern s:a:b: of an editing program, or one in a folder's part name no stream
 		boolean namesStream = colon > lastPart && colon == file.lastIndexOf(':');
 		if (!namesStream)
 			return file;
-		String holder = TRAILING_BLANKS.matcher(file.substring(0, colon)).replaceFirst("");
+		String holder = removeIgnoredEnd(file.substring(0, colon));
 		boolean isFullPath = FULL_PATH_START.matcher(holder).lookingAt() || findDrivePath(holder).isPresent();
 		if (isFullPath && !isExistingFile(holder))
 			throw refuseUncheckable(name);
 		return holder;
+	}
+
+	/**
+	 * Returns a name without the periods and blanks at its end, which Windows leaves out of a file's name. A last part
+	 * {@code .} or {@code ..} keeps its periods, because it names a folder.
+	 *
+	 * @param name a name, as a command of Windows writes it
+	 * @return the name without them
+	 */
+	private static String removeIgnoredEnd(String name)
+	{
+		String withoutBlanks = TRAILING_BLANKS.matcher(name).replaceFirst("");
+		String lastPart = withoutBlanks.substring(findLastPartStart(withoutBlanks));
+		if (lastPart.equals(".") || lastPart.equals(".."))
+			return withoutBlanks;
+		return TRAILING_PERIODS_AND_BLANKS.matcher(name).replaceFirst("");
+	}
+
+	/**
+	 * Returns where the path of a name starts: after its drive, if it names one.
+	 *
+	 * @param name a name, as a command of Windows writes it
+	 * @return the index
+	 */
+	private static int findPathStart(String name)
+	{
+		if (DRIVE_LETTER.matcher(name).lookingAt())
+			return 2;
+		return 0;
+	}
+
+	/**
+	 * Returns where the last part of a name's path starts.
+	 *
+	 * @param name a name, as a command of Windows writes it
+	 * @return the index
+	 */
+	private static int findLastPartStart(String name)
+	{
+		return Math.max(findPathStart(name), Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
 	}
 
 	/**

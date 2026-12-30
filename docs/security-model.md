@@ -605,10 +605,12 @@ refuses to start a session in these cases. Each refusal names the settings file.
   such as `D:/Keys/key`. CAT reads a parameter and its value in one word the same way, `-Method:Get` as `d:Get`: write
   them as two words, `-Method Get`.
 - On Windows, for every launch, a word of the command, or a part of one, names a device, as `\\.\C:\keys\key` and
-  `\??\C:\keys\key` do, or a folder's index (`::$INDEX_ALLOCATION`). CAT also refuses a name that starts with a drive
-  and a separator, with two separators, or as `/c/` does, when it names a stream of a file that does not exist, as
-  `C:\keys\missing:token` does without a file `C:\keys\missing`, or a stream of another type, as
-  `C:\keys\key::$BITMAP` does. CAT cannot check the file of such a name.
+  `\??\C:\keys\key` do, a folder's index (`::$INDEX_ALLOCATION`), or a stream of another type than a file's content,
+  as `keys\key::$BITMAP` does. CAT also refuses a name that starts with a drive and a separator, with two separators, or
+  as `/c/` does, when it names a stream of a file that does not exist, as `C:\keys\missing:token` does without a file
+  `C:\keys\missing`. CAT cannot check the file of such a name. As Windows does, CAT drops the periods and blanks at the
+  end of a name, apart from those of a last part `.` or `..`, so it checks `keys\key::$DATA.` and `keys\key .` as
+  `keys\key`.
 - On Windows, for every launch, a word of the command, or a part of one, is a pattern of file names that starts with a
   drive or two separators, that matches a file in the folder that the command reads it from, or, for a pattern that
   starts with `~/`, that matches a file below your home folder. A word is a pattern when any part of its path holds `*`,

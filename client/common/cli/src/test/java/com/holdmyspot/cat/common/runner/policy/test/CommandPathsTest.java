@@ -243,7 +243,13 @@ public final class CommandPathsTest
 			{"\\\\server\\share\\key::$DATA"},
 			{"C:\\keys\\key:token"},
 			{"C:\\keys\\key:token:$DATA"},
-			{"/c/keys/key:token"}
+			{"/c/keys/key:token"},
+			// Another stream type, on a path of any form
+			{"keys\\key::$BITMAP"},
+			{"~/keys/key::$BITMAP"},
+			{"\\keys\\key::$BITMAP"},
+			{"/c/keys/key::$BITMAP"},
+			{"keys\\key::$BITMAP. ."}
 		};
 	}
 
@@ -279,6 +285,13 @@ public final class CommandPathsTest
 			// Windows drops the blanks at a name's end
 			{"C:\\My Keys\\key ", "C:\\My Keys\\key"},
 			{"keys/key ::$DATA", "keys/key"},
+			// Windows drops periods together with blanks at a name's end
+			{"keys\\key::$DATA.", "keys\\key"},
+			{"keys\\key::$DATA. .", "keys\\key"},
+			{"\\keys\\key::$DATA .", "\\keys\\key"},
+			{"~/keys/key::$DATA.", "~/keys/key"},
+			{"keys/key. . .", "keys/key"},
+			{"keys/key.::$DATA", "keys/key"},
 			// Another stream of a file
 			{"keys\\key:token", "keys\\key"},
 			{"keys/key:token:$DATA", "keys/key"},
@@ -335,6 +348,12 @@ public final class CommandPathsTest
 			{"C:\\keys\\key"},
 			{"C:key"},
 			{"D:"},
+			// The folder itself and its parent
+			{"."},
+			{".."},
+			{"keys\\."},
+			{"keys/.."},
+			{"C:.."},
 			{"\\\\server\\share\\key"},
 			{"https://example.com/token?scope=a"},
 			// A pattern of an editing program, which holds more colons than a file's stream does
