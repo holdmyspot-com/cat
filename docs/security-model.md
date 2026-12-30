@@ -466,14 +466,15 @@ only you can read, not in a file of either kind. Every other file that the comma
 file of `cat ~/keys/api`, must pass the same mode check as CAT's credential file. A program or script that the command
 runs need not. On Linux and macOS, a file that another user owns passes this check whatever its mode grants: who may
 read it is that user's choice. Unless every user can read it, your sessions cannot, and a symbolic link is still
-refused. On Windows the check reads a file's access list, whoever owns the file. A quoted `~`, as in
-`cat "~/keys/api"`, is not your home folder to the shell, but some programs, such as `ssh`, read it as your home folder
-themselves. CAT cannot tell whether a program does, so it applies the mode check and the read denial to `~/keys/api` in
-your home folder. It also applies both to an existing file that the command names by a relative path, such as
-`api.key` or `./~/keys/api`, read in the folder that the helper runs in, the new session's project, and checked in
-`--project` and `--workspace`. A quoted `"~/keys/api"` is therefore checked in both places. A relative word that names
-no file adds nothing. Under a sandbox, a relative path to a file in a subfolder of the project is refused, as the list
-of refusals below says.
+refused. On Windows the check reads a file's access list, whoever owns the file, so a file that other users may use is
+refused there, a public system file included: wrap the command in a script, or point the command at a private copy of
+the file, as the refusal says. A quoted `~`, as in `cat "~/keys/api"`, is not your home folder to the shell, but some
+programs, such as `ssh`, read it as your home folder themselves. CAT cannot tell whether a program does, so it applies
+the mode check and the read denial to `~/keys/api` in your home folder. It also applies both to an existing file that
+the command names by a relative path, such as `api.key` or `./~/keys/api`, read in the folder that the helper runs in,
+the new session's project, and checked in `--project` and `--workspace`. A quoted `"~/keys/api"` is therefore checked in
+both places. A relative word that names no file adds nothing. Under a sandbox, a relative path to a file in a subfolder
+of the project is refused, as the list of refusals below says.
 
 A command by which `security`, `secret-tool` or `op` reads a value holds words that name what to read, not a file: in
 `security find-generic-password -s claude -w`, `claude` names a keychain item, even when the project holds a file
@@ -725,7 +726,8 @@ owns with mode `0644`. Every user can read a file when its mode grants other use
 lets other users enter it. Every file that such an argument names must pass the same mode check, unless the command runs
 it as a program or script. On Linux and macOS, a named file that another user owns passes this check whatever its mode
 grants; unless every user can read it, the sessions cannot, and a symbolic link is still refused. On Windows the check
-reads a file's access list, whoever owns the file.
+reads a file's access list, whoever owns the file, so it refuses a file that other users may use, and its refusal names
+the same ways out as for the `apiKeyHelper` command above.
 Codex's `unelevated` Windows sandbox cannot deny reads, as Codex says, so CAT gives its sessions no denied reads there
 (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 

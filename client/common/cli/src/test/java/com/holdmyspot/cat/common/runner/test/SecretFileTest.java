@@ -105,6 +105,29 @@ public final class SecretFileTest
 	}
 
 	/**
+	 * Verifies that the refusal of a file that a command names, because a Windows access list grants others access to
+	 * it, suggests both ways to keep such a file readable by others: a script that wraps the command, or a private copy
+	 * of the file. A file that only its owner, {@code SYSTEM} and the Administrators group may use is not refused,
+	 * whereas neither a refused permission mode nor a refused login file gets the suggestion.
+	 */
+	@Test
+	public void suggestsWayOutForCommandFile()
+	{
+		// Requirement: R-I14
+		List<String> ownerOnly = List.of(OWNER, "NT AUTHORITY\\SYSTEM", "BUILTIN\\Administrators");
+		requireThat(SecretFile.commandFileProblem(FILE, acl(ownerOnly)), "ownerOnly").isEmpty();
+
+		SecretFile.Attributes shared = acl(List.of(OWNER, "BUILTIN\\Users"));
+		requireThat(SecretFile.commandFileProblem(FILE, shared).orElse(""), "shared").contains("BUILTIN\\Users").
+			contains("wrap the command in a script").contains("private copy");
+
+		requireThat(SecretFile.problem(FILE, shared).orElse(""), "loginFile").contains("BUILTIN\\Users").
+			doesNotContain("script");
+		requireThat(SecretFile.commandFileProblem(FILE, posix("rw-r--r--")).orElse(""), "posixMode").
+			contains("other read").doesNotContain("script");
+	}
+
+	/**
 	 * Verifies that a file that lets its owner only write it, which the test's process therefore cannot read, is
 	 * accepted from its metadata alone: the check never opens the file. The file's mode, or on Windows its access list,
 	 * grants its owner write access without read access.

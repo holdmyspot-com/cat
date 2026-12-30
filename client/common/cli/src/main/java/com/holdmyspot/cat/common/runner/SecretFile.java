@@ -170,13 +170,36 @@ public final class SecretFile
 	{
 		requireThat(file, "file").isNotNull();
 		Attributes attributes = read(file);
-		Optional<String> problem = problem(file, attributes);
+		Optional<String> problem = commandFileProblem(file, attributes);
 		// Only a regular file that is not a link, on a file system with POSIX permissions, reports them
 		if (problem.isEmpty() || attributes.permissions() == null)
 			return problem;
 		if (Files.getOwner(file, NOFOLLOW_LINKS).equals(runningUser()))
 			return problem;
 		return Optional.empty();
+	}
+
+	/**
+	 * Returns what keeps a file that a command names from holding a secret safely. A command can name a file that others
+	 * have to keep reading, as a public system file, so on a file system with access lists the reason for a list that
+	 * grants access to others also says how to keep that access: wrap the command in a script, or point the command at a
+	 * private copy of the file.
+	 *
+	 * @param file       the file, which the reason names
+	 * @param attributes the file's metadata
+	 * @return the reason, which names the file and what to change, or empty if the file holds a secret safely
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Optional<String> commandFileProblem(Path file, Attributes attributes)
+	{
+		Optional<String> problem = problem(file, attributes);
+		// A link and a folder are refused for what they are, whoever may read them
+		boolean isRefusedForItsAccessList = attributes.grantees() != null && !attributes.symbolicLink() &&
+			attributes.regularFile();
+		if (!isRefusedForItsAccessList)
+			return problem;
+		return problem.map(reason -> reason + " If others have to keep their access, as to a public system file, wrap " +
+			"the command in a script, or point the command at a private copy of the file.");
 	}
 
 	/**
