@@ -32,9 +32,11 @@ import java.util.regex.Pattern;
  * Windows matches a pattern by rules of its own: it also matches the short name that it gives a file, such as
  * {@code API~1.KEY} of {@code api.key2}, and lets a period in a pattern match a name without one. This class therefore
  * counts more matches than Windows finds. A pattern matches every name that starts with the text ahead of its first
- * wildcard, without the periods and blanks at that text's end. At most two characters of that text are compared,
- * because a short name may keep only the first two characters of a long name. A pattern that starts with a wildcard
- * matches every name.
+ * wildcard, without the periods and blanks at that text's end. A short name drops blanks and periods of a long name and
+ * holds {@code _} for each of {@code + , ; = [ ]}, so a name also matches if it starts with that text once its blanks
+ * and periods are removed and each of those characters is replaced by {@code _}: {@code ke*} matches {@code .key}. At
+ * most two characters of the text are compared, because a short name may keep only the first two characters of a long
+ * name. A pattern that starts with a wildcard matches every name.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -65,6 +67,14 @@ public final class WildcardNames
 	 * may keep only this many characters of a long name.
 	 */
 	private static final int COMPARED_CHARACTERS = 2;
+	/**
+	 * The characters of a file's name that are removed to spell it as a short name does.
+	 */
+	private static final Pattern DROPPED_FROM_SHORT_NAMES = Pattern.compile("[. ]");
+	/**
+	 * The characters of a file's name in whose place its short name holds {@code _}.
+	 */
+	private static final Pattern UNDERSCORED_IN_SHORT_NAMES = Pattern.compile("[+,;=\\[\\]]");
 	/**
 	 * The most entries of folders that the patterns of one command may make this class read. A folder can hold links that
 	 * lead a pattern of several parts through more folders than can be read in the time that a launch takes.
@@ -192,9 +202,11 @@ public final class WildcardNames
 			{
 				throw new SessionRefusedException("CAT does not start the session: a credential command names " + name +
 					", a pattern of file names that may match " + match.get() + ", and CAT cannot check every file that " +
-					"such a pattern stands for. CAT counts each name that starts with the text ahead of the pattern's " +
-					"first wildcard as a match, and compares at most two characters of it. Name the file by its path, " +
-					"such as C:/Keys/key, then start the session again. " + CommandPaths.TWO_WORDS_ADVICE);
+					"such a pattern stands for. Windows also matches the short name that it gives a file, so CAT counts " +
+					"as a match each name that starts with the text ahead of the pattern's first wildcard, with or " +
+					"without the name's blanks and periods, and compares at most two characters of that text. Name the " +
+					"file by its path, such as C:/Keys/key, then start the session again. " +
+					CommandPaths.TWO_WORDS_ADVICE);
 			}
 		}
 	}
@@ -239,6 +251,23 @@ public final class WildcardNames
 			end = wildcard.start();
 		String text = CommandPaths.TRAILING_PERIODS_AND_BLANKS.matcher(part.substring(0, end)).replaceFirst("");
 		return text.substring(0, Math.min(text.length(), COMPARED_CHARACTERS));
+	}
+
+	/**
+	 * Indicates whether a file's name counts as a match of the start that a pattern compares.
+	 *
+	 * @param fileName the file's name
+	 * @param start    what the pattern's matches start with, as {@link #findComparedStart} returns it
+	 * @return {@code true} if the name, or the name spelled as a short name does, starts with {@code start} in any
+	 *   letter case
+	 */
+	private static boolean matchesStart(String fileName, String start)
+	{
+		String kept = DROPPED_FROM_SHORT_NAMES.matcher(fileName).replaceAll("");
+		String shortSpelling = UNDERSCORED_IN_SHORT_NAMES.matcher(kept).replaceAll("_");
+
+		return fileName.regionMatches(true, 0, start, 0, start.length()) ||
+			shortSpelling.regionMatches(true, 0, start, 0, start.length());
 	}
 
 	/**
@@ -407,7 +436,7 @@ public final class WildcardNames
 						// Refused rather than read as no match: an entry that is not read may be the file of a key
 						if (listedEntries > MAXIMUM_LISTED_ENTRIES)
 							throw refuseEntries(name);
-						if (entry.getFileName().toString().regionMatches(true, 0, start, 0, start.length()))
+						if (matchesStart(entry.getFileName().toString(), start))
 							matching.add(entry);
 					}
 				}

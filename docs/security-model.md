@@ -620,11 +620,13 @@ refuses to start a session in these cases. Each refusal names the settings file.
   Windows also matches a pattern against the short name that it gives a file, such as `API~1.KEY` of `api.key2`, so CAT
   counts more matches than Windows finds. In each part of the path that is a pattern, it takes the text ahead of the
   first `*`, `?` or set of characters, drops the periods and blanks at the end of that text and keeps at most its first
-  two characters. Every name that starts with those characters, in any letter case, matches. When no character remains,
-  every name matches. So `keys\key.???` may match each name of `keys` that starts with `ke`, and `*.txt` may match every
-  file. A pattern that matches nothing this way, such as the filter `.items[0]` in a folder where no name starts with
-  `.i`, passes. CAT also refuses the launch when checking the command's patterns makes it read more than 10,000 entries
-  of folders: name the files by their paths.
+  two characters. A name matches if it starts with those characters, in any letter case. A short name drops blanks and
+  periods and holds `_` for each of `+ , ; = [ ]`, so a name also matches if it starts with those characters once its
+  blanks and periods are removed and each of `+ , ; = [ ]` is replaced by `_`: `keys\ke*` may match `keys\.key`, and
+  `cr*` may match `.credentials.json`. When no character remains, every name matches. So `keys\key.???` may match each
+  name of `keys` that starts with `ke`, and `*.txt` may match every file. A pattern that matches nothing this way, such
+  as the filter `.items[0]` in a folder where no name starts with `.i`, passes. CAT also refuses the launch when
+  checking the command's patterns makes it read more than 10,000 entries of folders: name the files by their paths.
 
   CAT reads a parameter and its value in one word as above, `-Filter:*.txt` as the pattern `r:*.txt` on drive R: write
   them as two words, `-Filter *.txt`, which this check passes only when the folder that the command reads it from holds

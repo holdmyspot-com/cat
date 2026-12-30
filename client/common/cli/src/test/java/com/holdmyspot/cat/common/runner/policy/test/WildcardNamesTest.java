@@ -104,6 +104,55 @@ public final class WildcardNamesTest
 	}
 
 	/**
+	 * Returns patterns that match a file only as its short name spells it, each with the file.
+	 *
+	 * @return each pattern and the path of its file
+	 */
+	@DataProvider
+	public static Object[][] patternsMatchingShortSpelling()
+	{
+		return new Object[][]
+		{
+			// A short name drops the periods and blanks of its file's name
+			{"keys\\ke*", "keys/.key"},
+			{"cr*", ".credentials.json"},
+			{"keys/my*", "keys/ m y.key"},
+			// A short name holds _ for each of these characters
+			{"keys/a_*", "keys/a+b"},
+			{"keys/a_*", "keys/a,b"},
+			{"keys/a_*", "keys/a;b"},
+			{"keys/a_*", "keys/a=b"},
+			{"keys/a_*", "keys/a[b"},
+			{"keys/a_*", "keys/a]b"}
+		};
+	}
+
+	/**
+	 * Verifies that on Windows, a pattern that may match the short name of a file, although not the file's own name, is
+	 * refused.
+	 *
+	 * @param pattern the pattern
+	 * @param file    the file's path below the command's folder
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "patternsMatchingShortSpelling")
+	public void refusesPatternMatchingShortSpelling(String pattern, String file) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory("cat-command-")).toRealPath();
+			Path key = folder.resolve(file);
+			Files.createDirectories(key.getParent());
+			Files.writeString(key, "key");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> check(folder, pattern, Set.of()));
+
+			requireThat(refusal.getMessage(), "refusal").contains(key.toString());
+		}
+	}
+
+	/**
 	 * Verifies that on Windows, patterns whose folders hold more than 10,000 entries in all are refused, not read as
 	 * matching nothing, while those that hold 10,000 pass.
 	 *
