@@ -2,9 +2,9 @@
 
 ## Design Goals
 
-- Ask the user only for unresolved product decisions, material architecture/design decisions, or a request referent
-	whose materially different readings the context does not settle, and explain their alternatives, consequences, and a
-	recommendation with each question.
+- Ask the user only for unresolved product decisions, material architecture/design decisions, a request referent
+	whose materially different readings the context does not settle, or which of two contradicting decisions of theirs to
+	follow, and explain the alternatives, consequences, and a recommendation with each question.
 - Do not substitute the agent's plausible interpretation for a user request whose materially different meanings would
 	require different work or produce different results.
 - When offering options for a blocked step, offer and recommend sending its cause to the agent or step of the workflow
@@ -41,6 +41,7 @@
 	context to answer it when the user asks where things stand and in its final report, the one that says that the whole
 	work the user asked for is finished or cannot be continued, so that no decision is lost in a long report, a change
 	of subject or a compaction.
+- Apply what the user already decided before asking them again, and when an instruction of theirs differs from it.
 
 ## Guidance
 
@@ -48,6 +49,9 @@ Before asking the user a question, lazy load `request-execution/gap-classificati
 and material architecture/design classification; that rule decides which decisions the user must settle. Present the
 concrete alternatives, their consequences, and your recommendation. A question about missing information qualifies only
 when that information is needed to settle such a decision.
+
+Before asking the user a question, and when a user's instruction differs from an earlier decision of that user, lazy
+load `user-decisions.md`.
 
 Open each question with the context: what the item is in plain terms, the situation that raised it and what the user
 already settled that bears on it. Until you ask a question, write no heading or sentence that refers to it, such as

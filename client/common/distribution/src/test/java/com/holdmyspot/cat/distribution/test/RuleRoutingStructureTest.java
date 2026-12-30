@@ -5,6 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -13,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.distribution.test.RuleRoutingText.Route;
 import org.testng.annotations.Test;
 
@@ -112,6 +115,11 @@ public final class RuleRoutingStructureTest
 	 */
 	private static final int MAX_LINE_WIDTH = 120;
 
+	/**
+	 * Matches a rule file that the guidance on questions for the user names, relative to its own directory.
+	 */
+	private static final Pattern QUESTION_TARGET = Pattern.compile("`([^`$\\s]+\\.md)`");
+
 	/** Creates a test instance. */
 	public RuleRoutingStructureTest()
 	{
@@ -149,6 +157,33 @@ public final class RuleRoutingStructureTest
 				unreachable.add(rule);
 		}
 		requireThat(unreachable, "unreachable").isEmpty();
+	}
+
+	/**
+	 * Verifies that the rule on a user's decisions is reachable from the guidance on questions for the user, which no
+	 * area index routes, so that no other path delivers it.
+	 *
+	 * @throws IOException        if the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void userDecisionRuleIsReachableFromQuestions() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path rules = cleanup.add(Files.createTempDirectory("cat-question-rules-")).resolve("rules");
+			BundledRules.copy(rules);
+			String questions = Files.readString(rules.resolve("include/common/questions-for-the-user-content.md"));
+			Set<String> reachable = new LinkedHashSet<>();
+			Matcher matcher = QUESTION_TARGET.matcher(questions);
+			while (matcher.find())
+			{
+				String target = RuleRoutingText.resolve("include/common", matcher.group(1));
+				if (Files.isRegularFile(rules.resolve(target)))
+					reachable.add(target);
+			}
+			requireThat(reachable, "reachable").contains("include/common/user-decisions.md");
+		}
 	}
 
 	/**
