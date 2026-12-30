@@ -7,7 +7,9 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.distribution.test.RuleRoutingText.Route;
 import org.testng.annotations.Test;
@@ -116,9 +119,9 @@ public final class RuleRoutingStructureTest
 	private static final int MAX_LINE_WIDTH = 120;
 
 	/**
-	 * Matches a rule file that the guidance on questions for the user names, relative to its own directory.
+	 * Matches a rule file that another rule file names or includes, relative to its own directory.
 	 */
-	private static final Pattern QUESTION_TARGET = Pattern.compile("`([^`$\\s]+\\.md)`");
+	private static final Pattern RULE_REFERENCE = Pattern.compile("(?:`|cat:include )([^`$\\s]+\\.md)");
 
 	/** Creates a test instance. */
 	public RuleRoutingStructureTest()
@@ -160,27 +163,34 @@ public final class RuleRoutingStructureTest
 	}
 
 	/**
-	 * Verifies that the rule on a user's decisions is reachable from the guidance on questions for the user, which no
-	 * area index routes, so that no other path delivers it.
+	 * Verifies that the rule on a user's decisions is reachable from the eagerly loaded rules.
 	 *
 	 * @throws IOException        if the bundled rules cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void userDecisionRuleIsReachableFromQuestions() throws IOException, URISyntaxException
+	public void userDecisionRuleIsReachable() throws IOException, URISyntaxException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path rules = cleanup.add(Files.createTempDirectory("cat-question-rules-")).resolve("rules");
 			BundledRules.copy(rules);
-			String questions = Files.readString(rules.resolve("include/common/questions-for-the-user-content.md"));
 			Set<String> reachable = new LinkedHashSet<>();
-			Matcher matcher = QUESTION_TARGET.matcher(questions);
-			while (matcher.find())
+			Deque<String> pending = new ArrayDeque<>();
+			try (Stream<Path> eager = Files.list(rules.resolve("common")))
 			{
-				String target = RuleRoutingText.resolve("include/common", matcher.group(1));
-				if (Files.isRegularFile(rules.resolve(target)))
-					reachable.add(target);
+				eager.forEach(file -> pending.add("common/" + file.getFileName()));
+			}
+			while (!pending.isEmpty())
+			{
+				String file = pending.removeFirst();
+				Matcher matcher = RULE_REFERENCE.matcher(Files.readString(rules.resolve(file)));
+				while (matcher.find())
+				{
+					String target = RuleRoutingText.resolve(file.substring(0, file.lastIndexOf('/')), matcher.group(1));
+					if (Files.isRegularFile(rules.resolve(target)) && reachable.add(target))
+						pending.add(target);
+				}
 			}
 			requireThat(reachable, "reachable").contains("include/common/user-decisions.md");
 		}

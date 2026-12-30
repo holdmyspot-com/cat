@@ -13,7 +13,9 @@
 
 ## Guidance
 
-A recorded decision is an answer or ruling of the user that was written down to settle later cases.
+A recorded decision is an answer or ruling of the user that was written down to settle later cases. The user rule
+directory is `${CAT_USER_RULES}`. When your session context states no user rule directory, the user has none yet: to
+record a decision there, create `.cat/rules/common/` in the user's home directory and write the rule in it.
 
 ### Before Asking
 
