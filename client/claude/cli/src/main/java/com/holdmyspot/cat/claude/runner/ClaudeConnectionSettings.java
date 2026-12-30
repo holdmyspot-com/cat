@@ -676,7 +676,7 @@ public final class ClaudeConnectionSettings
 		throws IOException
 	{
 		return writeIsolatedSettings(scope, source, destination, claudeTemporaryDirectory, claudeHome, dependencyCaches,
-			isolationRoot, deniedReads, List.of(), readOnlyEvidence, instructionFilesMode, requestAccess, project,
+			isolationRoot, deniedReads, List.of(), List.of(), readOnlyEvidence, instructionFilesMode, requestAccess, project,
 			sessionFolder, bound, extraPermissions, modelHost, promptCacheTtl, sandboxed, tools, authentication,
 			readOnlyLinks, false);
 	}
@@ -699,14 +699,20 @@ public final class ClaudeConnectionSettings
 	 * @param claudeHome               the CAT-owned home directory for the isolated Claude process
 	 * @param dependencyCaches         the parent's shared dependency caches that the isolated instance may write
 	 * @param isolationRoot            the directory above which the isolated instance loads no instruction file
-	 * @param deniedReads              the existing files and directories that the isolated instance must not read
+	 * @param deniedReads              the existing files and directories that the caller denies the isolated instance
+	 *                                 reading, except where a link of the instance's project leads into one
+	 * @param launchDeniedReads        the existing files and directories that the launch itself hides from the isolated
+	 *                                 instance, such as login folders and copies of secrets, which no link of the
+	 *                                 instance's project opens
 	 * @param deniedWrites             the existing directories that the isolated instance must not write
 	 * @param readOnlyEvidence         the completed evidence directories and files that the isolated instance reads
 	 * @param instructionFilesMode     the choice of which instruction files load, or an empty string to keep the
 	 *                                 parent's choice
 	 * @param requestAccess            the session's access to requested sessions, or {@code null} if it may request
-	 *                                 none
-	 * @param project                  the instance's project, or {@code null} if the instance has none
+	 *                                 none; the instance must not read the folders of the sessions that it requests
+	 * @param project                  the instance's project, or {@code null} if the instance has none. The instance
+	 *                                 reads what a link of the project leads to outside it, except what the launch hides
+	 *                                 and what {@code bound} keeps it from reading
 	 * @param sessionFolder            the instance's session folder, which {@code bound} always lets it write
 	 * @param bound                    the policy that bounds the instance's, or {@code null} if nothing bounds it
 	 * @param extraPermissions         the writes and hosts that the instance's commands need beyond what Claude Code
@@ -724,7 +730,7 @@ public final class ClaudeConnectionSettings
 	 * @param inHarnessHome            {@code true} if {@code destination} is passed to Claude Code through
 	 *                                 {@code --settings} and lies outside its configuration directory
 	 * @return the instance's sandbox policy
-	 * @throws NullPointerException     if {@code deniedWrites}, {@code readOnlyEvidence},
+	 * @throws NullPointerException     if {@code launchDeniedReads}, {@code deniedWrites}, {@code readOnlyEvidence},
 	 *                                  {@code instructionFilesMode}, {@code sessionFolder}, {@code extraPermissions},
 	 *                                  {@code modelHost}, {@code promptCacheTtl} or {@code tools} are null
 	 * @throws IllegalArgumentException if {@code modelHost} is blank
@@ -737,12 +743,13 @@ public final class ClaudeConnectionSettings
 	 */
 	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
 		Path claudeTemporaryDirectory, Path claudeHome, List<Path> dependencyCaches, Path isolationRoot,
-		List<Path> deniedReads, List<Path> deniedWrites, List<Path> readOnlyEvidence, String instructionFilesMode,
-		SessionRequestAccess requestAccess, Path project, Path sessionFolder, ChildPolicy bound,
-		ExtraPermissions extraPermissions, String modelHost, String promptCacheTtl, boolean sandboxed,
-		List<String> tools, ClaudeAuthentication authentication, boolean readOnlyLinks, boolean inHarnessHome)
-		throws IOException
+		List<Path> deniedReads, List<Path> launchDeniedReads, List<Path> deniedWrites, List<Path> readOnlyEvidence,
+		String instructionFilesMode, SessionRequestAccess requestAccess, Path project, Path sessionFolder,
+		ChildPolicy bound, ExtraPermissions extraPermissions, String modelHost, String promptCacheTtl,
+		boolean sandboxed, List<String> tools, ClaudeAuthentication authentication, boolean readOnlyLinks,
+		boolean inHarnessHome) throws IOException
 	{
+		requireThat(launchDeniedReads, "launchDeniedReads").isNotNull();
 		requireThat(deniedWrites, "deniedWrites").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		requireThat(promptCacheTtl, "promptCacheTtl").isNotNull();
@@ -773,18 +780,29 @@ public final class ClaudeConnectionSettings
 			else
 				linkTargets = NestedSessionManager.outsideLinkTargets(project);
 		}
-		// A link must not open for the instance what the bound keeps it from reading, so such a target gets no permission
-		// rule and no place among the readable and writable paths
+		// What the launch itself hides from the instance, which no link of its project opens
+		List<Path> hidden = new ArrayList<>(launchDeniedReads);
+		// A key file that the helper names by a relative path lies in the project, or in a folder that the project copies
+		if (authentication != null)
+			hidden.addAll(authentication.findRelativeSecrets(project));
+		// The sessions that this one requests keep their login keys there, also the ones that it requests later
+		if (requestAccess != null)
+			hidden.add(requestAccess.requestedSlots());
+		// A link must not open for the instance what the launch hides or the bound keeps it from reading, so such a target
+		// gets no permission rule and no place among the readable and writable paths
+		ParentPolicy linkBound = ParentPolicy.UNSANDBOXED;
 		if (sandboxBound != null)
-			linkTargets = readableTargets(linkTargets, sandboxBound.asParentPolicy(), sessionFolder);
+			linkBound = sandboxBound.asParentPolicy();
+		List<Path> grantedTargets = NestedSessionManager.readableLinkTargets(linkTargets, linkBound, sessionFolder, hidden);
 		List<Path> writableTargets = new ArrayList<>();
 		List<Path> readOnlyTargets = new ArrayList<>();
 		for (Path linkTarget : linkTargets)
 		{
-			if (!readOnlyLinks && (sandboxBound == null || writes(sandboxBound, linkTarget)))
-				writableTargets.add(linkTarget);
-			else
+			boolean isWritable = !readOnlyLinks && (sandboxBound == null || writes(sandboxBound, linkTarget));
+			if (!isWritable)
 				readOnlyTargets.add(linkTarget);
+			else if (grantedTargets.contains(linkTarget))
+				writableTargets.add(linkTarget);
 		}
 		List<Path> sessionWrites = new ArrayList<>(dependencyCaches);
 		if (requestAccess != null)
@@ -794,10 +812,8 @@ public final class ClaudeConnectionSettings
 		implicitWrites.add(claudeTemporaryDirectory);
 		if (project != null)
 			implicitWrites.add(project);
-		// A key file that the helper names by a relative path lies in the project, or in a folder that the project copies
 		List<Path> unreadable = new ArrayList<>(deniedReads);
-		if (authentication != null)
-			unreadable.addAll(authentication.findRelativeSecrets(project));
+		unreadable.addAll(hidden);
 		// Requested sessions keep their folders in one folder, which a sandboxed parent's session is denied reading apart
 		// from its own folder. The denial is part of the policy that the launch reports, so that it also binds the sessions
 		// that this one requests and the links of their requests. The sandbox does not confine Claude Code's file tools, so
@@ -844,14 +860,13 @@ public final class ClaudeConnectionSettings
 		}
 		// A denial of a folder that holds the session's own folder, such as the results folder or the bound's denial of the
 		// folder that holds a requester's requested sessions, leaves out what the session's commands read besides their
-		// write roots: the evidence, the link targets and the responses to the requests that they make. The Read rules
-		// below deny what appears in the folder later, which Claude Code applies to the commands as well.
+		// write roots: the evidence, the link targets and the responses to the requests that they make. The rest of the
+		// session's folder, such as the runner's records, stays denied. The Read rules below deny what appears in a denied
+		// folder later, which Claude Code applies to the commands as well.
 		List<Path> readable = new ArrayList<>(readOnlyEvidence);
-		readable.addAll(linkTargets);
+		readable.addAll(grantedTargets);
 		if (sandboxed && requestAccess != null)
 			readable.add(requestAccess.responses());
-		if (deniesNestedRoots)
-			readable.add(absoluteSessionFolder);
 		// A denial that holds a write root is listed beside the chain that leads to it too, so that the commands read the
 		// root that they write
 		List<Path> leftReadable = new ArrayList<>(readable);
@@ -904,9 +919,9 @@ public final class ClaudeConnectionSettings
 		// The file tools read the targets of the project's links outside it through the links. Claude Code refuses a read
 		// of a link whose real target is outside its working directories, with a "resolves through a symlink to" reason,
 		// unless rules allow the target and the link's own path, so the project's paths are allowed too.
-		if (!linkTargets.isEmpty())
+		if (!grantedTargets.isEmpty())
 			grants.add(PROJECT_READ_GRANT);
-		for (Path target : linkTargets)
+		for (Path target : grantedTargets)
 		{
 			grants.add("Read(" + rulePattern(target) + ")");
 			grants.add("Read(" + rulePattern(target) + "/**)");
@@ -982,32 +997,6 @@ public final class ClaudeConnectionSettings
 				"than the " + MAXIMUM_DENIED_PATH_BYTES + " that Claude Code can sandbox its commands with, so CAT " +
 				"does not start a session whose commands would all wait for approval");
 		}
-	}
-
-	/**
-	 * Returns the targets of a project's links that the instance may be given: those in its own folder, those in a
-	 * re-allowance, and those that no read denial holds. A target that only holds a denied path is one of them, as the
-	 * denial stays in force inside it.
-	 *
-	 * @param linkTargets   the absolute targets
-	 * @param bound         the sandboxed policy that bounds the instance's
-	 * @param sessionFolder the instance's session folder, which stays readable whatever {@code bound} denies around it
-	 * @return the targets, in the order of {@code linkTargets}
-	 * @throws IOException if a symbolic link in a path cannot be read, or a path follows more than 40 links
-	 */
-	private static List<Path> readableTargets(List<Path> linkTargets, ParentPolicy bound, Path sessionFolder)
-		throws IOException
-	{
-		List<Path> readable = new ArrayList<>(bound.readReallowances());
-		readable.add(sessionFolder.toAbsolutePath().normalize());
-		List<Path> targets = new ArrayList<>();
-		for (Path linkTarget : linkTargets)
-		{
-			Path resolved = RealPaths.resolve(linkTarget);
-			if (isInsideAny(resolved, readable) || !isInsideAny(resolved, bound.readDenials()))
-				targets.add(linkTarget);
-		}
-		return targets;
 	}
 
 	/**

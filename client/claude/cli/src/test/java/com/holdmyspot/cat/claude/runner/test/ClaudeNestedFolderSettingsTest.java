@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
+import com.holdmyspot.cat.claude.runner.ClaudeRunner;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
@@ -35,6 +36,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -185,32 +187,119 @@ public final class ClaudeNestedFolderSettingsTest
 	}
 
 	/**
-	 * Verifies that a link in the session's project that leads into the session's own folder stays readable, also beside
-	 * a link to a folder that holds that folder together with other sessions' folders.
+	 * Returns links to what a launch hides from its session: the link's target and a file that it would open, each
+	 * relative to the session's own folder for the records that CAT keeps there, and to the user's home folder otherwise.
 	 *
-	 * @param resumes {@code true} if the links appear after the session's first settings are written
+	 * @return whether the paths are relative to the session's folder, the link's target and the file
+	 */
+	@DataProvider
+	public static Object[][] linksToHiddenFiles()
+	{
+		return new Object[][]
+		{
+			// A file of a login folder, a harness's login file and a copy of a secret
+			{false, "login/token", "login/token"},
+			{false, ".codex/auth.json", ".codex/auth.json"},
+			{false, "secrets/copy.txt", "secrets/copy.txt"},
+			// The runner's records in the session's own folder, which lies in the results folder of its launch
+			{true, "control/record.json", "control/record.json"},
+			{true, "artifacts", "artifacts/events.log"},
+			{true, "slots", "slots/d0/claude/child/home/.claude/cat-api-key"},
+			{true, ".", "control/record.json"}
+		};
+	}
+
+	/**
+	 * Verifies that a link in the session's project to what the launch hides from the session gives it no permission rule
+	 * for it and no exception from the read denial.
+	 *
+	 * @param inSessionFolder {@code true} if the paths are relative to the session's folder
+	 * @param linked          the link's target
+	 * @param hidden          a file that the link would open
 	 * @throws IOException if fixture I/O fails
 	 */
-	@Test(dataProvider = "startAndResume")
-	public void linkIntoOwnFolderStaysReadable(boolean resumes) throws IOException
+	@Test(dataProvider = "linksToHiddenFiles")
+	public void linkOpensNothingTheLaunchHides(boolean inSessionFolder, String linked, String hidden) throws IOException
 	{
 		// Requirement: R-I261
-		try (NestedHome home = new NestedHome())
+		try (NestedHome home = new NestedHome();
+			TestJvmScope jvm = new TestJvmScope())
 		{
-			Path shared = Files.createDirectories(home.ownFolder.resolve("shared"));
-			Path file = Files.writeString(shared.resolve("notes.md"), "notes");
-			if (resumes)
-				home.writeSession(home.ownFolder, home.openParent(), ExtraPermissions.NONE);
-			Files.createSymbolicLink(home.ownFolder.resolve("project/shared"), shared);
-			Files.createSymbolicLink(home.ownFolder.resolve("project/peer"), home.userHome.resolve(".cat"));
+			NestedSessionManager manager = home.requesterSlots(jvm);
+			NestedSession nestedSession = manager.create("claude");
+			Path folder = nestedSession.directory();
+			Path base = home.userHome;
+			if (inSessionFolder)
+				base = folder;
+			Path token = write(home.userHome.resolve("login/token"));
+			Path copy = write(home.userHome.resolve("secrets/copy.txt"));
+			Path file = write(base.resolve(hidden));
+			Files.createSymbolicLink(Files.createDirectories(folder.resolve("project")).resolve("peer"),
+				base.resolve(linked).normalize());
 
-			Session session = home.writeSession(home.ownFolder, home.openParent(), ExtraPermissions.NONE);
+			Session session = home.writeSession(folder, home.openParent(), ClaudeRunner.sessionDeniedReads(manager,
+				nestedSession, List.of(token.getParent(), copy), Map.of("HOME", home.userHome.toString())), null);
 
 			List<String> allowed = strings(session.settings().path("permissions").path("allow"));
 			List<String> denials = strings(session.settings().path("permissions").path("deny"));
-			requireThat(covers(allowed, "Read", file), "readAllowed").isTrue();
-			requireThat(ReadRules.denies(denials, file), "readDenied").isFalse();
-			requireThat(session.policy().asParentPolicy().mayRead(file), "mayRead").isTrue();
+			List<String> denyRead = strings(session.settings().path("sandbox").path("filesystem").path("denyRead"));
+			requireThat(covers(allowed, "Read", file), "readAllowed").isFalse();
+			requireThat(covers(allowed, "Edit", file), "editAllowed").isFalse();
+			requireThat(ReadRules.denies(denials, file), "readDenied").isTrue();
+			requireThat(denyRead.stream().anyMatch(denied -> file.startsWith(Path.of(denied))), "commandDenied").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a session below the folder of requested sessions, whose folder also holds the sessions that it
+	 * requests, reads what it uses in its folder but neither CAT's records there nor the key of a requested session,
+	 * one that starts after it included.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void ownRecordsAreDenied() throws IOException
+	{
+		// Requirement: R-I261
+		try (NestedHome home = new NestedHome();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			NestedSessionManager manager = home.requesterSlots(jvm);
+			NestedSession nestedSession = manager.create("claude");
+			Path folder = nestedSession.directory();
+			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession, home.userHome, 1,
+				Platform.current(), SessionRequestAccess.Shell.POSIX).orElseThrow();
+			List<Path> records = new ArrayList<>();
+			for (String record : List.of("control/record.json", "artifacts/events.log", "initial-project/notes.md",
+				".lock", "slots/d0/claude/earlier/home/.claude/cat-api-key"))
+			{
+				records.add(write(folder.resolve(record)));
+			}
+			List<Path> used = List.of(write(folder.resolve("project/notes.md")), write(folder.resolve("home/notes.md")),
+				write(folder.resolve("claude/output.txt")), write(requestAccess.requests().resolve("request.json")),
+				write(requestAccess.responses().resolve("request/response.json")));
+
+			Session session = home.writeSession(folder, home.openParent(), ClaudeRunner.sessionDeniedReads(manager,
+				nestedSession, List.of(), Map.of("HOME", home.userHome.toString())), requestAccess);
+			records.add(write(folder.resolve("slots/d1/claude/later/home/.claude/cat-api-key")));
+
+			List<String> denials = strings(session.settings().path("permissions").path("deny"));
+			List<String> denyRead = strings(session.settings().path("sandbox").path("filesystem").path("denyRead"));
+			for (Path record : records)
+			{
+				requireThat(ReadRules.denies(denials, record), "readDenied").withContext(record, "path").isTrue();
+				requireThat(denyRead.stream().anyMatch(denied -> record.startsWith(Path.of(denied))), "commandDenied").
+					withContext(record, "path").isTrue();
+				requireThat(session.policy().asParentPolicy().mayRead(record), "mayRead").withContext(record, "path").
+					isFalse();
+			}
+			for (Path file : used)
+			{
+				requireThat(ReadRules.denies(denials, file), "readDenied").withContext(file, "path").isFalse();
+				requireThat(denyRead.stream().anyMatch(denied -> file.startsWith(Path.of(denied))), "commandDenied").
+					withContext(file, "path").isFalse();
+				requireThat(session.policy().asParentPolicy().mayRead(file), "mayRead").withContext(file, "path").isTrue();
+			}
 		}
 	}
 
@@ -402,8 +491,7 @@ public final class ClaudeNestedFolderSettingsTest
 		try (NestedHome home = new NestedHome();
 			TestJvmScope jvm = new TestJvmScope())
 		{
-			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(),
-				home.nested.resolve("claude/requester/slots"), Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSessionManager manager = home.requesterSlots(jvm);
 			NestedSession nestedSession = manager.create("claude");
 			ChildPolicy policy = home.writeSession(nestedSession.directory(), home.openParent(), ExtraPermissions.NONE).
 				policy();
@@ -604,6 +692,19 @@ public final class ClaudeNestedFolderSettingsTest
 	}
 
 	/**
+	 * Writes a file, creating the folders that hold it.
+	 *
+	 * @param file the file
+	 * @return the file
+	 * @throws IOException if the file cannot be written
+	 */
+	private static Path write(Path file) throws IOException
+	{
+		Files.createDirectories(file.getParent());
+		return Files.writeString(file, "content");
+	}
+
+	/**
 	 * Indicates whether any {@code Edit} deny rule covers a path.
 	 *
 	 * @param rules the permission rules of a session's settings
@@ -700,6 +801,19 @@ public final class ClaudeNestedFolderSettingsTest
 		}
 
 		/**
+		 * Returns the manager that keeps the folders of the sessions that {@code requester} requests.
+		 *
+		 * @param jvm the services of the test
+		 * @return the manager
+		 * @throws IOException if the folder of the sessions cannot be created
+		 */
+		private NestedSessionManager requesterSlots(TestJvmScope jvm) throws IOException
+		{
+			return new NestedSessionManager(jvm.fileLocks(), nested.resolve("claude/requester/slots"), Clock.systemUTC(),
+				Yielding.fileReplacer());
+		}
+
+		/**
 		 * Returns a rule of the parent's settings that is not one of CAT's.
 		 *
 		 * @return the rule
@@ -725,14 +839,14 @@ public final class ClaudeNestedFolderSettingsTest
 		}
 
 		/**
-		 * Returns files in the session's own folder.
+		 * Returns files in the session's own folder that a session uses when it may request no session.
 		 *
 		 * @return the files
 		 */
 		private List<Path> ownFiles()
 		{
 			return List.of(ownFolder.resolve("project/notes.md"), ownFolder.resolve("claude/output.txt"),
-				ownFolder.resolve("home/notes.md"), ownFolder.resolve("requests/request.json"));
+				ownFolder.resolve("home/notes.md"));
 		}
 
 		/**
@@ -795,14 +909,47 @@ public final class ClaudeNestedFolderSettingsTest
 		 */
 		private Session writeSession(Path sessionFolder, ChildPolicy parent, ExtraPermissions extra) throws IOException
 		{
+			return writeSession(sessionFolder, parent, extra, List.of(), null);
+		}
+
+		/**
+		 * Writes the settings of a session that needs nothing beyond what Claude Code needs.
+		 *
+		 * @param sessionFolder the session's own folder
+		 * @param parent        the policy that bounds the session
+		 * @param hidden        what the launch hides from the session
+		 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
+		 * @return the settings and the reported policy
+		 * @throws IOException if the settings cannot be written or are refused
+		 */
+		private Session writeSession(Path sessionFolder, ChildPolicy parent, List<Path> hidden,
+			SessionRequestAccess requestAccess) throws IOException
+		{
+			return writeSession(sessionFolder, parent, ExtraPermissions.NONE, hidden, requestAccess);
+		}
+
+		/**
+		 * Writes the settings of a session.
+		 *
+		 * @param sessionFolder the session's own folder
+		 * @param parent        the policy that bounds the session
+		 * @param extra         what the session needs beyond what Claude Code needs
+		 * @param hidden        what the launch hides from the session
+		 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
+		 * @return the settings and the reported policy
+		 * @throws IOException if the settings cannot be written or are refused
+		 */
+		private Session writeSession(Path sessionFolder, ChildPolicy parent, ExtraPermissions extra, List<Path> hidden,
+			SessionRequestAccess requestAccess) throws IOException
+		{
 			Path destination = sessionFolder.resolve("home/.claude/settings.json");
 			try (HarnessRunnerScope scope = new TestHarnessRunnerScope())
 			{
 				ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 					userHome.resolve("settings.json"), destination, sessionFolder.resolve("claude"),
-					sessionFolder.resolve("home"), List.of(), sessionFolder, List.of(), List.of(), "", null,
-					sessionFolder.resolve("project"), sessionFolder, parent, extra, "api.anthropic.com", "", true, List.of(),
-					null);
+					sessionFolder.resolve("home"), List.of(), sessionFolder, List.of(), hidden, List.of(), List.of(), "",
+					requestAccess, sessionFolder.resolve("project"), sessionFolder, parent, extra, "api.anthropic.com", "", true,
+					List.of(), null, false, false);
 				return new Session(policy, scope.json().readTree(Files.readString(destination)));
 			}
 		}

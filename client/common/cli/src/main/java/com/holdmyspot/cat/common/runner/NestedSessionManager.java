@@ -1584,6 +1584,46 @@ public final class NestedSessionManager
 	}
 
 	/**
+	 * Returns the targets of a nested session project's links that the nested session may be given: each one that lies
+	 * inside no path that its launch hides from it, and that also lies in its own folder, lies in a re-allowance of
+	 * {@code bound}, or lies inside no read denial of {@code bound}. A target that only holds a hidden or denied path is
+	 * one of them, as the denial stays in force inside it.
+	 *
+	 * @param linkTargets       the absolute targets
+	 * @param bound             the policy that bounds the nested session's
+	 * @param sessionFolder     the nested session's own folder, which stays readable whatever {@code bound} denies around
+	 *                          it
+	 * @param launchDeniedReads the absolute paths that the launch itself hides from the nested session, which neither the
+	 *                          session's folder nor a re-allowance of {@code bound} opens to a link
+	 * @return the targets, in the order of {@code linkTargets}
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	public static List<Path> readableLinkTargets(List<Path> linkTargets, ParentPolicy bound, Path sessionFolder,
+		List<Path> launchDeniedReads) throws IOException
+	{
+		requireThat(linkTargets, "linkTargets").isNotNull();
+		requireThat(bound, "bound").isNotNull();
+		requireThat(sessionFolder, "sessionFolder").isNotNull();
+		requireThat(launchDeniedReads, "launchDeniedReads").isNotNull();
+		List<Path> reopened = new ArrayList<>(bound.readReallowances());
+		reopened.add(sessionFolder.toAbsolutePath().normalize());
+		List<Path> readable = RealPaths.resolveAll(reopened);
+		List<Path> denied = RealPaths.resolveAll(bound.readDenials());
+		List<Path> hidden = RealPaths.resolveAll(launchDeniedReads);
+		List<Path> targets = new ArrayList<>();
+		for (Path linkTarget : linkTargets)
+		{
+			Path resolved = RealPaths.resolve(linkTarget);
+			boolean isHidden = RealPaths.isInsideAny(resolved, hidden);
+			boolean isAllowed = RealPaths.isInsideAny(resolved, readable) || !RealPaths.isInsideAny(resolved, denied);
+			if (!isHidden && isAllowed)
+				targets.add(linkTarget);
+		}
+		return targets;
+	}
+
+	/**
 	 * Returns the real files and directories that the links of a project lead to outside it.
 	 *
 	 * @param project the project directory

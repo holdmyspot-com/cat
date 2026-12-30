@@ -74,15 +74,16 @@ public final class ClaudeLinkedCopyAccessTest
 			Files.createDirectories(directory.resolve("claude"));
 			Path project = directory.resolve("project");
 
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession,
-				List.of(held.getParent(), hostProject, root.resolve("slots/d14")), Map.of());
+			// What the caller denies, and what the launch itself hides, which no link of the project opens
+			List<Path> deniedReads = List.of(held.getParent(), hostProject, root.resolve("slots/d14"));
+			List<Path> hidden = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), Map.of());
 			ChildPolicy bound = new ChildPolicy(List.of(slot.resolve("slots")), List.of(), List.of(), List.of(),
 				Set.of("api.anthropic.com"), false);
 			Path destination = root.resolve("settings.json");
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
-				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads, List.of(), "",
-				null, project, directory, bound, ExtraPermissions.NONE, "api.anthropic.com", "", true, List.of(), null,
-				true);
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads, hidden, List.of(),
+				List.of(), "", null, project, directory, bound, ExtraPermissions.NONE, "api.anthropic.com", "", true,
+				List.of(), null, true, false);
 			JsonNode settings = scope.json().readTree(Files.readString(destination));
 			List<String> rules = strings(settings.path("permissions").path("deny"));
 			List<String> sandboxDenials = strings(settings.path("sandbox").path("filesystem").path("denyRead"));

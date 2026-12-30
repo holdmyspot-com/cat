@@ -600,12 +600,11 @@ public final class ClaudeRunner
 			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
 			Path stubPath = null;
 			String program = executable;
-			List<Path> unreadable = new ArrayList<>(deniedReads);
-			// Also the copies that an earlier launch of a resumed session found, such as one of a key that has since been
-			// removed
-			unreadable.addAll(manager.recordHiddenFiles(nestedSession, secretCopies));
+			// What the launch itself hides from the session, beside what its caller denies: also the copies that an earlier
+			// launch of a resumed session found, such as one of a key that has since been removed
+			List<Path> hiddenFiles = new ArrayList<>(manager.recordHiddenFiles(nestedSession, secretCopies));
 			// A check of the helper can find key files that the launch's denied reads do not name yet
-			unreadable.addAll(authentication.deniedFiles());
+			hiddenFiles.addAll(authentication.deniedFiles());
 			List<String> stubbedCommands = List.of();
 			if (stubDirectory != null)
 			{
@@ -614,7 +613,7 @@ public final class ClaudeRunner
 				program = Platform.current().findProgram(executable, environment);
 				// The names come from the workspace, because a resumed session may have changed its copy
 				Path workspaceStubs = stubDirectory(workspace, stubDirectory);
-				unreadable.addAll(StubbedPrograms.find(workspaceStubs, HARNESS_ID, program, false, Platform.current(),
+				hiddenFiles.addAll(StubbedPrograms.find(workspaceStubs, HARNESS_ID, program, false, Platform.current(),
 					environment));
 				stubbedCommands = StubbedPrograms.commandNames(workspaceStubs, Platform.current());
 			}
@@ -653,7 +652,8 @@ public final class ClaudeRunner
 			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 				hostConfiguration.resolve("settings.json"), settingsFile,
 				claudeTemporaryDirectory, isolatedProcessHome, caches.directories(), nestedSession.directory(),
-				sessionDeniedReads(manager, nestedSession, unreadable, environment, harnessHome != null),
+				deniedReads,
+				sessionDeniedReads(manager, nestedSession, hiddenFiles, environment, harnessHome != null),
 				CodexLoginService.findFolder(environment).stream().toList(), readOnlyEvidence, instructionFilesMode,
 				requestAccess, worktree, nestedSession.directory(), bound, extraPermissions, authentication.modelHost(),
 				promptCacheTtl(role), sandboxed(role), tools(role), authentication, readOnlyLinks, harnessHome != null);

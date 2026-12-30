@@ -89,6 +89,50 @@ public final class NestedSessionManagerTest
 	{
 	}
 	/**
+	 * Verifies that a link target is left out if it lies inside a path that the launch hides, even in the session's own
+	 * folder or a re-allowance, or inside a read denial of the caller, also one that names the denied folder through a
+	 * symbolic link, and that every other target is kept.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void readableLinkTargetsOmitHiddenAndDenied() throws IOException
+	{
+		// Requirement: R-I261
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-link-targets-")).toRealPath();
+			Path sessionFolder = Files.createDirectories(root.resolve("results/session"));
+			Path shared = Files.createDirectories(root.resolve("shared"));
+			Path reallowed = Files.createDirectories(root.resolve("private/open"));
+			Path holdsHidden = Files.createDirectories(root.resolve("holder"));
+			Path ownFile = Files.createDirectories(sessionFolder.resolve("home"));
+			Path login = Files.createDirectories(holdsHidden.resolve("login"));
+			Path notes = Files.createDirectories(root.resolve("private/notes"));
+			Path aliased = Files.createDirectories(root.resolve("aliased/notes"));
+			Path alias = Files.createSymbolicLink(root.resolve("alias"), aliased.getParent());
+			Path hiddenInReallowance = Files.createDirectories(reallowed.resolve("key"));
+			Path records = Files.createDirectories(sessionFolder.resolve("control"));
+			// Targets that neither the launch nor the caller keeps from the session, among them one that only holds a
+			// hidden folder
+			List<Path> kept = List.of(shared, reallowed, holdsHidden, ownFile);
+			// Targets inside a hidden path or a denied folder
+			List<Path> omitted = List.of(login, notes, aliased, hiddenInReallowance, records);
+			ParentPolicy bound = new ParentPolicy(true, List.of(root), List.of(),
+				List.of(root.resolve("private"), alias, root.resolve("results")), List.of(reallowed), HostAccess.ALL,
+				false, List.of());
+			List<Path> linkTargets = new ArrayList<>(kept);
+			linkTargets.addAll(omitted);
+
+			List<Path> readable = NestedSessionManager.readableLinkTargets(linkTargets, bound, sessionFolder,
+				List.of(login, hiddenInReallowance, records));
+
+			requireThat(readable, "readable").isEqualTo(kept);
+		}
+	}
+
+	/**
 	 * Verifies that a successful nested session is kept once its output is persisted, since every nested session's
 	 * results are copied to its results folder.
 	 *
