@@ -552,6 +552,95 @@ public final class DraftDirectoryTest
 	}
 
 	/**
+	 * Verifies that seeding a draft fails with the limit's message when a workspace exceeds a limit, instead of leaving
+	 * out the files that the workspace's links reach.
+	 *
+	 * @throws IOException if the workspace exceeds a limit, as this test expects
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*workspace nests more than 100 directories.*")
+	public void seedRefusesWorkspaceOverLimit() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path project = overLimitProject(scope);
+			Path draft = scope.add(Files.createTempDirectory("draft-"));
+
+			DraftDirectory.seed(JSON, scenarios(project), draft);
+		}
+	}
+
+	/**
+	 * Verifies that copying a prompt test fails with the limit's message when a workspace exceeds a limit, instead of
+	 * leaving out the files that the workspace's links reach.
+	 *
+	 * @throws IOException if the workspace exceeds a limit, as this test expects
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*workspace nests more than 100 directories.*")
+	public void copyTestRefusesWorkspaceOverLimit() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path project = overLimitProject(scope);
+			Path draft = scope.add(Files.createTempDirectory("draft-"));
+
+			DraftDirectory.copyTest(project, LONG_DOCUMENT, draft);
+		}
+	}
+
+	/**
+	 * Verifies that hashing the files that drafts receive fails with the limit's message when a workspace exceeds a
+	 * limit, instead of leaving out the files that the workspace's links reach.
+	 *
+	 * @throws IOException if the workspace exceeds a limit, as this test expects
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*workspace nests more than 100 directories.*")
+	public void receivedFilesRefusesWorkspaceOverLimit() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path project = overLimitProject(scope);
+
+			DraftDirectory.receivedFiles(project, List.of(LONG_DOCUMENT));
+		}
+	}
+
+	/**
+	 * Verifies that hashing the files that a prompt test shares fails with the limit's message when a workspace exceeds
+	 * a limit, instead of leaving out the files that the workspace's links reach.
+	 *
+	 * @throws IOException if the workspace exceeds a limit, as this test expects
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*workspace nests more than 100 directories.*")
+	public void sharedFilesRefusesWorkspaceOverLimit() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path project = overLimitProject(scope);
+
+			DraftDirectory.sharedFiles(project, LONG_DOCUMENT);
+		}
+	}
+
+	/**
+	 * Creates the fixture project of {@link #project(TemporaryDirectories)} with a workspace that nests one directory
+	 * more than the limit.
+	 *
+	 * @param scope the owner of the project
+	 * @return the project
+	 * @throws IOException if the project cannot be created
+	 */
+	private static Path overLimitProject(TemporaryDirectories scope) throws IOException
+	{
+		Path project = project(scope);
+		Files.createDirectories(project.resolve(LONG_DOCUMENT).resolve("workspace/" + "n/".repeat(101)));
+		return project;
+	}
+
+	/**
 	 * Creates the fixture project: a rule with a recorded prompt test in its own directory whose {@code workspace/}
 	 * links to a shared file, and a scenario in an earlier format.
 	 *

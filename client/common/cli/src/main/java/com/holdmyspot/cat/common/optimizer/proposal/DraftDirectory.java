@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
@@ -232,8 +233,9 @@ public final class DraftDirectory
 	 * @param scenarios the recorded scenarios of the target
 	 * @param draft     the draft directory, which need not exist
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if a file cannot be read or written, or a prompt test's {@value ExamplesFile#NAME}
-	 *                              is refused as reading the prompt test refuses it
+	 * @throws IOException          if a file cannot be read or written, a prompt test's {@value ExamplesFile#NAME} is
+	 *                              refused as reading the prompt test refuses it, or a prompt test's workspace exceeds
+	 *                              a limit on what reading it expands
 	 */
 	public static void seed(JsonMapper json, RegressionScenarios scenarios, Path draft) throws IOException
 	{
@@ -266,8 +268,8 @@ public final class DraftDirectory
 	 * @param project       the project
 	 * @param testDirectory the prompt test's directory, relative to the project
 	 * @param draft         the draft directory
-	 * @throws IOException if a file cannot be read or written, or the prompt test's {@value ExamplesFile#NAME} is
-	 *                     refused
+	 * @throws IOException if a file cannot be read or written, the prompt test's {@value ExamplesFile#NAME} is refused,
+	 *                     or its workspace exceeds a limit on what reading it expands
 	 */
 	private static void seedTest(JsonMapper json, Path project, Path testDirectory, Path draft) throws IOException
 	{
@@ -313,7 +315,8 @@ public final class DraftDirectory
 	 * @param draft         the draft directory, which need not exist
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code testDirectory} is absolute
-	 * @throws IOException              if a file cannot be read or written
+	 * @throws IOException              if a file cannot be read or written, or the workspace exceeds a limit on what
+	 *                                  reading it expands
 	 */
 	public static void copyTest(Path source, Path testDirectory, Path draft) throws IOException
 	{
@@ -326,7 +329,8 @@ public final class DraftDirectory
 	 * @param source        the stored draft directory
 	 * @param testDirectory the prompt test's directory relative to the stored draft directory
 	 * @param draft         the new revision draft directory
-	 * @throws IOException if a file cannot be read or written
+	 * @throws IOException if a file cannot be read or written, or the workspace exceeds a limit on what reading it
+	 *                     expands
 	 */
 	static void copyTestForRevision(Path source, Path testDirectory, Path draft) throws IOException
 	{
@@ -340,7 +344,8 @@ public final class DraftDirectory
 	 * @param testDirectory   the prompt test's directory relative to the source
 	 * @param draft           the new draft directory
 	 * @param includeExamples whether to copy the prompt test's assertion examples
-	 * @throws IOException if a file cannot be read or written
+	 * @throws IOException if a file cannot be read or written, or the workspace exceeds a limit on what reading it
+	 *                     expands
 	 */
 	private static void copyTest(Path source, Path testDirectory, Path draft, boolean includeExamples)
 		throws IOException
@@ -478,7 +483,8 @@ public final class DraftDirectory
 	 * @return the hash of each file, by its path relative to {@code stored}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
-	 * @throws IOException              if a file cannot be read
+	 * @throws IOException              if a file cannot be read, or a workspace exceeds a limit on what reading it
+	 *                                  expands
 	 */
 	public static Map<Path, Sha256> receivedFiles(Path stored, Collection<Path> testDirectories) throws IOException
 	{
@@ -518,7 +524,8 @@ public final class DraftDirectory
 	 * @return the hash of each file, by its path relative to {@code stored}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code testDirectory} is absolute
-	 * @throws IOException              if a file cannot be read
+	 * @throws IOException              if a file cannot be read, or the workspace exceeds a limit on what reading it
+	 *                                  expands
 	 */
 	public static Map<Path, Sha256> sharedFiles(Path stored, Path testDirectory) throws IOException
 	{
@@ -605,13 +612,18 @@ public final class DraftDirectory
 	 * @param testDirectory the prompt test's directory, relative to {@code tree}
 	 * @return the targets, relative to {@code tree}, or an empty set if a link is refused or its target is missing from
 	 *   {@code tree}
-	 * @throws IOException if a file cannot be read
+	 * @throws IOException if a file cannot be read, or the workspace exceeds a limit on what reading it expands
 	 */
 	private static Set<Path> linkedTargets(Path tree, Path testDirectory) throws IOException
 	{
 		try
 		{
 			return PromptTestFiles.linkedTargets(tree, tree, testDirectory);
+		}
+		catch (WorkspaceLimitException e)
+		{
+			// An empty set would leave the shared files out of a copy or a set of hashes that the caller takes as whole
+			throw new IOException(e.getMessage(), e);
 		}
 		catch (ScenarioFormatException _)
 		{
