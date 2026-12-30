@@ -578,9 +578,9 @@ public final class CodexRunner
 			}
 			// The session writes each file or directory that its project's links lead to outside it, as its caller may,
 			// and only reads the others, which are all of them when the launch asks for it. A link opens nothing that the
-			// launch hides or that its caller is denied reading
-			List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, hiddenFiles, Platform.current(), environment,
-				requestAccess, bound.asParentPolicy(), harnessHome);
+			// launch hides or that the parent is denied reading, and no file that the caller denies reading
+			List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, hiddenFiles, Platform.current(),
+				environment, requestAccess, bound.asParentPolicy(), harnessHome);
 			List<Path> writableTargets = new ArrayList<>();
 			List<Path> readOnlyTargets = new ArrayList<>();
 			for (Path linkTarget : linkTargets)
@@ -1721,8 +1721,8 @@ public final class CodexRunner
 		ParentPolicy bound = ParentPolicy.UNSANDBOXED;
 		if (policy != null)
 			bound = policy.asParentPolicy();
-		List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, hiddenFiles, platform, environment,
-			requestAccess, bound, harnessHome);
+		List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, hiddenFiles, platform,
+			environment, requestAccess, bound, harnessHome);
 		List<Path> writableTargets = writableLinkTargets(linkTargets, policy);
 		List<Path> readOnly = sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess, linkTargets,
 			writableTargets);
@@ -1832,7 +1832,7 @@ public final class CodexRunner
 		SessionRequestAccess requestAccess) throws IOException
 	{
 		requireThat(configuration, "configuration").isNotNull();
-		List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, List.of(), platform, environment,
+		List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, List.of(), platform, environment,
 			requestAccess, ParentPolicy.UNSANDBOXED, null);
 		List<Path> sessionReadOnly = sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess, linkTargets,
 			List.of());
@@ -1897,13 +1897,16 @@ public final class CodexRunner
 	/**
 	 * Returns the targets of the links in a nested session's project that the session is granted: the real files and
 	 * directories that the links lead to outside the project, except each one that lies inside a path that the launch
-	 * hides from the session, each one that the caller's policy denies reading and, where the caller's commands have a
-	 * sandbox, each one that would open the folders of other requested sessions. The launch hides the paths that
-	 * {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map, SessionRequestAccess,
-	 * ReadDenials, Path)} returns for a session without evidence whose caller denies it only {@code hiddenFiles}.
+	 * hides from the session, each file that the caller denies the session reading, each one that the parent's policy
+	 * denies reading and, where the parent's commands have a sandbox, each one that would open the folders of other
+	 * requested sessions. A link into a folder that the caller denies reading does lead to a granted target. The launch
+	 * hides the paths that {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map,
+	 * SessionRequestAccess, ReadDenials, Path)} returns for a session without evidence whose caller denies it only
+	 * {@code hiddenFiles} and the files of {@code deniedReads}.
 	 *
 	 * @param manager       the nested-session manager
 	 * @param nestedSession the session's nested session
+	 * @param deniedReads   the files and directories that the caller denies the session reading
 	 * @param hiddenFiles   the files and directories that the launch hides beside those that CAT always hides, such as
 	 *                      copies of secrets
 	 * @param platform      the platform that the session runs on
@@ -1918,11 +1921,12 @@ public final class CodexRunner
 	 *                              directory cannot be created
 	 */
 	public static List<Path> grantedLinkTargets(NestedSessionManager manager, NestedSession nestedSession,
-		List<Path> hiddenFiles, Platform platform, Map<String, String> environment, SessionRequestAccess requestAccess,
-		ParentPolicy bound, Path harnessHome) throws IOException
+		List<Path> deniedReads, List<Path> hiddenFiles, Platform platform, Map<String, String> environment,
+		SessionRequestAccess requestAccess, ParentPolicy bound, Path harnessHome) throws IOException
 	{
 		requireThat(manager, "manager").isNotNull();
 		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(deniedReads, "deniedReads").isNotNull();
 		requireThat(hiddenFiles, "hiddenFiles").isNotNull();
 		requireThat(bound, "bound").isNotNull();
 		Path project = nestedSession.directory().resolve("project");
@@ -1932,8 +1936,14 @@ public final class CodexRunner
 			targets = NestedSessionManager.grantableOutsideLinkTargets(project, sessionFolder);
 		else
 			targets = NestedSessionManager.outsideLinkTargets(project);
+		List<Path> unopened = new ArrayList<>(hiddenFiles);
+		for (Path denied : deniedReads)
+		{
+			if (!Files.isDirectory(denied))
+				unopened.add(denied);
+		}
 		return NestedSessionManager.readableLinkTargets(targets, bound, sessionFolder,
-			sessionDeniedReads(manager, nestedSession, List.of(), hiddenFiles, platform, environment, requestAccess,
+			sessionDeniedReads(manager, nestedSession, List.of(), unopened, platform, environment, requestAccess,
 				ReadDenials.WHOLE_FOLDERS, harnessHome));
 	}
 

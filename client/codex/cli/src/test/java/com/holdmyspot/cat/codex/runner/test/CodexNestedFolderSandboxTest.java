@@ -126,7 +126,8 @@ public final class CodexNestedFolderSandboxTest
 			Map<String, String> environment = Map.of("HOME", userHome.toString(), "PATH", "",
 				CodexLoginService.FOLDER_VARIABLE, token.getParent().toString());
 
-			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession, List.of(copy), Platform.LINUX_X64,
+			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession, List.of(), List.of(copy),
+				Platform.LINUX_X64,
 				environment, null, ParentPolicy.UNSANDBOXED, null);
 
 			requireThat(granted, "granted").isEqualTo(List.of(shared.getParent()));
@@ -169,7 +170,8 @@ public final class CodexNestedFolderSandboxTest
 				List.of(userHome.resolve("private")), List.of(userHome.resolve("private/open")), HostAccess.ALL, false,
 				List.of());
 
-			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession, List.of(), Platform.LINUX_X64,
+			List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession, List.of(), List.of(),
+				Platform.LINUX_X64,
 				Map.of("HOME", userHome.toString()), null, bound, null);
 
 			requireThat(granted, "granted").isEqualTo(List.of(open.getParent()));

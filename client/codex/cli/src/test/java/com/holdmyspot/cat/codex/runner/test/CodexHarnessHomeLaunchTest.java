@@ -817,13 +817,7 @@ public final class CodexHarnessHomeLaunchTest
 			// Outside the folder that the caller may write, so that a link's target is one that the session only reads
 			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
 				toRealPath();
-			launch.systemPath = toolsWithoutBubblewrap(outside.resolve("tools")).toString();
-			if (hasBubblewrap)
-			{
-				launch.programs = Files.createDirectories(outside.resolve("programs"));
-				// The stand-in mounts nothing and runs the command that follows bubblewrap's options
-				writeScript(launch.programs.resolve("bwrap"), "while [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"");
-			}
+			useToolsFolder(launch, outside, hasBubblewrap);
 			launch.sourceHome = CodexSourceHomes.create(outside, "source-home");
 			Path codexFolder = launch.sourceHome.resolve(".codex");
 			Path key = CodexSourceHomes.secret(outside.resolve("token.key"));
@@ -858,6 +852,74 @@ public final class CodexHarnessHomeLaunchTest
 			{
 				requireOnlySharedGranted(launch, session.nestedSession().directory(), "thread/resume", hidden, shared);
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a link in a sandboxed session's project to a file that the launch's caller denies reading gives the
+	 * session no access to that file, at its start and after it is continued, while a link into a folder that the caller
+	 * denies reading opens what it leads to.
+	 *
+	 * @param hasBubblewrap {@code true} if the caller's command search path has bubblewrap
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "bubblewrapAvailability", timeOut = 60_000)
+	public void linkToDeniedFileIsNotGranted(boolean hasBubblewrap) throws IOException
+	{
+		// Requirement: R-I261
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			useToolsFolder(launch, outside, hasBubblewrap);
+			// Inside the folder that the caller may write, so that a link could give both reading and writing
+			Path denied = CodexSourceHomes.secret(Files.createDirectories(launch.root.resolve("host")).
+				resolve("secret.txt"));
+			// Outside what the caller may write, so that the link gives reading alone
+			Path deniedFolder = Files.createDirectories(outside.resolve("host-project"));
+			Path copy = Files.writeString(deniedFolder.resolve("copy.txt"), "copy");
+			Files.createSymbolicLink(launch.project.resolve("secret"), denied);
+			Files.createSymbolicLink(launch.project.resolve("copy"), copy);
+			launch.deniedReads = List.of(denied, deniedFolder);
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				sessionDirectory = session.nestedSession().directory();
+				requireOnlySharedGranted(launch, sessionDirectory, "thread/start", List.of(denied), copy);
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = THREAD;
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				requireOnlySharedGranted(launch, session.nestedSession().directory(), "thread/resume", List.of(denied),
+					copy);
+			}
+		}
+	}
+
+	/**
+	 * Gives the sessions that start a command search path that holds the programs of
+	 * {@link #toolsWithoutBubblewrap(Path)} and, if requested, a stand-in for bubblewrap.
+	 *
+	 * @param launch        the fixture
+	 * @param outside       the folder that receives the programs, which the caller may not write
+	 * @param hasBubblewrap {@code true} to put a stand-in for bubblewrap on the search path
+	 * @throws IOException if a program cannot be created
+	 */
+	private static void useToolsFolder(Launch launch, Path outside, boolean hasBubblewrap) throws IOException
+	{
+		launch.systemPath = toolsWithoutBubblewrap(outside.resolve("tools")).toString();
+		if (hasBubblewrap)
+		{
+			launch.programs = Files.createDirectories(outside.resolve("programs"));
+			// The stand-in mounts nothing and runs the command that follows bubblewrap's options
+			writeScript(launch.programs.resolve("bwrap"), "while [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"");
 		}
 	}
 
@@ -2086,6 +2148,10 @@ public final class CodexHarnessHomeLaunchTest
 		 * folders, as a launch whose caller names no home does.
 		 */
 		private boolean usesRunnerLogin;
+		/**
+		 * The files and folders that the command line of the sessions that start denies reading.
+		 */
+		private List<Path> deniedReads = List.of();
 
 		/**
 		 * Creates the fixture.
@@ -2211,10 +2277,13 @@ public final class CodexHarnessHomeLaunchTest
 				authentication = CodexAuthentication.read(
 					new AuthenticationOptions(Optional.ofNullable(sourceHome), false), environment, Platform.current());
 			}
-			// The command line denies every launch's session the files that its authentication names
-			List<Path> deniedReads = authentication.withDeniedReads(CodexRunnerCli.options(new String[]{"serve",
-				"--artifact", root.resolve("artifact").toString(), "--results", results.toString(), "--model",
-				"gpt-6-luna", "--effort", "low"}, HarnessTemporaryRoot.withoutSession("no session"))).deniedReads();
+			List<String> commandLine = new ArrayList<>(List.of("serve", "--artifact", root.resolve("artifact").toString(),
+				"--results", results.toString(), "--model", "gpt-6-luna", "--effort", "low"));
+			for (Path path : deniedReads)
+				commandLine.addAll(List.of("--deny-read", path.toString()));
+			// The command line also denies every launch's session the files that its authentication names
+			List<Path> launchDeniedReads = authentication.withDeniedReads(CodexRunnerCli.options(
+				commandLine.toArray(String[]::new), HarnessTemporaryRoot.withoutSession("no session"))).deniedReads();
 			login = authentication.open(environment);
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), login.modelHosts(), false).
 				withParentWrites(parentWrites);
@@ -2230,7 +2299,7 @@ public final class CodexHarnessHomeLaunchTest
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
 				start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
-				deniedReads, 0, false, 0, bound, _ ->
+				launchDeniedReads, 0, false, 0, bound, _ ->
 				{
 				}, ExtraPermissions.NONE, resumedSession, login, false, harnessHome, stubDirectory);
 		}

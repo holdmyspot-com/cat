@@ -700,7 +700,8 @@ public final class ClaudeConnectionSettings
 	 * @param dependencyCaches         the parent's shared dependency caches that the isolated instance may write
 	 * @param isolationRoot            the directory above which the isolated instance loads no instruction file
 	 * @param deniedReads              the existing files and directories that the caller denies the isolated instance
-	 *                                 reading, except where a link of the instance's project leads into one
+	 *                                 reading, except where a link of the instance's project leads into one of those
+	 *                                 directories
 	 * @param launchDeniedReads        the existing files and directories that the launch itself hides from the isolated
 	 *                                 instance, such as login folders and copies of secrets, which no link of the
 	 *                                 instance's project opens
@@ -711,8 +712,8 @@ public final class ClaudeConnectionSettings
 	 * @param requestAccess            the session's access to requested sessions, or {@code null} if it may request
 	 *                                 none; the instance must not read the folders of the sessions that it requests
 	 * @param project                  the instance's project, or {@code null} if the instance has none. The instance
-	 *                                 reads what a link of the project leads to outside it, except what the launch hides
-	 *                                 and what {@code bound} keeps it from reading
+	 *                                 reads what a link of the project leads to outside it, except what the launch hides,
+	 *                                 a file that {@code deniedReads} names and what {@code bound} keeps it from reading
 	 * @param sessionFolder            the instance's session folder, which {@code bound} always lets it write
 	 * @param bound                    the policy that bounds the instance's, or {@code null} if nothing bounds it
 	 * @param extraPermissions         the writes and hosts that the instance's commands need beyond what Claude Code
@@ -788,12 +789,20 @@ public final class ClaudeConnectionSettings
 		// The sessions that this one requests keep their login keys there, also the ones that it requests later
 		if (requestAccess != null)
 			hidden.add(requestAccess.requestedSlots());
-		// A link must not open for the instance what the launch hides or the bound keeps it from reading, so such a target
-		// gets no permission rule and no place among the readable and writable paths
+		// A link must not open for the instance what the launch hides, a file that the caller denies reading or what the
+		// bound keeps it from reading, so such a target gets no permission rule and no place among the readable and
+		// writable paths. A link into a folder that the caller denies reading does open what it leads to
 		ParentPolicy linkBound = ParentPolicy.UNSANDBOXED;
 		if (sandboxBound != null)
 			linkBound = sandboxBound.asParentPolicy();
-		List<Path> grantedTargets = NestedSessionManager.readableLinkTargets(linkTargets, linkBound, sessionFolder, hidden);
+		List<Path> unopened = new ArrayList<>(hidden);
+		for (Path denied : deniedReads)
+		{
+			if (!Files.isDirectory(denied))
+				unopened.add(denied);
+		}
+		List<Path> grantedTargets = NestedSessionManager.readableLinkTargets(linkTargets, linkBound, sessionFolder,
+			unopened);
 		List<Path> writableTargets = new ArrayList<>();
 		List<Path> readOnlyTargets = new ArrayList<>();
 		for (Path linkTarget : linkTargets)

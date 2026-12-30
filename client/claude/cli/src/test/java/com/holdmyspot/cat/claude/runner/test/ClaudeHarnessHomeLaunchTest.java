@@ -1047,6 +1047,76 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a link in a sandboxed session's project to a file that the launch's caller denies reading gives the
+	 * session no permission for that file, at its start and after it is continued, while a link into a folder that the
+	 * caller denies reading gives the session permission to read what it leads to.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void linkToDeniedFileIsNotGranted() throws IOException, InterruptedException
+	{
+		// Requirement: R-I261
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			launch.sandboxBound = new ChildPolicy(List.of(launch.root), List.of(), List.of(), List.of(),
+				Set.of(Launch.GATEWAY_HOST), false);
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			// Inside the folder that the caller may write, so that a link could give both reading and writing
+			Path denied = SourceHomes.secret(launch.root.resolve("host/secret.txt"));
+			Path deniedFolder = Files.createDirectories(launch.root.resolve("host-project"));
+			Path copy = Files.writeString(deniedFolder.resolve("copy.txt"), "copy");
+			Files.createSymbolicLink(launch.project.resolve("secret"), denied);
+			Files.createSymbolicLink(launch.project.resolve("copy"), copy);
+			launch.deniedReads = List.of(denied, deniedFolder);
+
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				sessionDirectory = session.nestedSession().directory();
+				requireOnlyCopyGranted(scope.json().readTree(launch.settings(session)), "start", denied, copy);
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = HARNESS_SESSION;
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				requireOnlyCopyGranted(scope.json().readTree(launch.settings(session)), "resume", denied, copy);
+			}
+		}
+	}
+
+	/**
+	 * Requires that the settings of a session give neither its commands nor its file tools access to a denied file and
+	 * deny reading it, and that its file tools may read another file.
+	 *
+	 * @param settings the session's settings
+	 * @param launch   the launch that wrote the settings, which names it in a failure
+	 * @param denied   the file that the launch's caller denies reading
+	 * @param copy     the file that the file tools may read
+	 */
+	private static void requireOnlyCopyGranted(JsonNode settings, String launch, Path denied, Path copy)
+	{
+		JsonNode filesystem = settings.path("sandbox").path("filesystem");
+		// A rule path that starts with "//" is absolute
+		requireThat(strings(settings.path("permissions").path("allow")), "allow").withContext(launch, "launch").
+			doesNotContain("Read(/" + denied + ")").doesNotContain("Edit(/" + denied + ")").
+			contains("Read(/" + copy + ")");
+		requireThat(strings(filesystem.path("allowWrite")), "allowWrite").withContext(launch, "launch").
+			doesNotContain(denied.toString());
+		requireThat(strings(filesystem.path("allowRead")), "allowRead").withContext(launch, "launch").
+			doesNotContain(denied.toString());
+		requireThat(strings(filesystem.path("denyRead")), "denyRead").withContext(launch, "launch").
+			contains(denied.toString());
+		requireThat(strings(settings.path("permissions").path("deny")), "deny").withContext(launch, "launch").
+			contains("Read(/" + denied + ")");
+	}
+
+	/**
 	 * Verifies that a sandboxed session does not start when its harness home's {@code apiKeyHelper} command names by a
 	 * relative path a key file in the top folder of the project: the helper reads the copy in the session's project,
 	 * which the session's commands could change.
@@ -1848,6 +1918,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		private ChildPolicy sandboxBound;
 		/**
+		 * The files and folders that the launch of the sessions that start denies reading.
+		 */
+		private List<Path> deniedReads = List.of();
+		/**
 		 * Further variables of the runner's environment, such as those with which a request server tells the runner about
 		 * its login service, or those that name the runner's own configuration folders.
 		 */
@@ -2041,7 +2115,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			if (requesterProject != null)
 				runner = runner.withRequesterProject(requesterProject, Files.getOwner(home), home, Platform.current());
 			return runner.start(root.resolve("artifact"), project, workspace, List.of(), manager, executable, environment,
-				"sonnet", "low", null, false, readOnlyEvidence, List.of(), "", false, 0, bound, _ -> policyReported = true,
+				"sonnet", "low", null, false, readOnlyEvidence, deniedReads, "", false, 0, bound, _ -> policyReported = true,
 				ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, harnessHome,
 				stubDirectory);
 		}

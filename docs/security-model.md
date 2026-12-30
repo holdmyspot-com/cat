@@ -1034,8 +1034,11 @@ No link of a new session's project opens what the launch itself hides from that 
 a login folder, a harness's login or configuration file, a file of the login that the session uses, such as a key file
 that its token command reads, a copy of a secret, or the results folder with the runner's records, such as a link that
 leads from the project to `control` in the session's own folder. The link gets no permission to read or edit what it
-leads to, and the session starts anyway. A link that leads into a folder that the launch's caller only denies reading,
-such as a linked copy of a file in a denied host project, does open what it leads to.
+leads to, and the session starts anyway.
+
+A link whose target is itself a file that the launch's caller denies the session reading, as with `--deny-read` on that
+file, gets no permission either, so the file stays denied. A link that leads into a folder that the caller denies
+reading, such as a linked copy of a file in a denied host project, does open what it leads to.
 
 CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`:
 
