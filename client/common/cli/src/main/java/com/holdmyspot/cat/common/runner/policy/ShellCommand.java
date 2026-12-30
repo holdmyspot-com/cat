@@ -59,6 +59,10 @@ public final class ShellCommand
 	 */
 	private static final Pattern FILE_NAME_PART = Pattern.compile("[^\\s<>|&;()'\"`]+");
 	/**
+	 * A short or long option's name and the colon that starts its value, as in {@code -Name:value}.
+	 */
+	private static final Pattern NAMED_OPTION = Pattern.compile("--?[A-Za-z][A-Za-z0-9_-]*:");
+	/**
 	 * The command.
 	 */
 	private final String command;
@@ -395,8 +399,9 @@ public final class ShellCommand
 	}
 
 	/**
-	 * Returns the names that an argument may give: the argument, what follows its first {@code =}, and, after a short
-	 * option, what may be attached to it, as in {@code -o/path} or {@code -ao/path}.
+	 * Returns the names that an argument may give: the argument, what follows its first {@code =}, what follows the
+	 * colon after an option's name, as in {@code -Name:value}, and, after a short option, what may be attached to it, as
+	 * in {@code -o/path} or {@code -ao/path}.
 	 *
 	 * @param argument the argument
 	 * @return the names, none of them empty
@@ -408,6 +413,9 @@ public final class ShellCommand
 		int assignment = argument.indexOf('=');
 		if (assignment >= 0)
 			names.add(argument.substring(assignment + 1));
+		Matcher namedOption = NAMED_OPTION.matcher(argument);
+		if (namedOption.lookingAt())
+			names.add(argument.substring(namedOption.end()));
 		if (argument.startsWith("-") && !argument.startsWith("--"))
 		{
 			// Flags that take no value may precede the option that takes one, so the value may begin after any of the

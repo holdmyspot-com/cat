@@ -241,6 +241,8 @@ public final class UnsandboxedCommandCheck
 	 * @throws IllegalArgumentException if a folder is relative or {@code recovery} is blank
 	 * @throws PolicyRefusal            if a covered session's commands may change or replace a file or folder that an
 	 *                                  argument names, or create the file of a name that starts with {@code ./~}
+	 * @throws SessionRefusedException  if on Windows {@link CommandPaths#requireSameDrive} or
+	 *                                  {@link CommandPaths#requireOpenableName} refuses a relative name
 	 * @throws IOException              if a symbolic link in a path cannot be read
 	 */
 	public void requireUnchangeableArguments(List<String> arguments, List<Path> folders,
@@ -267,19 +269,23 @@ public final class UnsandboxedCommandCheck
 	/**
 	 * Refuses on Windows an argument that names a path by a leading {@code /} without a drive, such as
 	 * {@code /tmp/key}: a program of Git for Windows reads such a path from folders that only it knows, so the file
-	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes. An argument may hold such a path
-	 * as {@link #requireUnchangeableArguments} reads names.
+	 * cannot be checked. A path that names a drive, such as {@code /c/keys/key}, passes, as does the drive path of a
+	 * short option, such as {@code -FC:/keys/key}. An argument may hold such a path as
+	 * {@link #requireUnchangeableArguments} reads names. An argument that {@link #requireNoUncPaths} refuses is refused
+	 * too.
 	 *
 	 * @param arguments the words of the command that may name files, without their quotes
 	 * @param platform  the platform that the command runs on
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws PolicyRefusal        if the platform is Windows, a covered session has a sandbox, and an argument holds a
-	 *                              path that starts with {@code /} and names no drive
+	 *                              path that starts with {@code /} and names no drive, or one that starts with two
+	 *                              separators
 	 */
 	public void requireNamedDrives(List<String> arguments, Platform platform) throws PolicyRefusal
 	{
 		requireThat(arguments, "arguments").isNotNull();
 		requireThat(platform, "platform").isNotNull();
+		requireNoUncPaths(arguments, platform);
 		if (policies.isEmpty() || !platform.isWindows())
 			return;
 
@@ -287,7 +293,7 @@ public final class UnsandboxedCommandCheck
 		{
 			for (String name : ShellCommand.namesIn(argument))
 			{
-				if (name.startsWith("/") && ShellPaths.findDrivePath(name).isEmpty())
+				if (name.startsWith("/") && CommandPaths.findDrivePath(name).isEmpty() && !followsDrive(argument, name))
 				{
 					throw new PolicyRefusal("The argument " + argument + " holds the path " + name + ", which names no " +
 						"drive, so CAT cannot tell which file a program of Git for Windows reads from it", "Name the file by " +
@@ -295,6 +301,54 @@ public final class UnsandboxedCommandCheck
 				}
 			}
 		}
+	}
+
+	/**
+	 * Refuses on Windows a word of a command that names a file by a path that starts with two separators, such as
+	 * {@code \\localhost\C$\keys\key}: it leads to a share or a device, through which the command reaches files that
+	 * the rules on the sessions' own paths do not cover.
+	 *
+	 * @param words    the words of the command that may name files or programs, without their quotes
+	 * @param platform the platform that the command runs on
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws PolicyRefusal        if the platform is Windows, a covered session has a sandbox, and a word holds such a
+	 *                              path as {@link #requireUnchangeableArguments} reads names
+	 */
+	public void requireNoUncPaths(List<String> words, Platform platform) throws PolicyRefusal
+	{
+		requireThat(words, "words").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		if (policies.isEmpty() || !platform.isWindows())
+			return;
+
+		for (String word : words)
+		{
+			for (String name : ShellCommand.namesIn(word))
+			{
+				if (CommandPaths.isUncPath(name))
+				{
+					throw new PolicyRefusal("The word " + word + " holds the path " + name + ", which starts with two " +
+						"separators, so it leads to a share or a device that the sessions' rules do not cover", "Name the " +
+						"file by a path that starts with its drive, such as C:/Keys/key, then start a new session");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Indicates whether a part of an argument is a path below the drive letter and colon of a short option's value, as
+	 * {@code /keys/key} is in {@code -FC:/keys/key}.
+	 *
+	 * @param argument the argument
+	 * @param name     a part of the argument
+	 * @return {@code true} if it is
+	 */
+	private static boolean followsDrive(String argument, String name)
+	{
+		int colon = argument.length() - name.length() - 1;
+		boolean isShortOption = argument.startsWith("-") && !argument.startsWith("--");
+		return isShortOption && argument.endsWith(":" + name) && colon > 1 &&
+			Character.isLetter(argument.charAt(colon - 1));
 	}
 
 	/**
@@ -333,10 +387,15 @@ public final class UnsandboxedCommandCheck
 	 * @param folder the folder's absolute path
 	 * @param name   the name
 	 * @return the path, which need not exist, or empty if the platform cannot read the name as a path
-	 * @throws IOException if a symbolic link in the folder's path cannot be read
+	 * @throws SessionRefusedException if {@link CommandPaths#requireSameDrive} or
+	 *                                 {@link CommandPaths#requireOpenableName} refuses the name
+	 * @throws IOException             if a symbolic link in the folder's path cannot be read
 	 */
 	private static Optional<Path> findRelative(Path folder, String name) throws IOException
 	{
+		// Both readings refuse a name that would otherwise fail or pass as no path below
+		CommandPaths.requireSameDrive(name, folder, Platform.current());
+		CommandPaths.requireOpenableName(name, Platform.current());
 		try
 		{
 			Path relative = Path.of(name);

@@ -16,11 +16,11 @@ import com.holdmyspot.cat.common.runner.SessionCommandLimits;
 import com.holdmyspot.cat.common.runner.SourceHome;
 import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.CommandPaths;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.ShellCommand;
-import com.holdmyspot.cat.common.runner.policy.ShellPaths;
 import com.holdmyspot.cat.common.runner.policy.SubfolderFileCheck;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
 import java.io.IOException;
@@ -391,8 +391,10 @@ public final class ClaudeAuthentication
 	 *                                 settings select a cloud provider or a profile; if it holds none of the parts, a
 	 *                                 login that Claude Code's login command stores alone included; if CAT's
 	 *                                 credential file is unusable, as {@link ClaudeCredentialFile#read} decides; if its
-	 *                                 base URL names no host; or if a source file that must hold its secret safely does
-	 *                                 not. The reason names the files or the setting and never quotes a secret.
+	 *                                 base URL names no host; if a source file that must hold its secret safely does not;
+	 *                                 or if on Windows {@link CommandPaths#requireOpenableName} refuses a part of the
+	 *                                 helper's command. The reason names the files or the setting and never quotes a
+	 *                                 secret.
 	 * @throws IOException             if a source file cannot be read
 	 */
 	public static ClaudeAuthentication read(JsonMapper json, AuthenticationOptions options,
@@ -743,7 +745,9 @@ public final class ClaudeAuthentication
 	 * @param helper          the source's {@code apiKeyHelper}, or {@code null} if it sets none
 	 * @param platform        the platform of the source home
 	 * @return the files, each once
-	 * @throws IOException if the metadata of a program cannot be read
+	 * @throws SessionRefusedException if on Windows {@link CommandPaths#requireOpenableName} refuses a part of the
+	 *                                 helper's command
+	 * @throws IOException             if the metadata of a program cannot be read
 	 */
 	private static List<Path> findCredentialSources(SourceHome source, List<Path> credentialFiles, String helper,
 		Platform platform) throws IOException
@@ -763,6 +767,7 @@ public final class ClaudeAuthentication
 		}
 		for (String candidate : ShellCommand.fileNameCandidates(helper))
 		{
+			CommandPaths.requireOpenableName(candidate, platform);
 			Optional<Path> named = findNamedFile(candidate, source, platform);
 			if (named.isPresent() && Files.isRegularFile(named.get()) && !publicPrograms.contains(named.get().normalize()))
 				files.add(named.get().normalize());
@@ -797,7 +802,8 @@ public final class ClaudeAuthentication
 	 * Returns the file that a part of the helper's command names by an absolute path or by a path under {@code ~/}.
 	 *
 	 * @param word     the part of the command, without quotes
-	 * @param source   the source home, which {@code ~/} names
+	 * @param source   the source home, which {@code ~/} names, or on Windows {@code ~\}, as
+	 *                 {@link CommandPaths#findHomeRelative} reads it
 	 * @param platform the platform of the source home; on Windows, a path with a drive letter is absolute, and so is one
 	 *                 such as {@code /c/tools}, as the shell of Git for Windows reads it
 	 * @return the file, which need not exist, or empty if the part names no file in one of these ways, which includes a
@@ -807,14 +813,15 @@ public final class ClaudeAuthentication
 	{
 		try
 		{
-			if (word.startsWith("~/"))
-				return Optional.of(source.directory().resolve(word.substring(2).replaceFirst("^/+", "")));
+			Optional<String> belowHome = CommandPaths.findHomeRelative(word, platform);
+			if (belowHome.isPresent())
+				return Optional.of(source.directory().resolve(belowHome.get()));
 			if (platform.isWindows() && isDriveAbsolute(word))
 				return Optional.of(Path.of(word));
 			if (!word.startsWith("/"))
 				return Optional.empty();
 			if (platform.isWindows())
-				return ShellPaths.findDrivePath(word).map(Path::of);
+				return CommandPaths.findDrivePath(word).map(Path::of);
 			return Optional.of(Path.of(word));
 		}
 		catch (InvalidPathException _)
@@ -1106,7 +1113,8 @@ public final class ClaudeAuthentication
 	 * any construct of the shell that {@link ShellCommand#findShellConstruct} finds, and the program must be one that
 	 * {@link ApprovedKeyHelperPrograms} passes with those arguments, such as {@code cat}, {@code op read} or a script
 	 * file that the helper names by its path. On Windows, no argument may hold a path that starts with {@code /} and
-	 * names no drive, as {@link UnsandboxedCommandCheck#requireNamedDrives} reads it.
+	 * names no drive, as {@link UnsandboxedCommandCheck#requireNamedDrives} reads it, and no word may hold a path that
+	 * starts with two separators, as {@link UnsandboxedCommandCheck#requireNoUncPaths} reads it.
 	 * <p>
 	 * For every launch, a source's helper must name no program or script file by a relative path, and the runner's
 	 * {@code PATH}, on which the helpers' programs are found, must name no folder by a relative path or hold an empty
@@ -1116,7 +1124,9 @@ public final class ClaudeAuthentication
 	 * {@code projectFolders} must hold its secret safely, as {@link SecretFile#problemAllowingOtherOwners(Path)} decides.
 	 * The result's {@link #sourceFiles} hold it, and so do its {@link #secretFiles}, unless another user owns it and
 	 * every user may read it. A path that leads out of its folder, such as {@code ../key}, is not read against it: in the
-	 * folder where the helper runs, it names another file.
+	 * folder where the helper runs, it names another file. On Windows, a drive-relative path of such a folder's drive,
+	 * such as {@code C:keys\key}, is a relative path there, and one of another drive is refused, as
+	 * {@link CommandPaths#requireSameDrive} decides.
 	 * <p>
 	 * Under a requesting session with a sandbox, no word that names a program or script file may hold an expansion, such
 	 * as {@code $PWD} or a {@code ~} prefix other than {@code ~/}, and the session's commands must further be unable to
@@ -1145,8 +1155,9 @@ public final class ClaudeAuthentication
 	 *                                 {@code env}, {@code sh} or {@code cat} by an absolute path under a requesting
 	 *                                 session with a sandbox; or if the helper reads with {@code .} or {@code source}
 	 *                                 a bare name that no folder of the {@code PATH} holds or that zsh reads in the
-	 *                                 session's project first. The reason names the settings file or the folder of
-	 *                                 {@code PATH}, and how to recover.
+	 *                                 session's project first; or if on Windows the helper names a drive-relative path of
+	 *                                 another drive than a folder of {@code projectFolders}. The reason names the
+	 *                                 settings file or the folder of {@code PATH}, and how to recover.
 	 * @throws IOException             if a path cannot be read
 	 */
 	public ClaudeAuthentication withTrustedHelper(JsonMapper json, List<ParentPolicy> readings, List<Path> projectFolders)
@@ -1291,6 +1302,8 @@ public final class ClaudeAuthentication
 		{
 			check.requireAbsoluteSearchPath();
 			List<ShellCommand.ProgramWord> words = ShellCommand.programWords(command.text());
+			// Ahead of the relative paths, so that a share's name is refused as one on every platform
+			check.requireNoUncPaths(words.stream().map(ShellCommand.ProgramWord::text).toList(), programs.platform());
 			for (ShellCommand.ProgramWord word : words)
 				requireNoRelativePath(command, word);
 			if (readings.stream().noneMatch(ParentPolicy::sandboxed))
@@ -1393,7 +1406,7 @@ public final class ClaudeAuthentication
 	 * @param runFolder the folder where the commands run, or {@code null} if the session has no project
 	 * @return the files
 	 * @throws SessionRefusedException if a path leads out of {@code runFolder} to a file that does not hold its secret
-	 *                                 safely
+	 *                                 safely, or on Windows is drive-relative on another drive than {@code runFolder}
 	 * @throws IOException             if a file cannot be read
 	 */
 	List<Path> findRelativeSecrets(Path runFolder) throws IOException
@@ -1450,7 +1463,8 @@ public final class ClaudeAuthentication
 	 *
 	 * @param folder the absolute folder
 	 * @return the files, normalized
-	 * @throws IOException if the file of the helper's program cannot be read
+	 * @throws SessionRefusedException if {@link CommandPaths#requireSameDrive} refuses a name
+	 * @throws IOException             if the file of the helper's program cannot be read
 	 */
 	private List<Path> findRelativeFiles(Path folder) throws IOException
 	{
@@ -1460,13 +1474,13 @@ public final class ClaudeAuthentication
 		List<Path> files = new ArrayList<>();
 		for (String name : names)
 		{
+			CommandPaths.requireSameDrive(name, folder, programs.platform());
 			if (name.startsWith("~"))
 				continue;
 			try
 			{
 				Path path = Path.of(name);
-				// A path with a root, such as /etc/key, leads to the same file from every folder
-				if (path.getRoot() != null)
+				if (!CommandPaths.isReadFromFolder(path, folder))
 					continue;
 				Path file = folder.resolve(path);
 				if (Files.isRegularFile(file))
@@ -1653,7 +1667,9 @@ public final class ClaudeAuthentication
 		// The shell knows what an expansion leads to only when the helper runs
 		if (word.expands() || word.startsWithTilde() || text.isBlank() || isAbsolute(text))
 			return;
-		boolean isPath = text.contains("/") || (programs.platform().isWindows() && text.contains("\\"));
+		boolean isWindowsPath = programs.platform().isWindows() &&
+			(text.contains("\\") || CommandPaths.isDriveRelative(text));
+		boolean isPath = text.contains("/") || isWindowsPath;
 		if (word.lookup() == ShellCommand.Lookup.CURRENT_FOLDER || isPath)
 		{
 			throw helperRefusal(command, "runs " + text +
@@ -1746,7 +1762,7 @@ public final class ClaudeAuthentication
 	{
 		if (!programs.platform().isWindows() || !word.startsWith("/"))
 			return Path.of(word);
-		Optional<Path> drivePath = ShellPaths.findDrivePath(word).map(Path::of);
+		Optional<Path> drivePath = CommandPaths.findDrivePath(word).map(Path::of);
 		if (drivePath.isPresent())
 			return drivePath.get();
 		throw new SessionRefusedException("CAT does not start the session: CAT cannot tell which file " + word +

@@ -657,6 +657,154 @@ public final class ClaudeAuthenticationTest
 	}
 
 	/**
+	 * Verifies that on Windows, a launch is refused when the helper names a file by a drive-relative path of another
+	 * drive than the project's.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesKeyOnOtherDrive() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat Q:key"}
+				""");
+			Path project = Files.createDirectories(root.resolve("project"));
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source),
+				windowsEnvironment(root), Platform.WINDOWS_X64, SourceHomes.PLUGIN);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of(project)));
+
+			requireThat(refusal.getMessage(), "message").contains("Q:key").contains("Q:/Keys/key");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a source home is refused when its helper names a file by a name that Java reads as no
+	 * path while Windows may open it.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesUnreadableNameOnWindows() throws IOException
+	{
+		// Requirement: R-I300
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat '\\\\\\\\.\\\\C:\\\\keys\\\\key'"}
+				""");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				ClaudeAuthentication.read(JSON, named(source), windowsEnvironment(root), Platform.WINDOWS_X64,
+					SourceHomes.PLUGIN));
+
+			requireThat(refusal.getMessage(), "message").contains("C:/Keys/key");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session is refused when the helper names a file on
+	 * a share by two backslashes, while a session without a sandbox goes on.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesUncArgumentUnderSandbox() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": %s}
+				""".formatted(JSON.writeValueAsString("cat '\\\\localhost\\share\\key'")));
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			// The .exe names are what Windows starts and the others what this test's platform starts
+			for (String name : List.of("env.exe", "sh.exe", "cat.exe", "env", "sh", "cat"))
+				requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
+					"executable").isTrue();
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
+				root.resolve("runner").toString());
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
+				Platform.WINDOWS_X64, SourceHomes.PLUGIN);
+
+			authentication.withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of());
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedHelper(JSON, List.of(sandboxedRequester(root)), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("starts with two separators");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a launch is refused when other users may read a key file of the project that the helper
+	 * names by a drive-relative path of the project's drive.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void checksDriveRelativeKeyOnWindows() throws IOException
+	{
+		// Requirement: R-I300
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows reads C:key as a path of drive C");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			Path project = Files.createDirectories(root.resolve("project"));
+			SourceHomes.readableByOthers(SourceHomes.secret(project.resolve("key")));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat %skey"}
+				""".formatted(project.toString().substring(0, 2)));
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment(root),
+				Platform.current(), SourceHomes.PLUGIN);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				authentication.withTrustedHelper(JSON, List.of(ParentPolicy.UNSANDBOXED), List.of(project)));
+
+			requireThat(refusal.getMessage(), "message").contains(project.resolve("key").toString());
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a source home is refused when other users may read a key file of it that the helper
+	 * names by a path that starts with {@code ~\}.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void checksHomeBackslashKeyOnWindows() throws IOException
+	{
+		// Requirement: R-I300
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows reads ~\\key as a path under the home folder");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path source = SourceHomes.create(root, "windows");
+			Path key = SourceHomes.readableByOthers(SourceHomes.secret(source.resolve("key")));
+			SourceHomes.settings(source, """
+				{"apiKeyHelper": "cat '~\\\\key'"}
+				""");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				ClaudeAuthentication.read(JSON, named(source), environment(root), Platform.current(),
+					SourceHomes.PLUGIN));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString());
+		}
+	}
+
+	/**
 	 * Verifies that the release measurement's check refuses a source home whose evidence names CAT's credential file
 	 * when the file holds an Anthropic API key, without quoting the key, and accepts a file that holds a setup token or
 	 * a token that the user's Claude account issued for sessions, and evidence that does not name the file.
@@ -944,6 +1092,18 @@ public final class ClaudeAuthenticationTest
 	private static Map<String, String> environment(Path root)
 	{
 		return Map.of("PATH", "", Platform.current().homeVariable(), root.resolve("runner").toString());
+	}
+
+	/**
+	 * Returns the environment of a Windows runner whose home folder holds no Claude authentication and whose
+	 * {@code PATH} names no program.
+	 *
+	 * @param root the test's folder
+	 * @return the environment
+	 */
+	private static Map<String, String> windowsEnvironment(Path root)
+	{
+		return Map.of("PATH", root.toString(), Platform.WINDOWS_X64.homeVariable(), root.resolve("runner").toString());
 	}
 
 	/**

@@ -6,11 +6,11 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
 import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
+import com.holdmyspot.cat.common.runner.policy.CommandPaths;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.ShellCommand;
-import com.holdmyspot.cat.common.runner.policy.ShellPaths;
 import com.holdmyspot.cat.common.runner.policy.SubfolderFileCheck;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
 import java.io.IOException;
@@ -159,9 +159,10 @@ final class SourceCommandCheck
 	 * read against the folder that the command runs in. A word that the command also uses to name a program or a script
 	 * file is not read as a relative path.
 	 * <p>
-	 * On Windows, a path such as {@code /c/keys/key} names {@code C:/keys/key}, as {@link ShellPaths#findDrivePath}
+	 * On Windows, a path such as {@code /c/keys/key} names {@code C:/keys/key}, as {@link CommandPaths#findDrivePath}
 	 * reads it. A native program opens a path whose root names no drive, such as {@code /c/keys/key} or
-	 * {@code \keys\key}, on the drive of the folder that the command runs in, so the file there is returned too.
+	 * {@code \keys\key}, on the drive of the folder that the command runs in, so the file there is returned too. A
+	 * drive-relative path of that folder's drive, such as {@code C:keys\key}, is a relative path.
 	 *
 	 * @param command     the command, whose home folder {@code ~/} names and whose working folder, or else that home
 	 *                    folder, a relative path starts at
@@ -169,11 +170,15 @@ final class SourceCommandCheck
 	 *                    folder
 	 * @param platform    the platform that the runner runs on
 	 * @return the files, each once
-	 * @throws IOException if the metadata of a program cannot be read, or a symbolic link
+	 * @throws SessionRefusedException if on Windows {@link CommandPaths#requireOpenableName} refuses a part of the
+	 *                                 command, or {@link CommandPaths#requireSameDrive} one that an argument names
+	 * @throws IOException             if the metadata of a program cannot be read, or a symbolic link
 	 */
 	static List<Path> findCommandSources(CodexLoginPlan.Command command, Map<String, String> environment,
 		Platform platform) throws IOException
 	{
+		for (String candidate : ShellCommand.fileNameCandidates(line(command)))
+			CommandPaths.requireOpenableName(candidate, platform);
 		Set<Path> publicPrograms = new HashSet<>();
 		for (ShellCommand.ProgramWord word : programWords(command))
 		{
@@ -234,7 +239,8 @@ final class SourceCommandCheck
 	 * @param environment the runner's environment
 	 * @param platform    the platform that the runner runs on
 	 * @return the files, normalized, in the order of the arguments
-	 * @throws IOException if the file of the command's program cannot be read
+	 * @throws SessionRefusedException if {@link CommandPaths#requireSameDrive} refuses a name
+	 * @throws IOException             if the file of the command's program cannot be read
 	 */
 	private static List<Path> findRelativeFiles(CodexLoginPlan.Command command, Map<String, String> environment,
 		Platform platform) throws IOException
@@ -244,16 +250,13 @@ final class SourceCommandCheck
 		List<Path> files = new ArrayList<>();
 		for (String name : findArgumentFileNames(command, environment, platform))
 		{
+			CommandPaths.requireSameDrive(name, folder, platform);
 			if (name.startsWith("~") || programNames.contains(name))
 				continue;
 			try
 			{
 				Path path = Path.of(name);
-				Path root = path.getRoot();
-				// An absolute path, such as /etc/key, leads to the same file from every folder. A path whose root names no
-				// drive, such as \keys\key on Windows, leads to a file on the drive of the folder that the command runs in
-				boolean isReadFromFolder = root == null || (!path.isAbsolute() && !root.toString().contains(":"));
-				if (!isReadFromFolder)
+				if (!CommandPaths.isReadFromFolder(path, folder))
 					continue;
 				Path file = folder.resolve(path);
 				if (Files.isRegularFile(file))
@@ -383,7 +386,8 @@ final class SourceCommandCheck
 	 * and, for a path that starts with {@code ~}, also the file of that name that does not exist yet in the folder that
 	 * the command runs in. A relative name of an argument is one in that folder. Under a session with a sandbox on
 	 * Windows, no argument may hold a path that starts with {@code /} and names no drive, as
-	 * {@link UnsandboxedCommandCheck#requireNamedDrives} reads it.
+	 * {@link UnsandboxedCommandCheck#requireNamedDrives} reads it, and no word may hold a path that starts with two
+	 * separators, as {@link UnsandboxedCommandCheck#requireNoUncPaths} reads it.
 	 *
 	 * @param readings what the commands of each session that must not change what the command uses may write: the
 	 *                 sessions above the launched one, or the launched session itself
@@ -394,7 +398,9 @@ final class SourceCommandCheck
 	 *                                 session's commands may change what the command uses; or if a session has a sandbox
 	 *                                 and a word that names a program or script file holds an expansion, {@code PATH}
 	 *                                 leads a bare name of the program to no file, or on Windows an argument holds a path
-	 *                                 that starts with {@code /} and names no drive
+	 *                                 that starts with {@code /} and names no drive, a word holds one that starts with
+	 *                                 two separators, or {@link CommandPaths#requireSameDrive} or
+	 *                                 {@link CommandPaths#requireOpenableName} refuses a relative name of an argument
 	 * @throws IOException             if a path cannot be read
 	 */
 	Optional<Path> requireUnchangeable(List<ParentPolicy> readings) throws IOException
@@ -406,13 +412,14 @@ final class SourceCommandCheck
 		if (!(path.isAbsolute() || bareName))
 			throw relativePathRefusal(program);
 		List<ShellCommand.ProgramWord> words = programWords(command);
-		for (ShellCommand.ProgramWord word : words)
-			requireNoRelativePath(word);
-
 		// The refusal's first words name the setting and its file, so the check calls it "the command"
 		UnsandboxedCommandCheck check = new UnsandboxedCommandCheck(environment, readings, "the command");
 		try
 		{
+			// Ahead of the relative paths, so that a share's name is refused as one on every platform
+			check.requireNoUncPaths(words.stream().map(ShellCommand.ProgramWord::text).toList(), platform);
+			for (ShellCommand.ProgramWord word : words)
+				requireNoRelativePath(word);
 			check.requireAbsoluteSearchPath();
 			if (readings.stream().noneMatch(ParentPolicy::sandboxed))
 				return Optional.empty();
@@ -508,7 +515,8 @@ final class SourceCommandCheck
 	 * Returns the file that a part of a command names by an absolute path or by a path under {@code ~/}.
 	 *
 	 * @param word     the part of the command
-	 * @param home     the folder that {@code ~/} names
+	 * @param home     the folder that {@code ~/} names, or on Windows {@code ~\}, as
+	 *                 {@link CommandPaths#findHomeRelative} reads it
 	 * @param platform the platform that the runner runs on; on Windows, a path such as {@code /c/tools} is absolute too
 	 *                 and names {@code C:/tools}, as the shell of Git for Windows reads it
 	 * @return the file, which need not exist, or empty if the part names no file in one of these ways, which includes a
@@ -518,11 +526,12 @@ final class SourceCommandCheck
 	{
 		try
 		{
-			if (word.startsWith("~/"))
-				return Optional.of(home.resolve(word.substring(2).replaceFirst("^/+", "")));
+			Optional<String> belowHome = CommandPaths.findHomeRelative(word, platform);
+			if (belowHome.isPresent())
+				return Optional.of(home.resolve(belowHome.get()));
 			String path = word;
 			if (platform.isWindows())
-				path = ShellPaths.findDrivePath(word).orElse(word);
+				path = CommandPaths.findDrivePath(word).orElse(word);
 			return Optional.of(Path.of(path)).filter(Path::isAbsolute);
 		}
 		catch (InvalidPathException _)
@@ -546,7 +555,8 @@ final class SourceCommandCheck
 		// A shell knows what an expansion leads to only when it runs
 		if (word.expands() || word.startsWithTilde() || text.isBlank() || isAbsolute(text))
 			return;
-		boolean isPath = text.contains("/") || (platform.isWindows() && text.contains("\\"));
+		boolean isWindowsPath = platform.isWindows() && (text.contains("\\") || CommandPaths.isDriveRelative(text));
+		boolean isPath = text.contains("/") || isWindowsPath;
 		if (word.lookup() == ShellCommand.Lookup.CURRENT_FOLDER || isPath)
 			throw relativePathRefusal(text);
 	}
@@ -577,7 +587,9 @@ final class SourceCommandCheck
 	 * one that the code of a shell runs. A word that holds an expansion, such as {@code $PWD/print-key} or
 	 * {@code ~+/print-key}, is refused: CAT cannot tell which file it names. On Windows, a path such as
 	 * {@code /c/print-key} is checked as {@code C:/print-key}, and a path that starts with {@code /} and names no drive,
-	 * such as {@code /tmp/print-key}, passes unchecked, because only the shell knows where it leads.
+	 * such as {@code /tmp/print-key}, passes unchecked, because only the shell knows where it leads. A script file that
+	 * a program gets under a path such as {@code /c/print-key} is also checked where a native program opens it: on the
+	 * drive of the folder that the command runs in.
 	 *
 	 * @param word  the word that names the program or script file, which is no relative path
 	 * @param check the check of the command
@@ -600,6 +612,10 @@ final class SourceCommandCheck
 			Optional<Path> file = findNamedFile(text, command.home(), platform);
 			if (file.isPresent())
 				check.requireTrustedFile(file.get());
+			boolean isScriptAtShellPath = platform.isWindows() && word.lookup() == ShellCommand.Lookup.CURRENT_FOLDER &&
+				CommandPaths.findDrivePath(text).isPresent();
+			if (isScriptAtShellPath)
+				check.requireTrustedFile(command.directory().orElse(command.home()).resolve(text));
 		}
 		else if (word.lookup() == ShellCommand.Lookup.SOURCED_FILE)
 			check.requireTrustedSourcedName(text);
@@ -649,7 +665,7 @@ final class SourceCommandCheck
 			// The check above reads /c/keys/key as the shell of Git for Windows does, as C:/keys/key. A native program opens
 			// it as \c\keys\key on the drive of the folder that the command runs in, so read it there too
 			List<String> drivePaths = candidates.stream().
-				filter(name -> ShellPaths.findDrivePath(name).isPresent()).
+				filter(name -> CommandPaths.findDrivePath(name).isPresent()).
 				toList();
 			check.requireUnchangeableArguments(drivePaths, List.of(folder), _ -> Optional.empty(), recovery);
 		}

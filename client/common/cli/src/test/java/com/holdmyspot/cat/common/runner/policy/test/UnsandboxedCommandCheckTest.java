@@ -5,6 +5,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.UnsandboxedCommandCheck;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -52,6 +54,8 @@ public final class UnsandboxedCommandCheckTest
 				{"--file=key", "key"},
 				{"--dir=conf", "conf"},
 				{"-Fkey", "key"},
+				{"-Path:key", "key"},
+				{"--path:conf", "conf"},
 				{"-sFkey", "key"},
 				{"-Fssh.cfg", "ssh.cfg"},
 				{"-Cconf", "conf"},
@@ -193,6 +197,105 @@ public final class UnsandboxedCommandCheckTest
 			() -> drivesCheck(true).requireNamedDrives(List.of("--file=/tmp/key"), Platform.WINDOWS_X64));
 
 		requireThat(refusal.reason(), "reason").contains("--file=/tmp/key holds the path /tmp/key, which names no drive");
+	}
+
+	/**
+	 * Returns words that hold a path that starts with two separators.
+	 *
+	 * @return each word
+	 */
+	@DataProvider
+	public Object[][] wordsHoldingUncPath()
+	{
+		return new Object[][]
+			{
+				{"\\\\localhost\\C$\\tools\\print-key.exe"},
+				{"//localhost/C$/tools/print-key"},
+				{"--key=\\\\server\\share\\key"},
+				{"-F\\/server\\share"}
+			};
+	}
+
+	/**
+	 * Verifies that on Windows, a word that holds a path that starts with two separators of either kind is refused for a
+	 * session with a sandbox and accepted for one without.
+	 *
+	 * @param word the word
+	 * @throws PolicyRefusal if the session without a sandbox or the other platform is refused
+	 */
+	@Test(dataProvider = "wordsHoldingUncPath")
+	public void refusesUncPathUnderSandbox(String word) throws PolicyRefusal
+	{
+		drivesCheck(false).requireNoUncPaths(List.of(word), Platform.WINDOWS_X64);
+		drivesCheck(true).requireNoUncPaths(List.of(word), Platform.LINUX_X64);
+		drivesCheck(true).requireNoUncPaths(List.of("sh", "C:/tools/print-key.exe", "//"), Platform.WINDOWS_X64);
+
+		PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+			() -> drivesCheck(true).requireNoUncPaths(List.of(word), Platform.WINDOWS_X64));
+		PolicyRefusal argumentRefusal = expectThrows(PolicyRefusal.class,
+			() -> drivesCheck(true).requireNamedDrives(List.of(word), Platform.WINDOWS_X64));
+
+		requireThat(refusal.reason(), "reason").contains(word).contains("starts with two separators");
+		requireThat(argumentRefusal.reason(), "reason").contains(word).contains("starts with two separators");
+	}
+
+	/**
+	 * Verifies that on Windows, a short option's drive path passes the check of named drives, although the text after its
+	 * colon also reads as the value of an option named by the letters ahead of it.
+	 *
+	 * @throws PolicyRefusal if the argument is refused
+	 */
+	@Test
+	public void acceptsDrivePathOfShortOption() throws PolicyRefusal
+	{
+		drivesCheck(true).requireNamedDrives(List.of("-FC:/keys/key"), Platform.WINDOWS_X64);
+	}
+
+	/**
+	 * Verifies that on Windows, an argument that names a path of another drive's current folder is refused with a reason
+	 * instead of failing when the check reads it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesNameOfOtherDriveOnWindows() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows reads Q:key as a path of drive Q");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = createFolders(cleanup);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> check(project, List.of(project), "Q:key"));
+
+			requireThat(refusal.getMessage(), "message").contains("Q:key").contains("Q:/Keys/key");
+		}
+	}
+
+	/**
+	 * A name of a file's content stream or of a device, which Java reads as no path on Windows, is refused instead of
+	 * being taken to name no file.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesUnreadableNameOnWindows() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows opens a stream or a device by such a name");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = createFolders(cleanup);
+
+			for (String name : List.of("C:\\keys\\key::$DATA", "\\\\.\\C:\\keys\\key"))
+			{
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> check(project, List.of(project), name));
+
+				requireThat(refusal.getMessage(), "message").contains(name).contains("C:/Keys/key");
+			}
+		}
 	}
 
 	/**

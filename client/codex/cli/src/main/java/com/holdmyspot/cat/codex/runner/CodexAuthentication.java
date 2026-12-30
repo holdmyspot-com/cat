@@ -22,6 +22,7 @@ import com.holdmyspot.cat.common.runner.login.WindowsCredentials;
 import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.CommandPaths;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
@@ -306,7 +307,9 @@ public final class CodexAuthentication
 	 * {@code config.toml} when the selected provider holds {@code experimental_bearer_token} or {@code http_headers}.
 	 * On Windows, a command's path such as {@code /c/keys/key} names {@code C:/keys/key}. A file at
 	 * {@code \c\keys\key} on the drive of the command's working folder, which a native program opens for that path,
-	 * holds a secret too when an argument of the program names it and it exists.
+	 * holds a secret too when an argument of the program names it and it exists. Also on Windows, {@code ~\} names the
+	 * home folder as {@code ~/} does, and a drive-relative path of the working folder's drive, such as
+	 * {@code C:keys\key}, is a path relative to that folder.
 	 * <p>
 	 * Each of these files must hold its secret safely, as {@link SecretFile} decides from its metadata, so that other
 	 * users may not read it. A program or script file that the command runs need not, unless the runner or the login
@@ -324,9 +327,11 @@ public final class CodexAuthentication
 	 *                                 {@code env_key} or {@code env_http_headers} a variable that {@code environment}
 	 *                                 does not set, or sends header secrets without a base URL or with the OpenAI
 	 *                                 login; if {@code cli_auth_credentials_store} names no store; if the source holds
-	 *                                 no login; if a base URL names no host; or if a file that must hold its secret
-	 *                                 safely does not. The reason names the files or the setting and never quotes a
-	 *                                 secret.
+	 *                                 no login; if a base URL names no host; if a file that must hold its secret safely
+	 *                                 does not; or if on Windows the command names a drive-relative path of another
+	 *                                 drive than its working folder, or a name that
+	 *                                 {@link CommandPaths#requireOpenableName} refuses. The reason names the files or the
+	 *                                 setting and never quotes a secret.
 	 * @throws IOException             if a source file cannot be read
 	 */
 	public static CodexAuthentication read(AuthenticationOptions options, Map<String, String> environment,

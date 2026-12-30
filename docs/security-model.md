@@ -456,7 +456,10 @@ the runner must also be allowed to read each file that the runner reads in the s
 a credential that its requester could not read. The commands and file tools of the session, and of every session that
 it requests, cannot read these two files, the session's key file, the source folder's `.credentials.json`, which holds
 your own `/login` login, or a file that the `apiKeyHelper` command names by an absolute path, a `~/` path or the
-relative path of an existing file, also after `=` or attached to a short option, as in `-F/keys/api` or `-F~/keys/api`.
+relative path of an existing file, also after `=`, after the colon of an option's name, as in `-Path:keys/api`, or
+attached to a short option, as in `-F/keys/api` or `-F~/keys/api`. On Windows, `~\` names your home folder as `~/`
+does, and a path without a drive, such as `\keys\api`, or with the drive of the folder that the helper runs in and no
+separator, such as `C:keys\api`, is a relative path.
 Your sessions can still read two kinds of file that the command names. The first is a program that the command runs and
 whose mode grants its group or other users access, such as `/usr/bin/cat`, which they can also run. The second, on Linux
 and macOS, is a file that another user owns and every user can read, such as a certificate file that `root` owns with
@@ -567,7 +570,8 @@ refuses to start a session in these cases. Each refusal names the settings file.
 - The requesting session or the new session is sandboxed, and its commands can change a program, file or folder that
   the command names, or what a folder of `PATH` holds: by writing it, by writing the target of a symbolic link, or by
   writing a folder on the way to it. The command names a file or folder with an argument, with the part of an argument
-  after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
+  after `=` or after the colon of an option's name, or with a path that is attached to a short option, as in `-K/path`,
+  `-F~/path` or `-Fssh.cfg`. A relative
   name is read in the folder that the helper runs in, the new session's project, which holds a copy of `--project` and
   `--workspace`: CAT checks the file or folder of that name in those folders and in the project. A program that gets a
   `~` as it stands, as from `"~/key"` or `-F~/path`, may read it as your home folder or as a folder named `~` in the
@@ -583,9 +587,20 @@ refuses to start a session in these cases. Each refusal names the settings file.
   requesting session or the new session can change, still refuses it for a sandboxed Claude Code session, which can
   change the copy that its helper reads.
 - On Windows, the requesting session or the new session is sandboxed, and an argument, its part after `=` or a value
-  attached to a short option starts with `/` and names no drive, such as `/tmp/key`, `//server/share/key` or a switch
-  such as `/q`. A program of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file
-  it is. Name a file by a path that starts with its drive, such as `C:/Keys/key`.
+  attached to a short option starts with `/` and names no drive, such as `/tmp/key` or a switch such as `/q`. A program
+  of Git for Windows reads such a path from folders of its own, so CAT cannot tell which file it is. Name a file by a
+  path that starts with its drive, such as `C:/Keys/key`.
+- On Windows, the requesting session or the new session is sandboxed, and a program, a script or an argument's file is
+  named by a path that starts with two separators, such as `\\localhost\C$\keys\key` or `//server/share/key`. Such a
+  path leads to a share or a device, through which the command reaches files that your sandboxed sessions' rules do not
+  cover.
+- On Windows, for every launch, the command names a file below the current folder of another drive than the new
+  session's project, `--project` or `--workspace`, as in `D:key`, which CAT cannot know. Name the file by a full path,
+  such as `D:/Keys/key`.
+- On Windows, for every launch, a word of the command starts with a drive or with two separators and names a device, as
+  `\\.\C:\keys\key` does, a file's content stream or a folder's index, as `C:\keys\key::$DATA` does, or a pattern of file
+  names, as `C:\keys\*` does. CAT cannot read such a word as the path of one file. CAT takes a word for a pattern when
+  its last part holds `*` or `?` and no blank, and it holds no colon after the drive's.
 
 To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and name
 that file by its absolute path. CAT neither checks a file that only the script names nor keeps your sessions from
@@ -671,14 +686,20 @@ commands:
   - The requesting session or the new session is sandboxed, and its commands can change the command's program, a file
     or folder that its arguments name, or what a folder of `PATH` holds: by writing it, by writing the target of a
     symbolic link, or by writing a folder on the way to it. An argument names a file or folder as a whole, with its part
-    after `=`, or with a path that is attached to a short option, as in `-K/path`, `-F~/path` or `-Fssh.cfg`. A relative
+    after `=` or after the colon of an option's name, or with a path that is attached to a short option, as in
+    `-K/path`, `-F~/path` or `-Fssh.cfg`. On Windows, a script that a program gets by a path such as `/c/tools/key.py`
+    is checked both as `C:/tools/key.py` and as `\c\tools\key.py` on the drive of the command's working folder, where a
+    native program opens it, also when no file is there yet. A relative
     name is read in the folder that the command runs in: its `cwd`, or else the source home. No shell reads the
     command's arguments, so the program gets an argument `~/key` or `--key=~/key` as it stands. It may read the `~` as
     your home folder or as a folder named `~` in the folder that the command runs in, so CAT checks both, and also
     refuses a file of that folder that does not exist yet, as for the `apiKeyHelper` command above. Within an argument
     that holds inline shell code, as in `sh -c 'cat ~/key'`, an unquoted `~/` path is in your home folder.
   - On Windows, the requesting session or the new session is sandboxed, and an argument holds a path that starts with
-    `/` and names no drive, as for the `apiKeyHelper` command above. Name a file by a path such as `C:/Keys/key`.
+    `/` and names no drive, or a program, a script or an argument's file is named by a path that starts with two
+    separators, as for the `apiKeyHelper` command above. Name a file by a path such as `C:/Keys/key`.
+  - On Windows, for every launch, the command names a file below the current folder of another drive than its working
+    folder's, a device, a file's content stream or a pattern of file names, as for the `apiKeyHelper` command above.
   - The requesting session or the new session is sandboxed, and a relative path of the command, read in its `cwd` or
     else the source home, names an existing file in a subfolder of `--project` or `--workspace`, also through a symbolic
     link, for the reason given for the `apiKeyHelper` command above. Move the key outside the project and name it by its
@@ -729,9 +750,11 @@ The secret files of a Codex source are the `auth.json` that the session's login 
 inline secret, and they pass the same mode check as CAT's credential file. The commands and file tools of the session,
 and of every session that it requests, cannot read them, the session's key file, the folder of the login service's
 socket, or a file that an argument of a token command or a `credential_export` command names by an absolute path, a `~/`
-path or the relative path of an existing file, also after `=` or attached to a short option, as in `-F/keys/api`,
-`-F~/keys/api` or `-Fkeys/api`. A relative path is read in the folder that the command runs in: its `cwd`, or else the
-source home. An argument `~/key` also covers an existing file `key` in a folder named `~` there. On Windows, CAT reads
+path or the relative path of an existing file, also after `=`, after the colon of an option's name, as in
+`-Path:keys/api`, or attached to a short option, as in `-F/keys/api`, `-F~/keys/api` or `-Fkeys/api`. A relative path is
+read in the folder that the command runs in: its `cwd`, or else the source home. An argument `~/key` also covers an
+existing file `key` in a folder named `~` there. On Windows, `~\` names your home folder as `~/` does, and `\keys\api`
+and, on the working folder's drive, `C:keys\api` are relative paths. There CAT also reads
 a path such as `/c/keys/key` in these arguments as `C:/keys/key`, as the shell of Git for Windows does, also after `=`,
 attached to a short option or inside shell code, and checks that file and denies reading it as it does for
 `C:/keys/key`. A native program opens `/c/keys/key` as `\c\keys\key` on the drive of the command's working folder, so

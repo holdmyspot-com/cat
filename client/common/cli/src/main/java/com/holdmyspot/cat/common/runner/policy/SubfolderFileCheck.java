@@ -27,8 +27,9 @@ public final class SubfolderFileCheck
 	 * Refuses a command when one of its names, read as a relative path against one of the folders that the command reads
 	 * from, is an existing file in a subfolder. That is a file whose path as written, or as its symbolic links resolve,
 	 * lies in the project or workspace but not directly in one of them, and also a file that the path reaches through a
-	 * subfolder of the project or workspace that leads out of them. A part that starts with {@code ~}, names a path with
-	 * a root or names no file passes.
+	 * subfolder of the project or workspace that leads out of them. A part that starts with {@code ~}, names a path that
+	 * a command does not read from its folder, as {@link CommandPaths#isReadFromFolder} decides, or names no file
+	 * passes.
 	 *
 	 * @param commandDescription the command whose names these are, for the refusal's message
 	 * @param names              the parts of the command that may name a file
@@ -93,7 +94,7 @@ public final class SubfolderFileCheck
 			return false;
 		}
 		Path file = folder.resolve(path);
-		if (path.getRoot() != null || !Files.isRegularFile(file))
+		if (!CommandPaths.isReadFromFolder(path, folder) || !Files.isRegularFile(file))
 			return false;
 
 		Path readFolder = folder.normalize();
