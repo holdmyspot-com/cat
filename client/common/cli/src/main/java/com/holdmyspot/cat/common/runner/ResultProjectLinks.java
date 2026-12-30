@@ -81,11 +81,15 @@ public final class ResultProjectLinks
 	}
 
 	/**
-	 * Restores a draft's link declarations returned alongside a nested session's project copy.
+	 * Restores a draft's link declarations returned alongside a nested session's project copy. A link cannot safely be
+	 * created when it would leave the draft, or when its target names another returned link in another spelling, such as
+	 * another letter case, which some file system takes as the same name.
 	 *
 	 * @param project the returned project directory
 	 * @param name the name of the draft directory
-	 * @throws IOException if the declarations cannot be read or the links cannot safely be created
+	 * @throws IllegalArgumentException if {@code name} is not a single directory name of letters, digits, hyphens and
+	 *                                  underscores
+	 * @throws IOException              if the declarations cannot be read or the links cannot safely be created
 	 */
 	public static void restore(Path project, String name) throws IOException
 	{

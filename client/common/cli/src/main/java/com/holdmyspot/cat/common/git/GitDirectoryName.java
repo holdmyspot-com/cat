@@ -2,6 +2,8 @@ package com.holdmyspot.cat.common.git;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.FileNameSpellings;
+
 import java.util.regex.Pattern;
 
 /**
@@ -9,13 +11,6 @@ import java.util.regex.Pattern;
  */
 public final class GitDirectoryName
 {
-	/**
-	 * The code points that HFS+ leaves out when it compares two names, so that a name holding them opens the same entry
-	 * as the name without them: U+200C to U+200F, U+202A to U+202E, U+206A to U+206F and U+FEFF. These are the code
-	 * points that Git's {@code core.protectHFS} setting ignores.
-	 */
-	private static final Pattern IGNORED_BY_HFS =
-		Pattern.compile("[\\u200C-\\u200F\\u202A-\\u202E\\u206A-\\u206F\\uFEFF]");
 	/**
 	 * A name that opens Git's directory once HFS+'s ignored code points are removed: {@code .git}, or {@code git~1},
 	 * the short name that NTFS gives {@code .git}, in any letter case, followed by any number of the dots and spaces that
@@ -36,7 +31,7 @@ public final class GitDirectoryName
 	public static boolean matches(String name)
 	{
 		requireThat(name, "name").isNotNull();
-		String compared = IGNORED_BY_HFS.matcher(name).replaceAll("");
+		String compared = FileNameSpellings.withoutHfsIgnored(name);
 		return GIT_DIRECTORY.matcher(compared).matches();
 	}
 
