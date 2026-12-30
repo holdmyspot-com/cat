@@ -13111,6 +13111,60 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} link reaches a prompt file
+	 * that every trial receives through a linked directory of the project, at a path that the trial selection does not
+	 * hold, and that the refusal names the path and the prompt file.
+	 * <p>
+	 * The input includes a recorded scenario, an actual directory link and an actual workspace link. Public start records
+	 * that scenario before confirmation checks its captured workspace. Preparing and validating these files can exceed
+	 * one second during a parallel build.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException for the expected confirmation refusal
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(expectedExceptions = CommandRefusedException.class,
+		expectedExceptionsMessageRegExp = ".*every trial.*`formatting` copies `handbook/style\\.md`, which is " +
+			"`\\.claude/rules/style\\.md`, to `docs/guide\\.md`.*")
+	public void confirmRefusesPromptFileThroughLinkedDir() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output -> ((ObjectNode) output.get("tests").
+				get(0)).putArray("regression_scenarios").add(".cat/tests/CLAUDE/formatting/scenario.md")),
+				Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules/style.md"), Path.of("handbook")));
+			Path rules = Files.createDirectories(repository.root().resolve(".claude/rules"));
+			Files.writeString(rules.resolve("style.md"), "Keep summaries short.\n");
+			Files.createSymbolicLink(repository.root().resolve("handbook"), Path.of(".claude/rules"));
+			Path test = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE/formatting"));
+			Files.writeString(test.resolve("scenario.md"), """
+				# Formatting
+
+				## Variables
+
+				- **tone**: The tone of the summary.
+
+				## Scenario
+
+				Summarize the guide in {{tone}} style.
+
+				## Assertions
+
+				### keeps_tone
+
+				- **kind**: effect
+				- **description**: The summary keeps the {{tone}} tone.
+				""");
+			Path workspace = Files.createDirectories(test.resolve("workspace/docs"));
+			Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../../handbook/style.md"));
+
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+		}
+	}
+
+	/**
 	 * Verifies that a recorded prompt test whose {@code workspace/} links to a project file at the file's own path is
 	 * confirmed, because trials do not receive that project file, so its copy replaces nothing.
 	 *
