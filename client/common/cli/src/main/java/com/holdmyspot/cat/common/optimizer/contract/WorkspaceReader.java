@@ -32,7 +32,9 @@ import java.util.stream.Stream;
  * resolves at the path where it lies relative to the draft directory: a target that the draft directory holds is read
  * from it, and any other target from the project.
  * <p>
- * A link's target may have {@code ..} only before its names, so that its text shows the path that it names.
+ * A link's target may have {@code ..} only before its names, so that its text shows the path that it names. A link
+ * among the directories of that path can still lead elsewhere, so the place that the path of a target outside
+ * {@value PromptTestFiles#WORKSPACE} leads to is checked too.
  */
 final class WorkspaceReader
 {
@@ -352,6 +354,7 @@ final class WorkspaceReader
 					"that leads back to it");
 			}
 			requireOutsidePromptTests(location, target);
+			requireAllowedRealPath(link, location, target);
 			if (isInTestRoot(target))
 				linkedTargets.add(target);
 			BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class,
@@ -428,6 +431,62 @@ final class WorkspaceReader
 				return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Refuses a target that a link among the directories of its path leads into Git's directory, outside the project or
+	 * into a prompt test directory.
+	 *
+	 * @param link     the prompt test's link that reaches the target
+	 * @param location the last link of the chain, which names the target
+	 * @param target   the target, relative to the project, which exists and is not itself a link
+	 * @throws IOException             if the file that the target's path leads to cannot be determined
+	 * @throws ScenarioFormatException if the target is refused
+	 */
+	private void requireAllowedRealPath(Path link, Path location, Path target)
+		throws IOException, ScenarioFormatException
+	{
+		Optional<Path> reached = findRealPath(target);
+		if (reached.isEmpty())
+		{
+			throw problem(link, "the link's target " + display(target) + " leads through a link to a place outside the " +
+				"project");
+		}
+		if (hasGitName(reached.get()))
+		{
+			throw problem(link, "the link's target " + display(target) + " leads through a link to a name that a file " +
+				"system can open as '.git', the directory that Git reserves");
+		}
+		requireOutsidePromptTests(location, reached.get());
+	}
+
+	/**
+	 * Returns where the file that a target's path leads to lies, following every link among the path's directories.
+	 *
+	 * @param target a path relative to the project, which exists
+	 * @return the file's path relative to the draft directory or the project that holds it, or below the target's test
+	 *   root when the project's test root is a link to a directory elsewhere that holds the file; empty if the file lies
+	 *   in none of these directories
+	 * @throws IOException if a real path cannot be determined
+	 */
+	private Optional<Path> findRealPath(Path target) throws IOException
+	{
+		Path real = locate(target).toRealPath();
+		// The draft directory comes first, because it can lie inside the project.
+		for (Path directory : List.of(tree, project))
+		{
+			Path realDirectory = directory.toRealPath();
+			if (real.startsWith(realDirectory))
+				return Optional.of(realDirectory.relativize(real));
+		}
+		Optional<Path> testRoot = PromptTestLocations.rootOf(target).
+			filter(path -> Files.isDirectory(project.resolve(path)));
+		if (testRoot.isEmpty())
+			return Optional.empty();
+		Path realTestRoot = project.resolve(testRoot.get()).toRealPath();
+		if (!real.startsWith(realTestRoot))
+			return Optional.empty();
+		return Optional.of(testRoot.get().resolve(realTestRoot.relativize(real)));
 	}
 
 	/**

@@ -701,6 +701,81 @@ public final class TestWorkspacesTest
 	}
 
 	/**
+	 * Verifies that a link is refused when a link among the directories of its target's path leads it into Git's
+	 * directory, outside the project or into a prompt test directory, and is read when that link leads elsewhere in the
+	 * project.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the prompt test whose link stays in the project is refused
+	 */
+	@Test
+	public void refusesTargetsReachedThroughLinks() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path workspace = linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
+			Files.createDirectories(project.resolve(".git"));
+			Files.writeString(project.resolve(".git/probe-config"), "[core]");
+			link(project.resolve("alias"), ".git");
+			link(workspace.resolve("notes"), "../../../../../alias/probe-config");
+			requireRefused(project, "workspace/notes: ", "through a link to a name that a file system can open as '.git'");
+			Files.delete(workspace.resolve("notes"));
+
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "outside"));
+			Files.writeString(outside.resolve("secret.md"), "Secret");
+			Files.createSymbolicLink(project.resolve("away"), outside);
+			link(workspace.resolve("secret.md"), "../../../../../away/secret.md");
+			requireRefused(project, "workspace/secret.md: ", "through a link to a place outside the project");
+			Files.delete(workspace.resolve("secret.md"));
+
+			Path other = Files.createDirectories(project.resolve(".cat/tests/guidance/other/workspace"));
+			Files.writeString(other.resolveSibling(PromptTestFiles.SCENARIO), SCENARIO);
+			Files.writeString(other.resolve("notes.md"), "Another test's file");
+			link(project.resolve("held"), ".cat/tests/guidance/other/workspace");
+			link(workspace.resolve("other.md"), "../../../../../held/notes.md");
+			requireRefused(project, "workspace/other.md: ", "the link reaches the prompt test directory");
+			Files.delete(workspace.resolve("other.md"));
+
+			link(project.resolve("manual"), "docs");
+			link(workspace.resolve("manual.md"), "../../../../../manual/guide/intro.md");
+			PromptTestFiles files = PromptTestFiles.read(json, project, project.resolve(".cat/tests"),
+				linkedTest(project));
+			requireThat(files.workspaceFiles().stream().map(PromptTestFiles.WorkspaceEntry::path).toList(),
+				"workspaceFiles").contains("manual.md");
+		}
+	}
+
+	/**
+	 * Verifies that a prompt test whose test root is a link to a directory outside the project reads its links to shared
+	 * files of that test root.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test
+	public void readsSharedFilesOfLinkedTestRoot() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "tests"));
+			Path moved = Files.move(project.resolve(".cat/tests"), outside.resolve("tests"));
+			Files.createSymbolicLink(project.resolve(".cat/tests"), moved);
+
+			PromptTestFiles files = PromptTestFiles.read(json, project, project.resolve(".cat/tests"),
+				linkedTest(project));
+
+			requireThat(files.workspaceFiles().stream().map(PromptTestFiles.WorkspaceEntry::path).toList(),
+				"workspaceFiles").containsAll(List.of("AGENTS.md", "logs/{{notes}}"));
+		}
+	}
+
+	/**
 	 * Requires that reading the prompt test of {@link #linkedProject(TemporaryDirectories)} is refused.
 	 *
 	 * @param project  the project
