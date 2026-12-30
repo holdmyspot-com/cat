@@ -297,11 +297,63 @@ public final class TarGzExtractorTest
 	}
 
 	/**
+	 * Verifies that links whose targets each pass twice through the next link are refused: resolving the first one
+	 * follows 254 links, although no more than 7 of them are nested in one another.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void linksThatDoubleRefused() throws IOException
+	{
+		requireRefused("tar-link-doubling-",
+			"The symbolic link " + TOP + "/l0 passes through more than 40 symbolic links", directory(TOP + "/d"),
+			link(TOP + "/l0", "l1/../l1"), link(TOP + "/l1", "l2/../l2"), link(TOP + "/l2", "l3/../l3"),
+			link(TOP + "/l3", "l4/../l4"), link(TOP + "/l4", "l5/../l5"), link(TOP + "/l5", "l6/../l6"),
+			link(TOP + "/l6", "l7/../l7"), link(TOP + "/l7", "d"));
+	}
+
+	/**
+	 * Verifies that a link whose resolution follows exactly 40 links extracts: {@code e} passes twice through
+	 * {@code b}, whose target passes 19 times through {@code a}.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void fortyFollowedLinksExtract() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = target(cleanup, "tar-forty-links-");
+			byte[] archive = archive(directory(TOP), link(TOP + "/a", "."), link(TOP + "/b", "a/".repeat(18) + "a"),
+				link(TOP + "/e", "b/b"));
+
+			extract(archive, target);
+
+			requireThat(Files.readSymbolicLink(target.resolve(TOP + "/e")), "linkTarget").isEqualTo(Path.of("b/b"));
+		}
+	}
+
+	/**
+	 * Verifies that a link whose resolution follows 41 links is refused: {@code e} passes twice through {@code b},
+	 * whose target passes 19 times through {@code a}, and then once through {@code a}.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void fortyOneFollowedLinksRefused() throws IOException
+	{
+		requireRefused("tar-forty-one-links-",
+			"The symbolic link " + TOP + "/e passes through more than 40 symbolic links", link(TOP + "/a", "."),
+			link(TOP + "/b", "a/".repeat(18) + "a"), link(TOP + "/e", "b/b/a"));
+	}
+
+	/**
 	 * Extracts an archive that starts with a valid directory and file followed by hostile entries, and requires the
 	 * extraction to be refused with a message that names an entry, leaving the target empty.
 	 *
 	 * @param prefix  the prefix of the test's directory
-	 * @param named   the entry that the refusal must name
+	 * @param named   the text that the refusal's message must contain: the name of the refused entry, or a longer
+	 *                part of the message that holds it
 	 * @param hostile the entries that follow the valid ones
 	 * @throws IOException if the fixture cannot be written
 	 */

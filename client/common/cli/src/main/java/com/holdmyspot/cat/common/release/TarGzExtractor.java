@@ -36,8 +36,9 @@ import java.util.zip.GZIPInputStream;
  *   <li>lies below a symbolic link that the archive created, which would let it write where the link points;</li>
  *   <li>names a file or symbolic link that an earlier entry already created;</li>
  *   <li>is a symbolic link whose target is absolute, or resolves outside the top-level directory once the archive is
- *   extracted, following every symbolic link that it passes through, or passes through more than
- *   {@value #MAXIMUM_LINK_DEPTH} symbolic links;</li>
+ *   extracted, following every symbolic link that it passes through, or takes following more than
+ *   {@value #MAXIMUM_LINKS} symbolic links in total to resolve, those that the targets of the followed links pass
+ *   through included;</li>
  *   <li>is a hard link, which could share a file outside the target directory;</li>
  *   <li>is a character or block device, a FIFO, a contiguous file, a GNU long-name header or any other type than a
  *   directory, a regular file, a symbolic link or a PAX header;</li>
@@ -69,9 +70,12 @@ public final class TarGzExtractor
 	 */
 	private static final int DEFAULT_MAXIMUM_ENTRIES = 100_000;
 	/**
-	 * The most symbolic links that resolving one link may pass through, which bounds a loop of links.
+	 * The most symbolic links that resolving one link's target follows in total, those that the targets of the followed
+	 * links pass through included. It bounds a loop of links, and links that each pass through the next one twice, which
+	 * would otherwise double the resolution's time with each link. The value is the number that Linux follows in one
+	 * lookup of a path.
 	 */
-	private static final int MAXIMUM_LINK_DEPTH = 40;
+	private static final int MAXIMUM_LINKS = 40;
 	/**
 	 * The setuid, setgid and sticky bits of a POSIX mode.
 	 */
@@ -260,7 +264,7 @@ public final class TarGzExtractor
 		for (Map.Entry<Path, String> entry : links.entrySet())
 		{
 			Path linkPath = entry.getKey();
-			follow(top, linkPath.getParent(), Files.readSymbolicLink(linkPath), entry.getValue(), 0);
+			follow(top, linkPath.getParent(), Files.readSymbolicLink(linkPath), entry.getValue(), new LinkCount());
 		}
 	}
 
@@ -289,18 +293,15 @@ public final class TarGzExtractor
 	 * @param directory the directory that the target is relative to, inside {@code top}
 	 * @param target    the link's target
 	 * @param name      the archive entry of the link being checked
-	 * @param depth     the number of links followed so far
+	 * @param linkCount counts the links that the resolution follows, shared by every call that resolves the target of
+	 *                  the link being checked
 	 * @return the path that the target leads to
-	 * @throws IOException if the target leads outside {@code top}, passes through more than
-	 *                     {@value #MAXIMUM_LINK_DEPTH} links, or a link cannot be read
+	 * @throws IOException if the target leads outside {@code top}, the resolution follows more than
+	 *                     {@value #MAXIMUM_LINKS} links in total, or a link cannot be read
 	 */
-	private static Path follow(Path top, Path directory, Path target, String name, int depth) throws IOException
+	private static Path follow(Path top, Path directory, Path target, String name, LinkCount linkCount)
+		throws IOException
 	{
-		if (depth > MAXIMUM_LINK_DEPTH)
-		{
-			throw new IOException("The symbolic link " + name + " passes through more than " + MAXIMUM_LINK_DEPTH +
-				" symbolic links");
-		}
 		Path current = directory;
 		for (Path segment : target)
 		{
@@ -313,7 +314,10 @@ public final class TarGzExtractor
 			{
 				Path next = current.resolve(text);
 				if (Files.isSymbolicLink(next))
-					current = follow(top, current, Files.readSymbolicLink(next), name, depth + 1);
+				{
+					linkCount.add(name);
+					current = follow(top, current, Files.readSymbolicLink(next), name, linkCount);
+				}
 				else
 					current = next;
 			}
@@ -575,5 +579,33 @@ public final class TarGzExtractor
 	private static void skip(InputStream in, long count) throws IOException
 	{
 		in.skipNBytes(count);
+	}
+
+	/**
+	 * The number of symbolic links that resolving one link's target has followed, which may not pass
+	 * {@value #MAXIMUM_LINKS}.
+	 */
+	private static final class LinkCount
+	{
+		/**
+		 * The links followed so far, in the target and in the targets of the followed links.
+		 */
+		private int followed;
+
+		/**
+		 * Counts one more link that the resolution follows.
+		 *
+		 * @param name the archive entry of the link being checked
+		 * @throws IOException if the resolution has already followed {@value #MAXIMUM_LINKS} links
+		 */
+		void add(String name) throws IOException
+		{
+			if (followed == MAXIMUM_LINKS)
+			{
+				throw new IOException("The symbolic link " + name + " passes through more than " + MAXIMUM_LINKS +
+					" symbolic links");
+			}
+			followed += 1;
+		}
 	}
 }
