@@ -84,7 +84,8 @@ public final class StartupCacheTrainer
 	private static final List<String> WINDOWS_VARIABLES = List.of("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT",
 		"windir");
 	/**
-	 * The permissions of an argument file, where the file system records them: those of the plugin's other data files.
+	 * The directory below which the training launches and the check run get their scratch folders, as an absolute,
+	 * normalized path. The trainer creates it when it is absent, and removes the scratch folders but not this directory.
 	 */
 	private final Path scratch;
 	private final Duration timeout;
