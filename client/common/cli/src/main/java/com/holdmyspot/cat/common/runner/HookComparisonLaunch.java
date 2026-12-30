@@ -38,7 +38,7 @@ public record HookComparisonLaunch(Path project, Path inputs, Path nativeHome, P
 	private static final int MAXIMUM_BYTES = 1_048_576;
 	private static final Set<String> FIELDS = Set.of("format_version", "project", "inputs", "native_home",
 		"executable", "sandbox", "sandboxed", "write_roots", "write_denials", "read_denials", "read_reallowances",
-		"protected_sources", "host_access", "hosts", "allow_local_binding");
+		"protected_sources", "host_access", "hosts", "allow_local_binding", "confining_session_folders");
 
 	/**
 	 * Creates a launch for known broker-owned inputs.
@@ -69,7 +69,7 @@ public record HookComparisonLaunch(Path project, Path inputs, Path nativeHome, P
 	 */
 	public void write(JsonMapper json, OutputStream stream) throws IOException
 	{
-		ObjectNode root = json.createObjectNode().put("format_version", 1).put("project", project.toString()).
+		ObjectNode root = json.createObjectNode().put("format_version", 2).put("project", project.toString()).
 			put("inputs", inputs.toString()).put("native_home", nativeHome.toString()).
 			put("executable", executable.toString()).put("sandbox", sandbox.toString()).
 			put("sandboxed", policy.sandboxed()).
@@ -79,6 +79,7 @@ public record HookComparisonLaunch(Path project, Path inputs, Path nativeHome, P
 		writePaths(root.putArray("read_denials"), policy.readDenials());
 		writePaths(root.putArray("read_reallowances"), policy.readReallowances());
 		writePaths(root.putArray("protected_sources"), policy.protectedSources());
+		writePaths(root.putArray("confining_session_folders"), policy.confiningSessionFolders());
 		ArrayNode hosts = root.putArray("hosts");
 		switch (policy.hosts())
 		{
@@ -112,7 +113,7 @@ public record HookComparisonLaunch(Path project, Path inputs, Path nativeHome, P
 				"Hook comparison launch"));
 			JsonNode version = root.path("format_version");
 			if (!root.isObject() || !Set.copyOf(root.propertyNames()).equals(FIELDS) || !version.isInt() ||
-				version.intValue() != 1 ||
+				version.intValue() != 2 ||
 				!root.path("sandboxed").isBoolean() || !root.path("allow_local_binding").isBoolean())
 			{
 				throw new IOException("Invalid hook comparison launch");
@@ -120,7 +121,7 @@ public record HookComparisonLaunch(Path project, Path inputs, Path nativeHome, P
 			ParentPolicy policy = new ParentPolicy(root.path("sandboxed").booleanValue(),
 				paths(root.path("write_roots")), paths(root.path("write_denials")), paths(root.path("read_denials")),
 				paths(root.path("read_reallowances")), hosts(root), root.path("allow_local_binding").booleanValue(),
-				paths(root.path("protected_sources")));
+				paths(root.path("protected_sources"))).confinedTo(paths(root.path("confining_session_folders")));
 			return new HookComparisonLaunch(path(root.path("project")), path(root.path("inputs")),
 				path(root.path("native_home")), path(root.path("executable")), path(root.path("sandbox")), policy);
 		}

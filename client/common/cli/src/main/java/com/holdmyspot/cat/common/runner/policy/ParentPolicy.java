@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner.policy;
 
 import com.holdmyspot.cat.common.HarnessExecutable;
+import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -34,28 +35,35 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * re-allowance thus re-opens every read denial inside it or around it. Paths compare by the files that they reach,
  * after symbolic links and {@code ..} names resolve.
  * <p>
+ * The folders of all requested sessions lie in one folder, {@code .cat/nested} below a home directory. When a
+ * confining session folder lies in that folder, the policy refuses to let a file be read if the file is, holds or
+ * lies inside that folder and does not lie inside the session folder, whatever the policy re-allows and whenever the
+ * file was created.
+ * <p>
  * A command that may write a folder that holds a symbolic link can point the link at another file. The
  * {@code requireTrusted} checks therefore refuse a path that passes such a link, even where the commands cannot write
  * the file that the path reaches now.
  *
- * @param sandboxed         {@code true} if the harness limits the commands; {@code false} if the commands are
- *                          unrestricted, in which case every other component is ignored
- * @param writeRoots        the absolute folders that the commands may write
- * @param writeDenials      the absolute paths inside the write roots that the commands may not write
- * @param readDenials       the absolute paths that the commands may not read
- * @param readReallowances  the absolute paths inside read denials that the commands may read nonetheless
- * @param hosts             the network hosts that the commands may reach
- * @param allowLocalBinding  {@code true} if the commands may listen on local network addresses
- * @param allowLocalServices {@code true} if the commands may reach the operating system's local services, such as the
- *                           session bus on Linux and the Keychain's service on macOS
- * @param protectedSources   the absolute files or folders, possibly inside the write roots, that the harness keeps
- *                           the commands from changing, such as its own settings files
- * @param writeUncertainties how the paths that the commands may write can differ from {@code writeRoots} and
- *                           {@code writeDenials}; empty if CAT read all that decides them
+ * @param sandboxed               {@code true} if the harness limits the commands; {@code false} if the commands are
+ *                                unrestricted, in which case every other component is ignored
+ * @param writeRoots              the absolute folders that the commands may write
+ * @param writeDenials            the absolute paths inside the write roots that the commands may not write
+ * @param readDenials             the absolute paths that the commands may not read
+ * @param readReallowances        the absolute paths inside read denials that the commands may read nonetheless
+ * @param hosts                   the network hosts that the commands may reach
+ * @param allowLocalBinding       {@code true} if the commands may listen on local network addresses
+ * @param allowLocalServices      {@code true} if the commands may reach the operating system's local services, such as
+ *                                the session bus on Linux and the Keychain's service on macOS
+ * @param protectedSources        the absolute files or folders, possibly inside the write roots, that the harness keeps
+ *                                the commands from changing, such as its own settings files
+ * @param writeUncertainties      how the paths that the commands may write can differ from {@code writeRoots} and
+ *                                {@code writeDenials}; empty if CAT read all that decides them
+ * @param confiningSessionFolders the absolute session folders that confine the commands' reads, as given, not resolved,
+ *                                each of which a read must satisfy; empty if none does
  */
 public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> writeDenials, List<Path> readDenials,
 	List<Path> readReallowances, HostAccess hosts, boolean allowLocalBinding, boolean allowLocalServices,
-	List<Path> protectedSources, Set<WriteUncertainty> writeUncertainties)
+	List<Path> protectedSources, Set<WriteUncertainty> writeUncertainties, List<Path> confiningSessionFolders)
 {
 	/**
 	 * The policy of a parent whose commands are unrestricted.
@@ -66,19 +74,21 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	/**
 	 * Creates a policy.
 	 *
-	 * @param sandboxed         {@code true} if the harness limits the commands; {@code false} if the commands are
-	 *                          unrestricted, in which case every other component is ignored
-	 * @param writeRoots        the absolute folders that the commands may write
-	 * @param writeDenials      the absolute paths inside the write roots that the commands may not write
-	 * @param readDenials       the absolute paths that the commands may not read
-	 * @param readReallowances  the absolute paths inside read denials that the commands may read nonetheless
-	 * @param hosts             the network hosts that the commands may reach
-	 * @param allowLocalBinding  {@code true} if the commands may listen on local network addresses
-	 * @param allowLocalServices {@code true} if the commands may reach the operating system's local services
-	 * @param protectedSources   the absolute files or folders, possibly inside the write roots, that the harness keeps
-	 *                           the commands from changing, such as its own settings files
-	 * @param writeUncertainties how the paths that the commands may write can differ from {@code writeRoots} and
-	 *                           {@code writeDenials}; empty if CAT read all that decides them
+	 * @param sandboxed               {@code true} if the harness limits the commands; {@code false} if the commands are
+	 *                                unrestricted, in which case every other component is ignored
+	 * @param writeRoots              the absolute folders that the commands may write
+	 * @param writeDenials            the absolute paths inside the write roots that the commands may not write
+	 * @param readDenials             the absolute paths that the commands may not read
+	 * @param readReallowances        the absolute paths inside read denials that the commands may read nonetheless
+	 * @param hosts                   the network hosts that the commands may reach
+	 * @param allowLocalBinding       {@code true} if the commands may listen on local network addresses
+	 * @param allowLocalServices      {@code true} if the commands may reach the operating system's local services
+	 * @param protectedSources        the absolute files or folders, possibly inside the write roots, that the harness
+	 *                                keeps the commands from changing, such as its own settings files
+	 * @param writeUncertainties      how the paths that the commands may write can differ from {@code writeRoots} and
+	 *                                {@code writeDenials}; empty if CAT read all that decides them
+	 * @param confiningSessionFolders the absolute session folders that confine the commands' reads, not resolved; empty
+	 *                                if none does
 	 * @throws NullPointerException     if any of the arguments are null, or a collection contains null
 	 * @throws IllegalArgumentException if a path is not absolute
 	 */
@@ -92,6 +102,34 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		protectedSources = absolutePaths(protectedSources, "protectedSources");
 		requireThat(writeUncertainties, "writeUncertainties").isNotNull();
 		writeUncertainties = Set.copyOf(writeUncertainties);
+		confiningSessionFolders = absolutePaths(confiningSessionFolders, "confiningSessionFolders");
+	}
+
+	/**
+	 * Creates a policy whose commands' reads no session folder confines.
+	 *
+	 * @param sandboxed          {@code true} if the harness limits the commands; {@code false} if the commands are
+	 *                           unrestricted, in which case every other component is ignored
+	 * @param writeRoots         the absolute folders that the commands may write
+	 * @param writeDenials       the absolute paths inside the write roots that the commands may not write
+	 * @param readDenials        the absolute paths that the commands may not read
+	 * @param readReallowances   the absolute paths inside read denials that the commands may read nonetheless
+	 * @param hosts              the network hosts that the commands may reach
+	 * @param allowLocalBinding  {@code true} if the commands may listen on local network addresses
+	 * @param allowLocalServices {@code true} if the commands may reach the operating system's local services
+	 * @param protectedSources   the absolute files or folders, possibly inside the write roots, that the harness keeps
+	 *                           the commands from changing, such as its own settings files
+	 * @param writeUncertainties how the paths that the commands may write can differ from {@code writeRoots} and
+	 *                           {@code writeDenials}; empty if CAT read all that decides them
+	 * @throws NullPointerException     if any of the arguments are null, or a collection contains null
+	 * @throws IllegalArgumentException if a path is not absolute
+	 */
+	public ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> writeDenials, List<Path> readDenials,
+		List<Path> readReallowances, HostAccess hosts, boolean allowLocalBinding, boolean allowLocalServices,
+		List<Path> protectedSources, Set<WriteUncertainty> writeUncertainties)
+	{
+		this(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts, allowLocalBinding,
+			allowLocalServices, protectedSources, writeUncertainties, List.of());
 	}
 
 	/**
@@ -140,6 +178,20 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	{
 		this(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts, allowLocalBinding, false,
 			protectedSources);
+	}
+
+	/**
+	 * Returns this policy with its commands' reads confined to a session's own folders.
+	 *
+	 * @param sessionFolders the absolute folders of the session, which replace the ones that confine this policy
+	 * @return a policy that differs from this one only in the folders that confine its reads
+	 * @throws NullPointerException     if {@code sessionFolders} is null or contains null
+	 * @throws IllegalArgumentException if a path is not absolute
+	 */
+	public ParentPolicy confinedTo(List<Path> sessionFolders)
+	{
+		return new ParentPolicy(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts,
+			allowLocalBinding, allowLocalServices, protectedSources, writeUncertainties, sessionFolders);
 	}
 
 	/**
@@ -213,7 +265,8 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 			union(first.readDenials, second.readDenials), List.copyOf(commonReallowances),
 			commonHosts(first.hosts, second.hosts), first.allowLocalBinding && second.allowLocalBinding,
 			first.allowLocalServices && second.allowLocalServices, union(first.protectedSources, second.protectedSources),
-			union(first.writeUncertainties, second.writeUncertainties));
+			union(first.writeUncertainties, second.writeUncertainties),
+			union(first.confiningSessionFolders, second.confiningSessionFolders));
 	}
 
 	/**
@@ -226,7 +279,7 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	{
 		return new ParentPolicy(sandboxed, RealPaths.resolveAll(writeRoots), RealPaths.resolveAll(writeDenials),
 			RealPaths.resolveAll(readDenials), RealPaths.resolveAll(readReallowances), hosts, allowLocalBinding,
-			allowLocalServices, RealPaths.resolveAll(protectedSources), writeUncertainties);
+			allowLocalServices, RealPaths.resolveAll(protectedSources), writeUncertainties, confiningSessionFolders);
 	}
 
 	/**
@@ -246,7 +299,7 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 				List.of(), added);
 		}
 		return new ParentPolicy(true, writeRoots, writeDenials, readDenials, readReallowances, hosts, allowLocalBinding,
-			allowLocalServices, protectedSources, union(writeUncertainties, added));
+			allowLocalServices, protectedSources, union(writeUncertainties, added), confiningSessionFolders);
 	}
 
 	/**
@@ -357,8 +410,9 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	 *
 	 * @param file the absolute path of the file
 	 * @return the resolved read denial that holds {@code file}, or that {@code file} holds, when no re-allowance holds
-	 *   the file; empty if the parent's commands may read the file, which they always may when the parent is not
-	 *   sandboxed
+	 *   the file; the resolved folder of all requested sessions above a confining session folder, whatever is re-allowed,
+	 *   when {@code file} is, holds or lies inside that folder and does not lie inside the session folder; empty if the
+	 *   parent's commands may read the file, which they always may when the parent is not sandboxed
 	 * @throws NullPointerException     if {@code file} is null
 	 * @throws IllegalArgumentException if {@code file} is not absolute
 	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40 links
@@ -371,6 +425,15 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		if (!sandboxed)
 			return Optional.empty();
 		Path resolved = RealPaths.resolve(file);
+
+		// Before the re-allowances, so that none of them opens the folder of another requested session
+		for (Path sessionFolder : confiningSessionFolders)
+		{
+			Optional<Path> openedRoot = NestedSessionFolders.findRootOpenedBy(resolved, sessionFolder);
+			if (openedRoot.isPresent())
+				return Optional.of(RealPaths.resolve(openedRoot.get()));
+		}
+
 		if (RealPaths.isInsideAny(resolved, RealPaths.resolveAll(readReallowances)))
 			return Optional.empty();
 		for (Path denial : RealPaths.resolveAll(readDenials))

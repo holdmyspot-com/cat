@@ -1835,9 +1835,10 @@ public final class CodexTokenCommandCheckTest
 					""".formatted(String.join(", ", writeRoots));
 			}
 			Path bound = Files.writeString(root.resolve("policy-bound.json"), """
-				{"format_version": 4, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [],
+				{"format_version": 5, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [],
 				 "parent_read_denials": [], "read_reallowances": [], "parent_read_reallowances": [],
-				 "hosts": ["api.openai.com"], "allow_local_binding": false, "sandbox_selection": {}, "parent_writes": [%s]}
+				 "hosts": ["api.openai.com"], "allow_local_binding": false, "sandbox_selection": {},
+				 "confining_session_folders": [], "parent_writes": [%s]}
 				""".formatted(JSON.writeValueAsString(root.toString()), parentWrites));
 
 			List<String> arguments = new ArrayList<>(List.of("serve", "--artifact", root.resolve("artifact").toString(),

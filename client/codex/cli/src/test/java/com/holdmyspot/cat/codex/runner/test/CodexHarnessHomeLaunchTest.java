@@ -2343,10 +2343,10 @@ public final class CodexHarnessHomeLaunchTest
 					hosts += ", \"chatgpt.com\"";
 			}
 			Path bound = Files.writeString(root.resolve("bound.json"), """
-				{"format_version": 4, "sandboxed": %s, "write_roots": ["%s"], "write_denials": [],
+				{"format_version": 5, "sandboxed": %s, "write_roots": ["%s"], "write_denials": [],
 				 "read_denials": [], "parent_read_denials": [], "read_reallowances": [],
 				 "parent_read_reallowances": [], "hosts": [%s], "allow_local_binding": false, "sandbox_selection": {},
-				 "parent_writes": []}
+				 "confining_session_folders": [], "parent_writes": []}
 				""".formatted(sandboxed, root, hosts));
 			return List.of(PolicyBoundFile.OPTION, bound.toString(), RunnerInputFile.digestOption(PolicyBoundFile.OPTION),
 				Sha256.of(Files.readAllBytes(bound)).hex());

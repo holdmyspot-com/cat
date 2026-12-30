@@ -1096,6 +1096,77 @@ public final class ChildPolicyTest
 	}
 
 	/**
+	 * Verifies that a session that a confined session requests reads its own folder and no other requested session's,
+	 * its requester's and one created after its launch included.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void confinesGrandchildToItsOwnFolder() throws IOException
+	{
+		// Requirement: R-I261
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path root = NestedSessionFolders.root(home);
+			Path requester = Files.createDirectories(root.resolve("harness-a/session-1/slot-1"));
+			Path own = Files.createDirectories(root.resolve("harness-a/session-2/slot-1"));
+
+			ParentPolicy child = ChildPolicy.intersect(confinedParent(home, requester),
+				new ChildNeeds(own, List.of(), List.of(), Set.of())).asParentPolicy();
+
+			requireThat(child.mayRead(own.resolve("notes.md")), "own").isTrue();
+			requireThat(child.mayRead(requester.resolve("notes.md")), "requester").isFalse();
+			requireThat(child.mayRead(root.resolve("harness-a/session-2/slot-2")), "laterSibling").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a child whose folder is not a requested session's keeps its requester's confinement, and that the
+	 * child of an unconfined parent is not confined.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void keepsRequesterConfinementElsewhere() throws IOException
+	{
+		// Requirement: R-I261
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path root = NestedSessionFolders.root(home);
+			Path requester = Files.createDirectories(root.resolve("harness-a/session-1/slot-1"));
+			Path sibling = root.resolve("harness-a/session-1/slot-2");
+			Path project = Files.createDirectory(home.resolve("project"));
+			ChildNeeds needs = new ChildNeeds(project, List.of(), List.of(), Set.of());
+			ParentPolicy unconfined = new ParentPolicy(true, List.of(home), List.of(), List.of(), List.of(), HostAccess.ALL,
+				false, List.of());
+
+			ParentPolicy child = ChildPolicy.intersect(confinedParent(home, requester), needs).asParentPolicy();
+			ParentPolicy open = ChildPolicy.intersect(unconfined,
+				new ChildNeeds(requester, List.of(), List.of(), Set.of())).asParentPolicy();
+
+			requireThat(child.mayRead(requester.resolve("notes.md")), "requester").isTrue();
+			requireThat(child.mayRead(sibling), "sibling").isFalse();
+			requireThat(open.mayRead(sibling), "unconfinedSibling").isTrue();
+		}
+	}
+
+	/**
+	 * Returns the policy of a sandboxed parent that may write a home folder and whose reads are confined to a session's
+	 * folder.
+	 *
+	 * @param home   the home folder
+	 * @param folder the session's folder
+	 * @return the policy
+	 */
+	private static ParentPolicy confinedParent(Path home, Path folder)
+	{
+		return new ParentPolicy(true, List.of(home), List.of(), List.of(), List.of(), HostAccess.ALL, false, List.of()).
+			confinedTo(List.of(folder));
+	}
+
+	/**
 	 * Verifies that a session whose folder lies in a requested session's folder is refused a write that holds the folder
 	 * of all requested sessions, but not a write beside it, and that a session whose folder lies elsewhere is not
 	 * limited.

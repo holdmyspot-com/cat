@@ -328,8 +328,7 @@ public final class ClaudeConnectionSettings
 	 * NestedSessionManager#outsideLinkTargets(Path)} lists, and the session reaches each as its caller does: where
 	 * {@code bound} lets the instance's commands write a target, the sandbox lets them write it and an edit rule lets
 	 * the file tools edit it, as for the project. The overload with {@code readOnlyLinks} makes every target read-only
-	 * instead. The overload with {@code sandboxed} describes the targets that a session in a requested session's folder
-	 * does not get.
+	 * instead. The overload with {@code sandboxed} describes the targets that a session does not get.
 	 *
 	 * @param scope                    services shared for the runner process lifetime
 	 * @param source                   the host Claude settings file
@@ -553,7 +552,14 @@ public final class ClaudeConnectionSettings
 	 * and {@code Read} rules also deny its file tools what is created there later. A target of the project's links that
 	 * is, holds or lies inside the folder of all requested sessions, but not inside {@code sessionFolder}, gets no
 	 * permission rule and no exception from that denial. The session is refused if its commands may write a folder that
-	 * holds the folder of all requested sessions, or a folder in it outside {@code sessionFolder}.
+	 * holds the folder of all requested sessions, or a folder in it outside {@code sessionFolder}. The returned policy
+	 * also records {@code sessionFolder}, so that it refuses what is created in the folder of all requested sessions
+	 * after the settings are written, as {@link ParentPolicy#readDenial(Path)} says.
+	 * <p>
+	 * When {@code bound} has a sandbox, a target of the project's links that {@code bound} denies reading, and that lies
+	 * neither in a re-allowance of {@code bound} nor in {@code sessionFolder}, is not one that the instance reaches: it
+	 * gets no permission rule and no place among the readable and writable paths, and the session is not refused for it.
+	 * A target that only holds a denied path is reached as other targets are, and the denial stays in force inside it.
 	 * <p>
 	 * Claude Code reads {@code readOnlyEvidence} through added directories, which it would let the instance's commands
 	 * and file tools write, so the settings deny the commands writing each such directory, a file's directory included,
@@ -767,6 +773,10 @@ public final class ClaudeConnectionSettings
 			else
 				linkTargets = NestedSessionManager.outsideLinkTargets(project);
 		}
+		// A link must not open for the instance what the bound keeps it from reading, so such a target gets no permission
+		// rule and no place among the readable and writable paths
+		if (sandboxBound != null)
+			linkTargets = readableTargets(linkTargets, sandboxBound.asParentPolicy(), sessionFolder);
 		List<Path> writableTargets = new ArrayList<>();
 		List<Path> readOnlyTargets = new ArrayList<>();
 		for (Path linkTarget : linkTargets)
@@ -801,6 +811,10 @@ public final class ClaudeConnectionSettings
 			unreadable, extraPermissions, modelHost);
 		if (parentSandboxed)
 			policy.requireNoWriteHoldingNestedRoot(sessionFolder);
+		// The read denials list only the folders that exist at launch, so the policy also records the instance's folder,
+		// which keeps every check of the policy out of folders that are created after the launch
+		if (deniesNestedRoots)
+			policy = policy.confinedTo(List.of(absoluteSessionFolder));
 		boolean confined = sandboxed && parentSandboxed;
 		if (confined)
 		{
@@ -971,6 +985,32 @@ public final class ClaudeConnectionSettings
 	}
 
 	/**
+	 * Returns the targets of a project's links that the instance may be given: those in its own folder, those in a
+	 * re-allowance, and those that no read denial holds. A target that only holds a denied path is one of them, as the
+	 * denial stays in force inside it.
+	 *
+	 * @param linkTargets   the absolute targets
+	 * @param bound         the sandboxed policy that bounds the instance's
+	 * @param sessionFolder the instance's session folder, which stays readable whatever {@code bound} denies around it
+	 * @return the targets, in the order of {@code linkTargets}
+	 * @throws IOException if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	private static List<Path> readableTargets(List<Path> linkTargets, ParentPolicy bound, Path sessionFolder)
+		throws IOException
+	{
+		List<Path> readable = new ArrayList<>(bound.readReallowances());
+		readable.add(sessionFolder.toAbsolutePath().normalize());
+		List<Path> targets = new ArrayList<>();
+		for (Path linkTarget : linkTargets)
+		{
+			Path resolved = RealPaths.resolve(linkTarget);
+			if (isInsideAny(resolved, readable) || !isInsideAny(resolved, bound.readDenials()))
+				targets.add(linkTarget);
+		}
+		return targets;
+	}
+
+	/**
 	 * Returns an isolated instance's sandbox policy: its needs, bounded by the policy that bounds it.
 	 *
 	 * @param bound          the policy that bounds the instance's, or {@code null} if nothing bounds it
@@ -1017,7 +1057,7 @@ public final class ClaudeConnectionSettings
 			writeRoots.add(absoluteFolder);
 			parent = new ParentPolicy(true, writeRoots, boundPolicy.writeDenials(), boundPolicy.readDenials(),
 				boundPolicy.readReallowances(), boundPolicy.hosts(), boundPolicy.allowLocalBinding(),
-				boundPolicy.protectedSources());
+				boundPolicy.protectedSources()).confinedTo(boundPolicy.confiningSessionFolders());
 		}
 		List<Path> extraWrites = new ArrayList<>();
 		for (Path path : sessionWrites)

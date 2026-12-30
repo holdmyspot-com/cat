@@ -37,7 +37,8 @@ public final class PolicyBoundFileTest
 		,"parent_writes":[{"write_roots":[@OTHER@],"write_denials":[],"protected_sources":[],\
 		"write_uncertainties":["may_write_more"]}]""".replace("@OTHER@", OTHER);
 	private static final String VALID = """
-		{"format_version":4,"sandboxed":true,"write_roots":[@SESSION@],"write_denials":[],"read_denials":[@SECRET@],\
+		{"format_version":5,"confining_session_folders":[@SESSION@],"sandboxed":true,"write_roots":[@SESSION@],\
+		"write_denials":[],"read_denials":[@SECRET@],\
 		"parent_read_denials":[@SECRET@],"read_reallowances":[],"parent_read_reallowances":[],\
 		"hosts":["model.example"],"allow_local_binding":false,"sandbox_selection":{}@PARENT_WRITES@}""".
 		replace("@SESSION@", SESSION).replace("@SECRET@", SECRET).replace("@PARENT_WRITES@", PARENT_WRITES);
@@ -65,6 +66,28 @@ public final class PolicyBoundFileTest
 			ChildPolicy policy = new ChildPolicy(List.of(root.resolve("session"), root.resolve("cache")),
 				List.of(root.resolve("session/protected")), List.of(root.resolve("secret")),
 				List.of(root.resolve("secret/shared")), Set.of("model.example", "localhost"), true);
+			List<String> arguments = PolicyBoundFile.boundArguments(json, List.of(), root, policy);
+
+			requireThat(read(root.resolve(PolicyBoundFile.FILE_NAME), arguments), "read").isEqualTo(policy);
+		}
+	}
+
+	/**
+	 * Verifies that a bound carries the folders that confine the child's reads, so that the checks of the runner that
+	 * reads it refuse other sessions' folders.
+	 *
+	 * @throws IOException if the file cannot be written or read
+	 */
+	@Test
+	public void runnerReadsConfinement() throws IOException
+	{
+		// Requirement: R-I261
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "policy-bound-"));
+			ChildPolicy policy = new ChildPolicy(List.of(root.resolve("session")), List.of(), List.of(), List.of(),
+				Set.of("model.example"), false).confinedTo(List.of(root.resolve("session")));
 			List<String> arguments = PolicyBoundFile.boundArguments(json, List.of(), root, policy);
 
 			requireThat(read(root.resolve(PolicyBoundFile.FILE_NAME), arguments), "read").isEqualTo(policy);
@@ -140,11 +163,16 @@ public final class PolicyBoundFileTest
 			{
 				{"[]", "object"},
 				{"{", "JSON"},
-				{VALID.replace("\"format_version\":4", "\"format_version\":1"), "format_version"},
+				{VALID.replace("\"format_version\":5", "\"format_version\":1"), "format_version"},
 				// The version that had no parent_read_denials, whatever else the document holds
-				{VALID.replace("\"format_version\":4", "\"format_version\":2"), "format_version"},
+				{VALID.replace("\"format_version\":5", "\"format_version\":2"), "format_version"},
 				// The version that had no parent_writes
-				{VALID.replace("\"format_version\":4", "\"format_version\":3"), "format_version"},
+				{VALID.replace("\"format_version\":5", "\"format_version\":3"), "format_version"},
+				// The version that had no confining_session_folders
+				{VALID.replace("\"format_version\":5", "\"format_version\":4"), "format_version"},
+				{VALID.replace("\"confining_session_folders\":[" + SESSION + "],", ""), "confining_session_folders"},
+				{VALID.replace("\"confining_session_folders\":[" + SESSION, "\"confining_session_folders\":[\"session\""),
+					"absolute"},
 				{VALID.replace(PARENT_WRITES, ""), "parent_writes"},
 				{VALID.replace(PARENT_WRITES, ",\"parent_writes\":{}"), "parent_writes"},
 				{VALID.replace(PARENT_WRITES, ",\"parent_writes\":[1]"), "parent_writes"},
@@ -171,7 +199,7 @@ public final class PolicyBoundFileTest
 	}
 
 	/**
-	 * Verifies that a runner refuses a file that is not a version 4 policy bound with exactly its fields, naming what
+	 * Verifies that a runner refuses a file that is not a version 5 policy bound with exactly its fields, naming what
 	 * is wrong.
 	 *
 	 * @param document the file's content

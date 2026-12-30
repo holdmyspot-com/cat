@@ -30,49 +30,55 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * harness's sandbox, in the implementation that {@code sandboxSelection} names where the harness has more than one on
  * the platform.
  *
- * @param sandboxed         {@code true} if the child's commands run in its harness's sandbox, {@code false} if they
- *                          run without one, as its parent's do
- * @param writeRoots        the folders that the commands may write; the first is the child's session folder
- * @param writeDenials      the paths inside the write roots that the commands may not write
- * @param readDenials       the paths that the commands may not read
- * @param readReallowances  the paths inside read denials that the commands may read nonetheless
- * @param hosts             the network hosts that the commands may reach, as host names or literal IP addresses
- * @param allowLocalBinding {@code true} if the commands may listen on local network addresses
- * @param sandboxSelection  the parent's settings that select which of its harness's sandbox implementations runs the
- *                          commands, by dotted setting name, which the child's harness applies as they are; empty
- *                          if the parent's harness has a single sandbox on the platform, or selects none, and always
- *                          empty when the child has no sandbox
- * @param parentReadDenials the paths that the parent's own policy denies reading, which {@code readDenials} holds
- *                          together with the denials that the child's launch sets itself; the parent's commands may
- *                          read what lies outside them, so a file that holds the child's credential must lie outside
- *                          them, whatever the launch denies; each is also one of {@code readDenials}
- * @param parentReadReallowances the paths inside the parent's read denials that the parent's own policy lets it read,
- *                          before the child's launch narrowed them into {@code readReallowances}; the child's launch
- *                          sets denials that its parent does not, and {@code readReallowances} leaves out a
- *                          re-allowance that would re-open one of them, which the parent's commands may still read
- * @param parentWrites      what the commands of the sandboxed sessions above this one may write, one entry for each
- *                          reading of their policies; empty if no session above this one has a sandbox
+ * @param sandboxed               {@code true} if the child's commands run in its harness's sandbox, {@code false} if
+ *                                they run without one, as its parent's do
+ * @param writeRoots              the folders that the commands may write; the first is the child's session folder
+ * @param writeDenials            the paths inside the write roots that the commands may not write
+ * @param readDenials             the paths that the commands may not read
+ * @param readReallowances        the paths inside read denials that the commands may read nonetheless
+ * @param hosts                   the network hosts that the commands may reach, as host names or literal IP addresses
+ * @param allowLocalBinding       {@code true} if the commands may listen on local network addresses
+ * @param sandboxSelection        the parent's settings that select which of its harness's sandbox implementations runs
+ *                                the commands, by dotted setting name, which the child's harness applies as they are;
+ *                                empty if the parent's harness has a single sandbox on the platform, or selects none,
+ *                                and always empty when the child has no sandbox
+ * @param parentReadDenials       the paths that the parent's own policy denies reading, which {@code readDenials} holds
+ *                                together with the denials that the child's launch sets itself; the parent's commands
+ *                                may read what lies outside them, so a file that holds the child's credential must lie
+ *                                outside them, whatever the launch denies; each is also one of {@code readDenials}
+ * @param parentReadReallowances  the paths inside the parent's read denials that the parent's own policy lets it read,
+ *                                before the child's launch narrowed them into {@code readReallowances}; the child's
+ *                                launch sets denials that its parent does not, and {@code readReallowances} leaves out
+ *                                a re-allowance that would re-open one of them, which the parent's commands may still
+ *                                read
+ * @param parentWrites            what the commands of the sandboxed sessions above this one may write, one entry for
+ *                                each reading of their policies; empty if no session above this one has a sandbox
+ * @param confiningSessionFolders the absolute session folders that confine the child's reads, not resolved: the child's
+ *                                own, or those that confine its parent, as {@link #intersect} says; empty if none does
  */
 public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> writeDenials, List<Path> readDenials,
 	List<Path> readReallowances, Set<String> hosts, boolean allowLocalBinding, Map<String, String> sandboxSelection,
-	List<Path> parentReadDenials, List<Path> parentReadReallowances, List<ParentWrites> parentWrites)
+	List<Path> parentReadDenials, List<Path> parentReadReallowances, List<ParentWrites> parentWrites,
+	List<Path> confiningSessionFolders)
 {
 	/**
 	 * Creates a policy.
 	 *
-	 * @param sandboxed         {@code true} if the child's commands run in its harness's sandbox
-	 * @param writeRoots        the folders that the commands may write; the first is the child's session folder
-	 * @param writeDenials      the paths inside the write roots that the commands may not write
-	 * @param readDenials       the paths that the commands may not read
-	 * @param readReallowances  the paths inside read denials that the commands may read nonetheless
-	 * @param hosts             the network hosts that the commands may reach, as host names or literal IP addresses
-	 * @param allowLocalBinding {@code true} if the commands may listen on local network addresses
-	 * @param sandboxSelection  the parent's settings that select its harness's sandbox implementation
-	 * @param parentReadDenials the paths that the parent's own policy denies reading, as the record's description
-	 *                          says
-	 * @param parentReadReallowances the paths that the parent's own policy lets it read inside its read denials, as
-	 *                          the record's description says
-	 * @param parentWrites      what the commands of the sandboxed sessions above this one may write
+	 * @param sandboxed               {@code true} if the child's commands run in its harness's sandbox
+	 * @param writeRoots              the folders that the commands may write; the first is the child's session folder
+	 * @param writeDenials            the paths inside the write roots that the commands may not write
+	 * @param readDenials             the paths that the commands may not read
+	 * @param readReallowances        the paths inside read denials that the commands may read nonetheless
+	 * @param hosts                   the network hosts that the commands may reach, as host names or literal IP addresses
+	 * @param allowLocalBinding       {@code true} if the commands may listen on local network addresses
+	 * @param sandboxSelection        the parent's settings that select its harness's sandbox implementation
+	 * @param parentReadDenials       the paths that the parent's own policy denies reading, as the record's description
+	 *                                says
+	 * @param parentReadReallowances  the paths that the parent's own policy lets it read inside its read denials, as the
+	 *                                record's description says
+	 * @param parentWrites            what the commands of the sandboxed sessions above this one may write
+	 * @param confiningSessionFolders the absolute session folders that confine the child's reads, not resolved; empty if
+	 *                                none does
 	 * @throws NullPointerException     if any of the arguments are null, or a collection contains null
 	 * @throws IllegalArgumentException if a path is not absolute, {@code writeRoots} is empty, a policy without a
 	 *                                  sandbox has a selection, or a parent read denial is not a read denial
@@ -102,20 +108,47 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 			requireThat(sandboxSelection, "sandboxSelection").isEmpty();
 		requireThat(parentWrites, "parentWrites").isNotNull();
 		parentWrites = List.copyOf(parentWrites);
+		confiningSessionFolders = ParentPolicy.absolutePaths(confiningSessionFolders, "confiningSessionFolders");
+	}
+
+	/**
+	 * Creates a policy whose commands' reads no session folder confines.
+	 *
+	 * @param sandboxed              {@code true} if the child's commands run in its harness's sandbox
+	 * @param writeRoots             the folders that the commands may write; the first is the child's session folder
+	 * @param writeDenials           the paths inside the write roots that the commands may not write
+	 * @param readDenials            the paths that the commands may not read
+	 * @param readReallowances       the paths inside read denials that the commands may read nonetheless
+	 * @param hosts                  the network hosts that the commands may reach, as host names or literal IP addresses
+	 * @param allowLocalBinding      {@code true} if the commands may listen on local network addresses
+	 * @param sandboxSelection       the parent's settings that select its harness's sandbox implementation
+	 * @param parentReadDenials      the paths that the parent's own policy denies reading
+	 * @param parentReadReallowances the paths that the parent's own policy lets it read inside its read denials
+	 * @param parentWrites           what the commands of the sandboxed sessions above this one may write
+	 * @throws NullPointerException     if any of the arguments are null, or a collection contains null
+	 * @throws IllegalArgumentException if a path is not absolute, {@code writeRoots} is empty, a policy without a
+	 *                                  sandbox has a selection, or a parent read denial is not a read denial
+	 */
+	public ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> writeDenials, List<Path> readDenials,
+		List<Path> readReallowances, Set<String> hosts, boolean allowLocalBinding, Map<String, String> sandboxSelection,
+		List<Path> parentReadDenials, List<Path> parentReadReallowances, List<ParentWrites> parentWrites)
+	{
+		this(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts, allowLocalBinding,
+			sandboxSelection, parentReadDenials, parentReadReallowances, parentWrites, List.of());
 	}
 
 	/**
 	 * Creates a policy that records no writes of the sessions above its session.
 	 *
-	 * @param sandboxed         {@code true} if the child's commands run in its harness's sandbox
-	 * @param writeRoots        the folders that the commands may write; the first is the child's session folder
-	 * @param writeDenials      the paths inside the write roots that the commands may not write
-	 * @param readDenials       the paths that the commands may not read
-	 * @param readReallowances  the paths inside read denials that the commands may read nonetheless
-	 * @param hosts             the network hosts that the commands may reach, as host names or literal IP addresses
-	 * @param allowLocalBinding {@code true} if the commands may listen on local network addresses
-	 * @param sandboxSelection  the parent's settings that select its harness's sandbox implementation
-	 * @param parentReadDenials the paths that the parent's own policy denies reading
+	 * @param sandboxed              {@code true} if the child's commands run in its harness's sandbox
+	 * @param writeRoots             the folders that the commands may write; the first is the child's session folder
+	 * @param writeDenials           the paths inside the write roots that the commands may not write
+	 * @param readDenials            the paths that the commands may not read
+	 * @param readReallowances       the paths inside read denials that the commands may read nonetheless
+	 * @param hosts                  the network hosts that the commands may reach, as host names or literal IP addresses
+	 * @param allowLocalBinding      {@code true} if the commands may listen on local network addresses
+	 * @param sandboxSelection       the parent's settings that select its harness's sandbox implementation
+	 * @param parentReadDenials      the paths that the parent's own policy denies reading
 	 * @param parentReadReallowances the paths that the parent's own policy lets it read inside its read denials
 	 * @throws NullPointerException     if any of the arguments are null, or a collection contains null
 	 * @throws IllegalArgumentException if a path is not absolute, {@code writeRoots} is empty, a policy without a
@@ -176,7 +209,23 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		if (!sandboxed && !selection.isEmpty())
 			throw new IllegalStateException("A policy without a sandbox selects no sandbox implementation");
 		return new ChildPolicy(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts,
-			allowLocalBinding, selection, parentReadDenials, parentReadReallowances, parentWrites);
+			allowLocalBinding, selection, parentReadDenials, parentReadReallowances, parentWrites,
+			confiningSessionFolders);
+	}
+
+	/**
+	 * Returns this policy with its commands' reads confined to the child session's own folders.
+	 *
+	 * @param sessionFolders the absolute folders of the session, which replace the ones that confine this policy
+	 * @return a policy that differs from this one only in the folders that confine its reads
+	 * @throws NullPointerException     if {@code sessionFolders} is null or contains null
+	 * @throws IllegalArgumentException if a path is not absolute
+	 */
+	public ChildPolicy confinedTo(List<Path> sessionFolders)
+	{
+		return new ChildPolicy(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts,
+			allowLocalBinding, sandboxSelection, parentReadDenials, parentReadReallowances, parentWrites,
+			sessionFolders);
 	}
 
 	/**
@@ -189,7 +238,8 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	public ChildPolicy withParentWrites(List<ParentWrites> writes)
 	{
 		return new ChildPolicy(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts,
-			allowLocalBinding, sandboxSelection, parentReadDenials, parentReadReallowances, writes);
+			allowLocalBinding, sandboxSelection, parentReadDenials, parentReadReallowances, writes,
+			confiningSessionFolders);
 	}
 
 	/**
@@ -272,13 +322,14 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	public ChildPolicy withoutReadDenials()
 	{
 		return new ChildPolicy(sandboxed, writeRoots, writeDenials, List.of(), List.of(), hosts, allowLocalBinding,
-			sandboxSelection, List.of(), List.of(), parentWrites);
+			sandboxSelection, List.of(), List.of(), parentWrites, confiningSessionFolders);
 	}
 
 	/**
 	 * Returns the policy of a child: its needs, which its parent's policy must allow. The child's session folder is
 	 * always allowed. Read denials only narrow the child's reads, so the parent's are added to the child's, and the
-	 * policy records which of them are the parent's.
+	 * policy records which of them are the parent's. A child of a confined parent is confined too: to its own session
+	 * folder where that lies in the folder of all requested sessions, and to the parent's confining folders otherwise.
 	 *
 	 * @param parent the parent's policy
 	 * @param needs  the child's needs
@@ -357,7 +408,24 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		Set<String> hosts = needs.hosts();
 		return new ChildPolicy(true, List.copyOf(writeRoots), writeDenials, List.copyOf(readDenials), readReallowances,
 			hosts, parent.allowLocalBinding() && anyNeedsLocalBinding(hosts), Map.of(), parentReadDenials,
-			parentReadReallowances);
+			parentReadReallowances).confinedTo(childConfinement(parent, needs.sessionFolder().toAbsolutePath()));
+	}
+
+	/**
+	 * Returns the folders that confine the reads of the child of a sandboxed parent: the child's own session folder where
+	 * the parent is confined and the child's folder lies in the folder of all requested sessions, and the parent's
+	 * folders otherwise.
+	 *
+	 * @param parent        the parent's sandboxed policy
+	 * @param sessionFolder the child's absolute session folder
+	 * @return the folders, empty if the parent is not confined
+	 * @throws IOException if a symbolic link in the path cannot be read, or the path follows more than 40 links
+	 */
+	private static List<Path> childConfinement(ParentPolicy parent, Path sessionFolder) throws IOException
+	{
+		if (parent.confiningSessionFolders().isEmpty() || NestedSessionFolders.rootsAbove(sessionFolder).isEmpty())
+			return parent.confiningSessionFolders();
+		return List.of(sessionFolder);
 	}
 
 	/**
@@ -381,7 +449,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		List<Path> resolved = RealPaths.resolveAll(readable);
 		return new ChildPolicy(sandboxed, writeRoots, writeDenials, carve(readDenials, resolved), readReallowances,
 			hosts, allowLocalBinding, sandboxSelection, carve(parentReadDenials, resolved), parentReadReallowances,
-			parentWrites);
+			parentWrites, confiningSessionFolders);
 	}
 
 	/**
@@ -497,7 +565,8 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		if (denials.size() == writeDenials.size())
 			return this;
 		return new ChildPolicy(sandboxed, writeRoots, List.copyOf(denials), readDenials, readReallowances, hosts,
-			allowLocalBinding, sandboxSelection, parentReadDenials, parentReadReallowances, parentWrites);
+			allowLocalBinding, sandboxSelection, parentReadDenials, parentReadReallowances, parentWrites,
+			confiningSessionFolders);
 	}
 
 	/**
@@ -561,7 +630,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		else
 			access = HostAccess.listed(hosts);
 		return new ParentPolicy(true, writeRoots, writeDenials, deniedReads, reallowedReads, access,
-			allowLocalBinding, List.of());
+			allowLocalBinding, List.of()).confinedTo(confiningSessionFolders);
 	}
 
 	/**
@@ -571,8 +640,9 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	 *
 	 * @param file the absolute path of the file
 	 * @return the parent's resolved read denial that holds {@code file}, or that {@code file} holds, when no
-	 *   re-allowance holds the file; empty if the parent's commands may read the file, which they always may when the
-	 *   child has no sandbox
+	 *   re-allowance holds the file; for a path outside the folders that confine the child's reads, the folder of all
+	 *   requested sessions, as {@link ParentPolicy#readDenial(Path)} says; empty if the parent's commands may read the
+	 *   file, which they always may when the child has no sandbox
 	 * @throws NullPointerException     if {@code file} is null
 	 * @throws IllegalArgumentException if {@code file} is not absolute
 	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40 links

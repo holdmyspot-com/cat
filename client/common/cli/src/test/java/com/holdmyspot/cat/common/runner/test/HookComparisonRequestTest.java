@@ -102,7 +102,7 @@ public final class HookComparisonRequestTest
 			Path denied = project.resolve("private");
 			ParentPolicy policy = new ParentPolicy(true, List.of(project), List.of(denied), List.of(denied),
 				List.of(denied.resolve("public")), HostAccess.listed(Set.of("api.example.com")), true,
-				List.of(root.resolve("trusted")));
+				List.of(root.resolve("trusted"))).confinedTo(List.of(root.resolve("session")));
 			HookComparisonLaunch launch = new HookComparisonLaunch(project, root.resolve("captured"),
 				root.resolve("codex"), root.resolve("bin/codex"), root.resolve("bin/bwrap"), policy);
 			ByteArrayOutputStream pipe = new ByteArrayOutputStream();

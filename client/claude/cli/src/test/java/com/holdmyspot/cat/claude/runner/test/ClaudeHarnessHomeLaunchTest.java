@@ -285,7 +285,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			Files.writeString(recorded.resolve("launch.json"), json.writeValueAsString(Map.of("schema_version", 1,
 				"arguments", List.of("--project", project.toString(), "--harness-home", gone.toString()))));
 			Map<String, Object> boundPolicy = new LinkedHashMap<>();
-			boundPolicy.put("format_version", 4);
+			boundPolicy.put("format_version", 5);
 			boundPolicy.put("sandboxed", false);
 			boundPolicy.put("write_roots", List.of(root.toString()));
 			boundPolicy.put("write_denials", List.of());
@@ -297,6 +297,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			boundPolicy.put("allow_local_binding", false);
 			boundPolicy.put("sandbox_selection", Map.of());
 			boundPolicy.put("parent_writes", List.of());
+			boundPolicy.put("confining_session_folders", List.of());
 			Path bound = Files.writeString(root.resolve("bound.json"), json.writeValueAsString(boundPolicy));
 			StringWriter errors = new StringWriter();
 			PrintWriter writer = new PrintWriter(errors, true);

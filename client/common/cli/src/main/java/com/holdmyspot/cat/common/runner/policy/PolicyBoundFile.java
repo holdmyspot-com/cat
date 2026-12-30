@@ -35,8 +35,10 @@ import tools.jackson.databind.node.ObjectNode;
  * re-allowances, as {@link ChildPolicy#parentReadReallowances()} says. {@code parent_writes} is an array of objects,
  * one for each {@link ParentWrites} of {@link ChildPolicy#parentWrites()}, whose {@code write_roots},
  * {@code write_denials} and {@code protected_sources} are arrays of absolute paths, and whose
- * {@code write_uncertainties} is an array of {@link WriteUncertainty} names in lower case. Neither the document nor
- * one of those objects has another field.
+ * {@code write_uncertainties} is an array of {@link WriteUncertainty} names in lower case.
+ * {@code confining_session_folders} is an array of the absolute session folders that confine the child's reads, as
+ * {@link ChildPolicy#confiningSessionFolders()} says, empty if none does. Neither the document nor one of the objects
+ * of {@code parent_writes} has another field.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -53,14 +55,14 @@ public final class PolicyBoundFile
 	/**
 	 * The version of the file's format.
 	 */
-	public static final int VERSION = 4;
+	public static final int VERSION = 5;
 	/**
 	 * The size of the largest file that is read.
 	 */
 	public static final int MAXIMUM_BYTES = 1_048_576;
 	private static final Set<String> FIELDS = Set.of("format_version", "sandboxed", "write_roots",
 		"write_denials", "read_denials", "parent_read_denials", "read_reallowances", "parent_read_reallowances", "hosts",
-		"allow_local_binding", "sandbox_selection", "parent_writes");
+		"allow_local_binding", "sandbox_selection", "parent_writes", "confining_session_folders");
 	private static final Set<String> PARENT_WRITES_FIELDS = Set.of("write_roots", "write_denials",
 		"protected_sources", "write_uncertainties");
 
@@ -129,7 +131,7 @@ public final class PolicyBoundFile
 				paths(document, "read_reallowances", source), new LinkedHashSet<>(strings(document, "hosts", source)),
 				document.path("allow_local_binding").booleanValue(), selection,
 				paths(document, "parent_read_denials", source), paths(document, "parent_read_reallowances", source),
-				parentWrites(document, source));
+				parentWrites(document, source), paths(document, "confining_session_folders", source));
 		}
 		catch (IllegalArgumentException e)
 		{
@@ -285,6 +287,7 @@ public final class PolicyBoundFile
 		ObjectNode selection = document.putObject("sandbox_selection");
 		for (Map.Entry<String, String> setting : new TreeMap<>(policy.sandboxSelection()).entrySet())
 			selection.put(setting.getKey(), setting.getValue());
+		putPaths(document, "confining_session_folders", policy.confiningSessionFolders());
 		ArrayNode parentWrites = document.putArray("parent_writes");
 		for (ParentWrites writes : policy.parentWrites())
 		{

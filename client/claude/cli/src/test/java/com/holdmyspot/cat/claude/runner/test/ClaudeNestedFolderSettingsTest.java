@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.PluginAccess;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -225,6 +226,98 @@ public final class ClaudeNestedFolderSettingsTest
 	}
 
 	/**
+	 * Returns targets that the parent is denied reading, each named relative to the user's home folder, at a session's
+	 * start and at its resume: a denied folder, a folder inside it and a file inside it.
+	 *
+	 * @return each target, and whether the link to it appears only before the resume
+	 */
+	@DataProvider
+	public static Object[][] linksToDeniedTargets()
+	{
+		List<String> targets = List.of("private", "private/folder", "private/folder/notes.md");
+		List<Object[]> cases = new ArrayList<>();
+		for (String target : targets)
+		{
+			cases.add(new Object[]{target, false});
+			cases.add(new Object[]{target, true});
+		}
+		return cases.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a link in the session's project to a target that the parent is denied reading gives the session
+	 * neither a permission rule for it nor an exception from the denial, and that the session still starts and resumes.
+	 *
+	 * @param linked  the target that the link leads to, relative to the user's home folder
+	 * @param resumes {@code true} if the link appears after the session's first settings are written
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "linksToDeniedTargets")
+	public void linkToDeniedTargetStaysDenied(String linked, boolean resumes) throws IOException
+	{
+		// Requirement: R-I261
+		try (NestedHome home = new NestedHome())
+		{
+			Path file = Files.createDirectories(home.userHome.resolve("private/folder")).resolve("notes.md");
+			Files.writeString(file, "private");
+			if (resumes)
+				home.writeSession(home.ownFolder, home.denyingParent(), ExtraPermissions.NONE);
+			Files.createSymbolicLink(home.ownFolder.resolve("project/peer"), home.userHome.resolve(linked));
+
+			Session session = home.writeSession(home.ownFolder, home.denyingParent(), ExtraPermissions.NONE);
+
+			List<String> allowed = strings(session.settings().path("permissions").path("allow"));
+			List<String> denials = strings(session.settings().path("permissions").path("deny"));
+			List<String> denyRead = strings(session.settings().path("sandbox").path("filesystem").path("denyRead"));
+			requireThat(covers(allowed, "Read", file), "readAllowed").isFalse();
+			requireThat(covers(allowed, "Edit", file), "editAllowed").isFalse();
+			requireThat(ReadRules.denies(denials, file), "readDenied").isTrue();
+			requireThat(denyRead.stream().anyMatch(denied -> file.startsWith(Path.of(denied))), "commandDenied").isTrue();
+			requireThat(session.policy().asParentPolicy().mayRead(file), "mayRead").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a link in the session's project to a target that the parent may read gives the session its rules and
+	 * leaves it readable, both where the parent re-allows the target inside a denial and where the target holds a path
+	 * that the parent is denied, which stays denied.
+	 *
+	 * @param resumes {@code true} if the links appear after the session's first settings are written
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "startAndResume")
+	public void linkToReadableTargetStaysGranted(boolean resumes) throws IOException
+	{
+		// Requirement: R-I261
+		try (NestedHome home = new NestedHome())
+		{
+			Path reallowed = Files.createDirectories(home.userHome.resolve("private/open")).resolve("notes.md");
+			Path shared = Files.createDirectories(home.userHome.resolve("shared")).resolve("notes.md");
+			Path secret = Files.writeString(shared.resolveSibling("secret.md"), "secret");
+			Files.writeString(reallowed, "re-allowed");
+			Files.writeString(shared, "shared");
+			if (resumes)
+				home.writeSession(home.ownFolder, home.denyingParent(), ExtraPermissions.NONE);
+			Files.createSymbolicLink(home.ownFolder.resolve("project/open"), reallowed.getParent());
+			Files.createSymbolicLink(home.ownFolder.resolve("project/shared"), shared.getParent());
+
+			Session session = home.writeSession(home.ownFolder, home.denyingParent(), ExtraPermissions.NONE);
+
+			List<String> allowed = strings(session.settings().path("permissions").path("allow"));
+			List<String> denials = strings(session.settings().path("permissions").path("deny"));
+			for (Path file : List.of(reallowed, shared))
+			{
+				requireThat(covers(allowed, "Read", file), "readAllowed").withContext(file, "path").isTrue();
+				requireThat(covers(allowed, "Edit", file), "editAllowed").withContext(file, "path").isTrue();
+				requireThat(ReadRules.denies(denials, file), "readDenied").withContext(file, "path").isFalse();
+				requireThat(session.policy().asParentPolicy().mayRead(file), "mayRead").withContext(file, "path").isTrue();
+			}
+			requireThat(ReadRules.denies(denials, secret), "secretDenied").isTrue();
+			requireThat(session.policy().asParentPolicy().mayRead(secret), "secretMayRead").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that the policy that CAT reports for a session, and its commands' sandbox, deny the folders of other
 	 * sessions and leave the session's own folder readable.
 	 *
@@ -255,13 +348,55 @@ public final class ClaudeNestedFolderSettingsTest
 	}
 
 	/**
-	 * Verifies that a session that a requested session requests in turn is refused when its project links to another
-	 * requester's session folder.
+	 * Verifies that the policy that CAT reports for a session refuses, also to a plugin selection, a folder that another
+	 * session gets after the session's settings are written.
 	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void policyDeniesLaterSibling() throws IOException
+	{
+		// Requirement: R-I261
+		try (NestedHome home = new NestedHome())
+		{
+			ParentPolicy policy = home.writeSession(home.ownFolder, home.openParent(), ExtraPermissions.NONE).policy().
+				asParentPolicy();
+			Path later = Files.createDirectories(home.ownFolder.resolveSibling("later/plugin"));
+			Path notes = Files.writeString(later.resolve("notes.md"), "another session's");
+
+			requireThat(policy.mayRead(notes), "mayRead").isFalse();
+			requireThat(policy.mayRead(home.ownFolder.resolve("project/notes.md")), "ownMayRead").isTrue();
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> PluginAccess.requireTrusted(later, List.of(policy)));
+			requireThat(refusal.getMessage(), "message").contains("may not read");
+		}
+	}
+
+	/**
+	 * Returns other sessions' folders, each named relative to the user's home folder: one that another requester's
+	 * session holds, and a sibling that exists only once the session has started.
+	 *
+	 * @return the folders
+	 */
+	@DataProvider
+	public static Object[][] foldersOfOtherSessions()
+	{
+		return new Object[][]
+		{
+			{".cat/nested/claude/other-requester/slots/child"},
+			{".cat/nested/claude/requester/slots/later"}
+		};
+	}
+
+	/**
+	 * Verifies that a session that a requested session requests in turn is refused when its project links to another
+	 * session's folder, whenever that folder was created.
+	 *
+	 * @param folder the other session's folder, relative to the user's home folder
 	 * @throws IOException if fixture or broker I/O fails
 	 */
-	@Test(timeOut = 30_000)
-	public void refusesNestedLinkToOtherRequester() throws IOException
+	@Test(dataProvider = "foldersOfOtherSessions", timeOut = 30_000)
+	public void refusesNestedLinkToOtherSession(String folder) throws IOException
 	{
 		// Requirement: R-I261
 		try (NestedHome home = new NestedHome();
@@ -275,7 +410,7 @@ public final class ClaudeNestedFolderSettingsTest
 			SessionRequestAccess.allowing(nestedSession, home.userHome, 1, Platform.current(),
 				SessionRequestAccess.Shell.POSIX);
 			Path requests = SessionRequestAccess.requestsDirectory(nestedSession);
-			Path target = home.nested.resolve("claude/other-requester/slots/child");
+			Path target = Files.createDirectories(home.userHome.resolve(folder));
 			writeLinkRequest(requests.resolve("peer.tar"), target);
 			HarnessRunnerOptions options = HarnessRunnerOptions.parse(new String[]{"--artifact", home.userHome.toString(),
 				"--project", nestedSession.directory().resolve("project").toString(), "--model", "model-a", "--effort",
@@ -296,7 +431,7 @@ public final class ClaudeNestedFolderSettingsTest
 					SessionRequestAccess.responsesDirectory(nestedSession).resolve("peer/response.json").toFile());
 				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
 				requireThat(response.path("reason").asString(), "reason").contains("may not read").
-					contains(target.getParent().getParent().toString());
+					contains(target.toString());
 			}
 		}
 	}
@@ -609,6 +744,19 @@ public final class ClaudeNestedFolderSettingsTest
 		private ChildPolicy openParent()
 		{
 			return new ChildPolicy(List.of(userHome), List.of(), List.of(), List.of(), Set.of("api.anthropic.com"), false);
+		}
+
+		/**
+		 * Returns the policy that bounds a session whose parent has a sandbox and may write the user's home folder, but is
+		 * denied reading {@code private}, apart from {@code private/open}, and {@code shared/secret.md}.
+		 *
+		 * @return the policy
+		 */
+		private ChildPolicy denyingParent()
+		{
+			return new ChildPolicy(List.of(userHome), List.of(),
+				List.of(userHome.resolve("private"), userHome.resolve("shared/secret.md")),
+				List.of(userHome.resolve("private/open")), Set.of("api.anthropic.com"), false);
 		}
 
 		/**

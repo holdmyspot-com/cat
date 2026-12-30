@@ -1023,6 +1023,12 @@ The request server treats every request as the session's and checks it before it
 	is reported as that denial, because allowing the folder would not help. Add the entries, then start a new session,
 	because a running session keeps the policy it started with.
 
+When the asking session has a sandbox, a symbolic link in a new Claude Code session's project opens nothing that the
+asking session may not read. The request server refuses a request whose project holds such a link. A link that no
+request carried, such as one that the new session creates before you resume it, gets no permission to read or edit what
+it leads to, and the session resumes anyway. A link to a folder that holds a file that the asking session may not read
+keeps its permission, and that file stays unreadable.
+
 CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`:
 
 - A new Claude Code session does not take over the asking session's `permissions.deny` `Edit` entry for
@@ -1031,12 +1037,15 @@ CAT applies these rules to a new session whose own folder lies under `~/.cat/nes
 	`~/.cat/nested`, whether it starts or resumes:
 	- Its sandbox denies its commands each other file and folder that is there when it starts or resumes, and its `Read`
 		deny rules also cover what is created there later.
-	- The sessions that it requests are bounded by the same denial of what is there when it starts or resumes, and the
-		request server refuses a request whose project links into one of those folders. This bound does not cover a folder
-		that is created under `~/.cat/nested` later.
+	- The sessions that it requests are bounded by the same denial of what is there when it starts or resumes.
+	- The request server refuses a request of the new session whose project links to something under `~/.cat/nested`
+		outside the new session's own folder, or that names a plugin there, also in a folder that is created after the new
+		session started.
 	- A symbolic link of its project that leads under `~/.cat/nested` outside its own folder, or to a folder that holds
 		`~/.cat/nested`, gets no permission to read or edit what it leads to. The session starts anyway.
-- A new Codex session gets no such denial of reading.
+- A new Codex session gets no such denial of reading of its own. The request server refuses a Codex session's request
+	for such a link or plugin only when a Claude Code session with these limits asked for the Codex session, directly or
+	through other sessions.
 - When the asking session has a sandbox, CAT refuses a new Claude Code or Codex session whose commands may write a
 	folder that holds `~/.cat/nested`, such as your home folder, or a folder under it outside the new session's own
 	folder, because they could then write other sessions' folders. A Codex session's writes include what its project's

@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.policy.test;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -14,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.testng.annotations.Test;
 
@@ -948,6 +950,67 @@ public final class ParentPolicyTest
 				() -> parent.requireTrustedWithParents(link.resolve("settings.json"), "Move it"));
 
 			requireThat(refusal.reason(), "reason").contains("starts with two separators");
+		}
+	}
+
+	/**
+	 * Verifies that a policy confined to a session's folder lets the commands read that folder and every path outside
+	 * the folder of all requested sessions, and no other folder in it, also one that is created after the policy and
+	 * one that a re-allowance names. A policy without a sandbox reads everything.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void confinesReadsToOwnFolder() throws IOException
+	{
+		// Requirement: R-I261
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path root = NestedSessionFolders.root(home);
+			Path own = Files.createDirectories(root.resolve("harness-a/session-1/slot-1"));
+			Path sibling = root.resolve("harness-a/session-1/slot-2");
+			ParentPolicy confined = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(sibling),
+				HostAccess.ALL, false, List.of()).confinedTo(List.of(own));
+			Files.createDirectories(sibling);
+
+			requireThat(confined.readDenial(sibling.resolve("notes.md")), "sibling").isEqualTo(Optional.of(root));
+			requireThat(confined.mayRead(root.resolve("harness-b")), "otherHarness").isFalse();
+			requireThat(confined.mayRead(home.resolve(".cat")), "holder").isFalse();
+			requireThat(confined.mayRead(own.resolve("notes.md")), "own").isTrue();
+			requireThat(confined.mayRead(home.resolve("project/notes.md")), "outside").isTrue();
+			requireThat(ParentPolicy.UNSANDBOXED.confinedTo(List.of(own)).mayRead(sibling), "unsandboxed").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a confinement holds where the folder of all requested sessions is a symbolic link, also in a policy
+	 * that is combined with another one.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void confinesThroughLinkedNestedRoot() throws IOException
+	{
+		// Requirement: R-I261
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path store = Files.createDirectories(home.resolve("store"));
+			Files.createDirectory(home.resolve(".cat"));
+			Path root = Files.createSymbolicLink(NestedSessionFolders.root(home), store);
+			Path own = Files.createDirectories(root.resolve("harness-a/session-1/slot-1"));
+			ParentPolicy confined = policy(List.of()).confinedTo(List.of(own));
+			Path sibling = store.resolve("harness-a/session-1/slot-2");
+
+			for (ParentPolicy checked : List.of(confined, confined.intersect(policy(List.of())),
+				policy(List.of()).intersect(confined), ParentPolicy.UNSANDBOXED.intersect(confined),
+				confined.intersect(ParentPolicy.UNSANDBOXED)))
+			{
+				requireThat(checked.mayRead(sibling), "sibling").withContext(checked, "policy").isFalse();
+				requireThat(checked.mayRead(store.resolve("harness-a/session-1/slot-1/notes.md")), "own").
+					withContext(checked, "policy").isTrue();
+			}
 		}
 	}
 
