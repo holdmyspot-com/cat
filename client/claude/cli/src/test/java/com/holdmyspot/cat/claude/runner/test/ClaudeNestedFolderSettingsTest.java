@@ -238,7 +238,8 @@ public final class ClaudeNestedFolderSettingsTest
 				base.resolve(linked).normalize());
 
 			Session session = home.writeSession(folder, home.openParent(), ClaudeRunner.sessionDeniedReads(manager,
-				nestedSession, List.of(token.getParent(), copy), Map.of("HOME", home.userHome.toString())), null);
+				nestedSession, List.of(token.getParent(), copy),
+				Map.of(Platform.current().homeVariable(), home.userHome.toString())), null);
 
 			List<String> allowed = strings(session.settings().path("permissions").path("allow"));
 			List<String> denials = strings(session.settings().path("permissions").path("deny"));

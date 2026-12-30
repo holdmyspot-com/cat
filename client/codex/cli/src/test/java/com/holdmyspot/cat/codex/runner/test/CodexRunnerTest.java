@@ -2020,7 +2020,7 @@ public final class CodexRunnerTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = jvm.temporaryDirectory();
+			Path temporary = jvm.temporaryDirectory().toRealPath();
 			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -2056,7 +2056,7 @@ public final class CodexRunnerTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = jvm.temporaryDirectory();
+			Path temporary = jvm.temporaryDirectory().toRealPath();
 			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -2085,7 +2085,7 @@ public final class CodexRunnerTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = jvm.temporaryDirectory();
+			Path temporary = jvm.temporaryDirectory().toRealPath();
 			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -2322,7 +2322,7 @@ public final class CodexRunnerTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = jvm.temporaryDirectory();
+			Path temporary = jvm.temporaryDirectory().toRealPath();
 			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -2358,7 +2358,7 @@ public final class CodexRunnerTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = jvm.temporaryDirectory();
+			Path temporary = jvm.temporaryDirectory().toRealPath();
 			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -2394,7 +2394,7 @@ public final class CodexRunnerTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = jvm.temporaryDirectory();
+			Path temporary = jvm.temporaryDirectory().toRealPath();
 			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -2435,7 +2435,7 @@ public final class CodexRunnerTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = jvm.temporaryDirectory();
+			Path temporary = jvm.temporaryDirectory().toRealPath();
 			Path project = cleanup.add(Files.createTempDirectory(temporary, "cat-user-project-"));
 			Path instructions = Files.writeString(project.resolve("AGENTS.md"), "Follow the handbook.");
 			Path documents = Files.createDirectories(project.resolve("docs"));
@@ -2485,7 +2485,7 @@ public final class CodexRunnerTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = jvm.temporaryDirectory();
+			Path temporary = jvm.temporaryDirectory().toRealPath();
 			Path project = cleanup.add(Files.createTempDirectory(temporary, "cat-user-project-"));
 			Path session = Files.createDirectories(project.resolve(".cat/sessions/session-1"));
 			Path root = Files.createDirectories(session.resolve("optimizer-nested-sessions/codex"));
