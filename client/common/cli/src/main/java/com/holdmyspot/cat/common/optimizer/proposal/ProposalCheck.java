@@ -1135,7 +1135,8 @@ public final class ProposalCheck
 	 * @param project  the project whose recorded prompt tests the draft started from
 	 * @return the change of each prompt test, by its identifier, in contract order
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws UncheckedIOException if a file cannot be read
+	 * @throws UncheckedIOException if a file cannot be read, or the workspace of a compared prompt test, in the project
+	 *                              or in the draft, exceeds a limit on its size or shape
 	 */
 	public Map<String, DraftChange> changes(Contract contract, Path draft, Path project)
 	{
