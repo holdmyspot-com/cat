@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarConstants;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -21,13 +22,32 @@ import org.testng.annotations.Test;
 public final class RequestArchiveUnpackTest
 {
 	/**
-	 * Verifies that a workspace link whose target does not exist is refused when the target names another link of the
-	 * workspace in another letter case, so that it would leave the workspace on a file system that ignores case.
+	 * Supplies targets of a workspace link in which {@code ..} follows a name that leads to no existing directory.
 	 *
+	 * @return the targets
+	 */
+	@DataProvider
+	public Object[][] parentsAfterMissingDirectory()
+	{
+		return new Object[][]
+			{
+				// Another letter case of the link d/A, which a file system that ignores case would follow
+				{"../d/a/../payload"},
+				// A name that the workspace lacks
+				{"../missing/../payload"}
+			};
+	}
+
+	/**
+	 * Verifies that a workspace link whose target does not exist is refused when {@code ..} in it follows a name that
+	 * leads to no existing directory, so that where {@code ..} leads is unknown.
+	 *
+	 * @param target the link's target
 	 * @throws IOException if fixture I/O fails
 	 */
-	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*some file system takes as one.*")
-	public void refusesLinkNamedInOtherCase() throws IOException
+	@Test(dataProvider = "parentsAfterMissingDirectory", expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*reaches \"\\.\\.\" after .*, which is not an existing directory")
+	public void refusesParentAfterMissingDirectory(String target) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 		     TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -38,7 +58,7 @@ public final class RequestArchiveUnpackTest
 			     TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes, UTF_8.name()))
 			{
 				writeLink(archive, "workspace/d/A", "..");
-				writeLink(archive, "workspace/.cat/tests", "../d/a/../payload");
+				writeLink(archive, "workspace/.cat/tests", target);
 			}
 
 			RequestArchive.unpack(source, Files.createDirectory(root.resolve("session")), RequestLimits.UNBOUNDED);

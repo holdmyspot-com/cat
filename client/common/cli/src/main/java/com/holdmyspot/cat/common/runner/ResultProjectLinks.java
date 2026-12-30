@@ -82,8 +82,9 @@ public final class ResultProjectLinks
 
 	/**
 	 * Restores a draft's link declarations returned alongside a nested session's project copy. A link cannot safely be
-	 * created when it would leave the draft, or when its target names another returned link in another spelling, such as
-	 * another letter case, which some file system takes as the same name.
+	 * created when it would leave the draft, or when {@code ..} in its target follows a name that leads to no existing
+	 * directory, counting the other returned links: such a name may be another spelling of a returned link's name, which
+	 * a file system that takes both as the same name would follow, so where {@code ..} then leads is unknown.
 	 *
 	 * @param project the returned project directory
 	 * @param name the name of the draft directory

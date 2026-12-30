@@ -4,8 +4,6 @@ import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
-import com.holdmyspot.cat.common.FileNameSpellings;
-
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
@@ -16,12 +14,10 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
-import java.util.StringJoiner;
 import java.util.function.Predicate;
 
 /**
@@ -210,13 +206,15 @@ final class ProjectTree
 	/**
 	 * Indicates whether a symbolic link's target stays inside a directory both as text and when it is resolved one name
 	 * at a time, whether or not the target exists. A link of a draft may lead to a file that the draft lacks and that
-	 * the project supplies, so its target is missing where the link is read.
+	 * the project supplies, so its target is missing where the link is read. A {@code ..} after a missing name counts as
+	 * leaving the directory: the name may turn out to be a link, such as one that a file system opens under another
+	 * spelling, and {@code ..} would then start from that link's target.
 	 *
 	 * @param root      the absolute, normalized directory
 	 * @param directory the directory that holds the link, below {@code root} and reached through no link
 	 * @param target    the link's target
-	 * @return {@code true} if the target is relative and leaves {@code root} neither as text nor through a link that it
-	 *   passes through; a name that does not exist leads nowhere, so that it cannot leave {@code root}
+	 * @return {@code true} if the target is relative, leaves {@code root} neither as text nor through a link that it
+	 *   passes through, and holds {@code ..} only after names that lead to existing directories
 	 * @throws FileSystemException if the target passes through more links than the operating system allows
 	 * @throws IOException         if a link cannot be read
 	 */
@@ -224,11 +222,11 @@ final class ProjectTree
 	{
 		try
 		{
-			return resolveInside(root, directory, target, 0, new DeclaredLinks(Map.of())).isPresent();
+			return resolveInside(root, directory, target, 0, Map.of()).isPresent();
 		}
 		catch (NoSuchFileException _)
 		{
-			// ".." follows a file, which no copy of the file can resolve
+			// ".." follows a name that leads to no existing directory, so where it leads is unknown
 			return false;
 		}
 	}
@@ -244,7 +242,7 @@ final class ProjectTree
 	 * @return the path that the target leads to, reached through no link, or empty if the target is absolute or leaves
 	 *   {@code root} as text or at any name
 	 * @throws NoSuchFileException if a name that the target passes through does not exist, or {@code ..} follows a name
-	 *                             that is not a directory
+	 *                             that leads to no existing directory
 	 * @throws FileSystemException if the resolution passes through more links than the operating system allows
 	 * @throws IOException         if a link cannot be read
 	 */
@@ -254,22 +252,32 @@ final class ProjectTree
 	}
 
 	/**
-	 * Verifies staged link targets before creating them. A draft can refer to files supplied by the project overlay.
-	 * A target that names a declared link in another spelling, such as another letter case, is refused, because a file
-	 * system that takes both spellings as one name would follow that link.
+	 * Verifies staged link targets before creating them. A draft can refer to files supplied by the project overlay, so
+	 * a target may be missing, but {@code ..} in it must follow only names that lead to existing directories, counting
+	 * the declared links.
 	 *
 	 * @param root the absolute draft directory
 	 * @param declarations absolute link paths and their literal relative targets
-	 * @throws IOException if resolving any link would leave the draft, encounter an invalid link or name a declared
-	 *                     link in another spelling that some file system takes as the same name
+	 * @throws IOException if resolving any link would leave the draft, reach {@code ..} after a name that leads to no
+	 *                     existing directory or encounter an invalid link
 	 */
 	static void validateDeclaredLinks(Path root, Map<Path, Path> declarations) throws IOException
 	{
-		DeclaredLinks declared = new DeclaredLinks(declarations);
 		for (Entry<Path, Path> declaration : declarations.entrySet())
 		{
 			Path link = declaration.getKey();
-			if (resolveInside(root, link.getParent(), declaration.getValue(), 0, declared).isEmpty())
+			Optional<Path> target;
+			try
+			{
+				target = resolveInside(root, link.getParent(), declaration.getValue(), 0, declarations);
+			}
+			catch (NoSuchFileException e)
+			{
+				throw new IOException("The declared link " + root.relativize(link) + " points to " + declaration.getValue() +
+					", whose resolution reaches \"..\" after " + root.relativize(Path.of(e.getFile())) +
+					", which is not an existing directory", e);
+			}
+			if (target.isEmpty())
 				throw new IOException("The declared link leaves its draft directory: " + root.relativize(link));
 		}
 	}
@@ -284,12 +292,11 @@ final class ProjectTree
 	 * @param declarations prospective links, or null to require targets already present on disk
 	 * @return the path that the target leads to, reached through no link, or empty if the target is absolute or leaves
 	 *   {@code root} as text or at any name
-	 * @throws IOException if a name does not exist, {@code ..} follows a name that is not a directory, the resolution
-	 *                     passes through too many links, a link cannot be read, or a name is another spelling of a
-	 *                     prospective link's path
+	 * @throws IOException if {@code ..} follows a name that leads to no existing directory, a name that must already be
+	 *                     on disk is missing, the resolution passes through too many links, or a link cannot be read
 	 */
 	private static Optional<Path> resolveInside(Path root, Path directory, Path target, int links,
-		DeclaredLinks declarations)
+		Map<Path, Path> declarations)
 		throws IOException
 	{
 		if (target.getRoot() != null || !directory.resolve(target).normalize().startsWith(root))
@@ -306,8 +313,7 @@ final class ProjectTree
 				{
 					if (current.equals(root))
 						return Optional.empty();
-					if (!Files.isDirectory(current, NOFOLLOW_LINKS) &&
-						(declarations == null || !Files.notExists(current, NOFOLLOW_LINKS)))
+					if (!Files.isDirectory(current, NOFOLLOW_LINKS))
 						throw new NoSuchFileException(current.toString());
 					current = current.getParent();
 				}
@@ -316,7 +322,7 @@ final class ProjectTree
 					Path next = current.resolve(name);
 					Path link = null;
 					if (declarations != null)
-						link = declarations.targetOf(next).orElse(null);
+						link = declarations.get(next);
 					if (link != null || Files.isSymbolicLink(next))
 					{
 						if (links == MAXIMUM_LINKS)
@@ -350,8 +356,8 @@ final class ProjectTree
 	 *                through a link
 	 * @throws IOException if a link's target leaves the directory, as text or through another link, if it does not
 	 *                     exist, unless {@code lenient}, or leads back to itself, if, for a link whose target does not
-	 *                     exist, the target names a link of {@code links} in another spelling that some file system takes
-	 *                     as the same name, or if a link cannot be created
+	 *                     exist, {@code ..} in it follows a name that leads to no existing directory, or if a link cannot
+	 *                     be created
 	 */
 	static void createLinks(Path project, String owner, Map<Path, Path> links, boolean lenient)
 		throws IOException
@@ -397,31 +403,32 @@ final class ProjectTree
 
 	/**
 	 * Creates the links of a copy of a directory that no creation order lets resolve to an existing target, after it
-	 * checks that each leaves the directory neither as text nor through a link and that none leads back to itself.
+	 * checks that each leaves the directory neither as text nor through a link, holds {@code ..} only after names that
+	 * lead to existing directories and does not lead back to itself.
 	 *
 	 * @param project the absolute, normalized directory of the copy
 	 * @param owner   what the directory is, which a refusal names
 	 * @param links   the target of each link of the directory, by the link's absolute, normalized path
 	 * @param pending the links to create
-	 * @throws IOException if a link's target leaves the directory, as text or through another link, leads back to
-	 *                     itself or names a link of {@code links} in another spelling that some file system takes as the
-	 *                     same name, or a link cannot be created
+	 * @throws IOException if a link's target leaves the directory, as text or through another link, reaches {@code ..}
+	 *                     after a name that leads to no existing directory or leads back to itself, or a link cannot be
+	 *                     created
 	 */
 	private static void createMissingTargetLinks(Path project, String owner, Map<Path, Path> links,
 		List<Entry<Path, Path>> pending) throws IOException
 	{
-		DeclaredLinks declared = new DeclaredLinks(links);
 		for (Entry<Path, Path> link : pending)
 		{
 			Optional<Path> target;
 			try
 			{
-				target = resolveInside(project, link.getKey().getParent(), link.getValue(), 0, declared);
+				target = resolveInside(project, link.getKey().getParent(), link.getValue(), 0, links);
 			}
-			catch (NoSuchFileException _)
+			catch (NoSuchFileException e)
 			{
 				throw new IOException("The " + owner + "'s symbolic link " + project.relativize(link.getKey()) +
-					" points to " + link.getValue() + ", which passes through a file");
+					" points to " + link.getValue() + ", whose resolution reaches \"..\" after " +
+					project.relativize(Path.of(e.getFile())) + ", which is not an existing directory", e);
 			}
 			if (target.isEmpty())
 			{
@@ -465,70 +472,6 @@ final class ProjectTree
 		 * @throws IOException if writing fails
 		 */
 		void link(Path relative, Path target) throws IOException;
-	}
-
-	/**
-	 * The links that are about to be created, which another link's target may pass through before they exist.
-	 */
-	private static final class DeclaredLinks
-	{
-		/**
-		 * The target of each link, by the link's absolute, normalized path.
-		 */
-		private final Map<Path, Path> targets;
-		/**
-		 * The links' paths, grouped by the form that {@link #comparedPath(Path)} returns for them, so that a lookup finds
-		 * every link whose path some file system takes as the looked-up path.
-		 */
-		private final Map<String, List<Path>> spellings = new HashMap<>();
-
-		/**
-		 * Creates the lookup of a set of links.
-		 *
-		 * @param targets the target of each link, by the link's absolute, normalized path
-		 */
-		private DeclaredLinks(Map<Path, Path> targets)
-		{
-			this.targets = targets;
-			for (Path link : targets.keySet())
-				spellings.computeIfAbsent(comparedPath(link), _ -> new ArrayList<>()).add(link);
-		}
-
-		/**
-		 * Returns the target of the link at a path.
-		 *
-		 * @param path an absolute, normalized path
-		 * @return the link's target, or empty if no link is declared at the path in any spelling
-		 * @throws IOException if a link is declared at another spelling of the path, which some file system takes as the
-		 *                     same path
-		 */
-		private Optional<Path> targetOf(Path path) throws IOException
-		{
-			for (Path link : spellings.getOrDefault(comparedPath(path), List.of()))
-			{
-				// Compared as text, because Windows treats paths that differ only in case as equal
-				if (!link.toString().equals(path.toString()))
-				{
-					throw new IOException("A link's target names the declared link " + link + " as " + path +
-						", which some file system takes as one name");
-				}
-			}
-			return Optional.ofNullable(targets.get(path));
-		}
-
-		/**
-		 * Returns a form of a path that is the same for two paths that some file system takes as one.
-		 *
-		 * @param path the path
-		 * @return the form of each name of the path, joined with slashes
-		 */
-		private static String comparedPath(Path path)
-		{
-			StringJoiner names = new StringJoiner("/");
-			for (Path name : path)
-				names.add(FileNameSpellings.sharedSpelling(name.toString()));
-			return names.toString();
-		}
 	}
 
 	/**
