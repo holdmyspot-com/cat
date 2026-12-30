@@ -11,8 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -27,6 +28,13 @@ import java.util.regex.Pattern;
  * A part of a path is a pattern if it holds {@code *}, {@code ?} or a set of characters such as {@code [ab]}, apart
  * from those of a shell's expansions, such as {@code $?}. A word that holds a character that no file's name does, such
  * as {@code |}, or a colon after its drive, is no pattern.
+ * <p>
+ * Windows matches a pattern by rules of its own: it also matches the short name that it gives a file, such as
+ * {@code API~1.KEY} of {@code api.key2}, and lets a period in a pattern match a name without one. This class therefore
+ * counts more matches than Windows finds. A pattern matches every name that starts with the text ahead of its first
+ * wildcard, without the periods and blanks at that text's end. At most two characters of that text are compared,
+ * because a short name may keep only the first two characters of a long name. A pattern that starts with a wildcard
+ * matches every name.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -52,6 +60,16 @@ public final class WildcardNames
 	 * The start of a path on a share or a device.
 	 */
 	private static final Pattern TWO_SEPARATORS = Pattern.compile("[\\\\/]{2}");
+	/**
+	 * How many characters at the start of a name are compared with a pattern. A short name, which a pattern also matches,
+	 * may keep only this many characters of a long name.
+	 */
+	private static final int COMPARED_CHARACTERS = 2;
+	/**
+	 * The most entries of folders that the patterns of one command may make this class read. A folder can hold links that
+	 * lead a pattern of several parts through more folders than can be read in the time that a launch takes.
+	 */
+	private static final int MAXIMUM_LISTED_ENTRIES = 10_000;
 
 	/**
 	 * Prevents instances.
@@ -62,9 +80,11 @@ public final class WildcardNames
 
 	/**
 	 * Refuses on Windows a pattern of file names that stands for files that CAT cannot check: one that starts with a
-	 * drive or two separators, or as {@code /c/} does, whether or not it matches a file, and one that matches a file,
-	 * read in each of {@code folders}, or below the home folder for a pattern that starts with {@code ~/}. A pattern
-	 * that matches nothing otherwise, such as the filter {@code .items[0]} of a program, passes.
+	 * drive or two separators, or as {@code /c/} does, whether or not it matches a file, and one that matches a file, as
+	 * the class counts matches, read in each of {@code folders}, or below the home folder for a pattern that starts with
+	 * {@code ~/}. A pattern that matches nothing otherwise, such as the filter {@code .items[0]} of a program in a folder
+	 * without a name that starts with {@code .i}, passes. Patterns that make this method read more than 10,000 entries of
+	 * folders in all are refused too.
 	 *
 	 * @param names         the words and parts of words of the command that may name files
 	 * @param shellCodes    the texts among them that shells receive as code, which are not read as one pattern
@@ -85,31 +105,59 @@ public final class WildcardNames
 		requireThat(findNamedFile, "findNamedFile").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 
+		requireNoMatchingFile(names, shellCodes, folders, findNamedFile, platform, (_, _) ->
+		{
+		});
+	}
+
+	/**
+	 * Does what {@link #requireNoMatchingFile(List, Set, List, Function, Platform)} does, and passes each folder in which
+	 * the command looks up the names that a pattern matches to {@code folderCheck} before the folder's entries are read:
+	 * the folder ahead of the first part that is a pattern, whether or not it exists, and each folder that the parts from
+	 * there on lead to. A file created in one of them may match the pattern.
+	 *
+	 * @param <E>           the type of the refusal of a folder
+	 * @param names         the words and parts of words of the command that may name files
+	 * @param shellCodes    the texts among them that shells receive as code, which are not read as one pattern
+	 * @param folders       the absolute paths of the folders in which the command reads a relative name
+	 * @param findNamedFile returns the home folder for {@code ~/}
+	 * @param platform      the platform that runs the command
+	 * @param folderCheck   refuses a folder of a pattern
+	 * @throws E                       if {@code folderCheck} refuses a folder
+	 * @throws SessionRefusedException if a pattern is refused
+	 * @throws IOException             if a folder cannot be listed
+	 */
+	static <E extends Exception> void requireNoMatchingFile(List<String> names, Set<String> shellCodes,
+		List<Path> folders, Function<String, Optional<Path>> findNamedFile, Platform platform,
+		FolderCheck<E> folderCheck) throws IOException, E
+	{
+		// One search for all the patterns, so that the limit holds for the command
+		Search<E> search = new Search<>(folderCheck);
 		for (String name : names)
 		{
 			if (!shellCodes.contains(name))
-				findSearchedFolders(name, folders, findNamedFile, platform);
+				requireNoMatch(name, folders, findNamedFile, platform, search);
 		}
 	}
 
 	/**
-	 * Returns the folders in which a command looks up the names that a pattern matches: the folder ahead of the first
-	 * part that is a pattern, whether or not it exists, and each folder that the parts from there on lead to. A file
-	 * created in one of them may match the pattern.
+	 * Refuses a word that is a pattern of file names, as {@link #requireNoMatchingFile} decides.
 	 *
+	 * @param <E>           the type of the refusal of a folder
 	 * @param name          a word or a part of a word of a command
 	 * @param folders       the folders in which the command reads a relative name
 	 * @param findNamedFile returns the home folder for {@code ~/}
 	 * @param platform      the platform that runs the command
-	 * @return the folders, or none if the platform is not Windows or {@code name} is no pattern
-	 * @throws SessionRefusedException if {@link #requireNoMatchingFile} refuses the pattern
+	 * @param search        the search of the command's patterns
+	 * @throws E                       if a folder is refused
+	 * @throws SessionRefusedException if the pattern is refused
 	 * @throws IOException             if a folder cannot be listed
 	 */
-	static Set<Path> findSearchedFolders(String name, List<Path> folders,
-		Function<String, Optional<Path>> findNamedFile, Platform platform) throws IOException
+	private static <E extends Exception> void requireNoMatch(String name, List<Path> folders,
+		Function<String, Optional<Path>> findNamedFile, Platform platform, Search<E> search) throws IOException, E
 	{
 		if (!platform.isWindows() || !isPattern(name))
-			return Set.of();
+			return;
 		boolean startsWithDrive = CommandPaths.DRIVE_LETTER.matcher(name).lookingAt() ||
 			CommandPaths.findDrivePath(name).isPresent();
 		if (startsWithDrive || TWO_SEPARATORS.matcher(name).lookingAt())
@@ -137,19 +185,18 @@ public final class WildcardNames
 		List<String> parts = new ArrayList<>(List.of(SEPARATORS.split(below)));
 		parts.removeIf(part -> part.isEmpty() || part.equals("."));
 
-		Set<Path> searched = new LinkedHashSet<>();
 		for (Path start : starts)
 		{
-			Optional<Path> match = findMatch(start.toAbsolutePath().normalize(), parts, searched);
+			Optional<Path> match = search.findMatch(name, start.toAbsolutePath().normalize(), parts);
 			if (match.isPresent())
 			{
 				throw new SessionRefusedException("CAT does not start the session: a credential command names " + name +
-					", a pattern of file names that matches " + match.get() + ", and CAT cannot check every file that " +
-					"such a pattern stands for. Name the file by its path, such as C:/Keys/key, then start the session " +
-					"again. " + CommandPaths.TWO_WORDS_ADVICE);
+					", a pattern of file names that may match " + match.get() + ", and CAT cannot check every file that " +
+					"such a pattern stands for. CAT counts each name that starts with the text ahead of the pattern's " +
+					"first wildcard as a match, and compares at most two characters of it. Name the file by its path, " +
+					"such as C:/Keys/key, then start the session again. " + CommandPaths.TWO_WORDS_ADVICE);
 			}
 		}
-		return searched;
 	}
 
 	/**
@@ -179,32 +226,19 @@ public final class WildcardNames
 	}
 
 	/**
-	 * Returns a file that the parts of a path match below a folder.
+	 * Returns what a name starts with if a part of a path matches it, as the class counts matches.
 	 *
-	 * @param folder   the folder's absolute path
-	 * @param parts    the parts of the path below the folder, at least one of which is a pattern
-	 * @param searched receives the folders in which a name is looked up, from the first part that is a pattern on
-	 * @return the first file found, or empty if the parts match none
-	 * @throws IOException if a folder cannot be listed
+	 * @param part a part that is a pattern
+	 * @return the start of the names, empty for every name
 	 */
-	private static Optional<Path> findMatch(Path folder, List<String> parts, Set<Path> searched) throws IOException
+	private static String findComparedStart(String part)
 	{
-		try
-		{
-			Path start = folder;
-			int first = 0;
-			while (!isWildcard(parts.get(first)))
-			{
-				start = resolvePart(start, parts.get(first));
-				++first;
-			}
-			return search(start, parts.subList(first, parts.size()), searched);
-		}
-		catch (InvalidPathException _)
-		{
-			// No folder has a name that the platform reads as no path, such as one that ends in a blank
-			return Optional.empty();
-		}
+		int end = part.length();
+		Matcher wildcard = WILDCARD.matcher(part);
+		if (wildcard.find())
+			end = wildcard.start();
+		String text = CommandPaths.TRAILING_PERIODS_AND_BLANKS.matcher(part.substring(0, end)).replaceFirst("");
+		return text.substring(0, Math.min(text.length(), COMPARED_CHARACTERS));
 	}
 
 	/**
@@ -226,106 +260,202 @@ public final class WildcardNames
 	}
 
 	/**
-	 * Searches a folder for a file that the parts of a path match.
+	 * Refuses a folder in which a command looks up the names that a pattern matches.
 	 *
-	 * @param folder   the folder's absolute path
-	 * @param parts    the parts of the path below the folder, at least one
-	 * @param searched receives {@code folder} and each folder searched below it
-	 * @return the first file found, or empty if the parts match none
-	 * @throws IOException if a folder cannot be listed
+	 * @param <E> the type of the refusal
 	 */
-	private static Optional<Path> search(Path folder, List<String> parts, Set<Path> searched) throws IOException
+	@FunctionalInterface
+	interface FolderCheck<E extends Exception>
 	{
-		searched.add(folder);
-		String part = parts.getFirst();
-		List<String> rest = parts.subList(1, parts.size());
-		if (!isWildcard(part))
-			return findBelow(resolvePart(folder, part), rest, searched);
-		if (!Files.isDirectory(folder))
-			return Optional.empty();
+		/**
+		 * Refuses a folder.
+		 *
+		 * @param name   the pattern
+		 * @param folder the folder's absolute path, which need not exist
+		 * @throws E           if the folder is refused
+		 * @throws IOException if a symbolic link in the path cannot be read
+		 */
+		void require(String name, Path folder) throws IOException, E;
+	}
 
-		Pattern names = toRegex(part);
-		try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder,
-			entry -> names.matcher(entry.getFileName().toString()).matches()))
+	/**
+	 * A folder whose entries were read for the parts of a path.
+	 *
+	 * @param folder the folder's absolute path
+	 * @param parts  the parts of the path below the folder, the first of which its entries were matched against
+	 */
+	private record Listing(Path folder, List<String> parts)
+	{
+	}
+
+	/**
+	 * The search of the folders that the patterns of one command name.
+	 *
+	 * @param <E> the type of the refusal of a folder
+	 */
+	private static final class Search<E extends Exception>
+	{
+		private final FolderCheck<E> folderCheck;
+		/**
+		 * The folders whose entries were read, so that none is read twice for the same parts.
+		 */
+		private final Set<Listing> listings = new HashSet<>();
+		/**
+		 * How many entries were read from all folders.
+		 */
+		private int listedEntries;
+
+		/**
+		 * Creates a search.
+		 *
+		 * @param folderCheck refuses a folder of a pattern
+		 */
+		Search(FolderCheck<E> folderCheck)
 		{
-			for (Path entry : entries)
+			this.folderCheck = folderCheck;
+		}
+
+		/**
+		 * Returns a file that the parts of a path match below a folder.
+		 *
+		 * @param name   the pattern that holds the parts
+		 * @param folder the folder's absolute path
+		 * @param parts  the parts of the path below the folder, at least one of which is a pattern
+		 * @return the first file found, or empty if the parts match none
+		 * @throws E                       if a folder is refused
+		 * @throws SessionRefusedException if the command's patterns name too many entries
+		 * @throws IOException             if a folder cannot be listed
+		 */
+		Optional<Path> findMatch(String name, Path folder, List<String> parts) throws IOException, E
+		{
+			try
 			{
-				Optional<Path> match = findBelow(entry, rest, searched);
+				Path start = folder;
+				int first = 0;
+				while (!isWildcard(parts.get(first)))
+				{
+					start = resolvePart(start, parts.get(first));
+					++first;
+				}
+				return search(name, start, parts.subList(first, parts.size()));
+			}
+			catch (InvalidPathException _)
+			{
+				// No folder has a name that the platform reads as no path, such as one that ends in a blank
+				return Optional.empty();
+			}
+		}
+
+		/**
+		 * Searches a folder for a file that the parts of a path match.
+		 *
+		 * @param name   the pattern that holds the parts
+		 * @param folder the folder's absolute path
+		 * @param parts  the parts of the path below the folder, at least one
+		 * @return the first file found, or empty if the parts match none
+		 * @throws E                       if a folder is refused
+		 * @throws SessionRefusedException if the command's patterns name too many entries
+		 * @throws IOException             if a folder cannot be listed
+		 */
+		private Optional<Path> search(String name, Path folder, List<String> parts) throws IOException, E
+		{
+			// Ahead of reading the entries: whoever may write the folder chooses how many it holds and where they lead
+			folderCheck.require(name, folder);
+			String part = parts.getFirst();
+			List<String> rest = parts.subList(1, parts.size());
+			if (!isWildcard(part))
+				return findBelow(name, resolvePart(folder, part), rest);
+			if (!Files.isDirectory(folder))
+				return Optional.empty();
+
+			for (Path entry : listMatching(name, folder, parts))
+			{
+				Optional<Path> match = findBelow(name, entry, rest);
 				if (match.isPresent())
 					return match;
 			}
-		}
-		catch (AccessDeniedException _)
-		{
-			// The command runs as the same user, so it cannot list the folder either
 			return Optional.empty();
 		}
-		catch (DirectoryIteratorException e)
-		{
-			throw e.getCause();
-		}
-		return Optional.empty();
-	}
 
-	/**
-	 * Returns a file that a path, or the parts of a path below it, lead to.
-	 *
-	 * @param path     the path that the parts so far lead to
-	 * @param rest     the parts of the path that remain
-	 * @param searched receives each folder searched from {@code path} on
-	 * @return {@code path} if no part remains and it is a file, or the first file that the remaining parts match, or
-	 *   empty if there is none
-	 * @throws IOException if a folder cannot be listed
-	 */
-	private static Optional<Path> findBelow(Path path, List<String> rest, Set<Path> searched) throws IOException
-	{
-		if (!rest.isEmpty())
-			return search(path, rest, searched);
-		if (Files.isRegularFile(path))
-			return Optional.of(path);
-		return Optional.empty();
-	}
-
-	/**
-	 * Returns an expression that matches every file name that a part of a path matches in {@code cmd} or PowerShell, and
-	 * may match more: a set of characters stands for any one character.
-	 *
-	 * @param part a part that is a pattern
-	 * @return the expression, which takes no account of a letter's case
-	 */
-	private static Pattern toRegex(String part)
-	{
-		if (part.equals("*.*"))
-			return Pattern.compile(".*");
-		// cmd also matches a name without an extension against a pattern that ends in ".*"
-		String body = part;
-		String ending = "";
-		if (part.length() > 2 && part.endsWith(".*"))
+		/**
+		 * Returns the entries of a folder that the first of the parts of a path matches.
+		 *
+		 * @param name   the pattern that holds the parts
+		 * @param folder the folder's absolute path
+		 * @param parts  the parts of the path below the folder, the first of which is a pattern
+		 * @return the entries, or an empty list if the folder was already read for these parts or cannot be listed
+		 * @throws SessionRefusedException if the command's patterns name too many entries
+		 * @throws IOException             if the folder cannot be read
+		 */
+		private List<Path> listMatching(String name, Path folder, List<String> parts) throws IOException
 		{
-			body = part.substring(0, part.length() - 2);
-			ending = "(?:\\..*)?";
-		}
-
-		StringBuilder regex = new StringBuilder();
-		Matcher set = CHARACTER_SET.matcher(body);
-		int index = 0;
-		while (index < body.length())
-		{
-			if (set.region(index, body.length()).lookingAt())
+			String start = findComparedStart(parts.getFirst());
+			List<Path> matching = new ArrayList<>();
+			try
 			{
-				regex.append('.');
-				index = set.end();
-				continue;
+				// A .. is removed from the text of a path, so below one, two paths to a folder lead to different files
+				Path listed = folder;
+				if (!parts.contains(".."))
+					listed = folder.toRealPath();
+				if (!listings.add(new Listing(listed, parts)))
+					return List.of();
+				try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder))
+				{
+					for (Path entry : entries)
+					{
+						++listedEntries;
+						// Refused rather than read as no match: an entry that is not read may be the file of a key
+						if (listedEntries > MAXIMUM_LISTED_ENTRIES)
+							throw refuseEntries(name);
+						if (entry.getFileName().toString().regionMatches(true, 0, start, 0, start.length()))
+							matching.add(entry);
+					}
+				}
+				catch (DirectoryIteratorException e)
+				{
+					throw e.getCause();
+				}
 			}
-			char character = body.charAt(index);
-			switch (character)
+			catch (AccessDeniedException _)
 			{
-				case '*' -> regex.append(".*");
-				case '?' -> regex.append(".?");
-				default -> regex.append(Pattern.quote(String.valueOf(character)));
+				// The command runs as the same user, so it cannot list the folder either
+				return List.of();
 			}
-			++index;
+			return matching;
 		}
-		return Pattern.compile(regex.append(ending).toString(), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+		/**
+		 * Returns a file that a path, or the parts of a path below it, lead to.
+		 *
+		 * @param name the pattern that holds the parts
+		 * @param path the path that the parts so far lead to
+		 * @param rest the parts of the path that remain
+		 * @return {@code path} if no part remains and it is a file, or the first file that the remaining parts match, or
+		 *   empty if there is none
+		 * @throws E           if a folder is refused
+		 * @throws IOException if a folder cannot be listed
+		 */
+		private Optional<Path> findBelow(String name, Path path, List<String> rest) throws IOException, E
+		{
+			if (!rest.isEmpty())
+				return search(name, path, rest);
+			if (Files.isRegularFile(path))
+				return Optional.of(path);
+			return Optional.empty();
+		}
+
+		/**
+		 * Creates the refusal of patterns whose folders hold too many entries.
+		 *
+		 * @param name the pattern that reached the limit
+		 * @return the refusal
+		 */
+		private static SessionRefusedException refuseEntries(String name)
+		{
+			return new SessionRefusedException("CAT does not start the session: a credential command names " + name +
+				", a pattern of file names, and the folders of the command's patterns hold more than " +
+				String.format(Locale.ROOT, "%,d", MAXIMUM_LISTED_ENTRIES) + " entries, so CAT cannot check every file " +
+				"that they stand for. Name the files by their paths, such as C:/Keys/key, then start the session again.");
+		}
 	}
 }

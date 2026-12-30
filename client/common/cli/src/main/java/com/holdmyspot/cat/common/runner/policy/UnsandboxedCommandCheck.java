@@ -273,8 +273,9 @@ public final class UnsandboxedCommandCheck
 	/**
 	 * Checks on Windows the folders in which the command looks up the names that a pattern of file names among its words
 	 * matches, such as {@code conf} for {@code conf/*.none}: the covered sessions' commands can neither write nor
-	 * replace any of them, because a file that they create in one may match the pattern when the command runs. Patterns
-	 * that {@link WildcardNames#requireNoMatchingFile} refuses are refused too.
+	 * replace any of them, because a file that they create in one may match the pattern when the command runs. Each
+	 * folder is checked before its entries are read. Patterns that {@link WildcardNames#requireNoMatchingFile} refuses
+	 * are refused too.
 	 *
 	 * @param names         the words and parts of words of the command that may name files
 	 * @param shellCodes    the texts among them that shells receive as code, which are not read as one pattern
@@ -302,16 +303,9 @@ public final class UnsandboxedCommandCheck
 		if (policies.isEmpty())
 			return;
 
-		for (String name : names)
-		{
-			if (shellCodes.contains(name))
-				continue;
-			for (Path folder : WildcardNames.findSearchedFolders(name, folders, findNamedFile, platform))
-			{
-				requireInPlace(folder, "The argument " + name + " holds a pattern of file names that a file of " +
-					folder + " may match. " + recovery);
-			}
-		}
+		WildcardNames.requireNoMatchingFile(names, shellCodes, folders, findNamedFile, platform, (name, folder) ->
+			requireInPlace(folder, "The argument " + name + " holds a pattern of file names that a file of " + folder +
+				" may match. " + recovery));
 	}
 
 	/**

@@ -1717,7 +1717,7 @@ public final class CodexAuthenticationTest
 	public static Object[][] commandsNamingPattern()
 	{
 		return new Object[][]{
-			{List.of("cat", "keys/*"), "a pattern of file names that matches"},
+			{List.of("cat", "keys/*"), "a pattern of file names that may match"},
 			{List.of("cat", "C:/keys/*"), "a pattern of file names on a drive or a share"},
 			{List.of("cat", "-Filter:*.txt"), "you can write them as two words"}};
 	}

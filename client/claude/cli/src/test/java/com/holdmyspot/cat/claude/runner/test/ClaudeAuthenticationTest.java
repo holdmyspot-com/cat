@@ -816,8 +816,8 @@ public final class ClaudeAuthenticationTest
 		return new Object[][]{
 			{"cat 'keys\\key::$DATA'", "keys\\key"},
 			{"cat 'keys\\key:token'", "keys\\key"},
-			{"cat 'keys/*'", "a pattern of file names that matches"},
-			{"cat '~/keys/*'", "a pattern of file names that matches"},
+			{"cat 'keys/*'", "a pattern of file names that may match"},
+			{"cat '~/keys/*'", "a pattern of file names that may match"},
 			{"cat 'C:/keys/*'", "a pattern of file names on a drive or a share"}};
 	}
 

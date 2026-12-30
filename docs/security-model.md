@@ -612,13 +612,23 @@ refuses to start a session in these cases. Each refusal names the settings file.
   end of a name, apart from those of a last part `.` or `..`, so it checks `keys\key::$DATA.` and `keys\key .` as
   `keys\key`.
 - On Windows, for every launch, a word of the command, or a part of one, is a pattern of file names that starts with a
-  drive or two separators, that matches a file in the folder that the command reads it from, or, for a pattern that
-  starts with `~/`, that matches a file below your home folder. A word is a pattern when any part of its path holds `*`,
-  `?` or a set of characters such as `[ab]`, and it holds no colon after its drive's and none of `< > | "`. CAT reads
-  the words of the text that a shell of the command receives as code one by one, not the whole text as one pattern. A
-  pattern that matches nothing otherwise, such as the filter `.items[0]`, passes. CAT reads a parameter and its value in
-  one word as above, `-Filter:*.txt` as the pattern `r:*.txt` on drive R: write them as two words, `-Filter *.txt`,
-  which this check passes when `*.txt` matches no file.
+  drive or two separators, that may match a file in the folder that the command reads it from, or, for a pattern that
+  starts with `~/`, that may match a file below your home folder. A word is a pattern when any part of its path holds
+  `*`, `?` or a set of characters such as `[ab]`, and it holds no colon after its drive's and none of `< > | "`. CAT
+  reads the words of the text that a shell of the command receives as code one by one, not the whole text as one pattern.
+
+  Windows also matches a pattern against the short name that it gives a file, such as `API~1.KEY` of `api.key2`, so CAT
+  counts more matches than Windows finds. In each part of the path that is a pattern, it takes the text ahead of the
+  first `*`, `?` or set of characters, drops the periods and blanks at the end of that text and keeps at most its first
+  two characters. Every name that starts with those characters, in any letter case, matches. When no character remains,
+  every name matches. So `keys\key.???` may match each name of `keys` that starts with `ke`, and `*.txt` may match every
+  file. A pattern that matches nothing this way, such as the filter `.items[0]` in a folder where no name starts with
+  `.i`, passes. CAT also refuses the launch when checking the command's patterns makes it read more than 10,000 entries
+  of folders: name the files by their paths.
+
+  CAT reads a parameter and its value in one word as above, `-Filter:*.txt` as the pattern `r:*.txt` on drive R: write
+  them as two words, `-Filter *.txt`, which this check passes only when the folder that the command reads it from holds
+  no file.
 
 To pass these checks, move the command's logic into one script file that your sandboxed sessions cannot change, and name
 that file by its absolute path. CAT neither checks a file that only the script names nor keeps your sessions from

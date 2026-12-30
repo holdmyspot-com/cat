@@ -301,8 +301,29 @@ public final class UnsandboxedCommandCheckTest
 		{
 			Path project = createFolders(cleanup);
 
-			checkPattern(project, "../shared/*.none", Set.of());
+			checkPattern(project, "../shared/x*", Set.of());
 			checkPattern(project, "cat keys *", Set.of("cat keys *"));
+			// Any file of the folder may match a pattern that starts with a wildcard
+			expectThrows(SessionRefusedException.class, () -> checkPattern(project, "../shared/*.none", Set.of()));
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a folder that the session's commands may write is refused before its entries are read,
+	 * also when a file of it matches the pattern.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesWritableFolderBeforeListingIt() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = createFolders(cleanup);
+
+			PolicyRefusal refusal = expectThrows(PolicyRefusal.class, () -> checkPattern(project, "k*", Set.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("k*").contains(project.toString()).contains(RECOVERY);
 		}
 	}
 

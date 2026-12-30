@@ -7,6 +7,8 @@ import com.holdmyspot.cat.common.runner.policy.WildcardNames;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -45,9 +47,16 @@ public final class WildcardNamesTest
 			{"k*/key"},
 			// Windows takes no account of a letter's case
 			{"keys/K*"},
-			// As cmd does, the .* at the end of a part also matches a name without an extension
+			// cmd matches a name without an extension against a part that ends in a period, or in a period and wildcards
 			{"keys/key.*"},
 			{"keys/*.*"},
+			{"keys\\*."},
+			{"keys\\k*."},
+			{"keys\\key.???"},
+			// Only the first two characters ahead of the first wildcard count, because a short name keeps no more of its
+			// file's name
+			{"keys/*.none"},
+			{"keys/kex*"},
 			{"~/keys/*"}
 		};
 	}
@@ -70,6 +79,91 @@ public final class WildcardNamesTest
 
 			requireThat(refusal.getMessage(), "refusal").contains(pattern).contains(folder.resolve("keys/key").toString()).
 				contains("C:/Keys/key");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a pattern of an extension that only a file's short name has, such as {@code API~1.KEY} of
+	 * {@code api.key2}, is refused.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesPatternThatShortNameMayMatch() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory("cat-command-")).toRealPath();
+			Path key = Files.writeString(Files.createDirectory(folder.resolve("keys")).resolve("api.key2"), "key");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> check(folder, "keys\\*.key", Set.of()));
+
+			requireThat(refusal.getMessage(), "refusal").contains(key.toString());
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, patterns whose folders hold more than 10,000 entries in all are refused, not read as
+	 * matching nothing, while those that hold 10,000 pass.
+	 *
+	 * @throws IOException if the fixture cannot be written, or the patterns that hold 10,000 entries are refused
+	 */
+	@Test
+	public void boundsListedEntries() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = createFiles(cleanup, 100);
+			List<String> names = new ArrayList<>();
+			for (int i = 0; i < 100; ++i)
+				names.add("big/x" + i + "*");
+			checkAll(folder, names);
+			names.add("big/y*");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () -> checkAll(folder, names));
+
+			requireThat(refusal.getMessage(), "refusal").contains("big/y*").contains("10,000");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a pattern that a command repeats counts the entries of its folder once.
+	 *
+	 * @throws IOException if the patterns are refused
+	 */
+	@Test
+	public void listsFolderOncePerPattern() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = createFiles(cleanup, 100);
+
+			checkAll(folder, Collections.nCopies(101, "big/x*"));
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, a pattern with a {@code ..} is searched from each path that leads to a folder, because
+	 * Windows removes the {@code ..} from the text of a path before it follows a link.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void searchesParentOfEachPathToFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory("cat-command-")).toRealPath();
+			Path real = Files.createDirectories(folder.resolve("one/real"));
+			Path two = Files.createDirectory(folder.resolve("two"));
+			Files.createSymbolicLink(two.resolve("link"), real);
+			Path secret = Files.writeString(two.resolve("secret"), "key");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> checkAll(folder, List.of("one/re*/../se*", "two/li*/../se*")));
+
+			requireThat(refusal.getMessage(), "refusal").contains("two/li*/../se*").contains(secret.toString());
 		}
 	}
 
@@ -147,8 +241,10 @@ public final class WildcardNamesTest
 	{
 		return new Object[][]
 		{
+			// No name starts with the two characters ahead of the first wildcard
 			{".items[0]"},
-			{"keys/*.none"},
+			{"keys/x*"},
+			{"keys/xey.???"},
 			{"missing/*"},
 			// A bracket that nothing closes, and expansions of a shell, are no pattern
 			{"["},
@@ -226,6 +322,36 @@ public final class WildcardNamesTest
 		Path keys = Files.createDirectory(folder.resolve("keys"));
 		Files.writeString(keys.resolve("key"), "key");
 		return folder;
+	}
+
+	/**
+	 * Creates a folder whose subfolder {@code big} holds files named {@code k0}, {@code k1} and so on.
+	 *
+	 * @param cleanup removes the temporary directory
+	 * @param count   the number of files
+	 * @return the folder's real path
+	 * @throws IOException if a folder or a file cannot be created
+	 */
+	private static Path createFiles(TemporaryDirectories cleanup, int count) throws IOException
+	{
+		Path folder = cleanup.add(Files.createTempDirectory("cat-command-")).toRealPath();
+		Path big = Files.createDirectory(folder.resolve("big"));
+		for (int i = 0; i < count; ++i)
+			Files.createFile(big.resolve("k" + i));
+		return folder;
+	}
+
+	/**
+	 * Checks the names of a command that runs in a folder on Windows.
+	 *
+	 * @param folder the command's folder
+	 * @param names  the names
+	 * @throws IOException if a name is refused
+	 */
+	private static void checkAll(Path folder, List<String> names) throws IOException
+	{
+		WildcardNames.requireNoMatchingFile(names, Set.of(), List.of(folder), _ -> Optional.empty(),
+			Platform.WINDOWS_X64);
 	}
 
 	/**
