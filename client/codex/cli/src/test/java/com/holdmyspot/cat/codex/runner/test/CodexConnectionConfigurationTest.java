@@ -401,6 +401,36 @@ public final class CodexConnectionConfigurationTest
 	}
 
 	/**
+	 * Verifies that a session whose folder lies below the user's {@code .cat/nested} folder is refused an extra write
+	 * of a folder that holds it, with a reason that names both folders, and that a session without a sandbox, which
+	 * nothing limits, is not refused.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesWriteHoldingNestedFolder() throws IOException
+	{
+		// Requirement: R-I261
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(Files.createTempDirectory("cat-codex-nested-write-")).toRealPath();
+			Path nested = userHome.resolve(".cat/nested");
+			Path session = Files.createDirectories(nested.resolve("codex/requester/slots/own"));
+			ParentPolicy bound = new ParentPolicy(true, List.of(userHome), List.of(), List.of(), List.of(),
+				HostAccess.listed(Set.of("model.example")), false, List.of());
+			ChildNeeds needs = new ChildNeeds(session, List.of(userHome), List.of(), Set.of("model.example"));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexRunner.sessionPolicy(bound, needs, null));
+			ChildPolicy unsandboxed = CodexRunner.sessionPolicy(ParentPolicy.UNSANDBOXED, needs, null);
+
+			requireThat(refusal.getMessage(), "message").contains("may write " + userHome + ",").
+				contains("holds " + nested);
+			requireThat(unsandboxed.writeRoots(), "writeRoots").contains(userHome);
+		}
+	}
+
+	/**
 	 * Indicates whether any of some paths is a path or a folder that holds it.
 	 *
 	 * @param denied the paths

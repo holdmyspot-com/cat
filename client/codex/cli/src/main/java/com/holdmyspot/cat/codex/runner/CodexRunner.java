@@ -1496,14 +1496,20 @@ public final class CodexRunner
 	 * directory readable. The bound may deny the folder that holds the session's own folder, as a requester's bound
 	 * denies the folder that holds its requested sessions, but the session's commands read the responses to the
 	 * requests that they make.
+	 * <p>
+	 * A session whose folder lies in the folder of all requested sessions, {@code .cat/nested} below a home directory,
+	 * and whose bound has a sandbox is refused if its commands may write a folder that holds the folder of all requested
+	 * sessions.
 	 *
 	 * @param bound         the policy that bounds the session's
 	 * @param needs         the session's needs
 	 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
 	 * @return the session's policy
-	 * @throws NullPointerException if {@code bound} or {@code needs} are null
-	 * @throws SessionRefusedException if the bound does not allow what the session needs
-	 * @throws IOException          if a path of the policy cannot be resolved or listed
+	 * @throws NullPointerException    if {@code bound} or {@code needs} are null
+	 * @throws SessionRefusedException if the bound does not allow what the session needs, or if the session's commands
+	 *                                 may write a folder that holds the folder of all requested sessions, as described
+	 *                                 above
+	 * @throws IOException             if a path of the policy cannot be resolved or listed
 	 */
 	public static ChildPolicy sessionPolicy(ParentPolicy bound, ChildNeeds needs, SessionRequestAccess requestAccess)
 		throws IOException
@@ -1511,6 +1517,8 @@ public final class CodexRunner
 		requireThat(bound, "bound").isNotNull();
 		requireThat(needs, "needs").isNotNull();
 		ChildPolicy policy = ChildPolicy.intersect(bound, needs);
+		if (bound.sandboxed())
+			policy.requireNoWriteHoldingNestedRoot(needs.sessionFolder());
 		if (requestAccess == null)
 			return policy;
 		return policy.leavingReadable(List.of(requestAccess.responses()));

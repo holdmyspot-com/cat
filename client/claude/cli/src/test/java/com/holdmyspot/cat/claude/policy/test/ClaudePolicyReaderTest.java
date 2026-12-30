@@ -554,6 +554,34 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
+	 * Verifies that CAT's own rule that denies editing the folder of requested sessions denies that folder, not each
+	 * entry that it holds when the policy is read, so that a session whose folder already lies in it can be allowed to
+	 * write its own.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void nestedFolderDenialNamesTheFolder() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I261
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			Path nested = fixture.home.resolve(".cat/nested");
+			Files.createDirectories(nested.resolve("claude/requester/slots/own"));
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true}, "permissions": {"deny": ["Edit(%s/**)"]}}""".formatted(rule(nested)));
+
+			ParentPolicy policy = fixture.policy();
+
+			requireThat(policy.writeDenials(), "writeDenials").contains(nested);
+			for (Path denial : policy.writeDenials())
+				requireThat(denial.startsWith(nested) && !denial.equals(nested), "denialBelow").
+					withContext(denial, "denial").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a settings file named by {@code --settings} whose name is not a path is refused as a file that does
 	 * not exist.
 	 *

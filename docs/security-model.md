@@ -930,6 +930,11 @@ The request server treats every request as the session's and checks it before it
 	no `env`, when the session's commands can change `env`, or when the path of the command's program holds `=`. On
 	Windows, a program of CAT's sets the `PATH`, and CAT refuses a batch-file token command with an argument that holds
 	any of `% " & | < > ^`, because `cmd.exe` reads a batch file's command line again.
+- It refuses a Claude Code `--harness-home` folder that has CAT installed, whether or not a session has a sandbox: the
+	folder's plugin install records name CAT, or its `settings.json` holds the `permissions.deny` `Edit` entry for
+	`~/.cat/nested`. That entry keeps Claude Code's file tools from writing under `~/.cat/nested`, and CAT writes nothing
+	in a harness home, so it cannot leave the entry out of the new session's settings. The launch starts nothing. It also
+	fails when CAT cannot read the folder's install records or settings. Give a harness home without CAT, or none.
 - It refuses, with status 2, a launch with a plugin, such as a prompt optimizer's trial, when the session's sandbox lets
 	its commands change the plugin's original files. The new session runs the plugin's hooks outside the sandbox of the
 	session that asks, so a session that could change them would choose what runs there. A plugin's original files are in
@@ -1017,6 +1022,15 @@ The request server treats every request as the session's and checks it before it
 	lists each missing path and host and the entry that grants it. A path inside a path that the sandbox denies writing
 	is reported as that denial, because allowing the folder would not help. Add the entries, then start a new session,
 	because a running session keeps the policy it started with.
+
+Two rules apply to a new session whose own folder lies under `~/.cat/nested`:
+
+- A new Claude Code session does not take over the asking session's `permissions.deny` `Edit` entry for
+	`~/.cat/nested`, which would keep it from writing its own folder. When the asking session has a sandbox, the new
+	session's settings also deny `Read` of everything else under `~/.cat/nested`, including what is created there later.
+- When the asking session has a sandbox, CAT refuses a new Claude Code or Codex session whose commands may write a
+	folder that holds `~/.cat/nested`, such as your home folder, because they could then write other sessions' folders.
+	Name only writes that do not hold that folder, such as a folder beside `~/.cat`.
 
 A session that a runner starts can start sessions of its own only when its run was given `--session-requests`, and
 `--request-depth` bounds the levels below it. Without `--session-requests`, its launchers exit with status 2 and say

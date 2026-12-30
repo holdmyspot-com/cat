@@ -1,10 +1,14 @@
 package com.holdmyspot.cat.common.installation.test;
 
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
@@ -28,6 +32,33 @@ public final class NestedSessionFoldersTest
 			isEqualTo(Path.of("home-a/.cat/nested/harness-a"));
 		requireThat(NestedSessionFolders.requesterFolder(home, "harness-a", "session-1"), "requesterFolder").
 			isEqualTo(Path.of("home-a/.cat/nested/harness-a/session-1"));
+	}
+
+	/**
+	 * Verifies that the folders of all requested sessions above a folder are found both in the path as given and in the
+	 * path that its symbolic links lead to, and that none is found for a folder outside them.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void findsRootsAboveFolder() throws IOException
+	{
+		// Requirement: R-I261
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("cat-nested-")).toRealPath();
+			Path home = Files.createDirectory(base.resolve("home"));
+			Path root = NestedSessionFolders.root(home);
+			Path session = Files.createDirectories(NestedSessionFolders.requesterFolder(home, "harness-a", "session-1"));
+			Path homeLink = Files.createSymbolicLink(base.resolve("home-link"), home);
+			Path linkedRoot = NestedSessionFolders.root(homeLink);
+
+			requireThat(NestedSessionFolders.rootsAbove(session), "sessionRoots").isEqualTo(List.of(root));
+			requireThat(NestedSessionFolders.rootsAbove(linkedRoot.resolve("harness-a/session-1")), "linkedRoots").
+				isEqualTo(List.of(linkedRoot, root));
+			requireThat(NestedSessionFolders.rootsAbove(root), "rootsAboveRoot").isEqualTo(List.of());
+			requireThat(NestedSessionFolders.rootsAbove(home.resolve("project")), "rootsAboveProject").isEqualTo(List.of());
+		}
 	}
 
 	/**

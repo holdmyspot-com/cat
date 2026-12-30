@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner.policy.test;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
@@ -1091,6 +1092,36 @@ public final class ChildPolicyTest
 			ChildPolicy policy = new ChildPolicy(List.of(session), List.of(), List.of(), List.of(), Set.of(), false);
 
 			requireThat(policy.inheriting(bound).parentWrites(), "parentWrites").isEqualTo(List.of(above));
+		}
+	}
+
+	/**
+	 * Verifies that a session whose folder lies in a requested session's folder is refused a write that holds the folder
+	 * of all requested sessions, but not a write beside it, and that a session whose folder lies elsewhere is not
+	 * limited.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesWriteHoldingNestedRoot() throws IOException
+	{
+		// Requirement: R-I261
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path root = NestedSessionFolders.root(home);
+			Path session = Files.createDirectories(root.resolve("harness-a/session-1/slot"));
+			Path project = Files.createDirectory(home.resolve("project"));
+			ChildPolicy holding = new ChildPolicy(List.of(session, home), List.of(), List.of(), List.of(), Set.of(), false);
+			ChildPolicy beside = new ChildPolicy(List.of(session, project), List.of(), List.of(), List.of(), Set.of(),
+				false);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> holding.requireNoWriteHoldingNestedRoot(session));
+
+			requireThat(refusal.getMessage(), "message").contains("may write " + home + ",").contains("holds " + root);
+			beside.requireNoWriteHoldingNestedRoot(session);
+			holding.requireNoWriteHoldingNestedRoot(project);
 		}
 	}
 }

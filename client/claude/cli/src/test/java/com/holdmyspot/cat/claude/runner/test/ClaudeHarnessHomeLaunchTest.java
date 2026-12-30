@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
+import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
 import com.holdmyspot.cat.claude.runner.ClaudeRunner;
 import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.claude.runner.ClaudeSessionRole;
@@ -200,6 +201,66 @@ public final class ClaudeHarnessHomeLaunchTest
 			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
 			requireThat(snapshot(launch.home), "afterRefusal").isEqualTo(before);
 		}
+	}
+
+	/**
+	 * Verifies that a launch is refused, with a {@link SessionRefusedException} that names the folder, before a nested
+	 * session exists, when CAT is installed in the harness home: when its plugin records list CAT, or its settings
+	 * hold the rule of CAT's that denies editing the folder of requested sessions.
+	 *
+	 * @param listedInRecords {@code true} if the home's plugin records list CAT, {@code false} if its settings hold the
+	 *                        rule
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I261
+	@Test(dataProvider = "catInstallations")
+	public void refusesHarnessHomeWithCat(boolean listedInRecords) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			if (listedInRecords)
+			{
+				Files.writeString(launch.home.resolve("plugins/installed_plugins.json"), """
+					{"version": 2, "plugins": {"cat@cat": [{"scope": "user", "installPath": "/nowhere"}]}}""");
+			}
+			else
+			{
+				Files.writeString(launch.home.resolve("settings.json"), """
+					{"permissions": {"deny": ["Edit(/%s/**)"]}}""".formatted(
+					ClaudeConnectionSettings.rulePath(launch.runnerHome.resolve(".cat/nested"))));
+			}
+			Map<String, String> before = snapshot(launch.home);
+
+			try
+			{
+				launch.start(launch.fakeClaude());
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains("CAT is installed in " + launch.home);
+			}
+
+			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
+			requireThat(Files.exists(launch.results.resolve("claude")), "nestedSessionCreated").isFalse();
+			requireThat(snapshot(launch.home), "afterRefusal").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Returns how a harness home shows that CAT is installed in it.
+	 *
+	 * @return {@code true} for its plugin records, {@code false} for its settings
+	 */
+	@DataProvider
+	public static Object[][] catInstallations()
+	{
+		return new Object[][]
+		{
+			{true},
+			{false}
+		};
 	}
 
 	/**

@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.runner.policy;
 
+import com.holdmyspot.cat.common.installation.NestedSessionFolders;
+
 import java.io.IOException;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -496,6 +498,35 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 			return this;
 		return new ChildPolicy(sandboxed, writeRoots, List.copyOf(denials), readDenials, readReallowances, hosts,
 			allowLocalBinding, sandboxSelection, parentReadDenials, parentReadReallowances, parentWrites);
+	}
+
+	/**
+	 * Refuses a requested session whose commands may write a folder that holds the folders of all requested sessions,
+	 * since they could then write other sessions' folders. Does nothing unless {@code sessionFolder} lies in a requested
+	 * session's folder. A session whose parent has no sandbox is not limited, so its caller does not call this method.
+	 *
+	 * @param sessionFolder the session's own folder
+	 * @throws NullPointerException    if {@code sessionFolder} is null
+	 * @throws SessionRefusedException if a write root is, or holds, the folder of all requested sessions above
+	 *                                 {@code sessionFolder}
+	 * @throws IOException             if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	public void requireNoWriteHoldingNestedRoot(Path sessionFolder) throws IOException
+	{
+		requireThat(sessionFolder, "sessionFolder").isNotNull();
+		for (Path root : NestedSessionFolders.rootsAbove(sessionFolder.toAbsolutePath()))
+		{
+			Path resolved = RealPaths.resolve(root);
+			for (Path write : writeRoots)
+			{
+				if (resolved.startsWith(write))
+				{
+					throw new SessionRefusedException("The session's commands may write " + write + ", which holds " +
+						root + ", where requested sessions keep their folders, so CAT does not start the session. Give the " +
+						"session only writes that do not hold that folder.");
+				}
+			}
+		}
 	}
 
 	/**

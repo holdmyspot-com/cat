@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.Waiting;
+import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
 import com.holdmyspot.cat.common.runner.HarnessCommand;
@@ -368,7 +369,8 @@ public final class ClaudeRunner
 	 * @param harnessHome the absolute folder that is Claude Code's configuration directory, or {@code null} for an
 	 *   isolated one
 	 * @return the live nested session
-	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does, and if {@code harnessHome} has
+	 *   CAT installed
 	 * @throws IOException if startup fails
 	 */
 	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<Path> trialPlugins,
@@ -394,7 +396,8 @@ public final class ClaudeRunner
 	 * {@code --settings}, from a file in the nested session's isolated home, and the folder's own settings are the
 	 * source of the permission restrictions that the session keeps. The runner installs no plugin, writes no key file and
 	 * creates no hook-results folder or alias, so the session's authentication holds no credential that the runner
-	 * copies. The isolated home stays the session's commands' home folder.
+	 * copies. The isolated home stays the session's commands' home folder. A harness home that has CAT installed is
+	 * refused, since CAT's settings there would keep the session from writing its own folder.
 	 *
 	 * @param artifact the complete Claude artifact
 	 * @param project the project
@@ -426,7 +429,8 @@ public final class ClaudeRunner
 	 *   {@code null} to leave the command search path as it is. With a stub directory, the settings that the runner gives
 	 *   Claude Code also hold the {@link StubFunctionRemovalHook} of its stubs
 	 * @return the live nested session
-	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does, and if {@code harnessHome} has
+	 *   CAT installed
 	 * @throws IllegalArgumentException if {@code stubDirectory} is not a valid relative path
 	 * @throws IOException if startup fails, if {@code harnessHome} is set with an agent, CAT or a trial plugin, or if
 	 *   {@code stubDirectory} names no directory of the workspace copy that lies inside it
@@ -521,6 +525,9 @@ public final class ClaudeRunner
 			throw new IOException("A harness home takes no CAT, trial plugin or agent that the runner would install " +
 				"into it");
 		}
+		// Before the nested session is created or resumed, so that a refused launch leaves nothing behind
+		if (harnessHome != null)
+			requireHomeWithoutCat(harnessHome, environment);
 		// A session whose parent has no sandbox runs without one, whatever its role
 		boolean confined = sandboxed(role) && (bound == null || bound.sandboxed());
 		// Before the nested session is created or resumed, so that a refused launch leaves nothing behind
@@ -767,6 +774,36 @@ public final class ClaudeRunner
 			if (!resumes)
 				manager.fail(nestedSession, e.getMessage());
 			throw e;
+		}
+	}
+
+	/**
+	 * Refuses a harness home that has CAT installed. CAT's installation adds to the home's settings a
+	 * {@code permissions.deny} entry that keeps Claude Code's file tools from writing under the folder of all requested
+	 * sessions, where the launched session keeps its own folder, and the runner changes nothing in a harness home, so
+	 * the session cannot run without that entry.
+	 *
+	 * @param harnessHome the harness home
+	 * @param environment the caller's environment, whose home variable names the user's home directory
+	 * @throws SessionRefusedException if the home's install records name CAT, or its {@code settings.json} holds the
+	 *                                 entry
+	 * @throws IOException             if the records or the settings cannot be read, so CAT cannot tell
+	 */
+	private void requireHomeWithoutCat(Path harnessHome, Map<String, String> environment) throws IOException
+	{
+		Path userHome = Platform.current().homeDirectory(environment).toAbsolutePath().normalize();
+		try (AbstractHarnessRunnerScope scope = new MainHarnessRunnerScope(environment, waiting))
+		{
+			boolean hasCat = InstalledPlugins.names(harnessHome, scope.json()).contains(CAT_PLUGIN_ID) ||
+				ClaudeConnectionSettings.holdsNestedFoldersDenial(scope.json(), harnessHome.resolve("settings.json"),
+					userHome);
+			if (hasCat)
+			{
+				throw new SessionRefusedException("CAT is installed in " + harnessHome + ": CAT's settings deny writes " +
+					"under " + NestedSessionFolders.root(userHome) + ", where requested sessions keep their folders, and " +
+					"CAT cannot leave that entry out of a harness home's settings. Give a harness home without CAT, or " +
+					"give no harness home.");
+			}
 		}
 	}
 

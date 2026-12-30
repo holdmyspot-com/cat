@@ -9,9 +9,11 @@ import com.holdmyspot.cat.claude.policy.ClaudePaths.Syntax;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.facts.FactSelection;
 import com.holdmyspot.cat.common.facts.VersionDifferences;
+import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import java.io.IOException;
 import java.nio.file.FileSystems;
@@ -902,7 +904,41 @@ final class ClaudePolicyComputation
 		String specifier = matcher.group(2);
 		if (specifier == null || specifier.isBlank() || specifier.equals("**") || specifier.equals("//**"))
 			return everyFile();
+		if (tool.equals("Edit"))
+		{
+			Optional<Path> nestedRoot = requestedSessionsFolder(specifier, settingsRoot, source);
+			if (nestedRoot.isPresent())
+				return List.of(nestedRoot.get());
+		}
 		return paths.denied(specifier, Syntax.RULE, settingsRoot, source);
+	}
+
+	/**
+	 * Returns the folder of all requested sessions, if the path of a rule names everything in that folder.
+	 * <p>
+	 * Such a rule denies the folder itself. Naming instead the files that exist in it would also deny a requested
+	 * session, whose own folder lies there, the files that its folder already holds.
+	 *
+	 * @param specifier    the path that the rule names
+	 * @param settingsRoot the root of the settings that hold the rule
+	 * @param source       the source of the rule, as the user knows it
+	 * @return the folder as the rule names it, or empty if the rule's path is another
+	 * @throws IOException   if a folder cannot be listed while matching a pattern, or a symbolic link cannot be read
+	 * @throws PolicyRefusal if the path names another user's home folder, which CAT cannot resolve
+	 */
+	private Optional<Path> requestedSessionsFolder(String specifier, Path settingsRoot, String source)
+		throws IOException, PolicyRefusal
+	{
+		Path nestedRoot = NestedSessionFolders.root(session.userHome());
+		if (!specifier.endsWith("/" + nestedRoot.getFileName() + "/**"))
+			return Optional.empty();
+		String folder = specifier.substring(0, specifier.length() - "/**".length());
+		List<Path> named = paths.denied(folder, Syntax.RULE, settingsRoot, source);
+		boolean namesNestedRoot = named.size() == 1 &&
+			RealPaths.resolve(named.getFirst()).equals(RealPaths.resolve(nestedRoot));
+		if (!namesNestedRoot)
+			return Optional.empty();
+		return Optional.of(named.getFirst());
 	}
 
 	/**

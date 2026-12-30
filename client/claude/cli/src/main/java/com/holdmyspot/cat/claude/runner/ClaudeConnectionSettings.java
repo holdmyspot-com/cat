@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
@@ -543,6 +544,13 @@ public final class ClaudeConnectionSettings
 	 * commands' write roots, {@code readOnlyEvidence}, the targets of the project's links outside it and, when the
 	 * instance may request sessions, the responses directory.
 	 * <p>
+	 * A session whose {@code sessionFolder} lies in the folder of all requested sessions, {@code .cat/nested} below a
+	 * home directory, does not take over the parent's {@code permissions.deny} entry that
+	 * {@link #nestedFoldersDenial(Path)} returns for that folder, which would keep it from writing its own folder. When
+	 * its parent has a sandbox, {@code Read} rules deny it the rest of the folder of all requested sessions, also what
+	 * is created there later, and the session is refused if its commands may write a folder that holds the folder of all
+	 * requested sessions.
+	 * <p>
 	 * Claude Code reads {@code readOnlyEvidence} through added directories, which it would let the instance's commands
 	 * and file tools write, so the settings deny the commands writing each such directory, a file's directory included,
 	 * and the file tools editing it.
@@ -585,8 +593,10 @@ public final class ClaudeConnectionSettings
 	 * @throws SessionRefusedException  if {@code sandboxed} is {@code false} and {@code tools} is empty or names a tool
 	 *                                  beyond {@link ClaudeSessionSandbox#READ_ONLY_TOOLS}; or if {@code bound} does not
 	 *                                  let the instance's commands write what Claude Code writes, or lacks a write or
-	 *                                  host that the instance needs; or if {@code sandboxed} is {@code true} and the
-	 *                                  read denials are too many for Claude Code to sandbox the instance's commands
+	 *                                  host that the instance needs; or if the instance's commands may write a folder
+	 *                                  that holds the folder of all requested sessions, as described above; or if
+	 *                                  {@code sandboxed} is {@code true} and the read denials are too many for Claude
+	 *                                  Code to sandbox the instance's commands
 	 * @throws IOException              if settings I/O fails
 	 */
 	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
@@ -769,6 +779,8 @@ public final class ClaudeConnectionSettings
 			unreadable.addAll(authentication.findRelativeSecrets(project));
 		ChildPolicy policy = childPolicy(sandboxBound, sessionFolder, claudeHome, sessionWrites, implicitWrites,
 			unreadable, extraPermissions, modelHost);
+		if (parentSandboxed)
+			policy.requireNoWriteHoldingNestedRoot(sessionFolder);
 		boolean confined = sandboxed && parentSandboxed;
 		if (confined)
 		{
@@ -837,7 +849,14 @@ public final class ClaudeConnectionSettings
 			}
 			checked.addTo(settings, destination.getParent());
 		}
-		copyPermissionRestrictions(parentSettings.path("permissions"), settings);
+		// CAT's installation denies the parent's file tools and commands writing the folder of all requested sessions.
+		// A session whose own folder lies in it must not take that entry over, or it could not write its folder
+		Path absoluteSessionFolder = sessionFolder.toAbsolutePath().normalize();
+		List<Path> nestedRoots = NestedSessionFolders.rootsAbove(absoluteSessionFolder);
+		Set<String> nestedDenials = new HashSet<>();
+		for (Path nestedRoot : nestedRoots)
+			nestedDenials.add(nestedFoldersDenial(nestedRoot));
+		copyPermissionRestrictions(parentSettings.path("permissions"), settings, nestedDenials);
 		if (instructionFilesMode.isEmpty())
 			copyInstructionFilesMode(parentSettings, settings);
 		else
@@ -883,6 +902,14 @@ public final class ClaudeConnectionSettings
 		for (Path path : readable)
 			carvedOut.add(RealPaths.resolve(path.toAbsolutePath().normalize()));
 		denyReadRules(settings, policy.readDenials(), carvedOut);
+		// Claude Code's file tools are not bound by the sandbox, so Read rules keep them out of the sibling sessions'
+		// folders. The rules name what lies beside the session's own folder, which stays readable
+		if (parentSandboxed)
+		{
+			List<Path> readableInNested = new ArrayList<>(carvedOut);
+			readableInNested.add(RealPaths.resolve(absoluteSessionFolder));
+			denyReadRules(settings, RealPaths.resolveAll(nestedRoots), readableInNested);
+		}
 		denyEditRules(settings, unwritable);
 		denyTargetEdits(settings, readOnlyTargets);
 		if (!sandboxed)
@@ -1639,16 +1666,26 @@ public final class ClaudeConnectionSettings
 	 *
 	 * @param parentPermissions the parent's {@code permissions} settings, or a missing node if it has none
 	 * @param settings          the isolated settings
+	 * @param leftOut           the parent's {@code deny} rules that are not copied
 	 */
-	private static void copyPermissionRestrictions(JsonNode parentPermissions, ObjectNode settings)
+	private static void copyPermissionRestrictions(JsonNode parentPermissions, ObjectNode settings, Set<String> leftOut)
 	{
 		assert parentPermissions != null;
 		assert settings != null;
+		assert leftOut != null;
 		for (String restriction : PERMISSION_RESTRICTIONS)
 		{
 			JsonNode rules = parentPermissions.path(restriction);
-			if (rules.isArray())
-				permissions(settings).set(restriction, rules.deepCopy());
+			if (!rules.isArray())
+				continue;
+			ArrayNode copy = permissions(settings).putArray(restriction);
+			boolean denies = restriction.equals("deny");
+			for (JsonNode rule : rules)
+			{
+				if (denies && leftOut.contains(rule.asString("")))
+					continue;
+				copy.add(rule.deepCopy());
+			}
 		}
 	}
 
@@ -1948,6 +1985,61 @@ public final class ClaudeConnectionSettings
 		if (root.length() >= 2 && root.charAt(1) == ':')
 			return "/" + Character.toLowerCase(root.charAt(0)) + "/" + names;
 		return root.replace('\\', '/') + names;
+	}
+
+	/**
+	 * Returns the {@code permissions.deny} entry with which CAT's installation keeps Claude Code's file tools from
+	 * writing anything in the folder of all requested sessions.
+	 *
+	 * @param nestedRoot the absolute folder of all requested sessions
+	 * @return the entry
+	 * @throws NullPointerException     if {@code nestedRoot} is null
+	 * @throws IllegalArgumentException if {@code nestedRoot} is relative
+	 */
+	public static String nestedFoldersDenial(Path nestedRoot)
+	{
+		requireThat(nestedRoot, "nestedRoot").isAbsolute();
+		return "Edit(" + rulePattern(nestedRoot) + "/**)";
+	}
+
+	/**
+	 * Indicates whether a settings file holds the entry that {@link #nestedFoldersDenial(Path)} returns for the folder of
+	 * all requested sessions below a home directory, naming the folder by that directory or by where its symbolic links
+	 * lead.
+	 *
+	 * @param json     reads the settings
+	 * @param settings the settings file
+	 * @param userHome the user's absolute home directory
+	 * @return {@code true} if the file exists and its {@code permissions.deny} holds the entry
+	 * @throws IOException if the file cannot be read or is not JSON, or a symbolic link cannot be read
+	 */
+	static boolean holdsNestedFoldersDenial(JsonMapper json, Path settings, Path userHome) throws IOException
+	{
+		assert json != null;
+		assert settings != null;
+		assert userHome != null;
+		if (!Files.isRegularFile(settings))
+			return false;
+		JsonNode root;
+		try
+		{
+			root = json.readTree(BoundedInput.readUtf8(settings, MAXIMUM_SETTINGS_BYTES, "Claude settings"));
+		}
+		catch (JacksonException e)
+		{
+			throw new IOException("The settings " + settings + " are not valid JSON", e);
+		}
+
+		Path nestedRoot = NestedSessionFolders.root(userHome);
+		Set<String> entries = new HashSet<>();
+		entries.add(nestedFoldersDenial(nestedRoot));
+		entries.add(nestedFoldersDenial(RealPaths.resolve(nestedRoot)));
+		for (JsonNode rule : root.path("permissions").path("deny"))
+		{
+			if (entries.contains(rule.asString("")))
+				return true;
+		}
+		return false;
 	}
 
 	/**

@@ -2,7 +2,13 @@ package com.holdmyspot.cat.common.installation;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
+
+import java.io.IOException;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Locates folders for requested sessions below the user's {@code .cat} directory, outside every project: one folder for
@@ -12,6 +18,11 @@ import java.nio.file.Path;
  */
 public final class NestedSessionFolders
 {
+	/**
+	 * The directory that holds the folders of all requested sessions, relative to the user's home directory.
+	 */
+	private static final Path ROOT = Path.of(".cat/nested");
+
 	/**
 	 * Prevents instantiation.
 	 */
@@ -29,7 +40,34 @@ public final class NestedSessionFolders
 	public static Path root(Path userHome)
 	{
 		requireThat(userHome, "userHome").isNotNull();
-		return userHome.resolve(".cat/nested");
+		return userHome.resolve(ROOT);
+	}
+
+	/**
+	 * Returns the directories that hold the folders of all requested sessions and lie above a folder, whichever user's
+	 * home directory they lie in: none unless the folder is, or lies inside, a requested session's folder.
+	 *
+	 * @param folder an absolute path
+	 * @return each directory above {@code folder} whose path ends in {@code .cat/nested}, both in the path as given and
+	 *   in the path that it reaches through symbolic links; empty if there is none
+	 * @throws NullPointerException     if {@code folder} is null
+	 * @throws IllegalArgumentException if {@code folder} is relative
+	 * @throws IOException              if a symbolic link cannot be read, or more than 40 links are followed
+	 */
+	public static List<Path> rootsAbove(Path folder) throws IOException
+	{
+		requireThat(folder, "folder").isAbsolute();
+		Path given = folder.normalize();
+		Set<Path> roots = new LinkedHashSet<>();
+		for (Path path : List.of(given, RealPaths.resolve(given)))
+		{
+			for (Path above = path.getParent(); above != null; above = above.getParent())
+			{
+				if (above.endsWith(ROOT))
+					roots.add(above);
+			}
+		}
+		return List.copyOf(roots);
 	}
 
 	/**
