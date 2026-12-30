@@ -1006,6 +1006,111 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Returns token commands that name a program by a path without an extension, followed by the files that exist under
+	 * that name, the one that links to a program that runs other code and the one that the requesting session's commands
+	 * may write.
+	 *
+	 * @return whether inline shell code names the program, the existing files, the linked file and the writable file, a
+	 *   blank name standing for none, and whether the launch is refused
+	 */
+	@DataProvider
+	public static Object[][] programsWithAndWithoutExtension()
+	{
+		List<String> both = List.of("print-key", "print-key.exe");
+		return new Object[][]{
+			{false, both, "", "", false},
+			{false, both, "print-key", "", true},
+			{false, both, "print-key.exe", "", true},
+			{false, both, "", "print-key", true},
+			{false, both, "", "print-key.exe", true},
+			{true, both, "", "", false},
+			{true, both, "", "print-key", true},
+			{true, both, "", "print-key.exe", true},
+			{true, List.of("print-key.exe"), "", "print-key.exe", true}};
+	}
+
+	/**
+	 * Verifies that on Windows, a launch under a sandboxed requesting session checks both the file under the exact path
+	 * of a token command's program and the {@code .exe} file of that path, because Windows runs the {@code .exe} file and
+	 * the shell of Git for Windows the exact one.
+	 *
+	 * @param inShellCode whether inline shell code names the program, rather than the command itself
+	 * @param existing    the files that exist under the program's name
+	 * @param linked      the file that is a link to a program that runs other code, or blank for none
+	 * @param writable    the file that the requesting session's commands may write, or blank for none
+	 * @param refused     whether the launch is refused
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "programsWithAndWithoutExtension")
+	public void checksExactAndExtensionFiles(boolean inShellCode, List<String> existing, String linked, String writable,
+		boolean refused) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-")).toRealPath();
+			Path source = CodexSourceHomes.create(root, "source");
+			Path programs = Files.createDirectories(root.resolve("programs"));
+			Path target = Files.writeString(programs.resolve("python3.exe"), "native\0");
+			requireThat(target.toFile().setExecutable(true), "executable").isTrue();
+			// The .exe name is what Windows starts
+			for (String name : List.of("sh.exe", "sh"))
+			{
+				requireThat(Files.writeString(programs.resolve(name), "native\0").toFile().setExecutable(true),
+					"executable").isTrue();
+			}
+			// The folder lies in the source home, so that the shell code below can name the program by a ~/ path
+			Path runner = Files.createDirectories(root.resolve("runner"));
+			Path folder = Files.createDirectories(source.resolve("bin"));
+			for (String name : existing)
+			{
+				if (name.equals(linked))
+					Files.createSymbolicLink(folder.resolve(name), target);
+				else
+				{
+					requireThat(Files.writeString(folder.resolve(name), "native\0").toFile().setExecutable(true),
+						"executable").isTrue();
+				}
+			}
+			if (inShellCode)
+				useTokenCommand(source, "sh", "-c", "~/bin/print-key");
+			else
+				useTokenCommand(source, folder.resolve("print-key").toString(), "token");
+			Files.writeString(Files.createDirectories(runner.resolve(".cat")).resolve("key_helper_programs.json"), """
+				{"format_version": 1, "programs": ["print-key", "sh"]}
+				""");
+			Map<String, String> environment = Map.of("PATH", programs.toString(), Platform.WINDOWS_X64.homeVariable(),
+				runner.toString());
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), environment, Platform.WINDOWS_X64);
+			JsonMapper json = JsonMapper.builder().build();
+			// A blank name leads to a folder that holds none of the command's files
+			Path written = root.resolve("written");
+			if (!writable.isEmpty())
+				written = folder.resolve(writable);
+			ParentPolicy requester = new ParentPolicy(true, List.of(written), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			authentication.withTrustedCommand(json, List.of(ParentPolicy.UNSANDBOXED), false, List.of(), environment);
+			Optional<String> refusal = Optional.empty();
+			try
+			{
+				authentication.withTrustedCommand(json, List.of(requester), false, List.of(), environment);
+			}
+			catch (SessionRefusedException e)
+			{
+				refusal = Optional.of(e.getMessage());
+			}
+
+			requireThat(refusal.isPresent(), "refused").withContext(refusal, "refusal").isEqualTo(refused);
+			if (!linked.isEmpty())
+				requireThat(refusal.orElseThrow(), "refusal").contains("which links to " + target);
+			if (!writable.isEmpty())
+				requireThat(refusal.orElseThrow().replace('\\', '/'), "refusal").
+					contains(written.toString().replace('\\', '/'));
+		}
+	}
+
+	/**
 	 * Returns the words of token commands that name a key file by its path as the shell of Git for Windows writes it,
 	 * with {@code %s} where the path stands.
 	 *

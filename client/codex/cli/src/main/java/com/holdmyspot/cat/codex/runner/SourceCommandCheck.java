@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -306,10 +307,14 @@ final class SourceCommandCheck
 	private static List<String> findArgumentFileNames(CodexLoginPlan.Command command, Map<String, String> environment,
 		Platform platform) throws IOException
 	{
-		List<String> parts = ApprovedKeyHelperPrograms.findFileNames(platform, line(command),
-			findProgramFile(command, environment, platform).orElse(null),
-			ShellCommand.fileNameCandidates(line(command)));
-		return CommandPaths.toOpenedNames(parts, ShellCommand.findShellCodes(line(command)), platform);
+		List<String> candidates = ShellCommand.fileNameCandidates(line(command));
+		Set<String> parts = new LinkedHashSet<>();
+		for (Optional<Path> programFile : findProgramFiles(command, environment, platform))
+		{
+			parts.addAll(ApprovedKeyHelperPrograms.findFileNames(platform, line(command), programFile.orElse(null),
+				candidates));
+		}
+		return CommandPaths.toOpenedNames(List.copyOf(parts), ShellCommand.findShellCodes(line(command)), platform);
 	}
 
 	/**
@@ -335,7 +340,8 @@ final class SourceCommandCheck
 
 	/**
 	 * Refuses a command whose program is not approved for a key helper with the command's arguments, as
-	 * {@link ApprovedKeyHelperPrograms} decides.
+	 * {@link ApprovedKeyHelperPrograms} decides. Each file that may run for the program must pass, as
+	 * {@link #findFilesRunFor} lists them.
 	 *
 	 * @param json     the parser of the file of added programs
 	 * @param readings what the commands of each session above the launched one may write
@@ -349,8 +355,8 @@ final class SourceCommandCheck
 		ApprovedKeyHelperPrograms approved = new ApprovedKeyHelperPrograms(json, environment, platform);
 		try
 		{
-			approved.requireApproved(line(command), findProgramFile(command, environment, platform).orElse(null), readings,
-				SCRIPT_RECOVERY);
+			for (Optional<Path> programFile : findProgramFiles(command, environment, platform))
+				approved.requireApproved(line(command), programFile.orElse(null), readings, SCRIPT_RECOVERY);
 		}
 		catch (PolicyRefusal e)
 		{
@@ -361,38 +367,62 @@ final class SourceCommandCheck
 	}
 
 	/**
-	 * Finds the file of the command's program: the one that the command names by an absolute path or a path under
-	 * {@code ~/}, or the one that {@code PATH} leads to from a name without a folder. When no file has the exact path, it
-	 * is the file that {@link Platform#findProgram} finds for that path, such as {@code print-key.exe} for
-	 * {@code print-key} on Windows.
+	 * Finds the files of the command's program: those that may run for a program that the command names by an absolute
+	 * path or a path under {@code ~/}, as {@link #findFilesRunFor} lists them, or the one that {@code PATH} leads to from
+	 * a name without a folder.
 	 *
 	 * @param command     the command
 	 * @param environment the runner's environment
 	 * @param platform    the platform that the runner runs on
-	 * @return the file's absolute path, or empty if the program leads to none in one of these ways
+	 * @return each existing file's absolute path; the named path if no such file exists; one empty value if the program
+	 *   leads to no file in one of these ways
 	 */
-	private static Optional<Path> findProgramFile(CodexLoginPlan.Command command, Map<String, String> environment,
+	private static List<Optional<Path>> findProgramFiles(CodexLoginPlan.Command command, Map<String, String> environment,
 		Platform platform)
 	{
 		Optional<Path> named = findNamedFile(command.program(), command.home(), platform);
 		if (named.isPresent())
 		{
-			Path file = named.get();
-			if (Files.isRegularFile(file))
-				return named;
-			return Optional.of(Path.of(platform.findProgram(file.toString(), environment)));
+			List<Optional<Path>> existing = findFilesRunFor(named.get(), environment, platform).stream().
+				filter(Files::isRegularFile).
+				map(Optional::of).
+				toList();
+			if (existing.isEmpty())
+				return List.of(named);
+			return existing;
 		}
 		try
 		{
 			// A search that finds nothing returns the name itself
 			Path found = Path.of(platform.findProgram(command.program(), environment));
-			return Optional.of(found).filter(Path::isAbsolute);
+			return List.of(Optional.of(found).filter(Path::isAbsolute));
 		}
 		catch (InvalidPathException _)
 		{
 			// A program that the platform cannot read as a path names no file
-			return Optional.empty();
+			return List.of(Optional.empty());
 		}
+	}
+
+	/**
+	 * Returns the files that may run for a program that a command names by its path. On Windows, the shell of Git for
+	 * Windows runs the file under the exact path, or the {@code .exe} file of that path when no file has the exact one.
+	 * Windows itself, and so {@code cmd.exe}, adds an extension to a path without one, as
+	 * {@link Platform#findProgram} does, so it runs {@code print-key.exe} for {@code print-key} even when both exist.
+	 *
+	 * @param program     the program's absolute path, as the command names it
+	 * @param environment the runner's environment
+	 * @param platform    the platform that the runner runs on
+	 * @return the files, which need not exist
+	 */
+	private static List<Path> findFilesRunFor(Path program, Map<String, String> environment, Platform platform)
+	{
+		if (!platform.isWindows())
+			return List.of(program);
+		return Stream.of(program, Path.of(program + ".exe"),
+			Path.of(platform.findProgram(program.toString(), environment))).
+			distinct().
+			toList();
 	}
 
 	/**
@@ -639,7 +669,13 @@ final class SourceCommandCheck
 		{
 			Optional<Path> file = findNamedFile(text, command.home(), platform);
 			if (file.isPresent())
-				check.requireTrustedFile(file.get());
+			{
+				List<Path> files = List.of(file.get());
+				if (word.lookup() == ShellCommand.Lookup.PROGRAM)
+					files = findFilesRunFor(file.get(), environment, platform);
+				for (Path candidate : files)
+					check.requireTrustedFile(candidate);
+			}
 			boolean isScriptAtShellPath = platform.isWindows() && word.lookup() == ShellCommand.Lookup.CURRENT_FOLDER &&
 				CommandPaths.findDrivePath(text).isPresent();
 			if (isScriptAtShellPath)
