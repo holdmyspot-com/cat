@@ -1165,6 +1165,53 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session that a sandboxed session requests reads neither the evidence nor the target of a project
+	 * link that lie in a folder that its {@code --deny-read} names, also when its launch names the folder, a subfolder of
+	 * it or a symbolic link to it with {@code --cat-deny-read}.
+	 *
+	 * @param kind     what the {@code --cat-deny-read} path is: {@code subfolder}, {@code folder} or {@code link}
+	 * @param byServer {@code true} if the session asks the request server, {@code false} if it asks the broker of its
+	 *                 nested session
+	 * @throws IOException if a fixture cannot be created, or the request or the launch fails
+	 */
+	@Test(dataProvider = "requestDenialKinds", timeOut = 60_000)
+	public void requestedDenialCoversWhatLiesInside(String kind, boolean byServer) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			// Outside what the requesting session's commands write, as a project's link may only lead to such a place
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-outside-")).
+				toRealPath();
+			Path deniedFolder = Files.createDirectories(outside.resolve("held-out"));
+			Path named = switch (kind)
+			{
+				case "subfolder" -> Files.createDirectories(deniedFolder.resolve("part"));
+				case "link" -> Files.createSymbolicLink(outside.resolve("alias"), deniedFolder);
+				default -> deniedFolder;
+			};
+			Path inside = named.toRealPath();
+			Path evidence = Files.writeString(inside.resolve("evidence.md"), "evidence");
+			Path target = Files.writeString(inside.resolve("target.txt"), "target");
+			Path requestedProject = Files.createDirectories(launch.root.resolve("requested-project"));
+			Files.createSymbolicLink(requestedProject.resolve("link"), target);
+			Path openEvidence = Files.writeString(launch.root.resolve("open-evidence.md"), "evidence");
+			Path sourceHome = launch.gatewayHome();
+			List<String> requested = launch.requestedLaunch(byServer, List.of(), requestedProject,
+				Files.createDirectories(launch.root.resolve("requested-workspace")),
+				List.of("--deny-read", deniedFolder.toString(), RunnerArguments.CAT_DENY_READ_OPTION, named.toString(),
+					"--read-only-evidence", openEvidence.toString(), "--read-only-evidence", evidence.toString(),
+					RunnerArguments.OPTIMIZER_SESSION_OPTION));
+
+			launch.serveRequested(requested, sourceHome);
+
+			Path openCopy = Path.of(requested.get(requested.indexOf("--read-only-evidence") + 1));
+			requireConfiguredAccess(launch, launch.configurationCopy, "thread/start", List.of(openCopy), "read");
+			requireConfiguredAccess(launch, launch.configurationCopy, "thread/start", List.of(evidence, target), "deny");
+		}
+	}
+
+	/**
 	 * Returns what a path that a requested launch names with {@code --cat-deny-read} is to a denied folder, and what the
 	 * requesting session asks.
 	 *

@@ -1368,6 +1368,64 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session that a sandboxed session requests reads neither the evidence nor the target of a project
+	 * link that lie in a folder that its {@code --deny-read} names, also when its launch names the folder, a subfolder of
+	 * it or a symbolic link to it with {@code --cat-deny-read}.
+	 *
+	 * @param kind     what the {@code --cat-deny-read} path is: {@code subfolder}, {@code folder} or {@code link}
+	 * @param byServer {@code true} if the session asks the request server, {@code false} if it asks the broker of its
+	 *                 nested session
+	 * @throws IOException          if a fixture cannot be created, or the request or the launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "requestDenialKinds", timeOut = 60_000)
+	public void requestedDenialCoversWhatLiesInside(String kind, boolean byServer)
+		throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.confine();
+			// Outside what the requesting session's commands write, as a project's link may only lead to such a place
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-outside-")).
+				toRealPath();
+			Path deniedFolder = Files.createDirectories(outside.resolve("held-out"));
+			Path named = switch (kind)
+			{
+				case "subfolder" -> Files.createDirectories(deniedFolder.resolve("part"));
+				case "link" -> Files.createSymbolicLink(outside.resolve("alias"), deniedFolder);
+				default -> deniedFolder;
+			};
+			Path inside = named.toRealPath();
+			Path evidence = Files.writeString(inside.resolve("evidence.md"), "evidence");
+			Path target = Files.writeString(inside.resolve("target.txt"), "target");
+			Path requestedProject = Files.createDirectories(launch.root.resolve("requested-project"));
+			Files.createSymbolicLink(requestedProject.resolve("link"), target);
+			Path openEvidence = Files.writeString(launch.root.resolve("open-evidence.md"), "evidence");
+			Path sourceHome = SourceHomes.create(launch.root, "helper-home");
+			SourceHomes.settings(sourceHome, """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
+			List<String> requested = launch.requestedLaunch(byServer, List.of(), requestedProject,
+				Files.createDirectories(launch.root.resolve("requested-workspace")),
+				List.of("--deny-read", deniedFolder.toString(), RunnerArguments.CAT_DENY_READ_OPTION, named.toString(),
+					"--read-only-evidence", openEvidence.toString(), "--read-only-evidence", evidence.toString(),
+					RunnerArguments.OPTIMIZER_SESSION_OPTION));
+
+			// The requesting session's commands write only its own folder, so the link leads where they cannot write
+			launch.requesterWrites = List.of(new ParentWrites(List.of(launch.root.resolve("requester")), List.of(),
+				List.of(), Set.of()));
+
+			launch.serveRequested(requested, sourceHome);
+
+			JsonNode settings = scope.json().readTree(Files.readString(launch.settingsCopy));
+			Path openCopy = Path.of(requested.get(requested.indexOf("--read-only-evidence") + 1));
+			requireAccess(settings, "start", List.of(openCopy), List.of(evidence, target));
+		}
+	}
+
+	/**
 	 * Returns what a sandboxed session asks for another session.
 	 *
 	 * @return {@code false} for the broker of its nested session and {@code true} for the request server
@@ -2289,6 +2347,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		private RequestingServedSession served;
 		/**
+		 * What the commands of the session that requested a served session may write; empty if CAT knows none of it.
+		 */
+		private List<ParentWrites> requesterWrites = List.of();
+		/**
 		 * The content of the key file's name in the harness home.
 		 */
 		static final String KEY_FILE_CONTENT = "the user's own file";
@@ -2619,7 +2681,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			options.addAll(List.of("--artifact", root.resolve("artifact").toString(), "--results", results.toString(),
 				AuthenticationOptions.HOME_OPTION, sourceHome.toString()));
 			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve("request-bound"),
-				new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of("api.anthropic.com"), false));
+				new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of("api.anthropic.com"), false).
+					withParentWrites(requesterWrites));
 			Files.move(Path.of(fakeClaude()), programs.resolve("claude"));
 			HarnessCapacity capacity = HarnessCapacity.of(jvm.fileLocks(), root.resolve("locks"), 1, () ->
 			{
