@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.codex.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
@@ -9,6 +10,7 @@ import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.SecretFile;
+import com.holdmyspot.cat.common.runner.SessionCommandLimits;
 import com.holdmyspot.cat.common.runner.SourceHome;
 import com.holdmyspot.cat.common.runner.login.CodexKeyring;
 import com.holdmyspot.cat.common.runner.login.CodexLoginClient;
@@ -16,6 +18,7 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
+import com.holdmyspot.cat.common.runner.login.WindowsCredentials;
 import com.holdmyspot.cat.common.runner.policy.ApprovedKeyHelperPrograms;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
@@ -225,6 +228,11 @@ public final class CodexAuthentication
 	 */
 	private final List<Path> sourceHomeFiles;
 	private final String webSearch;
+	/**
+	 * The files of the source home or the harness home that can hold a login, of which the session's project needs no
+	 * copy: of a source home, those of both harnesses. A file that does not exist is listed too.
+	 */
+	private final List<Path> loginFiles;
 
 	/**
 	 * Creates an authentication.
@@ -247,13 +255,14 @@ public final class CodexAuthentication
 	 * @param sourceFiles       the source files that the runner or the service reads for the session's credential
 	 * @param sourceHomeFiles   the files that the runner or the service reads from a home that the launch names
 	 * @param webSearch         the source's {@code web_search} value
+	 * @param loginFiles        the files of the source home or the harness home that can hold a login
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexAuthentication(SourceHome source, Platform platform, Path folder, Path configuration,
 		String providerId, ObjectNode provider, boolean openaiLogin, Optional<String> openaiBaseUrl,
 		String forcedLoginMethod, Route route, CodexLoginPlan.Command sourceCommand, List<String> settingNames,
 		List<String> loginParts, List<Path> secretFiles, List<Path> sourceFiles, List<Path> sourceHomeFiles,
-		String webSearch)
+		String webSearch, List<Path> loginFiles)
 	{
 		this.source = source;
 		this.platform = platform;
@@ -272,6 +281,7 @@ public final class CodexAuthentication
 		this.sourceFiles = sourceFiles;
 		this.sourceHomeFiles = sourceHomeFiles;
 		this.webSearch = webSearch;
+		this.loginFiles = loginFiles;
 	}
 
 	/**
@@ -406,7 +416,8 @@ public final class CodexAuthentication
 		return new CodexAuthentication(source, platform, folder, configuration, providerId, provider, openaiLogin,
 			openaiBaseUrl, values.path("forced_login_method").asString(""), route, state.sourceCommand,
 			List.copyOf(settingNames), List.copyOf(state.loginParts), secretFiles,
-			List.copyOf(sourceFiles), sourceHomeFiles, values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
+			List.copyOf(sourceFiles), sourceHomeFiles, values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH),
+			SessionCommandLimits.sourceHomeLoginFiles(source, environment, platform));
 	}
 
 	/**
@@ -443,9 +454,12 @@ public final class CodexAuthentication
 			provider = (ObjectNode) table;
 		}
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
+		List<Path> loginFiles = new ArrayList<>(SessionCommandLimits.harnessFiles(
+			Map.of(FOLDER_VARIABLE, harnessHome.toString()), Platform.current()));
+		loginFiles.add(keyringFile(harnessHome));
 		return new CodexAuthentication(source, Platform.current(), harnessHome, configuration, providerId, provider, false,
 			openaiBaseUrl, "", new HarnessHome("", null), null, List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
-			List.of(), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
+			List.of(), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH), List.copyOf(loginFiles));
 	}
 
 	/**
@@ -457,7 +471,7 @@ public final class CodexAuthentication
 	 */
 	private static Path keyringFile(Path folder)
 	{
-		return folder.resolve("secrets").resolve("codex_auth.age");
+		return folder.resolve(WindowsCredentials.AGE_FILE);
 	}
 
 	/**
@@ -1058,8 +1072,10 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * Adds the source files that hold a secret to the reads that a launch's options deny, so that every session that
-	 * the session requests is denied them too.
+	 * Adds the source files that hold a secret to the reads that a launch's options deny, and every file of a source home
+	 * that can hold a login of either harness, whatever it holds, and exists, as
+	 * {@link SessionCommandLimits#sourceHomeLoginFiles} names them, so that neither the session nor any session that it
+	 * requests may read them.
 	 *
 	 * @param options the launch's options
 	 * @return the options with the files denied
@@ -1068,7 +1084,16 @@ public final class CodexAuthentication
 	public HarnessRunnerOptions withDeniedReads(HarnessRunnerOptions options)
 	{
 		requireThat(options, "options").isNotNull();
-		return options.withDeniedReads(secretFiles);
+		List<Path> denied = new ArrayList<>(secretFiles);
+		if (!isHarnessHome())
+		{
+			for (Path file : loginFiles)
+			{
+				if (Files.exists(file, NOFOLLOW_LINKS))
+					denied.add(file);
+			}
+		}
+		return options.withDeniedReads(denied);
 	}
 
 	/**
@@ -1143,33 +1168,7 @@ public final class CodexAuthentication
 		List<Path> absoluteKeys = List.of();
 		if (sourceCommand != null)
 			absoluteKeys = SourceCommandCheck.findAbsoluteKeys(sourceCommand, environment, platform);
-		List<Path> folderLoginFiles = findFolderLoginFiles();
-		return openRoute(environment).withSourceFiles(absoluteKeys, folderLoginFiles);
-	}
-
-	/**
-	 * Returns the files of the authentication's Codex folder, a source's or a harness home's, that hold its login:
-	 * {@code auth.json}, the keyring's age-encrypted file, and {@code config.toml} when a provider's table in it holds a
-	 * token or headers. {@code auth.json} and the keyring's file are listed whether or not they exist.
-	 *
-	 * @return the files
-	 * @throws SessionRefusedException if the folder's configuration cannot be parsed
-	 * @throws IOException             if the folder's configuration cannot be read
-	 */
-	private List<Path> findFolderLoginFiles() throws IOException
-	{
-		List<Path> files = new ArrayList<>(List.of(folder.resolve(LOGIN), keyringFile(folder)));
-		for (JsonNode table : readConfiguration(configuration).path("model_providers"))
-		{
-			boolean holdsToken = !table.path("experimental_bearer_token").asString("").isBlank();
-			boolean holdsHeaders = !table.path("http_headers").isEmpty();
-			if (holdsToken || holdsHeaders)
-			{
-				files.add(configuration);
-				break;
-			}
-		}
-		return List.copyOf(files);
+		return openRoute(environment).withSourceFiles(absoluteKeys, loginFiles);
 	}
 
 	/**
@@ -1352,7 +1351,7 @@ public final class CodexAuthentication
 		files.addAll(state.credentialSources());
 		return new CodexAuthentication(source, platform, folder, configuration, providerId, provider, openaiLogin,
 			openaiBaseUrl, forcedLoginMethod, new HarnessHome(mapper.writeValueAsString(settings), env), checked,
-			settingNames, loginParts, state.findSecretFiles(), List.copyOf(files), sourceHomeFiles, webSearch);
+			settingNames, loginParts, state.findSecretFiles(), List.copyOf(files), sourceHomeFiles, webSearch, loginFiles);
 	}
 
 	/**
@@ -1410,7 +1409,7 @@ public final class CodexAuthentication
 		};
 		return new CodexAuthentication(source, platform, folder, configuration, providerId, provider, openaiLogin,
 			openaiBaseUrl, forcedLoginMethod, new Served(plan), command, settingNames,
-			loginParts, secretFiles, sourceFiles, sourceHomeFiles, webSearch);
+			loginParts, secretFiles, sourceFiles, sourceHomeFiles, webSearch, loginFiles);
 	}
 
 	/**

@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.login.WindowsCredentials;
 
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
@@ -35,6 +36,11 @@ public final class SessionCommandLimits
 	public static final Set<String> CREDENTIAL_VARIABLES = Set.of("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
 		"CLAUDE_CODE_OAUTH_TOKEN", "CODEX_API_KEY", "OPENAI_API_KEY");
 	/**
+	 * The path of CAT's Claude credential file, which holds one long-lived token, relative to its source home, with
+	 * {@code /} between its names on every platform.
+	 */
+	public static final String CLAUDE_CREDENTIAL_FILE = ".cat/claude/.credentials.json";
+	/**
 	 * The file of Claude Code's login store that holds its login, where no system credential store holds it.
 	 */
 	private static final String CLAUDE_LOGIN = ".credentials.json";
@@ -51,6 +57,22 @@ public final class SessionCommandLimits
 	 * The files of the Codex home that hold its login and configuration.
 	 */
 	private static final List<String> CODEX_FILES = List.of("auth.json", "config.toml");
+	/**
+	 * Claude Code's configuration directory in a home directory.
+	 */
+	private static final String CLAUDE_FOLDER = ".claude";
+	/**
+	 * The variable with which Claude Code moves its configuration directory.
+	 */
+	private static final String CLAUDE_CONFIG_VARIABLE = "CLAUDE_CONFIG_DIR";
+	/**
+	 * The Codex home in a home directory.
+	 */
+	private static final String CODEX_FOLDER = ".codex";
+	/**
+	 * The variable with which Codex moves its home.
+	 */
+	private static final String CODEX_HOME_VARIABLE = "CODEX_HOME";
 
 	/**
 	 * Returns the variables that make a nested session's isolated home the home directory of a session's commands: {@code
@@ -91,7 +113,7 @@ public final class SessionCommandLimits
 		requireThat(platform, "platform").isNotNull();
 		Set<Path> files = new LinkedHashSet<>();
 		Path home = directory(environment, platform.homeVariable());
-		Path claudeDirectory = directory(environment, "CLAUDE_CONFIG_DIR");
+		Path claudeDirectory = directory(environment, CLAUDE_CONFIG_VARIABLE);
 		if (claudeDirectory != null)
 		{
 			addAll(files, claudeDirectory, CLAUDE_FILES);
@@ -100,15 +122,51 @@ public final class SessionCommandLimits
 		Path loginStore = directory(environment, "CLAUDE_SECURESTORAGE_CONFIG_DIR");
 		if (loginStore != null)
 			files.add(loginStore.resolve(CLAUDE_LOGIN));
-		Path codexHome = directory(environment, "CODEX_HOME");
+		Path codexHome = directory(environment, CODEX_HOME_VARIABLE);
 		if (codexHome != null)
 			addAll(files, codexHome, CODEX_FILES);
 		if (home != null)
 		{
-			addAll(files, home.resolve(".claude"), CLAUDE_FILES);
+			addAll(files, home.resolve(CLAUDE_FOLDER), CLAUDE_FILES);
 			files.add(home.resolve(CLAUDE_STATE));
-			addAll(files, home.resolve(".codex"), CODEX_FILES);
+			addAll(files, home.resolve(CODEX_FOLDER), CODEX_FILES);
 		}
+		return List.copyOf(files);
+	}
+
+	/**
+	 * Returns the files that can hold a login of either harness in a source home, whatever each file holds and whether or
+	 * not it exists: the files that {@link #harnessFiles(Map, Platform)} names for a home that the launch names, or for
+	 * the runner's environment when it names none, together with {@value #CLAUDE_CREDENTIAL_FILE} of the source home and,
+	 * both in the source home's {@code .claude} and {@code .codex} and in the harness folders that the launch reads,
+	 * Claude Code's {@code .claude.json} and the file in which Codex keeps a keyring login. A runner gives its session's
+	 * project no copy of them and denies the session those that exist: a project that holds the source home would
+	 * otherwise give a session of one harness the login of the other.
+	 *
+	 * @param source      the source home of the launch
+	 * @param environment the runner's environment, whose harness folder variables move the folders of a home that the
+	 *                    launch does not name
+	 * @param platform    the platform whose home variable names the home directory
+	 * @return the files, each once, absolute and normalized
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static List<Path> sourceHomeLoginFiles(SourceHome source, Map<String, String> environment,
+		Platform platform)
+	{
+		requireThat(source, "source").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		Map<String, String> folders = environment;
+		if (source.named())
+			folders = homeEnvironment(source.directory(), platform);
+		Set<Path> files = new LinkedHashSet<>(harnessFiles(folders, platform));
+		files.add(source.directory().resolve(CLAUDE_CREDENTIAL_FILE));
+		Path claudeDirectory = source.folder(CLAUDE_FOLDER, CLAUDE_CONFIG_VARIABLE, environment);
+		files.add(source.directory().resolve(CLAUDE_FOLDER).resolve(CLAUDE_STATE));
+		files.add(claudeDirectory.resolve(CLAUDE_STATE));
+		Path codexHome = source.folder(CODEX_FOLDER, CODEX_HOME_VARIABLE, environment);
+		files.add(source.directory().resolve(CODEX_FOLDER).resolve(WindowsCredentials.AGE_FILE));
+		files.add(codexHome.resolve(WindowsCredentials.AGE_FILE));
 		return List.copyOf(files);
 	}
 

@@ -498,9 +498,16 @@ when the original file or its folder has since been removed or renamed.
 The new session takes its login from the source home or the harness home, so when that folder lies in `--project` or
 `--workspace`, the new session's project holds no copy of the folder's login files, neither does the copy of the project
 as the session received it, and no commit of the new session's project holds them. A resume removes such a copy that an
-earlier start left. For Codex, the login files are `auth.json`, the keyring file `secrets/codex_auth.age` and a
-`config.toml` that holds a token or headers. For Claude Code, they are `.credentials.json`, a `settings.json` whose
-`env` holds a token, and the source home's `.cat/claude/.credentials.json`.
+earlier start left. CAT treats these files as login files, whatever each one holds:
+
+- For Codex: `auth.json`, `config.toml` and the keyring file `secrets/codex_auth.age` in the Codex folder.
+- For Claude Code: `.credentials.json`, `settings.json`, `settings.local.json` and `.claude.json` in the Claude folder.
+
+A harness home is the Codex folder or the Claude folder itself, so its login files are those of its harness. A source
+home can hold the logins of both harnesses, so both lists apply to it, together with its `.claude.json` and
+`.cat/claude/.credentials.json`. Its Codex and Claude folders are `.codex` and `.claude` in it, and without `--home`
+also the folders that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` name. A sandboxed session cannot read a source home's login
+files where they are either.
 
 A launch through the [request server](#the-request-server) carries copies of `--project` and `--workspace`, which the
 server unpacks into its response folder. CAT matches the absolute and `~/` paths that the helper names against your own

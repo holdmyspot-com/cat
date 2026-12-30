@@ -7,6 +7,7 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.runner.SecretFile;
+import com.holdmyspot.cat.common.runner.SessionCommandLimits;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -47,7 +48,7 @@ public final class ClaudeCredentialFile
 	 * The file's path relative to its source home, with {@code /} between its names on every platform, as records name
 	 * the file.
 	 */
-	public static final String RELATIVE_NAME = ".cat/claude/.credentials.json";
+	public static final String RELATIVE_NAME = SessionCommandLimits.CLAUDE_CREDENTIAL_FILE;
 	/**
 	 * The file's path relative to its source home.
 	 */

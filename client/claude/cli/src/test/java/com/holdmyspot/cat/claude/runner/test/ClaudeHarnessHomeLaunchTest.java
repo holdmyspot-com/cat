@@ -922,8 +922,7 @@ public final class ClaudeHarnessHomeLaunchTest
 	 * Verifies that a key file of the project or workspace that the {@code apiKeyHelper} command names only by an
 	 * absolute or a {@code ~/} path is neither in the project of a sandboxed session, nor in any commit of it, nor in
 	 * the copy that the session's file changes are compared with. The helper reads the file where the path leads. The
-	 * same holds for the login files of a source home that lies in the project, while its settings, which hold no token,
-	 * stay.
+	 * same holds for the login files of a source home that lies in the project.
 	 *
 	 * @throws IOException          if a fixture cannot be created
 	 * @throws InterruptedException if the test is interrupted
@@ -942,12 +941,11 @@ public final class ClaudeHarnessHomeLaunchTest
 			{
 				Path project = session.nestedSession().directory().resolve("project");
 				for (String key : List.of("keys/absolute.key", "agent-home/keys/home.key", "keys/workspace.key",
-					"agent-home/.claude/.credentials.json", "agent-home/.cat/claude/.credentials.json"))
+					"agent-home/.claude/.credentials.json", "agent-home/.claude/settings.json",
+					"agent-home/.cat/claude/.credentials.json"))
 				{
 					requireNoCopy(project, key);
 				}
-				requireThat(Files.exists(project.resolve("agent-home/.claude/settings.json")), "settingsCopyExists").
-					isTrue();
 				// A file of the project that the helper does not name stays
 				requireThat(Files.readString(project.resolve("keys/relative.key")), "unnamedFile").
 					isEqualTo(SourceHomes.SECRET);
@@ -1060,8 +1058,7 @@ public final class ClaudeHarnessHomeLaunchTest
 	/**
 	 * Verifies that a resumed sandboxed session reads neither through its sandbox nor through its file tools a copy
 	 * that an earlier resume hid, also when the source's settings no longer name the copied file and the file no longer
-	 * exists, and that its project holds no copy of a login file of the source home that an earlier launch left, a
-	 * {@code settings.json} that holds a token included.
+	 * exists, and that its project holds no copy of a login file of the source home that an earlier launch left.
 	 *
 	 * @throws IOException          if a fixture cannot be created
 	 * @throws InterruptedException if the test is interrupted
@@ -1111,36 +1108,67 @@ public final class ClaudeHarnessHomeLaunchTest
 				requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
 					contains(copy.toString());
 				requireThat(strings(settings.path("permissions").path("deny")), "deny").contains("Read(/" + copy + ")");
-				// Not the commits: the first one holds the settings file as the start copied it, without a token
 				for (String file : loginFiles)
-				{
-					for (Path folder : List.of(project, project.resolveSibling("initial-project")))
-						requireThat(Files.exists(folder.resolve(file)), "copyExists(" + file + ")").isFalse();
-				}
+					requireNoCopy(project, file);
 			}
 		}
 	}
 
 	/**
-	 * Verifies that a session of a harness home that lies in the project has in its project no copy of the home's login
-	 * files, neither at its start nor after a resume that finds copies which an earlier launch left:
-	 * {@code .credentials.json} and a {@code settings.json} that holds a token. No commit of its project holds them,
-	 * another file of the home stays, and its Claude Code takes the login from the harness home.
+	 * Returns the ways in which a harness home can hold a login, beside its {@code .credentials.json}. Each
+	 * {@code %1$s} of a content stands for the model host and each {@code %2$s} for a secret.
 	 *
+	 * @return for each way, the files that the home holds, by name, with their content
+	 */
+	@DataProvider
+	public static Object[][] harnessLogins()
+	{
+		String hostOnly = """
+			{"env": {"ANTHROPIC_BASE_URL": "https://%1$s/v1"}}
+			""";
+		return new Object[][]
+		{
+			// A token of Anthropic's own in the settings
+			{Map.of("settings.json", """
+				{"env": {"ANTHROPIC_BASE_URL": "https://%1$s/v1", "ANTHROPIC_AUTH_TOKEN": "%2$s"}}
+				""")},
+			// A credential of another provider in the settings
+			{Map.of("settings.json", """
+				{"env": {"ANTHROPIC_BASE_URL": "https://%1$s/v1", "AWS_BEARER_TOKEN_BEDROCK": "%2$s"}}
+				""")},
+			// Keys in the other files that Claude Code reads
+			{Map.of("settings.json", hostOnly, ".claude.json", """
+				{"primaryApiKey": "%2$s"}
+				""", "settings.local.json", """
+				{"env": {"AWS_SECRET_ACCESS_KEY": "%2$s"}}
+				""")}
+		};
+	}
+
+	/**
+	 * Verifies that a session of a harness home that lies in the project has in its project no copy of a file of the home
+	 * that can hold a login, whatever the file holds, neither at its start nor after a resume that finds copies which an
+	 * earlier launch left. No commit of its project holds them, another file of the home stays, and its Claude Code
+	 * takes the login from the harness home.
+	 *
+	 * @param logins the files of the home that hold a login, beside its {@code .credentials.json}, with their content
 	 * @throws IOException          if a fixture cannot be created or a launch fails
 	 * @throws InterruptedException if the test is interrupted
 	 */
-	@Test
-	public void keepsNoCopyOfHarnessLogin() throws IOException, InterruptedException
+	@Test(dataProvider = "harnessLogins")
+	public void keepsNoCopyOfHarnessLogin(Map<String, String> logins) throws IOException, InterruptedException
 	{
 		try (Launch launch = new Launch())
 		{
 			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			launch.home = Files.move(launch.home, launch.project.resolve("agent-home"));
-			Files.writeString(launch.home.resolve("settings.json"), """
-				{"env": {"ANTHROPIC_BASE_URL": "https://%s/v1", "ANTHROPIC_AUTH_TOKEN": "%s"}}
-				""".formatted(Launch.GATEWAY_HOST, SourceHomes.SECRET));
-			List<String> loginFiles = List.of("agent-home/.credentials.json", "agent-home/settings.json");
+			List<String> loginFiles = new ArrayList<>(List.of("agent-home/.credentials.json"));
+			for (Map.Entry<String, String> login : logins.entrySet())
+			{
+				Files.writeString(launch.home.resolve(login.getKey()),
+					login.getValue().formatted(Launch.GATEWAY_HOST, SourceHomes.SECRET));
+				loginFiles.add("agent-home/" + login.getKey());
+			}
 			Path sessionDirectory;
 			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
 			{
@@ -1165,6 +1193,52 @@ public final class ClaudeHarnessHomeLaunchTest
 			}
 			requireThat(Files.readString(launch.configurationLog), "configurationDirectory").
 				isEqualTo(launch.home + "\n");
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed session whose source home lies in the project has in its project no copy of a file of
+	 * that home that can hold a login of either harness, whatever the file holds, and that it can read such a file
+	 * neither through its sandbox nor through its file tools where it is.
+	 *
+	 * @throws IOException          if a fixture cannot be created or the launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void keepsNoCopyOfSourceLogins() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			Path sourceHome = SourceHomes.create(launch.project, "agent-home");
+			Files.writeString(sourceHome.resolve("marker"), "kept");
+			List<String> loginFiles = List.of(".claude/.credentials.json", ".claude/settings.json",
+				".claude/settings.local.json", ".claude/.claude.json", ".claude.json", ".codex/auth.json",
+				".codex/config.toml", ".codex/secrets/codex_auth.age", ".cat/claude/.credentials.json");
+			for (String file : loginFiles)
+				SourceHomes.secret(sourceHome.resolve(file));
+			SourceHomes.storedLogin(sourceHome);
+			SourceHomes.catCredential(sourceHome, SourceHomes.SETUP_TOKEN);
+			launch.useSourceHome(scope, sourceHome, """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				Path project = session.nestedSession().directory().resolve("project");
+				for (String file : loginFiles)
+				{
+					requireNoCopy(project, "agent-home/" + file);
+					Path original = sourceHome.resolve(file);
+					requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
+						contains(original.toString());
+					requireThat(strings(settings.path("permissions").path("deny")), "deny").
+						contains("Read(/" + original + ")");
+				}
+				requireThat(Files.readString(project.resolve("agent-home/marker")), "otherFile").isEqualTo("kept");
+			}
 		}
 	}
 
