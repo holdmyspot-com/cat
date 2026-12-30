@@ -141,10 +141,8 @@ already finished. Move only `wait-until` itself, never the operation that you wa
 wait, and leave the wait where it is when the user asked for it in the background.
 
 Never leave a wait in the background in order to end your turn: when nothing resumes the session after that turn, the
-result reaches no one. End your turn during a wait only when the tool's limit passed while the wait ran in the
-foreground, or when it runs in the background and the paragraph above does not let you move it, and then only when you
-cannot block on its process and the harness resumes you when it exits. End the turn without handing back or replying, as
-the background commands rule describes: a hand-back or final reply is never a way to pause.
+result reaches no one. Do not end your turn while your reply needs the result that the wait is for, as the background
+commands rule says.
 
 When the awaited operation is long-running work that a nested session or a background command carries out and that can
 stall without exiting, lazy load `supervising-long-work.md`: its reads of the work's progress signal are queries for a
@@ -158,7 +156,7 @@ Before blocking, send one line that names what you are waiting on and when the d
 the wait until it ends, and send no progress reports. When the user asks a question during the wait, answer it, then
 resume the same wait. When a turn starts without a message from the user while the wait runs, such as a goal
 continuation, the running wait is already verified: block on the same wait process again, with no status query and no
-message, and end the turn only as the paragraph on ending your turn above allows.
+message, and do not end the turn while your reply needs the result.
 
 When `wait-until` exits with 124, the wait ends: report the last state that it printed.
 
