@@ -427,7 +427,7 @@ public final class TestWorkspacesTest
 
 	/**
 	 * Verifies that each link that a chain of links leads through counts toward the limit of the entries that one read
-	 * expands, both for links that stay links and for links that are replaced by their targets. Each of the two chains
+	 * expands, both for links that stay links and for links that are replaced by their targets. Each of the two kinds
 	 * alone stays below the limit.
 	 *
 	 * @throws IOException if a file cannot be written or read
@@ -439,12 +439,15 @@ public final class TestWorkspacesTest
 		{
 			Path project = linkedProject(cleanup);
 			Path workspace = linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
-			// 150 links, each leading through all that follow it, reach 11,325 links, whose targets have 6 names each
-			createChain(workspace, 150);
-			createChain(Files.createDirectories(project.resolve(".cat/tests/guidance/shared/chain")), 150);
-			link(workspace.resolve("chain"), "../../shared/chain");
+			// A chain of 39 links, each leading through all that follow it, reaches 780 links, whose targets have 6 or
+			// 7 names each
+			for (int index = 0; index < 12; ++index)
+				createChain(Files.createDirectory(workspace.resolve("a" + index)), 39);
+			createChain(Files.createDirectories(project.resolve(".cat/tests/guidance/shared/chain")), 39);
+			for (int index = 0; index < 12; ++index)
+				link(workspace.resolve("chain" + index), "../../shared/chain");
 
-			requireRefused(project, ".cat/tests/guidance/case/workspace/chain/c",
+			requireRefused(project, ".cat/tests/guidance/case/workspace/chain",
 				"reading workspace expands more than 100000 entries");
 		}
 	}
@@ -515,6 +518,166 @@ public final class TestWorkspacesTest
 				link(workspaceOf(project).resolve("a" + index), "z/" + "d/".repeat(90) + "f");
 
 			requireRefused(project, ".cat/tests/guidance/case/workspace/a",
+				"reading workspace expands more than 100000 entries");
+		}
+	}
+
+	/**
+	 * Verifies that each name of the targets of the links that lie among a target's directories counts toward the limit
+	 * of the entries that one read expands, so that links that lead through a long detour to a shallow file are refused.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesLongDetoursToShallowFiles() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path shared = project.resolve(".cat/tests/guidance/shared");
+			Path detour = Files.createDirectories(shared.resolve("detour"));
+			Files.createDirectories(detour.resolve("d/".repeat(100)));
+			Files.writeString(Files.createDirectory(detour.resolve("end")).resolve("f"), "Shallow");
+			// 30 links, each leading down 100 directories and up again to the next. Windows needs the target of a link to
+			// a directory to exist, so the last link is created first.
+			String round = "d/".repeat(100) + "../".repeat(100);
+			link(detour.resolve("h29"), round + "end");
+			for (int index = 28; index >= 0; --index)
+				link(detour.resolve("h" + index), round + "h" + (index + 1));
+			Path group = Files.createDirectory(shared.resolve("group"));
+			for (int index = 0; index < 5; ++index)
+				link(group.resolve("f" + index), "../detour/h0/f");
+			for (int index = 0; index < 4; ++index)
+				link(workspaceOf(project).resolve("g" + index), "../../shared/group");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/g",
+				"reading workspace expands more than 100000 entries");
+		}
+	}
+
+	/**
+	 * Verifies that resolving one link follows at most 40 links, counting the link itself and the links among its
+	 * target's directories.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the link that follows 40 links is refused
+	 */
+	@Test
+	public void refusesLinksThatFollowOver40Links() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path shared = project.resolve(".cat/tests/guidance/shared");
+			Files.writeString(Files.createDirectories(shared.resolve("end")).resolve("f"), "Chained");
+			// l0 leads through 39 links to end/
+			link(shared.resolve("l38"), "end");
+			for (int index = 37; index >= 0; --index)
+				link(shared.resolve("l" + index), "l" + (index + 1));
+			link(workspaceOf(project).resolve("f"), "../../shared/l0/f");
+			requireThat(PromptTestFiles.read(json, project, project.resolve(".cat/tests"), linkedTest(project)).
+				workspaceFiles(), "workspaceFiles").size().isEqualTo(1);
+
+			link(shared.resolve("first"), "l0");
+			Files.delete(workspaceOf(project).resolve("f"));
+			link(workspaceOf(project).resolve("f"), "../../shared/first/f");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/f", "follows more than 40 links");
+		}
+	}
+
+	/**
+	 * Verifies that a link's target of 256 names is accepted and one of 257 names is refused.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the target of 256 names is refused
+	 */
+	@Test
+	public void refusesTargetsOfOver256Names() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path deep = Files.createDirectories(project.resolve(".cat/tests/guidance/shared/" + "d/".repeat(252)));
+			Files.writeString(deep.resolve("f"), "Deep");
+			Files.writeString(deep.resolveSibling("f"), "Deep");
+			// .cat/tests/guidance/shared, 251 directories and the file are 256 names
+			link(workspaceOf(project).resolve("f"), "../../shared/" + "d/".repeat(251) + "f");
+			requireThat(PromptTestFiles.read(json, project, project.resolve(".cat/tests"), linkedTest(project)).
+				workspaceFiles(), "workspaceFiles").size().isEqualTo(1);
+
+			Files.delete(workspaceOf(project).resolve("f"));
+			link(workspaceOf(project).resolve("f"), "../../shared/" + "d/".repeat(252) + "f");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/f", "has more than 256 names");
+		}
+	}
+
+	/**
+	 * Verifies that the workspace paths of one source file share one set of the variables that its content names.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test
+	public void sharesVariableNamesOfOneSource() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			Path shared = Files.createDirectories(project.resolve(".cat/tests/guidance/shared"));
+			Files.writeString(shared.resolve("note.md"), "{{notes}}");
+			link(workspaceOf(project).resolve("a.md"), "../../shared/note.md");
+			link(workspaceOf(project).resolve("b.md"), "../../shared/note.md");
+
+			PromptTestFiles files = PromptTestFiles.read(json, project, project.resolve(".cat/tests"),
+				linkedTest(project));
+
+			requireThat(files.workspaceFiles().get(1).contentNames(), "secondNames").containsExactly(Set.of("notes")).
+				isReferenceEqualTo(files.workspaceFiles().get(0).contentNames(), "firstNames");
+		}
+	}
+
+	/**
+	 * Verifies that the variable names that are kept for the source files count toward the limit of the entries that one
+	 * read expands, once for each source file however many workspace paths lead to it.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the links to one source file are refused
+	 */
+	@Test
+	public void refusesTooManyStoredVariableNames() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = bareProject(cleanup);
+			StringBuilder variables = new StringBuilder(8192).append("""
+				## Variables
+
+				- **notes**: The notes file name
+				""");
+			StringBuilder naming = new StringBuilder();
+			for (int index = 0; index < 400; ++index)
+			{
+				variables.append("- **v").append(index).append("**: A value\n");
+				naming.append("{{v").append(index).append("}}\n");
+			}
+			Files.writeString(linkedTest(project).resolve(PromptTestFiles.SCENARIO), variables +
+				SCENARIO.substring(SCENARIO.indexOf("\n## Scenario")));
+			Path shared = Files.createDirectories(project.resolve(".cat/tests/guidance/shared"));
+			Files.writeString(shared.resolve("note.md"), naming);
+			for (int index = 0; index < 300; ++index)
+				link(workspaceOf(project).resolve("f" + index), "../../shared/note.md");
+			requireThat(PromptTestFiles.read(json, project, project.resolve(".cat/tests"), linkedTest(project)).
+				workspaceFiles(), "workspaceFiles").size().isEqualTo(300);
+
+			for (int index = 0; index < 300; ++index)
+			{
+				Files.delete(workspaceOf(project).resolve("f" + index));
+				Files.writeString(workspaceOf(project).resolve("f" + index), naming);
+			}
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/f",
 				"reading workspace expands more than 100000 entries");
 		}
 	}

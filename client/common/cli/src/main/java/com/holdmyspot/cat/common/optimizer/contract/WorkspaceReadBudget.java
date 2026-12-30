@@ -15,10 +15,11 @@ public final class WorkspaceReadBudget
 {
 	/**
 	 * The most entries that the reads sharing one budget expand: the files, directories and links that they reach,
-	 * counted each time that they reach them, and for each link also the names in its target's path. The limit bounds
-	 * the number of entries that are held in memory and the work of following links, which a draft from an untrusted
-	 * session can multiply: two links in each directory to the next double the entries at every level. It leaves a
-	 * workspace room to link large directories.
+	 * counted each time that they reach them; for each link also the names in its target and in the targets of the links
+	 * that the target passes through; and the variables that each file's content names, once for each read. The limit
+	 * bounds the number of entries that are held in memory and the work of following links, which a draft from an
+	 * untrusted session can multiply: two links in each directory to the next double the entries at every level. It
+	 * leaves a workspace room to link large directories.
 	 */
 	static final int MAXIMUM_ENTRIES = 100_000;
 	/**
@@ -66,8 +67,9 @@ public final class WorkspaceReadBudget
 		{
 			throw new WorkspaceLimitException(location + ": reading " + PromptTestFiles.WORKSPACE + " expands more than " +
 				MAXIMUM_ENTRIES + " entries, the limit, when it reaches this path. The limit covers all workspaces that are " +
-				"read together. Every file, directory and link counts each time that it is reached, and each link also " +
-				"counts the names in its target's path; link smaller directories, use shorter targets or remove links");
+				"read together. Every file, directory and link counts each time that it is reached, each link also counts " +
+				"the names in its target and in the targets of the links that the target passes through, and each " +
+				"variable that a file names counts once; link smaller directories, use shorter targets or remove links");
 		}
 	}
 

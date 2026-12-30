@@ -295,7 +295,8 @@ public final class PromptTestLocations
 	 * @throws IllegalArgumentException if {@code target} is absolute
 	 * @throws IOException              if a cited prompt test cannot be read
 	 * @throws WorkspaceLimitException  if a cited prompt test's workspace exceeds the budget, or has a path that is too
-	 *                                  long or directories that nest too deeply
+	 *                                  long, directories that nest too deeply, or a link that takes too many links to
+	 *                                  resolve or whose target has too many names
 	 */
 	public static Set<Path> excludedForTests(List<PromptTest> tests, Path target, Path project,
 		WorkspaceReadBudget budget) throws IOException, WorkspaceLimitException

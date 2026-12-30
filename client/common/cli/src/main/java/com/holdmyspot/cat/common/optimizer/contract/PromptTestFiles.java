@@ -215,8 +215,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  format or lists a path that leaves {@value #EXAMPLES}, names a file or names a
 	 *                                  directory that holds an entry, or a committed test case is not valid for the
 	 *                                  prompt test
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too long
-	 *                                  or directories that nest too deeply
+	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
 	 */
 	public static PromptTestFiles read(JsonMapper json, Path project, Path root, Path directory)
 		throws IOException, ScenarioFormatException
@@ -238,8 +239,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  does not lie at or below {@code project}
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the remaining scenario, workspace, examples or committed values are invalid
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too long
-	 *                                  or directories that nest too deeply
+	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
 	 * @see #read(JsonMapper, Path, Path, Path)
 	 */
 	public static PromptTestFiles readRecorded(JsonMapper json, Path project, Path root, Path directory)
@@ -432,8 +434,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws ScenarioFormatException  if the scenario does not follow the format, or {@value #WORKSPACE} holds a
 	 *                                  special file or a link that is refused, or {@value #EXAMPLES} has an invalid
 	 *                                  file or directory
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too long
-	 *                                  or directories that nest too deeply
+	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
 	 * @see #read(JsonMapper, Path, Path, Path)
 	 */
 	public static PromptTestFiles readScenario(Path project, Path root, Path directory)
@@ -462,8 +465,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws ScenarioFormatException  if the scenario does not follow the format, or {@value #WORKSPACE} holds a
 	 *                                  special file or a link that is refused, or {@value #EXAMPLES} has an invalid
 	 *                                  file or directory
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too long
-	 *                                  or directories that nest too deeply
+	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
 	 * @see #read(JsonMapper, Path, Path, Path)
 	 */
 	public static PromptTestFiles readScenario(Path project, Path tree, Path root, Path directory)
@@ -487,8 +491,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  does not lie at or below {@code tree}
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the scenario, workspace or examples are invalid
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} exceeds the budget, or has a path that is too long or
-	 *                                  directories that nest too deeply
+	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} exceeds the budget, or has a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
 	 */
 	public static PromptTestFiles readScenario(Path project, Path tree, Path root, Path directory,
 		WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
@@ -510,8 +515,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  does not lie at or below {@code tree}
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the remaining scenario, workspace or examples are invalid
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too long
-	 *                                  or directories that nest too deeply
+	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has too many entries or bytes, a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
 	 * @see #readScenario(Path, Path, Path, Path)
 	 */
 	public static PromptTestFiles readRecordedScenario(Path project, Path tree, Path root, Path directory)
@@ -535,8 +541,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  does not lie at or below {@code tree}
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if the remaining scenario, workspace or examples are invalid
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} exceeds the budget, or has a path that is too long or
-	 *                                  directories that nest too deeply
+	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} exceeds the budget, or has a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
 	 */
 	public static PromptTestFiles readRecordedScenario(Path project, Path tree, Path root, Path directory,
 		WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
@@ -622,8 +629,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws ScenarioFormatException  if {@value #WORKSPACE} holds a special file or a link that is refused
 	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} has more than 100,000 entries or 256 MiB of files,
 	 *                                  counted each time that a link leads to them, a path of more than 4,096
-	 *                                  characters or more than 100 nested directories, so that not all of the
-	 *                                  targets are known
+	 *                                  characters, more than 100 nested directories, a link that takes more than 40
+	 *                                  links to resolve or a link whose target has more than 256 names, so that not all
+	 *                                  of the targets are known
 	 */
 	public static Set<Path> linkedTargets(Path project, Path tree, Path directory)
 		throws IOException, ScenarioFormatException
@@ -645,8 +653,9 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws IllegalArgumentException if {@code directory} is absolute
 	 * @throws IOException              if a file cannot be read
 	 * @throws ScenarioFormatException  if {@value #WORKSPACE} holds a special file or a link that is refused
-	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} exceeds the budget, or has a path that is too long or
-	 *                                  directories that nest too deeply
+	 * @throws WorkspaceLimitException  if {@value #WORKSPACE} exceeds the budget, or has a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
 	 */
 	public static Set<Path> linkedTargets(Path project, Path tree, Path directory, WorkspaceReadBudget budget)
 		throws IOException, ScenarioFormatException

@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.contract;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.that;
 
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.git.GitDirectoryName;
@@ -14,10 +15,12 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -37,8 +40,9 @@ import java.util.stream.Stream;
  * {@value PromptTestFiles#WORKSPACE} leads to is checked too.
  * <p>
  * A read fails when it exceeds its {@link WorkspaceReadBudget}, gives a workspace path of more than
- * {@value #MAXIMUM_PATH_LENGTH} characters, or nests more than {@value #MAXIMUM_DEPTH} directories below
- * {@value PromptTestFiles#WORKSPACE}.
+ * {@value #MAXIMUM_PATH_LENGTH} characters, nests more than {@value #MAXIMUM_DEPTH} directories below
+ * {@value PromptTestFiles#WORKSPACE}, follows more than {@value #MAXIMUM_LINKS} links to resolve one link, or has a
+ * link whose target has more than {@value #MAXIMUM_TARGET_NAMES} names.
  */
 final class WorkspaceReader
 {
@@ -52,6 +56,17 @@ final class WorkspaceReader
 	 * deep the read recurses, which links can otherwise increase until the thread's stack overflows.
 	 */
 	private static final int MAXIMUM_DEPTH = 100;
+	/**
+	 * The most links that resolving one link follows, counting the link itself and each link among the directories of
+	 * the targets. It bounds the work of resolving one link, because each followed link adds the names of its target to
+	 * the path. Linux follows as many links in one path.
+	 */
+	private static final int MAXIMUM_LINKS = 40;
+	/**
+	 * The most names of the path, relative to the project or the draft directory, that a link's target leads to. The
+	 * read holds each directory of that path.
+	 */
+	private static final int MAXIMUM_TARGET_NAMES = 256;
 	/**
 	 * The project, which holds every target that {@link #tree} does not, and which problems name files relative to.
 	 */
@@ -70,9 +85,15 @@ final class WorkspaceReader
 	 */
 	private Path workspace;
 	/**
-	 * The names of the prompt test's variables, which a workspace file's content may name.
+	 * Each name of the prompt test's variables, which a workspace file's content may name, by itself, so that the names
+	 * of a file's content are kept as these strings instead of new ones.
 	 */
-	private final Set<String> declared;
+	private final Map<String, String> declaredNames = new HashMap<>();
+	/**
+	 * The variables that the content of each text file names, by the file, so that all workspace paths that lead to one
+	 * file share one set.
+	 */
+	private final Map<Path, Set<String>> contentNamesByFile = new HashMap<>();
 	/**
 	 * The workspace files read so far, by path.
 	 */
@@ -117,7 +138,8 @@ final class WorkspaceReader
 		this.project = project;
 		this.tree = tree;
 		this.root = tree.relativize(root);
-		this.declared = declared;
+		for (String name : declared)
+			declaredNames.put(name, name);
 		this.budget = budget;
 	}
 
@@ -144,7 +166,8 @@ final class WorkspaceReader
 				PromptTestFiles.WORKSPACE + " must be a directory");
 		}
 		this.workspace = tree.relativize(workspace);
-		walk(workspace, this.workspace, "", new ArrayDeque<>(), null);
+		// The path without links is opened for each entry, so that links above the directory are followed once
+		walk(new LocatedFile(workspace.toRealPath(), workspace), this.workspace, "", new ArrayDeque<>(), null);
 	}
 
 	/**
@@ -203,7 +226,7 @@ final class WorkspaceReader
 	 * @throws ScenarioFormatException if an entry is refused
 	 * @throws WorkspaceLimitException if the workspace exceeds a limit that the class description names
 	 */
-	private void walk(Path directory, Path relative, String workspacePath, Deque<Path> expanding, Path origin)
+	private void walk(LocatedFile directory, Path relative, String workspacePath, Deque<Path> expanding, Path origin)
 		throws IOException, ScenarioFormatException
 	{
 		if (!workspacePath.isEmpty() && Path.of(workspacePath).getNameCount() > MAXIMUM_DEPTH)
@@ -213,16 +236,16 @@ final class WorkspaceReader
 				"as one; remove directories or links");
 		}
 		List<Path> entries;
-		try (Stream<Path> list = Files.list(directory))
+		try (Stream<Path> list = Files.list(directory.reached()))
 		{
 			// Listing one entry past the room that is left refuses the read without holding the rest of a huge directory
 			entries = new ArrayList<>(list.limit(budget.remainingEntries() + 1L).toList());
 		}
 		budget.expandEntries(entries.size(), location(workspacePath));
 		entries.sort(null);
-		for (Path entry : entries)
+		for (Path listed : entries)
 		{
-			String name = entry.getFileName().toString();
+			String name = listed.getFileName().toString();
 			String path = name;
 			if (!workspacePath.isEmpty())
 				path = workspacePath + "/" + name;
@@ -233,7 +256,8 @@ final class WorkspaceReader
 					"shorten its names or remove links");
 			}
 			Path entryRelative = relative.resolve(name);
-			BasicFileAttributes attributes = Files.readAttributes(entry, BasicFileAttributes.class,
+			LocatedFile entry = directory.resolve(listed.getFileName());
+			BasicFileAttributes attributes = Files.readAttributes(entry.reached(), BasicFileAttributes.class,
 				LinkOption.NOFOLLOW_LINKS);
 			if (attributes.isDirectory())
 				walk(entry, entryRelative, path, expanding, origin);
@@ -244,15 +268,15 @@ final class WorkspaceReader
 				else if (!addInternalLink(entry, entryRelative, path))
 				{
 					resolve(entry, entryRelative, path, expanding);
-					copiedLinks.put(path, PortablePaths.text(Files.readSymbolicLink(entry)));
+					copiedLinks.put(path, PortablePaths.text(Files.readSymbolicLink(entry.reached())));
 				}
 			}
 			else if (!attributes.isRegularFile())
-				throw problem(entry, "a workspace file must be a regular file, a directory or a symbolic link");
+				throw problem(entry.named(), "a workspace file must be a regular file, a directory or a symbolic link");
 			else if (origin != null && name.equals(PromptTestFiles.SCENARIO))
 			{
 				throw problem(origin, "the link reaches the prompt test directory " +
-					PromptTestFiles.display(project, directory) + "; a trial may not receive a prompt test's files");
+					PromptTestFiles.display(project, directory.named()) + "; a trial may not receive a prompt test's files");
 			}
 			else
 				addWorkspaceFile(path, entry);
@@ -272,52 +296,76 @@ final class WorkspaceReader
 	 * @throws ScenarioFormatException if the link's target is missing, the link leads through links inside
 	 *                                 {@value PromptTestFiles#WORKSPACE} back to one of them, or the link or one of
 	 *                                 those links has {@code ..} after a name in its target
-	 * @throws WorkspaceLimitException if the targets' names exceed the room for entries
+	 * @throws WorkspaceLimitException if the link exceeds a limit that the class description names
 	 */
-	private boolean addInternalLink(Path link, Path relative, String workspacePath)
+	private boolean addInternalLink(LocatedFile link, Path relative, String workspacePath)
 		throws IOException, ScenarioFormatException
 	{
-		Path first = internalTarget(relative);
+		Path first = internalTarget(link, relative, workspacePath);
 		if (first == null)
 			return false;
 		Set<Path> chain = new HashSet<>();
-		for (Path target = first; target != null; target = internalTarget(target))
+		FollowedLinks links = new FollowedLinks();
+		countLink(links, workspacePath);
+		Path target = first;
+		while (target != null)
 		{
-			budget.expandEntries(target.getNameCount(), location(workspacePath));
-			Path file = locate(target);
-			if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS))
-				throw problem(link, "the link's target " + display(target) + " does not exist");
+			Optional<LocatedFile> file = find(target, links, workspacePath);
+			if (file.isEmpty())
+				throw problem(link.named(), "the link's target " + display(target) + " does not exist");
 			if (!chain.add(target))
-				throw problem(link, "the link's target " + display(target) + " forms a cycle of links");
-			if (!Files.isSymbolicLink(file))
+				throw problem(link.named(), "the link's target " + display(target) + " forms a cycle of links");
+			if (!Files.isSymbolicLink(file.get().reached()))
 				break;
+			countLink(links, workspacePath);
+			target = internalTarget(file.get(), target, workspacePath);
 		}
 		String text = PortablePaths.text(relative.getParent().relativize(first));
 		workspaceFiles.put(workspacePath, new WorkspaceEntry(workspacePath, false, Set.of(), Optional.of(text)));
-		sources.put(workspacePath, link);
+		sources.put(workspacePath, link.named());
 		return true;
 	}
 
 	/**
-	 * Returns the target of a link if it lies inside the prompt test's {@value PromptTestFiles#WORKSPACE}.
+	 * Returns the target of a link if it lies inside the prompt test's {@value PromptTestFiles#WORKSPACE}, and counts
+	 * the names of such a target as entries.
 	 *
-	 * @param relative the link's path relative to the project
+	 * @param link          the link
+	 * @param relative      the link's path relative to the project
+	 * @param workspacePath the path below {@value PromptTestFiles#WORKSPACE} of the workspace's link that leads here
 	 * @return the target relative to the project, or {@code null} if the target is absolute, lies outside
 	 *   {@value PromptTestFiles#WORKSPACE} or is {@value PromptTestFiles#WORKSPACE} itself
 	 * @throws IOException             if the link cannot be read
 	 * @throws ScenarioFormatException if the link's target has {@code ..} after a name
+	 * @throws WorkspaceLimitException if the target's names exceed the room for entries
 	 */
-	private Path internalTarget(Path relative) throws IOException, ScenarioFormatException
+	private Path internalTarget(LocatedFile link, Path relative, String workspacePath)
+		throws IOException, ScenarioFormatException
 	{
-		Path text = Files.readSymbolicLink(locate(relative));
+		Path text = Files.readSymbolicLink(link.reached());
 		if (text.isAbsolute() || text.getRoot() != null)
 			return null;
 		if (hasParentAfterName(text))
-			throw parentAfterNameProblem(locate(relative), text);
+			throw parentAfterNameProblem(link.named(), text);
 		Path target = relative.getParent().resolve(text).normalize();
 		if (!target.startsWith(workspace) || target.equals(workspace))
 			return null;
+		expandTargetNames(text, target, workspacePath);
 		return target;
+	}
+
+	/**
+	 * Counts the names of a link's target as entries: those that the link stores or those of the path that they give,
+	 * whichever are more. The system visits each name that the link stores, even one that normalizing the path removes.
+	 *
+	 * @param text          the target as the link stores it
+	 * @param target        the path that the target gives, relative to the project
+	 * @param workspacePath the path below {@value PromptTestFiles#WORKSPACE} of the workspace's link that leads here
+	 * @throws WorkspaceLimitException if the names exceed the room for entries
+	 */
+	private void expandTargetNames(Path text, Path target, String workspacePath) throws WorkspaceLimitException
+	{
+		budget.expandEntries(Math.max(text.getNameCount(), target.getNameCount()), location(workspacePath));
 	}
 
 	/**
@@ -331,28 +379,30 @@ final class WorkspaceReader
 	 * @throws ScenarioFormatException if the link is refused
 	 * @throws WorkspaceLimitException if the workspace exceeds a limit that the class description names
 	 */
-	private void resolve(Path link, Path relative, String workspacePath, Deque<Path> expanding)
+	private void resolve(LocatedFile link, Path relative, String workspacePath, Deque<Path> expanding)
 		throws IOException, ScenarioFormatException
 	{
-		Path location = link;
+		LocatedFile location = link;
 		Path locationRelative = relative;
 		Set<Path> chain = new HashSet<>();
+		FollowedLinks links = new FollowedLinks();
 		while (true)
 		{
-			Path text = Files.readSymbolicLink(location);
+			countLink(links, workspacePath);
+			Path text = Files.readSymbolicLink(location.reached());
 			boolean projectLink = !isInTestRoot(locationRelative);
 			if (text.isAbsolute() || text.getRoot() != null)
 			{
 				if (projectLink)
-					throw projectLinkProblem(link, locationRelative, "target " + text + " is absolute");
-				throw problem(location, "the link's target " + text + " is absolute; write it relative to the link's " +
-					"directory");
+					throw projectLinkProblem(link.named(), locationRelative, "target " + text + " is absolute");
+				throw problem(location.named(), "the link's target " + text + " is absolute; write it relative to the " +
+					"link's directory");
 			}
 			if (hasParentAfterName(text))
 			{
 				if (projectLink)
-					throw projectLinkProblem(link, locationRelative, "target " + text + " has '..' after a name");
-				throw parentAfterNameProblem(location, text);
+					throw projectLinkProblem(link.named(), locationRelative, "target " + text + " has '..' after a name");
+				throw parentAfterNameProblem(location.named(), text);
 			}
 			Path parent = locationRelative.getParent();
 			Path target;
@@ -361,68 +411,72 @@ final class WorkspaceReader
 			else
 				target = parent.resolve(text).normalize();
 			// The system and the checks below visit every name of the target, so a deep target costs like many entries
-			budget.expandEntries(target.getNameCount(), location(workspacePath));
+			expandTargetNames(text, target, workspacePath);
 			if (target.startsWith(".."))
 			{
 				if (projectLink)
-					throw projectLinkProblem(link, locationRelative, "target " + text + " lies outside the project");
-				throw problem(location, "the link's target " + text + " lies outside the project");
+				{
+					throw projectLinkProblem(link.named(), locationRelative, "target " + text + " lies outside the " +
+						"project");
+				}
+				throw problem(location.named(), "the link's target " + text + " lies outside the project");
 			}
 			if (hasGitName(target))
 			{
 				if (projectLink)
 				{
-					throw projectLinkProblem(link, locationRelative, "target " + text + " has a name that a file system " +
-						"can open as '.git', the directory that Git reserves");
+					throw projectLinkProblem(link.named(), locationRelative, "target " + text + " has a name that a file " +
+						"system can open as '.git', the directory that Git reserves");
 				}
-				throw problem(location, "the link's target " + text + " has a name that a file system can open as '.git', " +
-					"the directory that Git reserves");
+				throw problem(location.named(), "the link's target " + text + " has a name that a file system can open as " +
+					"'.git', the directory that Git reserves");
 			}
 			if (target.toString().isEmpty() || locationRelative.startsWith(target))
 			{
-				throw problem(location, "the link's target directory " + display(target) + " holds the link, so its " +
-					"copy would hold itself");
+				throw problem(location.named(), "the link's target directory " + display(target) + " holds the link, so " +
+					"its copy would hold itself");
 			}
-			Path file = locate(target);
-			if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS))
-				throw problem(location, "the link's target " + display(target) + " does not exist");
-			if (Files.isSymbolicLink(file))
+			Optional<LocatedFile> found = find(target, links, workspacePath);
+			if (found.isEmpty())
+				throw problem(location.named(), "the link's target " + display(target) + " does not exist");
+			LocatedFile file = found.get();
+			if (Files.isSymbolicLink(file.reached()))
 			{
 				if (!chain.add(target))
-					throw problem(location, "the link's target " + display(target) + " forms a cycle of links");
+					throw problem(location.named(), "the link's target " + display(target) + " forms a cycle of links");
 				location = file;
 				locationRelative = target;
 				continue;
 			}
 			if (expanding.contains(target))
 			{
-				throw problem(location, "the link's target " + display(target) + " forms a cycle: it holds a link " +
+				throw problem(location.named(), "the link's target " + display(target) + " forms a cycle: it holds a link " +
 					"that leads back to it");
 			}
-			requireOutsidePromptTests(location, target);
-			requireAllowedRealPath(link, location, target, workspacePath);
+			requireOutsidePromptTests(location.named(), target);
+			requireAllowedRealPath(link.named(), location.named(), file.reached(), target, workspacePath);
 			if (isInTestRoot(target))
 				linkedTargets.add(target);
-			BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class,
+			BasicFileAttributes attributes = Files.readAttributes(file.reached(), BasicFileAttributes.class,
 				LinkOption.NOFOLLOW_LINKS);
 			if (attributes.isDirectory())
 			{
 				int before = workspaceFiles.size();
 				expanding.push(target);
-				walk(file, target, workspacePath, expanding, link);
+				walk(file, target, workspacePath, expanding, link.named());
 				expanding.pop();
 				// A project directory that gives no file would leave the prompt test with a workspace that looks as if
 				// it declared nothing. A directory of a test root is a shared fixture whose emptiness the test owns.
 				if (workspaceFiles.size() == before && !isInTestRoot(target))
 				{
-					throw problem(link, "the link's target directory " + display(target) + " holds no file, so no " +
+					throw problem(link.named(), "the link's target directory " + display(target) + " holds no file, so no " +
 						"trial receives a file through the link");
 				}
 			}
 			else if (attributes.isRegularFile())
 				addWorkspaceFile(workspacePath, file);
 			else
-				throw problem(location, "the link's target " + display(target) + " is a special file");
+				throw problem(location.named(), "the link's target " + display(target) + " is a special file");
 			return;
 		}
 	}
@@ -485,16 +539,17 @@ final class WorkspaceReader
 	 *
 	 * @param link          the prompt test's link that reaches the target
 	 * @param location      the last link of the chain, which names the target
-	 * @param target        the target, relative to the project, which exists and is not itself a link
+	 * @param file          the target's file, which exists and is not itself a link
+	 * @param target        the target, relative to the project
 	 * @param workspacePath the link's path below {@value PromptTestFiles#WORKSPACE}
 	 * @throws IOException             if the file that the target's path leads to cannot be determined
 	 * @throws ScenarioFormatException if the target is refused
 	 * @throws WorkspaceLimitException if the names of the file's path exceed the room for entries
 	 */
-	private void requireAllowedRealPath(Path link, Path location, Path target, String workspacePath)
+	private void requireAllowedRealPath(Path link, Path location, Path file, Path target, String workspacePath)
 		throws IOException, ScenarioFormatException
 	{
-		Optional<Path> reached = findRealPath(target);
+		Optional<Path> reached = findRealPath(file, target);
 		if (reached.isEmpty())
 		{
 			throw problem(link, "the link's target " + display(target) + " leads through a link to a place outside the " +
@@ -518,13 +573,14 @@ final class WorkspaceReader
 	 * its path below that test root, or its absolute real path when that directory has a name that a file system can
 	 * open as {@code .git}.
 	 *
-	 * @param target a path relative to the project, which exists
+	 * @param file   the file of the target, which exists
+	 * @param target a path relative to the project
 	 * @return the file's path as described above, or empty if the file lies in none of these directories
 	 * @throws IOException if a real path cannot be determined
 	 */
-	private Optional<Path> findRealPath(Path target) throws IOException
+	private Optional<Path> findRealPath(Path file, Path target) throws IOException
 	{
-		Path real = locate(target).toRealPath();
+		Path real = file.toRealPath();
 		// The draft directory comes first, because it can lie inside the project.
 		for (Path directory : List.of(tree, project))
 		{
@@ -582,14 +638,123 @@ final class WorkspaceReader
 	}
 
 	/**
+	 * Finds the file at a path relative to the project: the file of the tree if it holds one there, and otherwise the
+	 * file of the project. Unlike {@link #locate(Path)}, it follows the links among the path's directories itself, so
+	 * that the system follows none of them.
+	 *
+	 * @param relative      a path relative to the project
+	 * @param links         counts the followed links
+	 * @param workspacePath the path below {@value PromptTestFiles#WORKSPACE} of the workspace's link that leads here
+	 * @return the file, which can itself be a link, or empty if neither directory holds one
+	 * @throws IOException             if a file cannot be read
+	 * @throws WorkspaceLimitException if the followed links exceed a limit
+	 */
+	private Optional<LocatedFile> find(Path relative, FollowedLinks links, String workspacePath)
+		throws IOException, WorkspaceLimitException
+	{
+		List<Path> directories = List.of(project);
+		if (!tree.equals(project))
+			directories = List.of(tree, project);
+		int followedBefore = links.count;
+		for (Path directory : directories)
+		{
+			// Only the links of the directory that holds the file lie on its path
+			links.count = followedBefore;
+			Optional<Path> reached = follow(directory, relative, links, workspacePath);
+			if (reached.isPresent())
+				return Optional.of(new LocatedFile(reached.get(), directory.resolve(relative)));
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * Resolves a path one name at a time. Each link that is followed counts toward {@value #MAXIMUM_LINKS}, and each
+	 * name of its target counts as an entry, including the names that normalizing a path would remove.
+	 *
+	 * @param directory     the directory that the path starts at
+	 * @param relative      the path, relative to the directory
+	 * @param links         counts the followed links
+	 * @param workspacePath the path below {@value PromptTestFiles#WORKSPACE} of the workspace's link that leads here
+	 * @return the path's file with no link among its directories, which can itself be a link, or empty if the path
+	 *   leads to no file
+	 * @throws IOException             if a file cannot be read
+	 * @throws WorkspaceLimitException if the followed links exceed a limit
+	 */
+	private Optional<Path> follow(Path directory, Path relative, FollowedLinks links, String workspacePath)
+		throws IOException, WorkspaceLimitException
+	{
+		Path current = directory.toRealPath();
+		Deque<Path> names = new ArrayDeque<>();
+		for (Path name : relative)
+			names.add(name);
+		while (!names.isEmpty())
+		{
+			Path name = names.remove();
+			switch (name.toString())
+			{
+				case "", "." ->
+				{
+				}
+				case ".." -> current = Objects.requireNonNullElse(current.getParent(), current);
+				default -> current = current.resolve(name);
+			}
+			if (!Files.exists(current, LinkOption.NOFOLLOW_LINKS))
+				return Optional.empty();
+			if (names.isEmpty())
+				break;
+			BasicFileAttributes attributes = Files.readAttributes(current, BasicFileAttributes.class,
+				LinkOption.NOFOLLOW_LINKS);
+			if (attributes.isSymbolicLink())
+			{
+				countLink(links, workspacePath);
+				Path text = Files.readSymbolicLink(current);
+				budget.expandEntries(text.getNameCount(), location(workspacePath));
+				current = current.getParent();
+				if (text.getRoot() != null)
+					current = current.resolve(text.getRoot());
+				for (int index = text.getNameCount() - 1; index >= 0; --index)
+					names.addFirst(text.getName(index));
+			}
+			else if (!attributes.isDirectory())
+				return Optional.empty();
+		}
+		return Optional.of(current);
+	}
+
+	/**
+	 * Counts a link that resolving a link of the workspace follows.
+	 *
+	 * @param links         the links followed so far
+	 * @param workspacePath the path below {@value PromptTestFiles#WORKSPACE} of the workspace's link
+	 * @throws WorkspaceLimitException if more than {@value #MAXIMUM_LINKS} links have been followed with this one
+	 */
+	private void countLink(FollowedLinks links, String workspacePath) throws WorkspaceLimitException
+	{
+		++links.count;
+		if (links.count > MAXIMUM_LINKS)
+		{
+			throw new WorkspaceLimitException(location(workspacePath) + ": resolving this link follows more than " +
+				MAXIMUM_LINKS + " links, the limit, counting the link itself and each link among the directories of the " +
+				"targets; link the file or directory without those links");
+		}
+	}
+
+	/**
 	 * Refuses a link whose target lies at or below a prompt test directory.
 	 *
 	 * @param link   the link
 	 * @param target the link's target, relative to the project
 	 * @throws ScenarioFormatException if the target or a directory that holds it is a prompt test directory
+	 * @throws WorkspaceLimitException if the target has more than {@value #MAXIMUM_TARGET_NAMES} names
 	 */
 	private void requireOutsidePromptTests(Path link, Path target) throws ScenarioFormatException
 	{
+		if (target.getNameCount() > MAXIMUM_TARGET_NAMES)
+		{
+			throw new WorkspaceLimitException(PromptTestFiles.display(project, link) + ": the link's target has more " +
+				"than " + MAXIMUM_TARGET_NAMES + " names, the limit, counting the names of the path that its links lead " +
+				"to; move the file nearer to the project directory or remove the link");
+		}
 		List<Path> checked = new ArrayList<>();
 		for (Path directory = target; directory != null && !outsidePromptTests.contains(directory);
 			directory = directory.getParent())
@@ -621,22 +786,46 @@ final class WorkspaceReader
 	 * @param path the workspace file's path below {@value PromptTestFiles#WORKSPACE}
 	 * @param file the file that the workspace file is copied from
 	 * @throws IOException             if the file cannot be read
-	 * @throws WorkspaceLimitException if the file exceeds the room for file content
+	 * @throws WorkspaceLimitException if the file exceeds the room for file content, or its variable names exceed the
+	 *                                 room for entries
 	 */
-	private void addWorkspaceFile(String path, Path file) throws IOException, WorkspaceLimitException
+	private void addWorkspaceFile(String path, LocatedFile file) throws IOException, WorkspaceLimitException
 	{
-		String content = PromptTestFiles.utf8(budget.read(file, location(path)));
+		String content = PromptTestFiles.utf8(budget.read(file.reached(), location(path)));
 		WorkspaceEntry workspaceFile;
 		if (content == null)
 			workspaceFile = new WorkspaceEntry(path, false, Set.of());
 		else
-		{
-			Set<String> names = new HashSet<>(Placeholders.scenarioNames(content));
-			names.retainAll(declared);
-			workspaceFile = new WorkspaceEntry(path, true, names);
-		}
+			workspaceFile = new WorkspaceEntry(path, true, variableNames(file.reached(), content, path));
 		workspaceFiles.put(path, workspaceFile);
-		sources.put(path, file);
+		sources.put(path, file.named());
+	}
+
+	/**
+	 * Returns the variables that a file's content names, keeping one set for each file, whose names count as entries.
+	 *
+	 * @param file          the file
+	 * @param content       the file's content
+	 * @param workspacePath the workspace file's path below {@value PromptTestFiles#WORKSPACE}
+	 * @return the names, which cannot be changed
+	 * @throws WorkspaceLimitException if the names exceed the room for entries
+	 */
+	private Set<String> variableNames(Path file, String content, String workspacePath) throws WorkspaceLimitException
+	{
+		Set<String> kept = contentNamesByFile.get(file);
+		if (kept != null)
+			return kept;
+		Set<String> names = new HashSet<>();
+		for (String name : Placeholders.scenarioNames(content))
+		{
+			String variable = declaredNames.get(name);
+			if (variable != null)
+				names.add(variable);
+		}
+		kept = Set.copyOf(names);
+		budget.expandEntries(kept.size(), location(workspacePath));
+		contentNamesByFile.put(file, kept);
+		return kept;
 	}
 
 	/**
@@ -673,5 +862,49 @@ final class WorkspaceReader
 	{
 		requireThat(message, "message").isNotBlank();
 		return new ScenarioFormatException(PromptTestFiles.display(project, file) + ": " + message);
+	}
+
+	/**
+	 * A file of the workspace, or one that a link reaches.
+	 *
+	 * @param reached the file's path with no link among its directories, which the read opens, so that opening it does
+	 *                not follow those links again
+	 * @param named   the file's path as the workspace and its links name it, which problems and sources give
+	 */
+	private record LocatedFile(Path reached, Path named)
+	{
+		/**
+		 * Creates a located file.
+		 *
+		 * @param reached the file's path with no link among its directories
+		 * @param named   the file's path as the workspace and its links name it
+		 */
+		private LocatedFile
+		{
+			assert that(reached, "reached").isNotNull().elseThrow();
+			assert that(named, "named").isNotNull().elseThrow();
+		}
+
+		/**
+		 * Returns an entry of this directory.
+		 *
+		 * @param name the entry's name
+		 * @return the entry
+		 */
+		LocatedFile resolve(Path name)
+		{
+			return new LocatedFile(reached.resolve(name), named.resolve(name));
+		}
+	}
+
+	/**
+	 * The links that resolving one link of the workspace has followed.
+	 */
+	private static final class FollowedLinks
+	{
+		/**
+		 * The number of followed links, which {@link #MAXIMUM_LINKS} limits.
+		 */
+		private int count;
 	}
 }

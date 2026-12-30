@@ -211,10 +211,14 @@ workspace file.
 - A value inserted into a path or a link target must be a single name: not empty, not `.` or `..`, and without `/`,
 	`\`, control characters or any of `< > : " | ? *`. CAT refuses a test case that breaks this rule or whose
 	workspace paths collide.
-- CAT refuses workspaces that, over all tests, hold more than 100,000 files, directories and links, counted again each
-	time a link leads to them and with each name in a link's target counted too, or more than 256 MiB of file content, and
-	a workspace with a path below `workspace/` of more than 4,096 characters or more than 100 nested directories, linked
-	ones included.
+- CAT refuses workspaces that, over all tests, hold more than 100,000 files, directories and links, or more than
+	256 MiB of file content, counted again each time a link leads to them. Toward the 100,000, each name in a link's
+	target counts too, as does each name in the targets of the links that this target passes through, and each test
+	variable that a file's content names, once for each file.
+- CAT also refuses a workspace with a path below `workspace/` of more than 4,096 characters or more than 100 nested
+	directories, linked ones included; a link that takes more than 40 links to resolve, counting itself and each link that
+	a target passes through; and a link to a file or directory whose path from the project directory has more than 256
+	names.
 - Write workspace files as UTF-8 text.
 
 ### Assertions
