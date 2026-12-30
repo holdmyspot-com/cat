@@ -33,6 +33,7 @@ import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -92,6 +93,10 @@ public final class RequestArchive
 	 * what of the evidence a read denial covers where it lies.
 	 */
 	private static final String ORIGINAL_EVIDENCE = "original_read_only_evidence";
+	/**
+	 * The manifest field that lists a request's read-only evidence, and the folder of the archive that holds it.
+	 */
+	static final String READ_ONLY_EVIDENCE = "read_only_evidence";
 	/**
 	 * The prefix of the temporary file that a sender writes beside a request before renaming it into place.
 	 */
@@ -265,13 +270,13 @@ public final class RequestArchive
 				request.put(ORIGINAL_WORKSPACE, workspace.toRealPath().toString());
 				request.put(WORKSPACE, WORKSPACE);
 			}
-			if (request.has("read_only_evidence"))
+			if (request.has(READ_ONLY_EVIDENCE))
 			{
-				ArrayNode evidence = request.withArray("read_only_evidence");
+				ArrayNode evidence = request.withArray(READ_ONLY_EVIDENCE);
 				if (evidence.size() > MAXIMUM_LAUNCH_INPUTS)
 				{
 					throw new IOException("Request accepts at most " + MAXIMUM_LAUNCH_INPUTS +
-						" inputs: read_only_evidence");
+						" inputs: " + READ_ONLY_EVIDENCE);
 				}
 				ArrayNode originals = request.putArray(ORIGINAL_EVIDENCE);
 				for (int index = 0; index < evidence.size(); ++index)
@@ -333,7 +338,7 @@ public final class RequestArchive
 	 */
 	static String evidenceEntry(int index)
 	{
-		return "read_only_evidence/" + index;
+		return READ_ONLY_EVIDENCE + "/" + index;
 	}
 
 	/**
@@ -858,9 +863,27 @@ public final class RequestArchive
 	 */
 	public static List<Path> unpack(Path source, Path target, RequestLimits limits) throws IOException
 	{
+		return unpack(source, target, limits, _ -> false);
+	}
+
+	/**
+	 * Extracts a request into a new directory, as {@link #unpack(Path, Path, RequestLimits)} does, except for the
+	 * entries to leave out, which count toward the limits and are checked like the others.
+	 *
+	 * @param source  the broker-owned archive copy
+	 * @param target  an empty private directory
+	 * @param limits  the bounds that the archive must stay within
+	 * @param omitted a test of an entry's path relative to {@code target}, which holds for an entry to leave out
+	 * @return the absolute target of each link of the project that leads outside it, in archive order
+	 * @throws IOException if {@link #unpack(Path, Path, RequestLimits)} would fail
+	 */
+	static List<Path> unpack(Path source, Path target, RequestLimits limits, Predicate<Path> omitted)
+		throws IOException
+	{
 		requireThat(source, "source").isNotNull();
 		requireThat(target, "target").isNotNull();
 		requireThat(limits, "limits").isNotNull();
+		requireThat(omitted, "omitted").isNotNull();
 		Budget budget = new Budget(limits);
 		Set<Path> seen = new HashSet<>();
 		Map<Path, Path> links = new LinkedHashMap<>();
@@ -882,12 +905,10 @@ public final class RequestArchive
 					throw new IOException("Request archive entry is not a plain file, directory or symbolic link: " +
 						entry.getName());
 				}
-				long maximum = limits.entryBytes();
-				if (entry.getName().equals(MANIFEST))
-					maximum = MAXIMUM_MANIFEST_BYTES;
-				else if (entry.getName().startsWith("prompts/"))
-					maximum = MAXIMUM_PROMPT_BYTES;
+				long maximum = maximumBytes(entry, limits);
 				budget.add(entry.getSize(), maximum);
+				if (omitted.test(directory.relativize(path)))
+					continue;
 				boolean inProject = path.startsWith(project) && !path.equals(project);
 				if (type == '5')
 				{
@@ -954,6 +975,72 @@ public final class RequestArchive
 		for (Entry<Path, Path> link : outsideLinks.entrySet())
 			Files.createSymbolicLink(link.getKey(), link.getValue());
 		return List.copyOf(outsideLinks.values());
+	}
+
+	/**
+	 * Reads the manifest of a request's archive without extracting anything. Each entry up to the manifest must stay
+	 * within the bounds that extraction applies.
+	 *
+	 * @param source the broker-owned archive copy
+	 * @param limits the bounds that the archive must stay within
+	 * @return the manifest's content
+	 * @throws IOException if the archive holds no manifest, exceeds a bound or cannot be read
+	 */
+	static byte[] readManifest(Path source, RequestLimits limits) throws IOException
+	{
+		Budget budget = new Budget(limits);
+		try (InputStream bytes = Files.newInputStream(source);
+			TarArchiveInputStream archive = new BoundedTarInput(bytes, limits))
+		{
+			for (TarArchiveEntry entry = archive.getNextEntry(); entry != null; entry = archive.getNextEntry())
+			{
+				long maximum = maximumBytes(entry, limits);
+				budget.add(entry.getSize(), maximum);
+				if (entry.getName().equals(MANIFEST))
+					return archive.readNBytes((int) entry.getSize());
+			}
+		}
+		throw new IOException("Request archive requires " + MANIFEST);
+	}
+
+	/**
+	 * Returns the largest size that an entry of a request's archive may have, which depends on what the entry holds.
+	 *
+	 * @param entry  the entry
+	 * @param limits the bounds that the archive must stay within
+	 * @return the size in bytes
+	 */
+	private static long maximumBytes(TarArchiveEntry entry, RequestLimits limits)
+	{
+		if (entry.getName().equals(MANIFEST))
+			return MAXIMUM_MANIFEST_BYTES;
+		if (entry.getName().startsWith("prompts/"))
+			return MAXIMUM_PROMPT_BYTES;
+		return limits.entryBytes();
+	}
+
+	/**
+	 * Returns the real path that each read-only evidence of a launch request was packed from, as its manifest names it.
+	 *
+	 * @param manifest the manifest
+	 * @return the paths, in the order of the request's evidence
+	 * @throws IOException if the manifest names them in another form than a list of absolute paths
+	 */
+	static List<Path> readOriginalEvidence(JsonNode manifest) throws IOException
+	{
+		return absolutePaths(manifest, ORIGINAL_EVIDENCE);
+	}
+
+	/**
+	 * Returns the paths that a launch request's own {@code --deny-read} names.
+	 *
+	 * @param manifest the request's manifest
+	 * @return the paths
+	 * @throws IOException if the manifest names them in another form than a list of absolute paths
+	 */
+	static List<Path> readDeniedReads(JsonNode manifest) throws IOException
+	{
+		return absolutePaths(manifest, "deny_read");
 	}
 
 	/**
@@ -1189,16 +1276,18 @@ public final class RequestArchive
 	/**
 	 * Reads the manifest of an extracted request made inside a nested session.
 	 *
-	 * @param json   the manifest mapper
-	 * @param inputs the private directory that {@link #unpack(Path, Path, RequestLimits)} extracted the request into
-	 * @return the request, with its prompts' text already read
+	 * @param json    the manifest mapper
+	 * @param inputs  the private directory that {@link #unpack(Path, Path, RequestLimits)} extracted the request into
+	 * @param omitted the test of the entries that the extraction left out
+	 * @return the request, with its prompts' text already read, and without the read-only evidence of which nothing was
+	 *   extracted because it was left out
 	 * @throws IOException              if the manifest is malformed, chooses a field that a request inside a nested
 	 *                                  session may not choose, or names an entry that is missing or of the wrong type
 	 * @throws IllegalArgumentException if the request names no model or no effort
 	 */
-	static LaunchRequest readLaunch(JsonMapper json, Path inputs) throws IOException
+	static LaunchRequest readLaunch(JsonMapper json, Path inputs, Predicate<Path> omitted) throws IOException
 	{
-		return readLaunch(json, inputs, false);
+		return readLaunch(json, inputs, false, omitted);
 	}
 
 	/**
@@ -1206,31 +1295,35 @@ public final class RequestArchive
 	 * request may also choose the requested session's agent, its own session requests and their depth, its capacity
 	 * wait and its concurrency ceiling, which the nested session's runner chooses inside a nested session.
 	 *
-	 * @param json   the manifest mapper
-	 * @param inputs the private directory that {@link #unpack(Path, Path, RequestLimits)} extracted the request into
-	 * @return the request, with its prompts' text already read
+	 * @param json    the manifest mapper
+	 * @param inputs  the private directory that {@link #unpack(Path, Path, RequestLimits)} extracted the request into
+	 * @param omitted the test of the entries that the extraction left out
+	 * @return the request, with its prompts' text already read, and without the read-only evidence of which nothing was
+	 *   extracted because it was left out
 	 * @throws IOException              if the manifest is malformed, chooses a field that the request may not choose,
 	 *                                  or names an entry that is missing or of the wrong type
 	 * @throws IllegalArgumentException if the request names no agent and no model or no effort
 	 */
-	static LaunchRequest readServed(JsonMapper json, Path inputs) throws IOException
+	static LaunchRequest readServed(JsonMapper json, Path inputs, Predicate<Path> omitted) throws IOException
 	{
-		return readLaunch(json, inputs, true);
+		return readLaunch(json, inputs, true, omitted);
 	}
 
 	/**
 	 * Reads the manifest of an extracted request.
 	 *
-	 * @param json   the manifest mapper
-	 * @param inputs the private directory that {@link #unpack(Path, Path, RequestLimits)} extracted the request into
-	 * @param served {@code true} for a request to a session's request server, {@code false} for one inside a nested
+	 * @param json    the manifest mapper
+	 * @param inputs  the private directory that {@link #unpack(Path, Path, RequestLimits)} extracted the request into
+	 * @param served  {@code true} for a request to a session's request server, {@code false} for one inside a nested
 	 *   session
+	 * @param omitted the test of the entries that the extraction left out
 	 * @return the request, with its prompts' text already read
 	 * @throws IOException              if the manifest is malformed, chooses a field that the request may not choose,
 	 *                                  or names an entry that is missing or of the wrong type
 	 * @throws IllegalArgumentException if the request names no agent and no model or no effort
 	 */
-	private static LaunchRequest readLaunch(JsonMapper json, Path inputs, boolean served) throws IOException
+	private static LaunchRequest readLaunch(JsonMapper json, Path inputs, boolean served, Predicate<Path> omitted)
+		throws IOException
 	{
 		Set<String> allowed = LAUNCH_FIELDS;
 		String level = "A request inside a nested session";
@@ -1296,12 +1389,13 @@ public final class RequestArchive
 		Optional<Path> workspace = Optional.empty();
 		if (value.has(WORKSPACE))
 			workspace = Optional.of(entry(value, inputs, WORKSPACE, Kind.DIRECTORY));
-		List<Path> evidence = namedEntries(value, inputs, "read_only_evidence", Kind.ANY, MAXIMUM_LAUNCH_INPUTS);
-		List<Path> originalEvidence = absolutePaths(value, ORIGINAL_EVIDENCE);
-		if (originalEvidence.size() != evidence.size())
+		List<Path> evidence = namedEntries(value, inputs, READ_ONLY_EVIDENCE, Kind.ANY, MAXIMUM_LAUNCH_INPUTS, omitted);
+		int originals = readOriginalEvidence(value).size();
+		int named = value.path(READ_ONLY_EVIDENCE).size();
+		if (originals != named)
 		{
-			throw new IOException(ORIGINAL_EVIDENCE + " must name the original of each of read_only_evidence: it names " +
-				originalEvidence.size() + " for " + evidence.size());
+			throw new IOException(ORIGINAL_EVIDENCE + " must name the original of each of " + READ_ONLY_EVIDENCE +
+				": it names " + originals + " for " + named);
 		}
 		Optional<Integer> toolOutputTokenLimit = count(value, "tool_output_token_limit");
 		if (toolOutputTokenLimit.isPresent() && toolOutputTokenLimit.get() <= 0)
@@ -1333,7 +1427,7 @@ public final class RequestArchive
 		}
 		return new LaunchRequest(harness, project, plugins, prompts, model, effort, flag(value, "session_transcripts"),
 			flag(value, "install_cat"), extraPermissions(value), streamed, conversation, workspace, evidence,
-			absolutePaths(value, "deny_read"), absolutePaths(value, "cat_deny_read"),
+			readDeniedReads(value), absolutePaths(value, "cat_deny_read"),
 			optionalText(value, "instruction_files"), optionalText(value, "session_role"),
 			toolOutputTokenLimit, turnCopy, agent,
 			nonNegative(value, "session_requests").orElse(0), nonNegative(value, "request_depth").orElse(0),
@@ -1341,7 +1435,7 @@ public final class RequestArchive
 			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
 			stubDirectory, answerSchema, flag(value, SKIP_GITIGNORED), absolutePaths(value, PLUGIN_ORIGINALS),
 			pluginNames(value, PROJECT_BUILT_PLUGINS), absolutePath(value, ORIGINAL_PROJECT),
-			absolutePath(value, ORIGINAL_WORKSPACE), originalEvidence);
+			absolutePath(value, ORIGINAL_WORKSPACE));
 	}
 
 	/**
@@ -1616,6 +1710,25 @@ public final class RequestArchive
 	private static List<Path> namedEntries(JsonNode value, Path inputs, String field, Kind kind, int maximum)
 		throws IOException
 	{
+		return namedEntries(value, inputs, field, kind, maximum, _ -> false);
+	}
+
+	/**
+	 * Resolves a field that lists archive entries, as {@link #namedEntries(JsonNode, Path, String, Kind, int)} does,
+	 * where the extraction left entries out.
+	 *
+	 * @param value   the manifest
+	 * @param inputs  the extracted request
+	 * @param field   the field
+	 * @param kind    each entry's required type
+	 * @param maximum the most entries
+	 * @param omitted the test of the entries that the extraction left out
+	 * @return the extracted entries, without each entry that was left out and of which nothing was extracted
+	 * @throws IOException if the field is not such a list, or an entry is missing or of the wrong type
+	 */
+	private static List<Path> namedEntries(JsonNode value, Path inputs, String field, Kind kind, int maximum,
+		Predicate<Path> omitted) throws IOException
+	{
 		if (!value.has(field))
 			return List.of();
 		JsonNode array = value.path(field);
@@ -1627,11 +1740,15 @@ public final class RequestArchive
 			throw new IOException("Request requires an array" + bound + " of paths: " + field);
 		}
 		List<Path> paths = new ArrayList<>();
-		for (JsonNode element : array)
+		for (int index = 0; index < array.size(); ++index)
 		{
-			String expected = field + "/" + paths.size();
+			JsonNode element = array.get(index);
+			String expected = field + "/" + index;
 			if (!element.isString() || !element.asString().equals(expected))
 				throw new IOException("Request input must name its ordered archive entry: " + expected);
+			// An entry that is left out still exists if a part of it is extracted
+			if (omitted.test(Path.of(expected)) && Files.notExists(inputs.resolve(expected), LinkOption.NOFOLLOW_LINKS))
+				continue;
 			paths.add(extracted(inputs, expected, kind));
 		}
 		return paths;
@@ -1762,7 +1879,6 @@ public final class RequestArchive
 	 *                             none, as one that resumes a session does
 	 * @param originalWorkspace    the real folder that {@code workspace} was packed from, or empty if the request names
 	 *                             none
-	 * @param originalEvidence     the real path that each of {@code readOnlyEvidence} was packed from, in the same order
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1775,7 +1891,7 @@ public final class RequestArchive
 		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
 		Optional<String> stubDirectory, Optional<String> answerSchema, boolean skipGitignored,
 		List<Path> pluginOriginals, List<String> projectBuiltPlugins, Optional<Path> originalProject,
-		Optional<Path> originalWorkspace, List<Path> originalEvidence)
+		Optional<Path> originalWorkspace)
 	{
 	}
 

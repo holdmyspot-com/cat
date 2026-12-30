@@ -58,6 +58,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import tools.jackson.databind.json.JsonMapper;
@@ -1356,9 +1357,9 @@ public final class RequestServer
 		}
 
 		@Override
-		public LaunchRequest read(JsonMapper json, Path inputs) throws IOException
+		public LaunchRequest read(JsonMapper json, Path inputs, Predicate<Path> omitted) throws IOException
 		{
-			return RequestArchive.readServed(json, inputs);
+			return RequestArchive.readServed(json, inputs, omitted);
 		}
 
 		@Override

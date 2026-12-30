@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -442,6 +443,37 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 				return Optional.of(denial);
 		}
 		return Optional.empty();
+	}
+
+	/**
+	 * Returns a test of which files and folders the parent's commands are denied reading themselves: those that a read
+	 * denial holds and no re-allowance holds, and those that lie in the folder of all requested sessions above a
+	 * confining session folder and not in the session folder. Unlike {@link #readDenial(Path)}, a folder that only holds
+	 * what is denied does not pass the test. The denials are resolved once, by this call.
+	 *
+	 * @return a test of a path that is absolute and reaches its file through no symbolic link, which holds for no path
+	 *   when the parent is not sandboxed
+	 * @throws IOException if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	public Predicate<Path> readCoverage() throws IOException
+	{
+		if (!sandboxed)
+			return _ -> false;
+		List<Predicate<Path>> confinements = new ArrayList<>();
+		for (Path sessionFolder : confiningSessionFolders)
+		{
+			Path own = RealPaths.resolve(sessionFolder);
+			List<Path> roots = RealPaths.resolveAll(NestedSessionFolders.rootsAbove(sessionFolder));
+			confinements.add(path -> !path.startsWith(own) && RealPaths.isInsideAny(path, roots));
+		}
+		List<Path> reallowed = RealPaths.resolveAll(readReallowances);
+		List<Path> denied = RealPaths.resolveAll(readDenials);
+		return path ->
+		{
+			// A re-allowance opens no folder of another requested session
+			boolean isAnotherSessions = confinements.stream().anyMatch(confinement -> confinement.test(path));
+			return isAnotherSessions || (!RealPaths.isInsideAny(path, reallowed) && RealPaths.isInsideAny(path, denied));
+		};
 	}
 
 	/**

@@ -51,11 +51,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.MissingNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -97,6 +99,10 @@ public final class SessionRequestBroker implements Closeable
 	private static final int MAXIMUM_RECEIPT_BYTES = 1_048_576;
 	/** The directory in a response that holds the request's extracted inputs. */
 	static final String INPUTS = "inputs";
+	/**
+	 * The broker's copy of a request's archive in the request's response directory.
+	 */
+	private static final String ARCHIVE_COPY = "request.tar";
 	/**
 	 * The directory of a response directory that holds the results copy of the requested session, which the requester
 	 * reads.
@@ -727,12 +733,29 @@ public final class SessionRequestBroker implements Closeable
 		try
 		{
 			Path inputs = directory.resolve(INPUTS);
-			List<Path> targets = unpack(file, directory, inputs);
-			// Taken before the first check, so that every check uses the reading that the probe selects, and so that
-			// the file goes whatever happens to the request
-			Optional<CommandProbe> probe = site.probe(id, probeValue(inputs));
+			Path copy = directory.resolve(ARCHIVE_COPY);
+			Optional<CommandProbe> probe;
+			Predicate<Path> omitted;
+			List<Path> targets;
+			try
+			{
+				copyArchive(file, copy);
+				byte[] manifest = RequestArchive.readManifest(copy, site.limits());
+				// Taken before the first check, so that every check uses the reading that the probe selects, and so that
+				// the file goes whatever happens to the request
+				probe = site.probe(id, probeValue(manifest));
+				// Left out while the archive is extracted: the requesting session may replace a folder of an extracted
+				// copy with a link, through which a deletion afterwards would delete the files that the link leads to
+				omitted = findDeniedEvidence(manifest, probe);
+				Files.createDirectory(inputs);
+				targets = RequestArchive.unpack(copy, inputs, site.limits(), omitted);
+			}
+			finally
+			{
+				Files.deleteIfExists(copy);
+			}
 			requireReadable(targets, probe);
-			LaunchRequest request = site.read(json, inputs);
+			LaunchRequest request = site.read(json, inputs, omitted);
 			// Checked before the request is counted, so that a refused one uses no launch
 			List<TrialPluginInput> plugins = selectPlugins(request, probe);
 			// A guarded resume has its own envelope, separate from the original launch's admission fence.
@@ -764,7 +787,7 @@ public final class SessionRequestBroker implements Closeable
 				site.accepted(json, accepted);
 			}
 			harnesses.put(id, request.harness());
-			List<String> arguments = arguments(request, plugins, selectEvidence(request, probe), directory);
+			List<String> arguments = arguments(request, plugins, directory);
 			if (request.streamed())
 				streams.put(id, new Streamed(directory));
 			else if (Files.isRegularFile(site.requests().resolve(StreamedRequest.lockFileName(id)),
@@ -787,39 +810,6 @@ public final class SessionRequestBroker implements Closeable
 			respond(id, "", "refused", e.getMessage(), "", directory);
 		}
 		return true;
-	}
-
-	/**
-	 * Selects the read-only evidence that the requested session is given. What a read denial covers where the original
-	 * lies is deleted from the request's copies, and a copy whose whole original a denial covers is left out (see
-	 * {@link RequestedEvidence}). The denials are those that the request and the requesting session's launch name, and
-	 * those of that session's sandbox. A folder that CAT hides for its own purposes is none of them.
-	 *
-	 * @param request the request
-	 * @param probe   the outcome of the sandbox probe that the requesting command ran, or empty if the site takes none
-	 * @return the copies in the request's order
-	 * @throws SessionRefusedException if the request names evidence and the site states no policy for the requesting
-	 *                                 session
-	 * @throws IOException             if the policy or a path cannot be read, or a denied copy cannot be deleted
-	 */
-	private List<Path> selectEvidence(LaunchRequest request, Optional<CommandProbe> probe) throws IOException
-	{
-		if (request.readOnlyEvidence().isEmpty())
-			return List.of();
-		List<ParentPolicy> policies;
-		try
-		{
-			policies = site.ownerPolicies(probe);
-		}
-		catch (SessionRefusedException e)
-		{
-			throw new SessionRefusedException("The request names read-only evidence, which cannot be checked: " +
-				e.getMessage(), e);
-		}
-		List<Path> namedDenials = new ArrayList<>(request.deniedReads());
-		namedDenials.addAll(site.namedLaunchDenials());
-		return RequestedEvidence.removeDenied(request.readOnlyEvidence(), request.originalEvidence(), namedDenials,
-			policies);
 	}
 
 	/**
@@ -1506,16 +1496,72 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private Optional<String> probeValue(Path inputs) throws IOException
 	{
-		byte[] manifest = Files.readAllBytes(inputs.resolve(RequestArchive.MANIFEST));
+		return probeValue(Files.readAllBytes(inputs.resolve(RequestArchive.MANIFEST)));
+	}
+
+	/**
+	 * Returns the sandbox probe value that a request's manifest carries.
+	 *
+	 * @param manifest the manifest's content
+	 * @return the value, or empty if the request carries none, carries one of another form, or has a manifest that is
+	 *         not valid JSON
+	 */
+	private Optional<String> probeValue(byte[] manifest)
+	{
+		return SandboxProbes.value(readTree(manifest));
+	}
+
+	/**
+	 * Reads a manifest before the request's own reader does, which refuses a manifest that is not valid JSON.
+	 *
+	 * @param manifest the manifest's content
+	 * @return the manifest, or a missing node if it is not valid JSON
+	 */
+	private JsonNode readTree(byte[] manifest)
+	{
 		try
 		{
-			return SandboxProbes.value(json.readTree(manifest));
+			return json.readTree(manifest);
 		}
 		catch (JacksonException _)
 		{
-			// The request's own reader refuses the manifest
-			return Optional.empty();
+			return MissingNode.getInstance();
 		}
+	}
+
+	/**
+	 * Returns which entries of a launch request's archive are left out because a read denial covers what they were packed
+	 * from (see {@link RequestedEvidence}). The denials are those that the request and the requesting session's launch
+	 * name, and those of that session's sandbox. A folder that CAT hides for its own purposes is none of them.
+	 *
+	 * @param manifest the request's manifest
+	 * @param probe    the outcome of the sandbox probe that the requesting command ran, or empty if the site takes none
+	 * @return the test of an entry's path relative to the extraction folder
+	 * @throws SessionRefusedException if the request names evidence and the site states no policy for the requesting
+	 *                                 session
+	 * @throws IOException             if the policy or a path cannot be read, or the manifest names paths in another form
+	 *                                 than lists of absolute paths
+	 */
+	private Predicate<Path> findDeniedEvidence(byte[] manifest, Optional<CommandProbe> probe) throws IOException
+	{
+		JsonNode request = readTree(manifest);
+		List<Path> originals = RequestArchive.readOriginalEvidence(request);
+		List<ParentPolicy> policies = List.of();
+		if (!originals.isEmpty())
+		{
+			try
+			{
+				policies = site.ownerPolicies(probe);
+			}
+			catch (SessionRefusedException e)
+			{
+				throw new SessionRefusedException("The request names read-only evidence, which cannot be checked: " +
+					e.getMessage(), e);
+			}
+		}
+		List<Path> namedDenials = new ArrayList<>(RequestArchive.readDeniedReads(request));
+		namedDenials.addAll(site.namedLaunchDenials());
+		return RequestedEvidence.findDenied(originals, namedDenials, policies);
 	}
 
 	/**
@@ -1625,14 +1671,10 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private List<Path> unpack(Path file, Path directory, Path inputs) throws IOException
 	{
-		Path copy = directory.resolve("request.tar");
-		// The broker has the user's permissions while the requesting session keeps running. Walking its input
-		// directories would let it swap a link or junction into the path and make us read a file it may not read.
-		// The launcher packs inside its sandbox, which refuses that read. We open only this single archive in
-		// requests, whose path has no session-controlled directory, without following links and with one hard link.
+		Path copy = directory.resolve(ARCHIVE_COPY);
 		try
 		{
-			RequestArchive.copy(file, copy, site.limits());
+			copyArchive(file, copy);
 			Files.createDirectory(inputs);
 			return RequestArchive.unpack(copy, inputs, site.limits());
 		}
@@ -1643,19 +1685,35 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
+	 * Copies a request's archive into its response directory.
+	 *
+	 * @param file the request archive
+	 * @param copy the new file in the broker-owned response directory
+	 * @throws RequestArchiveBusyException if another handle to the archive is open on Windows
+	 * @throws IOException                 if the archive is invalid or cannot be copied
+	 */
+	private void copyArchive(Path file, Path copy) throws IOException
+	{
+		// The broker has the user's permissions while the requesting session keeps running. Walking its input
+		// directories would let it swap a link or junction into the path and make us read a file it may not read.
+		// The launcher packs inside its sandbox, which refuses that read. We open only this single archive in
+		// requests, whose path has no session-controlled directory, without following links and with one hard link.
+		RequestArchive.copy(file, copy, site.limits());
+	}
+
+	/**
 	 * Builds the runner options that every child receives from its request's private copies: its project,
 	 * transcript and receipt, and the request's options, which only narrow the child or describe its own
 	 * inputs. The child's results folder and the site's own options are added when the child starts.
 	 *
 	 * @param request   the validated request
 	 * @param plugins   the plugins that the requested session loads
-	 * @param evidence  the copies of the request's read-only evidence that the requested session is given
 	 * @param directory the response directory
 	 * @return the runner options
 	 * @throws IOException if the request's extra permissions or answer schema cannot be written for the runner
 	 */
-	private List<String> arguments(LaunchRequest request, List<TrialPluginInput> plugins, List<Path> evidence,
-		Path directory) throws IOException
+	private List<String> arguments(LaunchRequest request, List<TrialPluginInput> plugins, Path directory)
+		throws IOException
 	{
 		List<String> arguments = new ArrayList<>();
 		if (request.resume().isPresent())
@@ -1690,7 +1748,7 @@ public final class SessionRequestBroker implements Closeable
 			arguments.addAll(List.of(RunnerArguments.ORIGINAL_WORKSPACE_OPTION, original.toString())));
 		request.stubDirectory().ifPresent(stubDirectory ->
 			arguments.addAll(List.of(RunnerArguments.STUB_DIRECTORY_OPTION, stubDirectory)));
-		for (Path copy : evidence)
+		for (Path copy : request.readOnlyEvidence())
 			arguments.addAll(List.of("--read-only-evidence", copy.toString()));
 		request.instructionFiles().ifPresent(files -> arguments.addAll(List.of("--instruction-files", files)));
 		request.sessionRole().ifPresent(role -> arguments.addAll(List.of("--session-role", role)));
@@ -3103,13 +3161,14 @@ public final class SessionRequestBroker implements Closeable
 		/**
 		 * Reads the manifest of an extracted request.
 		 *
-		 * @param json   the manifest mapper
-		 * @param inputs the private directory that holds the extracted request
+		 * @param json    the manifest mapper
+		 * @param inputs  the private directory that holds the extracted request
+		 * @param omitted the test of the entries that the extraction left out
 		 * @return the request
 		 * @throws IOException              if the manifest is malformed or chooses a field that the site refuses
 		 * @throws IllegalArgumentException if the request names no model or no effort
 		 */
-		LaunchRequest read(JsonMapper json, Path inputs) throws IOException;
+		LaunchRequest read(JsonMapper json, Path inputs, Predicate<Path> omitted) throws IOException;
 
 		/**
 		 * Returns why the site refuses the next request that does not resume a session.
@@ -3509,9 +3568,9 @@ public final class SessionRequestBroker implements Closeable
 		}
 
 		@Override
-		public LaunchRequest read(JsonMapper json, Path inputs) throws IOException
+		public LaunchRequest read(JsonMapper json, Path inputs, Predicate<Path> omitted) throws IOException
 		{
-			return RequestArchive.readLaunch(json, inputs);
+			return RequestArchive.readLaunch(json, inputs, omitted);
 		}
 
 		@Override

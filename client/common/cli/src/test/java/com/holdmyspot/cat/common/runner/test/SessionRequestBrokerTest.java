@@ -54,6 +54,7 @@ import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.WithheldRequestsReasonFile;
 import java.io.BufferedReader;
@@ -116,6 +117,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -1257,6 +1259,139 @@ public final class SessionRequestBrokerTest
 			Path requesterResults = folder.resolve("requesting-results");
 			requireThat(brokerFolders.stream().allMatch(path -> path.startsWith(requesterResults)),
 				"brokerFoldersInResults").withContext(brokerFolders, "brokerFolders").isTrue();
+		}
+	}
+
+	/**
+	 * Returns the path of an extracted request that a requesting session may swap for a link, and the denied file below
+	 * the folder that the link leads to.
+	 *
+	 * @return for each case, the swapped path relative to the request's extracted inputs, and the denied file relative
+	 *   to the folder that the link leads to
+	 */
+	@DataProvider
+	public static Object[][] swappedEvidencePaths()
+	{
+		return new Object[][]
+		{
+			{"read_only_evidence/0", "held/secret.txt"},
+			{"read_only_evidence", "0/held/secret.txt"}
+		};
+	}
+
+	/**
+	 * Verifies that a requesting session that swaps the copy of its evidence, or the folder above it, for a link after
+	 * the broker extracted it cannot make the broker delete anything: a file at the denied path below the folder that the
+	 * link leads to stays.
+	 *
+	 * @param swapped    the path that the link replaces, relative to the request's extracted inputs
+	 * @param deniedFile the denied file, relative to the folder that the link leads to
+	 * @throws IOException if fixture or request I/O fails
+	 */
+	@Test(dataProvider = "swappedEvidencePaths", timeOut = 30_000)
+	public void deletesNothingThroughSwappedCopy(String swapped, String deniedFile) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path original = fixture.root.toRealPath().resolve("evidence");
+			Path outside = fixture.root.resolve("outside");
+			Path kept = outside.resolve(deniedFile);
+			Files.createDirectories(kept.getParent());
+			Files.writeString(kept, "kept");
+			fixture.writeEvidenceRequest("first", original, List.of("shown.txt", "held/secret.txt"),
+				List.of(original.resolve("held")));
+			Path replaced = fixture.responses.resolve("first/inputs").resolve(swapped);
+			AtomicBoolean linked = new AtomicBoolean();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, null, ParentPolicy.UNSANDBOXED, (_, _, _) ->
+				{
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), 0);
+					child.set(process);
+					return process;
+				}))
+			{
+				broker.onAdmission(() ->
+				{
+					try
+					{
+						Files.move(replaced, fixture.root.resolve("moved"));
+						Files.createSymbolicLink(replaced, outside);
+					}
+					catch (IOException e)
+					{
+						throw new UncheckedIOException(e);
+					}
+					linked.set(true);
+				});
+				broker.scan();
+				fixture.await("first");
+			}
+
+			requireThat(linked.get(), "linked").isTrue();
+			requireThat(kept, "kept").isRegularFile();
+		}
+	}
+
+	/**
+	 * Returns the evidence that a request names relative to a folder that holds a denied folder.
+	 *
+	 * @return for each case, the evidence relative to that folder, and the path from the evidence to the denied folder
+	 */
+	@DataProvider
+	public static Object[][] reallowedEvidence()
+	{
+		return new Object[][]
+		{
+			{"", "held/"},
+			{"held", ""}
+		};
+	}
+
+	/**
+	 * Verifies that a requested session's copy of its evidence keeps a file that the requesting session's sandbox
+	 * re-allows reading inside a folder that it denies, and lacks the denied file beside it and the re-allowed file that
+	 * the request's {@code --deny-read} names.
+	 *
+	 * @param given    the evidence, relative to the folder that holds the denied folder
+	 * @param toDenied the path from the evidence to the denied folder
+	 * @throws IOException if fixture or request I/O fails
+	 */
+	@Test(dataProvider = "reallowedEvidence", timeOut = 30_000)
+	public void keepsReallowedEvidence(String given, String toDenied) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path source = fixture.root.toRealPath().resolve("evidence");
+			Path held = source.resolve("held");
+			ParentPolicy policy = new ParentPolicy(true, List.of(fixture.root.toRealPath()), List.of(), List.of(held),
+				List.of(held.resolve("shown.txt"), held.resolve("named.txt")), HostAccess.ALL, false, List.of());
+			fixture.writeEvidenceRequest("first", source.resolve(given),
+				List.of(toDenied + "shown.txt", toDenied + "secret.txt", toDenied + "named.txt"),
+				List.of(held.resolve("named.txt")));
+			AtomicReference<List<String>> copied = new AtomicReference<>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, null, policy, (_, options, _) ->
+				{
+					Path copy = Path.of(option(options, "--read-only-evidence"));
+					try (Stream<Path> files = Files.walk(copy))
+					{
+						copied.set(files.filter(Files::isRegularFile).
+							map(file -> copy.relativize(file).toString().replace('\\', '/')).
+							sorted().
+							toList());
+					}
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), 0);
+					child.set(process);
+					return process;
+				}))
+			{
+				broker.scan();
+				JsonNode response = fixture.await("first");
+				requireThat(copied.get(), "copied").withContext(response, "response").
+					isEqualTo(List.of(toDenied + "shown.txt"));
+			}
 		}
 	}
 
@@ -6418,6 +6553,43 @@ public final class SessionRequestBrokerTest
 		 */
 	private void writeRequest(String id, ObjectNode request, Map<String, String> links) throws IOException
 		{
+			writeRequest(id, request, links, List.of());
+		}
+
+	/**
+		 * Writes a request whose read-only evidence is one folder, as its sender packs it.
+		 *
+		 * @param id       the request identifier
+		 * @param original the real path that the sender packed the evidence from
+		 * @param files    the files of the evidence, relative to it
+		 * @param denied   the paths that the request's {@code --deny-read} names
+		 * @throws IOException if the fixture cannot be written
+		 */
+	private void writeEvidenceRequest(String id, Path original, List<String> files, List<Path> denied)
+		throws IOException
+		{
+			ObjectNode request = document();
+			request.putArray("read_only_evidence").add("read_only_evidence/0");
+			request.putArray("original_read_only_evidence").add(original.toString());
+			ArrayNode deniedReads = request.putArray("deny_read");
+			for (Path path : denied)
+				deniedReads.add(path.toString());
+			writeRequest(id, request, Map.of(), files);
+		}
+
+	/**
+		 * Writes a plain archive with a supplied manifest, captured inputs, symbolic links in the project and the files of
+		 * one folder of read-only evidence.
+		 *
+		 * @param id       the request identifier
+		 * @param request  the manifest
+		 * @param links    the target of each link, by its entry name
+		 * @param evidence the files of the evidence folder, relative to it; empty to pack no evidence
+		 * @throws IOException if the fixture cannot be written
+		 */
+	private void writeRequest(String id, ObjectNode request, Map<String, String> links, List<String> evidence)
+		throws IOException
+		{
 			try (OutputStream bytes = Files.newOutputStream(requests.resolve(id + ".tar"));
 				TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes))
 			{
@@ -6431,6 +6603,10 @@ public final class SessionRequestBrokerTest
 				entry(archive, "prompts/1", "then verify".getBytes(StandardCharsets.UTF_8));
 				entry(archive, "plugins/0/", new byte[0]);
 				entry(archive, "plugins/0/plugin.txt", "plugin bytes".getBytes(StandardCharsets.UTF_8));
+				if (!evidence.isEmpty())
+					entry(archive, "read_only_evidence/0/", new byte[0]);
+				for (String file : evidence)
+					entry(archive, "read_only_evidence/0/" + file, file.getBytes(StandardCharsets.UTF_8));
 			}
 		}
 
