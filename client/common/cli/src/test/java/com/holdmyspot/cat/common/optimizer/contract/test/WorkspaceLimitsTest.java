@@ -8,7 +8,9 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.FilledWorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
+import com.holdmyspot.cat.common.optimizer.contract.RiskRank;
 import com.holdmyspot.cat.common.optimizer.contract.Scenario;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -27,6 +29,7 @@ import java.io.StringWriter;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +38,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.concurrent.Callable;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -463,6 +468,60 @@ public final class WorkspaceLimitsTest
 			// Reading each name costs about 50 bytes that are released at once, and keeping it costs about 60 more
 			requireThat(bytesForNames, "bytesForNames").isLessThan(75L * names);
 		}
+	}
+
+	/**
+	 * Verifies that placing workspace files of equal content allocates the names that their content holds once, not once
+	 * for each file.
+	 *
+	 * @throws Exception if the workspace files cannot be placed
+	 */
+	@Test
+	public void sharesNamesBetweenFilesOfEqualContent() throws Exception
+	{
+		List<String> variables = IntStream.range(0, 100).mapToObj(i -> "v" + i).toList();
+		TestCase testCase = new TestCase(variables.stream().collect(Collectors.toMap(name -> name,
+			_ -> new TestValue.Text("x"))), "published");
+		String named = variables.stream().map(name -> "{{" + name + "}}").collect(Collectors.joining());
+		PromptTest withoutNames = contractTest(variables, testCase, workspaceFiles(1000, "x".repeat(named.length())));
+		PromptTest withNames = contractTest(variables, testCase, workspaceFiles(1000, named));
+
+		long bytesForNames = allocatedBytes(() -> withNames.workspaceTargets(testCase)) -
+			allocatedBytes(() -> withoutNames.workspaceTargets(testCase));
+
+		// The names of one content take about 10 KB, so one set for each file would take about 10 MB
+		requireThat(bytesForNames, "bytesForNames").isLessThan(1_000_000L);
+	}
+
+	/**
+	 * Returns text files of equal content, each with its own string of it.
+	 *
+	 * @param count   the number of files
+	 * @param content the content
+	 * @return the files
+	 */
+	private static List<WorkspaceFile> workspaceFiles(int count, String content)
+	{
+		return IntStream.range(0, count).mapToObj(i -> new WorkspaceFile("f" + i + ".txt",
+			new String(content.toCharArray()), "")).toList();
+	}
+
+	/**
+	 * Returns a prompt test that is valid apart from the values under test.
+	 *
+	 * @param variables      the names of its variables
+	 * @param testCase       its test case
+	 * @param workspaceFiles its workspace files
+	 * @return the prompt test
+	 */
+	private static PromptTest contractTest(List<String> variables, TestCase testCase,
+		List<WorkspaceFile> workspaceFiles)
+	{
+		return new PromptTest("summarize", new RiskRank(1), List.of("r1"), List.of(), "The user asks for a summary.",
+			List.of("Summarize the data."), Duration.ofMinutes(2), "The reply summarizes the data.", List.of(),
+			variables.stream().map(name -> new VariableDeclaration(name, "A value.")).toList(), List.of(),
+			List.of(testCase), List.of(ContractFixtures.evaluated("summarizes", AssertionKind.EFFECT,
+				"The reply summarizes the data.", "r1")), List.of(), workspaceFiles, Optional.empty(), Optional.empty());
 	}
 
 	/**

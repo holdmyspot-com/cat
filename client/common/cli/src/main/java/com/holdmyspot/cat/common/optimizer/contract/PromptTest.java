@@ -481,13 +481,15 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	 *
 	 * @param workspaceFiles the workspace files
 	 * @param names the names of the declared variables
-	 * @return one workspace file per file or link, naming the declared variables that a file's content names
+	 * @return one workspace file per file or link, naming the declared variables that a file's content names; files of
+	 *   equal content share one set of them
 	 */
 	private static List<PromptTestFiles.WorkspaceEntry> describe(List<WorkspaceFile> workspaceFiles, Set<String> names)
 	{
 		Map<String, String> declaredNames = new HashMap<>();
 		for (String name : names)
 			declaredNames.put(name, name);
+		Map<String, Set<String>> namesByContent = new HashMap<>();
 		List<PromptTestFiles.WorkspaceEntry> described = new ArrayList<>(workspaceFiles.size());
 		for (WorkspaceFile workspaceFile : workspaceFiles)
 		{
@@ -502,7 +504,9 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 				described.add(new PromptTestFiles.WorkspaceEntry(workspaceFile.path(), false, Set.of()));
 				continue;
 			}
-			Set<String> contentNames = Placeholders.scenarioNames(workspaceFile.content(), declaredNames);
+			// Set.copyOf returns an unmodifiable set as it is, so every file of equal content keeps this instance
+			Set<String> contentNames = namesByContent.computeIfAbsent(workspaceFile.content(),
+				content -> Set.copyOf(Placeholders.scenarioNames(content, declaredNames)));
 			described.add(new PromptTestFiles.WorkspaceEntry(workspaceFile.path(), true, contentNames));
 		}
 		return described;
