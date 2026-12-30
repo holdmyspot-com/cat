@@ -31,15 +31,16 @@ known to exist only in memory does not by itself select this route.
 
 When the project's build, tests or scripts fail on a machine other than the local one, such as in CI, a hosted workflow
 or a remote build or test host, whatever the task is called, such as fixing failing tests, a red build or a release step
-that waits for a required check, lazy load `../ci-debugging.md` before retrying the run, changing code to fix it or
-delegating its fix. A build or test that hangs there has failed too, and the rule applies before you investigate why it
-failed. Do not load it for a production incident, or for an infrastructure failure, which the project's commands did not
-cause: no runner assigned, a service or network outage, a quota or rate-limit refusal, or the platform cancelling the
-job or timing it out before the project's commands ran. For such an infrastructure failure, rerun only the failed jobs
-of the same run, when its gate accepts a later attempt, instead of starting a new full run. A flaky test or a timeout
-inside the project's own steps is a project failure. When the cause is unclear, such as a job killed abruptly or a
-runner lost, first lazy load `../runner-memory.md`. Then rerun the job once, as that rule directs, without loading
-`../ci-debugging.md`, and lazy load it if the same failure occurs again.
+that waits for a required check, first read the failed job's log, or the reason that the platform gives when the job has
+no log. Then, unless that shows an infrastructure failure, lazy load `../ci-debugging.md` before retrying the run,
+changing code to fix it or delegating its fix. A build or test that hangs there has failed too, and the rule applies
+before you investigate its cause further. Do not load it for a production incident, or for an infrastructure failure,
+which the project's commands did not cause: no runner assigned, a service or network outage, a quota or rate-limit
+refusal, or the platform cancelling the job or timing it out before the project's commands ran. For such an
+infrastructure failure, rerun only the failed jobs of the same run, when its gate accepts a later attempt, instead of
+starting a new full run. A flaky test or a timeout inside the project's own steps is a project failure. When the cause
+is unclear, such as a job killed abruptly or a runner lost, first lazy load `../runner-memory.md`. Then rerun the job
+once, as that rule directs, without loading `../ci-debugging.md`, and lazy load it if the same failure occurs again.
 
 When a summary of this conversation or another agent hands you the investigation of a build or test that fails or hangs
 in CI or on another machine, lazy load `../ci-debugging.md` before you continue it, except where the
