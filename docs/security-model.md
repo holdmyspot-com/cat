@@ -440,9 +440,12 @@ Anthropic API key or a token that your Claude account issued for sessions (it st
 No hook, permission, plugin, MCP server or other setting of the source home reaches the session. The session takes
 none of `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN` and
 `CLAUDE_SECURESTORAGE_CONFIG_DIR` from the environment that starts the runner, and a project or managed settings file
-whose `env` sets one of them, or that sets `apiKeyHelper`, refuses the session. Every Claude session that a session
-requests, directly or through a session of the other harness, uses the same source home; a launch inside a nested
-session cannot name another one.
+whose `env` sets one of them, or that sets `apiKeyHelper`, refuses the session. A project's `.claude/settings.json` or
+`.claude/settings.local.json` that sets `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`
+or `proxyAuthHelper`, each a command that Claude Code runs itself, outside every sandbox, also refuses the session.
+Claude Code reads `customHeadersHelper` from user and managed settings only, so a project's settings file that sets it
+is not refused. Every Claude session that a session requests, directly or through a session of the other harness, uses
+the same source home; a launch inside a nested session cannot name another one.
 
 When the source home's `env` sets `ANTHROPIC_BASE_URL`, the session sends its requests to that gateway. CAT neither asks
 which kind of login the gateway bills nor records one: a proposal states the same minimum session count for every login.

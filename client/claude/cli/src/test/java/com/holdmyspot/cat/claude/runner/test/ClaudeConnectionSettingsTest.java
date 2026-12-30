@@ -1635,6 +1635,59 @@ public final class ClaudeConnectionSettingsTest
 	}
 
 	/**
+	 * Verifies that a project whose shared or local settings file names a command that Claude Code runs itself,
+	 * {@code awsAuthRefresh}, {@code awsCredentialExport}, {@code gcpAuthRefresh}, {@code otelHeadersHelper} or
+	 * {@code proxyAuthHelper}, is refused, naming the file and the setting. A project whose settings files name none is
+	 * accepted, also when one sets {@code customHeadersHelper}, which Claude Code does not read from a project's
+	 * settings.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesProjectHelperCommands() throws IOException
+	{
+		// Requirement: R-I14
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-project-commands-")).toRealPath();
+			Path sessionFolder = Files.createDirectories(root.resolve("session"));
+			ChildPolicy policy = new ChildPolicy(List.of(sessionFolder), List.of(), List.of(), List.of(),
+				Set.of("api.example"), false);
+			Path home = sessionFolder.resolve("home");
+			for (String setting : List.of("awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper",
+				"proxyAuthHelper"))
+			{
+				for (String name : List.of("settings.json", "settings.local.json"))
+				{
+					String description = setting + "@" + name;
+					Path project = root.resolve(setting + "-" + name);
+					Path file = Files.writeString(Files.createDirectories(project.resolve(".claude")).resolve(name), """
+						{"%s": "printf value"}
+						""".formatted(setting));
+
+					Optional<String> refusal = ClaudeConnectionSettings.findProjectWidening(scope.json(), project, policy,
+						home);
+
+					requireThat(refusal, description).isPresent();
+					requireThat(refusal.get(), description).contains(file.toString()).contains(setting);
+				}
+			}
+
+			Path project = root.resolve("unrelated");
+			Path settings = Files.createDirectories(project.resolve(".claude"));
+			Files.writeString(settings.resolve("settings.json"), """
+				{"env": {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "4096"}}
+				""");
+			Files.writeString(settings.resolve("settings.local.json"), """
+				{"customHeadersHelper": "printf headers"}
+				""");
+			Optional<String> accepted = ClaudeConnectionSettings.findProjectWidening(scope.json(), project, policy, home);
+			requireThat(accepted, "unrelated").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that the managed settings that Claude Code loads from a folder are its {@code managed-settings.json}
 	 * followed by the JSON files of its {@code managed-settings.d} folder in name order.
 	 *

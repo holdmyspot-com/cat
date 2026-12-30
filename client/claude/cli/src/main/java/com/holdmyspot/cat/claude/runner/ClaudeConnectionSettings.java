@@ -63,6 +63,12 @@ public final class ClaudeConnectionSettings
 	 */
 	private static final String DEFAULT_MODEL_HOST = "api.anthropic.com";
 	/**
+	 * The settings of a project's own settings files, besides {@code apiKeyHelper}, that each name a command that
+	 * Claude Code runs itself, outside every sandbox.
+	 */
+	private static final List<String> PROJECT_COMMANDS = List.of("awsAuthRefresh", "awsCredentialExport",
+		"gcpAuthRefresh", "otelHeadersHelper", "proxyAuthHelper");
+	/**
 	 * The folder of Claude Code's managed settings on Linux.
 	 */
 	private static final Path LINUX_MANAGED_SETTINGS = Path.of("/etc/claude-code");
@@ -1137,7 +1143,8 @@ public final class ClaudeConnectionSettings
 	 * when the policy does not, use local sockets, or use a proxy of its own; adds a directory that the policy does
 	 * not let commands write; or lets the file tools edit outside the policy's writable paths. A setting that would
 	 * replace the credential that the session takes from its source home, an {@code env} entry of one of
-	 * {@link ClaudeAuthentication#CREDENTIAL_VARIABLES} or {@code apiKeyHelper}, is refused the same way.
+	 * {@link ClaudeAuthentication#CREDENTIAL_VARIABLES} or {@code apiKeyHelper}, is refused the same way. A project's
+	 * own settings files are checked by {@link #findProjectWidening}, which refuses more settings.
 	 *
 	 * @param json   the JSON mapper
 	 * @param files  the settings files; a path that is not a regular file is skipped
@@ -1151,7 +1158,32 @@ public final class ClaudeConnectionSettings
 	public static Optional<String> findWidening(JsonMapper json, List<Path> files, ChildPolicy policy, Path home)
 		throws IOException
 	{
-		return findWidening(json, files, policy, home, true);
+		return findWidening(json, files, policy, home, true, List.of());
+	}
+
+	/**
+	 * Looks for a setting in a project's own settings files, {@code .claude/settings.json} and
+	 * {@code .claude/settings.local.json}, that would give an isolated instance's commands an access that its sandbox
+	 * policy does not give, as {@link #findWidening} describes. A file that names a command that Claude Code runs
+	 * itself, outside every sandbox, as {@code awsAuthRefresh}, {@code awsCredentialExport}, {@code gcpAuthRefresh},
+	 * {@code otelHeadersHelper} or {@code proxyAuthHelper}, is refused the same way. {@code customHeadersHelper} is not
+	 * refused, because Claude Code does not read it from a project's settings.
+	 *
+	 * @param json    the JSON mapper
+	 * @param project the project; a settings file that it does not hold is skipped
+	 * @param policy  the instance's sandbox policy
+	 * @param home    the instance's home directory, which {@code ~} in a path names
+	 * @return why the first widening setting is refused, naming its file and setting, or an empty value if neither file
+	 *   widens the session
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a settings file cannot be read
+	 */
+	public static Optional<String> findProjectWidening(JsonMapper json, Path project, ChildPolicy policy, Path home)
+		throws IOException
+	{
+		requireThat(project, "project").isNotNull();
+		return findWidening(json, List.of(project.resolve(".claude/settings.json"),
+			project.resolve(".claude/settings.local.json")), policy, home, true, PROJECT_COMMANDS);
 	}
 
 	/**
@@ -1173,7 +1205,7 @@ public final class ClaudeConnectionSettings
 		throws IOException
 	{
 		requireThat(file, "file").isNotNull();
-		return findWidening(json, List.of(file), policy, home, false);
+		return findWidening(json, List.of(file), policy, home, false, List.of());
 	}
 
 	/**
@@ -1184,12 +1216,13 @@ public final class ClaudeConnectionSettings
 	 * @param policy              the instance's sandbox policy
 	 * @param home                the instance's home directory
 	 * @param refuseCredentials   {@code true} to refuse a setting that replaces the session's credential
+	 * @param refusedCommands     the settings that are refused because each names a command that Claude Code runs
 	 * @return why the first widening setting is refused, or an empty value if no file widens the session
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if a settings file cannot be read
 	 */
 	private static Optional<String> findWidening(JsonMapper json, List<Path> files, ChildPolicy policy, Path home,
-		boolean refuseCredentials) throws IOException
+		boolean refuseCredentials, List<String> refusedCommands) throws IOException
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(files, "files").isNotNull();
@@ -1215,6 +1248,11 @@ public final class ClaudeConnectionSettings
 				Optional<String> credential = credentialSetting(file, settings);
 				if (credential.isPresent())
 					return credential;
+			}
+			for (String command : refusedCommands)
+			{
+				if (settings.has(command))
+					return Optional.of(refusal(file, command, "names a command that Claude Code runs itself"));
 			}
 			Optional<String> widening = new WideningSettings(file, settings, policy, home.toAbsolutePath()).find();
 			if (widening.isPresent())
