@@ -8,6 +8,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.adapter.EventSink;
 import com.holdmyspot.cat.common.optimizer.adapter.Message;
+import com.holdmyspot.cat.common.optimizer.adapter.PromptSources;
 import com.holdmyspot.cat.common.optimizer.adapter.TurnCompleted;
 import com.holdmyspot.cat.common.secrets.EventSinkSecrets;
 
@@ -15,6 +16,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -241,6 +243,36 @@ public final class EventSinkTest
 				resolve(EventSinkSecrets.getEventSinkAccess().transcript());
 			requireThat(Files.readString(transcript, UTF_8), "transcript").
 				isEqualTo("{\"type\":\"init\"}\n{\"type\":\"system\"}\n");
+		}
+	}
+
+	/**
+	 * Verifies that the session folder that staged paths are matched against is the real one when the harness's folder
+	 * is a link, since that is the folder the runner creates the session in and the harness reports.
+	 *
+	 * @throws IOException if the session folder cannot be created
+	 */
+	@Test
+	public void namesRealFolderBelowLink() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-event-sink-")).toRealPath();
+			Path stored = Files.createDirectories(root.resolve("stored"));
+			Path harnessDirectory = Files.createSymbolicLink(root.resolve("harness-a"), stored);
+			Map<String, Path> received = new HashMap<>();
+			try (EventSink sink = EventSinkSecrets.getEventSinkAccess().newEventSink(JSON, new TestSessions.Events(JSON),
+				directories ->
+				{
+					received.putAll(directories);
+					return new TestSessions.Sources(JSON, directories);
+				}, harnessDirectory, Map.of(), new LinkedBlockingQueue<>()))
+			{
+				sink.write("{\"type\":\"session_id\",\"session_id\":\"s1\"}\n");
+			}
+
+			requireThat(received.get(PromptSources.SESSION), "sessionFolder").isEqualTo(stored.resolve("s1"));
 		}
 	}
 }

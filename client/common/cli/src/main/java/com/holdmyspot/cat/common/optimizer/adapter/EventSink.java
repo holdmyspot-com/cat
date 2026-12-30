@@ -247,7 +247,12 @@ public final class EventSink extends Writer
 	 */
 	private void start(String sessionId, boolean replaying) throws IOException
 	{
-		Path sessionDirectory = harnessDirectory.resolve(sessionId);
+		// The runner creates the session below the folder that a linked harness folder leads to, and the harness reports
+		// its paths that way
+		Path harnessFolder = harnessDirectory;
+		if (Files.isSymbolicLink(harnessDirectory))
+			harnessFolder = harnessDirectory.toRealPath();
+		Path sessionDirectory = harnessFolder.resolve(sessionId);
 		Map<String, Path> directories = new HashMap<>(placeholders);
 		directories.put(PromptSources.SESSION, sessionDirectory);
 		promptSources = newPromptSources.apply(directories);

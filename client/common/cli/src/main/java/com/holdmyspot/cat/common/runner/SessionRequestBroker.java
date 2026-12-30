@@ -215,6 +215,10 @@ public final class SessionRequestBroker implements Closeable
 	 * therefore denied the results folder as one path, and the plugin is its read-only evidence, which the bubblewrap
 	 * around the session's app-server reopens inside the hidden folder. Every other requested session, and a Codex
 	 * session on Linux that has no bubblewrap, is denied the listing that {@link #resultsDenials(Path, Path)} returns.
+	 * <p>
+	 * Each linked directory that {@link NestedSessionManager#findSessionRoots(Path)} lists for the results folder is
+	 * denied the same way, since nested sessions can lie in it, with the plugin as read-only evidence or left out of the
+	 * listing when the plugin lies in that directory.
 	 *
 	 * @param results     the results folder
 	 * @param catPlugin   the directory of the CAT plugin that the requesting session's commands run, or {@code null} if
@@ -233,7 +237,33 @@ public final class SessionRequestBroker implements Closeable
 		requireThat(harness, "harness").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		Path directory = results.toAbsolutePath().normalize();
+		List<Path> deniedReads = new ArrayList<>();
+		List<Path> readOnlyEvidence = new ArrayList<>();
+		for (Path directory : NestedSessionManager.findSessionRoots(results))
+		{
+			ResultsAccess access = folderAccess(directory, catPlugin, harness, platform, environment);
+			deniedReads.addAll(access.deniedReads());
+			readOnlyEvidence.addAll(access.readOnlyEvidence());
+		}
+		return new ResultsAccess(deniedReads, readOnlyEvidence);
+	}
+
+	/**
+	 * Returns what a requested session of a harness may not read, and may read but not change, of one folder that holds
+	 * nested sessions, as {@link #resultsAccess(Path, Path, String, Platform, Map)} describes.
+	 *
+	 * @param directory   the folder, absolute and normalized
+	 * @param catPlugin   the directory of the CAT plugin that the requesting session's commands run, or {@code null} if
+	 *                    the requesting session has none
+	 * @param harness     the requested session's harness
+	 * @param platform    the platform that the requested session runs on
+	 * @param environment the environment of the requested session's runner, whose {@code PATH} names bubblewrap
+	 * @return the access
+	 * @throws IOException if a directory of the folder cannot be listed
+	 */
+	private static ResultsAccess folderAccess(Path directory, Path catPlugin, String harness, Platform platform,
+		Map<String, String> environment) throws IOException
+	{
 		if (catPlugin != null && NestedSessionManager.containsAny(directory, List.of(catPlugin)))
 		{
 			boolean wholeFolder = harness.equals(Harness.CLAUDE.commandName());
@@ -245,14 +275,14 @@ public final class SessionRequestBroker implements Closeable
 			if (wholeFolder)
 				return new ResultsAccess(List.of(directory), List.of(catPlugin.toAbsolutePath().normalize()));
 		}
-		return new ResultsAccess(resultsDenials(results, catPlugin), List.of());
+		return new ResultsAccess(resultsDenials(directory, catPlugin), List.of());
 	}
 
 	/**
 	 * What a requested session may not read, and may read but not change, of the results folder that holds its
-	 * requesting nested session.
+	 * requesting nested session and of the directories that links in it lead to.
 	 *
-	 * @param deniedReads      the files and directories that the session may not read, none of which contains another
+	 * @param deniedReads      the files and directories that the session may not read
 	 * @param readOnlyEvidence the files and directories that the session may read but not change, even where
 	 *                         {@code deniedReads} would deny them
 	 */
@@ -3464,7 +3494,7 @@ public final class SessionRequestBroker implements Closeable
 				return Optional.empty();
 
 			List<Path> hiddenByCat = new ArrayList<>(options.catDenials().paths());
-			hiddenByCat.add(options.resultsFolder());
+			hiddenByCat.addAll(NestedSessionManager.findSessionRoots(options.resultsFolder()));
 			return RealPaths.resolveAll(hiddenByCat).stream().
 				filter(folder -> path.startsWith(folder) || folder.startsWith(path)).
 				findFirst();

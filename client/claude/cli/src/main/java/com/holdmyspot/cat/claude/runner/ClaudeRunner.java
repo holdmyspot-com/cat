@@ -565,7 +565,7 @@ public final class ClaudeRunner
 			List<Path> sourceFolders = Stream.of(project, workspace).filter(Objects::nonNull).toList();
 			// The empty files keep Claude Code's sandbox from mounting a file that the session's tools could not find
 			if (confined)
-				ClaudeMarketplace.writeEmptyMcpConfiguration(nestedSession.directory().getParent().getParent());
+				ClaudeMarketplace.writeEmptyMcpConfiguration(manager.root());
 			// A resumed nested session keeps the project that its start copied, as its session left it
 			if (!resumes)
 			{
@@ -1459,6 +1459,9 @@ public final class ClaudeRunner
 	 * session, the workspace files of any nested session, any login file, such as the user's own Claude and Codex
 	 * logins, or a configuration that would let a harness started from a command reach the model provider.
 	 * <p>
+	 * The results folder is denied with each directory that a symbolic link directly in it leads to, as {@link
+	 * NestedSessionManager#findSessionRoots(Path)} lists them, since nested sessions can lie in those.
+	 * <p>
 	 * A directory is denied whole, as it is on disk when the session starts, and not as the entries that it holds, so
 	 * that an entry that appears later, such as the nested session of a session that starts at the same time, is denied
 	 * too. A denied directory that holds the session's project, home, Claude temporary
@@ -1479,9 +1482,10 @@ public final class ClaudeRunner
 	 *                      service's folder
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the results folder cannot be listed or a link in it cannot be resolved
 	 */
 	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
-		List<Path> deniedReads, Map<String, String> environment)
+		List<Path> deniedReads, Map<String, String> environment) throws IOException
 	{
 		return sessionDeniedReads(manager, nestedSession, deniedReads, environment, false);
 	}
@@ -1499,9 +1503,10 @@ public final class ClaudeRunner
 	 * @param harnessHome   {@code true} if the session runs in a harness home of the caller's choice
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the results folder cannot be listed or a link in it cannot be resolved
 	 */
 	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
-		List<Path> deniedReads, Map<String, String> environment, boolean harnessHome)
+		List<Path> deniedReads, Map<String, String> environment, boolean harnessHome) throws IOException
 	{
 		requireThat(manager, "manager").isNotNull();
 		requireThat(nestedSession, "nestedSession").isNotNull();
@@ -1510,7 +1515,7 @@ public final class ClaudeRunner
 		Path home = nestedSession.directory().resolve("home");
 		Set<Path> result = new LinkedHashSet<>();
 		result.addAll(deniedReads);
-		result.add(manager.root());
+		result.addAll(NestedSessionManager.findSessionRoots(manager.root()));
 		// Keeps the session's commands and file tools out of the folder where the request server's Codex login service
 		// listens: a command that could change it could put its own socket in the service's place and receive the key
 		// that the next runner presents. The service listens there for every session of its server, so a runner that

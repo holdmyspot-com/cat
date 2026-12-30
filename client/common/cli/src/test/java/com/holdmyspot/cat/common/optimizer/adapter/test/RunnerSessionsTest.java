@@ -592,6 +592,74 @@ public final class RunnerSessionsTest
 	}
 
 	/**
+	 * Verifies that a session whose results go to a held-out results folder that is a link which existed before the
+	 * launch is given the real path of that folder, below which its runner chooses the session folder.
+	 *
+	 * @throws IOException          if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException   if a session cannot determine a result
+	 * @throws TimeoutException     if a session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void passesRealHeldOutResultsFolder()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-held-out-link-")).
+				toRealPath();
+			Path source = Files.createDirectories(root.resolve("source"));
+			Path heldOut = Files.createDirectories(root.resolve("held_out"));
+			Path stored = Files.createDirectories(root.resolve("stored"));
+			Files.createSymbolicLink(root.resolve("results-held_out"), stored);
+			List<List<String>> arguments = new CopyOnWriteArrayList<>();
+			TestSessions sessions = hostedPort(jvm, root, heldOut, arguments);
+
+			await(sessions.start(new SessionRequest(SessionRole.TRIAL, Part.DEVELOPMENT, source, List.of("go"),
+				List.of(), LIMIT, SESSION_PROFILE).withHeldOutResults()));
+
+			requireThat(Path.of(ScriptedHarness.optionValue(arguments.getFirst(), "--results")), "results").
+				isEqualTo(stored);
+		}
+	}
+
+	/**
+	 * Verifies that a development session is denied the folder that a link in the held-out results folder leads to, in
+	 * which a harness's held-out sessions lie.
+	 *
+	 * @throws IOException          if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException   if a session cannot determine a result
+	 * @throws TimeoutException     if a session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void deniesLinkedHeldOutSessions()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-held-out-sessions-")).
+				toRealPath();
+			Path source = Files.createDirectories(root.resolve("source"));
+			Path heldOut = Files.createDirectories(root.resolve("held_out"));
+			Path elsewhere = Files.createDirectories(root.resolve("elsewhere"));
+			Path heldOutResults = Files.createDirectories(root.resolve("results-held_out"));
+			Files.createSymbolicLink(heldOutResults.resolve("harness-a"), elsewhere);
+			List<List<String>> arguments = new CopyOnWriteArrayList<>();
+			TestSessions sessions = hostedPort(jvm, root, heldOut, arguments);
+
+			await(sessions.start(new SessionRequest(SessionRole.TRIAL, Part.DEVELOPMENT, source, List.of("go"),
+				List.of(), LIMIT, SESSION_PROFILE)));
+
+			Set<Path> denied = new HashSet<>(optionPaths(arguments.getFirst(), "--deny-read"));
+			denied.addAll(optionPaths(arguments.getFirst(), RunnerArguments.CAT_DENY_READ_OPTION));
+			requireThat(denied, "denied").contains(heldOutResults).contains(elsewhere);
+		}
+	}
+
+	/**
 	 * Verifies that the requests of the problem type case job, which reuses the evaluator trials author's role, start
 	 * their sessions with every held-out read denial that the other development sessions receive.
 	 *

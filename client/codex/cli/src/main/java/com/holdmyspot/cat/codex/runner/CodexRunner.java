@@ -2091,18 +2091,19 @@ public final class CodexRunner
 	 * the record of its own events. Another Codex home holds each other session's log, so the results folder's denial
 	 * keeps those hidden.
 	 * <p>
-	 * The result names the results folder and each directory that the caller denies rather than each path under them,
-	 * which also denies the nested sessions that start after the session. It omits a path inside another directory that
-	 * it names, except the session log directory and the denied files inside the session's home. Every platform's sandbox
-	 * still lets the session read and write its project and home inside a denied directory, such as the project that
-	 * holds the results folder, but the Linux sandbox would also hide read-only evidence there. The result therefore
-	 * omits each directory that {@link #hiddenDirectories(NestedSessionManager, List, List, Platform, Map)} returns,
-	 * which the app-server's bubblewrap hides instead, and the paths under it. Where the caller's {@code PATH} has no
-	 * bubblewrap, a Linux session is instead denied each other file and directory under a denied directory that holds any
-	 * of {@code readOnlyEvidence} by its own path. The runner starts no such session with the caller's evidence, as
-	 * {@link #sessionSandbox(Path, NestedSessionManager, NestedSession, List, List, Platform, Map, SessionRequestAccess,
-	 * List)} describes, so this listing covers only the nested session's own responses directory, which lies inside the
-	 * results folder.
+	 * The result names the results folder, each directory that a symbolic link directly in it leads to, as {@link
+	 * NestedSessionManager#findSessionRoots(Path)} lists them, and each directory that the caller denies rather than each
+	 * path under them, which also denies the nested sessions that start after the session. It omits a path inside another
+	 * directory that it names, except the session log directory and the denied files inside the session's home. Every
+	 * platform's sandbox still lets the session read and write its project and home inside a denied directory, such as
+	 * the project that holds the results folder, but the Linux sandbox would also hide read-only evidence there. The
+	 * result therefore omits each directory that {@link #hiddenDirectories(NestedSessionManager, List, List, Platform,
+	 * Map)} returns, which the app-server's bubblewrap hides instead, and the paths under it. Where the caller's {@code
+	 * PATH} has no bubblewrap, a Linux session is instead denied each other file and directory under a denied directory
+	 * that holds any of {@code readOnlyEvidence} by its own path. The runner starts no such session with the caller's
+	 * evidence, as {@link #sessionSandbox(Path, NestedSessionManager, NestedSession, List, List, Platform, Map,
+	 * SessionRequestAccess, List)} describes, so this listing covers only the nested session's own responses directory,
+	 * which lies inside the results folder.
 	 * <p>
 	 * A symbolic link can give one folder two names, such as a home folder that is reached through a link, or
 	 * {@code ~/.cat/nested} as a link to another folder. The method therefore compares the denied directories with the
@@ -2229,10 +2230,10 @@ public final class CodexRunner
 		Set<Path> result = new LinkedHashSet<>();
 		List<Path> hidden = hiddenDirectories(manager, readOnlyEvidence, deniedReads, platform, environment);
 		List<Path> nestedRoots = realPaths(nestedRootsAbove(nestedSession));
-		Path resultsFolder = RealPaths.resolve(manager.root().toAbsolutePath().normalize());
+		List<Path> sessionRoots = realPaths(NestedSessionManager.findSessionRoots(manager.root()));
 		for (Path directory : deniedDirectories(manager, deniedReads))
 		{
-			boolean isResultsFolderOfOneSlot = manager.hasFixedSlot() && directory.equals(resultsFolder);
+			boolean isResultsFolderOfOneSlot = manager.hasFixedSlot() && sessionRoots.contains(directory);
 			boolean listsBesideTheChain = denials == ReadDenials.BESIDE_THE_CHAIN &&
 				(isResultsFolderOfOneSlot || nestedRoots.contains(directory)) &&
 				NestedSessionManager.containsAny(directory, accessible);
@@ -2367,7 +2368,7 @@ public final class CodexRunner
 
 	/**
 	 * Returns the directories that a session must not read as a whole: those that the caller denies, followed by the
-	 * results folder.
+	 * results folder and each directory that a symbolic link directly in it leads to.
 	 *
 	 * @param manager     the nested-session manager
 	 * @param deniedReads the files and directories that the caller denies the session reading
@@ -2378,7 +2379,7 @@ public final class CodexRunner
 		throws IOException
 	{
 		List<Path> directories = new ArrayList<>(deniedReads);
-		directories.add(manager.root());
+		directories.addAll(NestedSessionManager.findSessionRoots(manager.root()));
 		return realPaths(directories);
 	}
 

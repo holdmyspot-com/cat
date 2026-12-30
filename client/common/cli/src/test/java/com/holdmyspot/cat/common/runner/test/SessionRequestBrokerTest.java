@@ -5921,6 +5921,54 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that a requested session is denied the folder that a harness folder's link leads to, outside the results
+	 * folder, the way it is denied the results folder, keeping the CAT plugin that lies in that folder readable.
+	 *
+	 * @param harness  the requested session's harness
+	 * @param platform the platform that the requested session runs on
+	 * @param bwrap    whether the runner's {@code PATH} has bubblewrap
+	 * @param onePath  whether the requested session is denied such a folder as one path
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "resultsAccessCases")
+	public void resultsAccessBelowLink(String harness, Platform platform, boolean bwrap, boolean onePath)
+		throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "results-access-")).toRealPath();
+			Path results = Files.createDirectories(root.resolve("results"));
+			Path stored = Files.createDirectories(root.resolve("stored"));
+			Path plugin = Files.createDirectories(stored.resolve("session-1/home/plugin"));
+			Path sibling = Files.createDirectories(stored.resolve("session-2"));
+			Files.createSymbolicLink(results.resolve("harness-a"), stored);
+			Path bin = Files.createDirectories(root.resolve("bin"));
+			if (bwrap)
+			{
+				Path program = Files.writeString(bin.resolve("bwrap"), "");
+				requireThat(program.toFile().setExecutable(true), "setExecutable").isTrue();
+			}
+			Map<String, String> environment = Map.of("PATH", bin.toString());
+
+			SessionRequestBroker.ResultsAccess access = SessionRequestBroker.resultsAccess(results, plugin, harness,
+				platform, environment);
+
+			if (onePath)
+			{
+				requireThat(access.deniedReads(), "deniedReads").isEqualTo(List.of(results, stored));
+				requireThat(access.readOnlyEvidence(), "readOnlyEvidence").isEqualTo(List.of(plugin));
+			}
+			else
+			{
+				requireThat(access.deniedReads(), "deniedReads").contains(results).contains(sibling).doesNotContain(stored);
+				requireThat(access.deniedReads().stream().anyMatch(plugin::startsWith), "pluginDenied").isFalse();
+				requireThat(access.readOnlyEvidence(), "readOnlyEvidence").isEmpty();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a requested Codex session on Linux is denied the results folder as one path, with no evidence, when
 	 * the requesting session has no CAT plugin inside the folder.
 	 *

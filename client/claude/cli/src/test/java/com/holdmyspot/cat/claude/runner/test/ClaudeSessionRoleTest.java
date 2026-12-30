@@ -445,8 +445,9 @@ public final class ClaudeSessionRoleTest
 		 * Returns the paths that the session must not read.
 		 *
 		 * @return the paths
+		 * @throws IOException if a symbolic link cannot be resolved
 		 */
-		private List<Path> sessionDeniedReads()
+		private List<Path> sessionDeniedReads() throws IOException
 		{
 			return ClaudeRunner.sessionDeniedReads(manager, nestedSession, deniedReads, Map.of());
 		}

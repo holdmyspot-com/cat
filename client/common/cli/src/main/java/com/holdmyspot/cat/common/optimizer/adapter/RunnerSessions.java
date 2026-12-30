@@ -38,6 +38,7 @@ import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
+import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.PluginManifest;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RetainedNestedSessionClient;
@@ -1209,7 +1210,8 @@ public abstract class RunnerSessions implements SessionPort
 	 * Returns the locations that the launch of a session denies reading: those that {@link #deniedReads(Part)} names
 	 * for its part, and also the results folder for a session of the development part that runs under the held-out
 	 * results folder. Every session is denied its own results folder, so without this such a session could read the
-	 * results of the other sessions of the development part.
+	 * results of the other sessions of the development part. The results folder is named by its real path, followed by
+	 * each directory that a link inside it leads to outside it.
 	 *
 	 * @param request the session's request
 	 * @return the real paths of the locations
@@ -1221,14 +1223,16 @@ public abstract class RunnerSessions implements SessionPort
 		if (request.part() != Part.DEVELOPMENT || !request.heldOutResults())
 			return denied;
 		List<Path> locations = new ArrayList<>(denied);
-		locations.add(Files.createDirectories(settings.resultsFolder()).toRealPath());
+		Path resultsFolder = Files.createDirectories(settings.resultsFolder()).toRealPath();
+		locations.addAll(NestedSessionManager.findSessionRoots(resultsFolder));
 		return locations;
 	}
 
 	/**
 	 * Returns every location that holds held-out content: the directories that {@link Settings#heldOut()} lists and the
 	 * held-out results folder, which is created first so that it can be denied before any session of the held-out part
-	 * runs under it. Sessions of the development part are denied reading each of them.
+	 * runs under it. A directory outside the held-out results folder that a link inside that folder leads to holds
+	 * held-out content too. Sessions of the development part are denied reading each of them.
 	 *
 	 * @return the real paths of the locations
 	 * @throws IOException if the held-out results folder cannot be created or the directories cannot be listed
@@ -1237,7 +1241,7 @@ public abstract class RunnerSessions implements SessionPort
 	{
 		Path heldOutResultsFolder = Files.createDirectories(settings.heldOutResultsFolder()).toRealPath();
 		List<Path> locations = new ArrayList<>(settings.heldOut().list());
-		locations.add(heldOutResultsFolder);
+		locations.addAll(NestedSessionManager.findSessionRoots(heldOutResultsFolder));
 		return locations;
 	}
 

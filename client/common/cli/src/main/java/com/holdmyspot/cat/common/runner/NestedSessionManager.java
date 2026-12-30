@@ -388,7 +388,8 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Returns the directory that holds every nested session and the workspace files of every nested session.
+	 * Returns the directory that holds every nested session and the workspace files of every nested session. A harness
+	 * folder in it can be a symbolic link to a directory elsewhere, as {@link #findSessionRoots(Path)} lists.
 	 *
 	 * @return the absolute, normalized results folder
 	 */
@@ -646,7 +647,42 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Creates one owned session folder, named by the manager's fixed slot ID if it has one.
+	 * Returns the folders that hold what a results folder holds, so that a session that is denied the results folder can
+	 * be denied each of them: the results folder, and the real path of each directory outside it that a symbolic link
+	 * directly in it leads to, such as a harness folder that keeps its nested sessions elsewhere.
+	 *
+	 * @param resultsFolder the results folder, which need not exist
+	 * @return the results folder, made absolute and normalized, followed by the real path of each linked directory that
+	 *   does not lie inside it, each once
+	 * @throws NullPointerException if {@code resultsFolder} is null
+	 * @throws IOException          if the results folder cannot be listed or a link cannot be resolved
+	 */
+	public static List<Path> findSessionRoots(Path resultsFolder) throws IOException
+	{
+		requireThat(resultsFolder, "resultsFolder").isNotNull();
+		Path directory = resultsFolder.toAbsolutePath().normalize();
+		Set<Path> roots = new LinkedHashSet<>();
+		roots.add(directory);
+		if (Files.isDirectory(directory))
+		{
+			Path realDirectory = directory.toRealPath();
+			try (Stream<Path> entries = Files.list(directory))
+			{
+				for (Path entry : entries.sorted().toList())
+				{
+					boolean isLinkedDirectory = Files.isSymbolicLink(entry) && Files.isDirectory(entry);
+					if (isLinkedDirectory && !entry.toRealPath().startsWith(realDirectory))
+						roots.add(entry.toRealPath());
+				}
+			}
+		}
+		return List.copyOf(roots);
+	}
+
+	/**
+	 * Creates one owned session folder, named by the manager's fixed slot ID if it has one. The folder lies in {@code
+	 * <results>/<harness>}, or, if that is a symbolic link to a directory and the results folder is its own real path, in
+	 * the real path of that directory.
 	 *
 	 * @param harness the harness name
 	 * @return the created nested session
@@ -663,9 +699,9 @@ public final class NestedSessionManager
 				id = newSlotId(clock);
 			if (startupLease != null && !startupLease.slotId().equals(id))
 				throw new IOException("The startup permit belongs to another slot identifier");
-			Path directory = root.resolve(harness).resolve(id).normalize();
-			if (!directory.startsWith(root))
+			if (!root.resolve(harness).resolve(id).normalize().startsWith(root))
 				throw new IOException("Session folder escapes the configured root");
+			Path directory = harnessFolder(harness).resolve(id).normalize();
 			if (fixedSlotId != null)
 			{
 				// A nested session that reuses a path must start from nothing, so that it sees no file of the nested session
@@ -824,7 +860,7 @@ public final class NestedSessionManager
 				requireThat(slotId, "slotId").matches(SLOT_ID);
 				if (startupLease != null && !startupLease.slotId().equals(slotId))
 					throw new IOException("The startup permit belongs to another slot identifier");
-				Path directory = root.resolve(harness).resolve(slotId).normalize();
+				Path directory = harnessFolder(harness).resolve(slotId).normalize();
 				NestedSession nestedSession = new NestedSession(harness, slotId, directory);
 				try (NestedSessionLock lock = acquireLock(nestedSession))
 				{
@@ -882,7 +918,7 @@ public final class NestedSessionManager
 		if (fixedSlotId == null)
 			throw new IllegalStateException("Only the nested session of a slot can be resumed");
 		NestedSession nestedSession = new NestedSession(harness, fixedSlotId,
-			root.resolve(harness).resolve(fixedSlotId).normalize());
+			harnessFolder(harness).resolve(fixedSlotId).normalize());
 		if (Files.isRegularFile(manifestFile(nestedSession.directory())))
 		{
 			String recorded = readManifest(nestedSession).harnessSessionId();
@@ -1494,8 +1530,8 @@ public final class NestedSessionManager
 		Path destination = nestedSession.directory().resolve("project");
 		Path realProject = normalized.toRealPath();
 		Path gitMetadata = realProject.resolve(".git");
-		Path realRoot = root.toRealPath();
-		Set<Path> leftOut = new HashSet<>();
+		List<Path> sessionRoots = findSessionRoots(root.toRealPath());
+		Set<Path> leftOut = new HashSet<>(sessionRoots);
 		for (Path folder : SESSION_STATE_FOLDERS)
 			leftOut.add(realProject.resolve(folder));
 		if (skipGitignored)
@@ -1503,7 +1539,7 @@ public final class NestedSessionManager
 		Map<Path, Path> links = new LinkedHashMap<>();
 		Map<Path, Path> outsideLinks = new LinkedHashMap<>();
 		ProjectTree.copy(normalized, nullDevice,
-			path -> path.equals(gitMetadata) || path.equals(realRoot) || leftOut.contains(path),
+			path -> path.equals(gitMetadata) || leftOut.contains(path),
 			new ProjectTree.Writer()
 			{
 				@Override
@@ -1526,7 +1562,8 @@ public final class NestedSessionManager
 						links.put(destination.resolve(relative), target);
 						return;
 					}
-					if (realRoot.startsWith(target))
+					boolean holdsResults = sessionRoots.stream().anyMatch(folder -> folder.startsWith(target));
+					if (holdsResults)
 					{
 						throw new IOException("The project's symbolic link " + relative + " points to " + target +
 							", which holds the results folder");
@@ -2382,9 +2419,7 @@ public final class NestedSessionManager
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		Path directory = nestedSession.directory().toAbsolutePath().normalize();
-		Path harnessDirectory = root.resolve(nestedSession.harness()).normalize();
-		if (!directory.getParent().equals(harnessDirectory) || !directory.startsWith(root) ||
-			Files.isSymbolicLink(harnessDirectory) || Files.isSymbolicLink(directory) ||
+		if (!isSessionFolder(nestedSession.harness(), directory) ||
 			!Files.isRegularFile(manifestFile(directory), NOFOLLOW_LINKS))
 		{
 			throw new IOException("Nested session is not owned by this manager");
@@ -2409,7 +2444,10 @@ public final class NestedSessionManager
 			}
 			deleteSessionFolder(directory);
 		}
-		deleteIfEmpty(harnessDirectory);
+		// A link to the harness's folder, and the folder that it leads to, are the user's to remove
+		Path harnessEntry = root.resolve(nestedSession.harness()).normalize();
+		if (!Files.isSymbolicLink(harnessEntry))
+			deleteIfEmpty(harnessEntry);
 		deleteIfEmpty(root);
 	}
 
@@ -2449,7 +2487,7 @@ public final class NestedSessionManager
 	public void pruneTerminalRuntimes(String harness) throws IOException
 	{
 		requireThat(harness, "harness").isNotBlank();
-		Path harnessRoot = root.resolve(harness);
+		Path harnessRoot = harnessFolder(harness);
 		if (Files.notExists(harnessRoot))
 			return;
 		if (Files.isSymbolicLink(harnessRoot) || !Files.isDirectory(harnessRoot, NOFOLLOW_LINKS))
@@ -2488,12 +2526,8 @@ public final class NestedSessionManager
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		Path directory = nestedSession.directory().toAbsolutePath().normalize();
-		Path harnessDirectory = root.resolve(nestedSession.harness()).normalize();
-		if (!directory.getParent().equals(harnessDirectory) || !directory.startsWith(root) ||
-			Files.isSymbolicLink(harnessDirectory) || Files.isSymbolicLink(directory))
-		{
+		if (!isSessionFolder(nestedSession.harness(), directory))
 			throw new IOException("Nested session is not owned by this manager");
-		}
 		Path lock = directory.resolve(".lock");
 		if (!Files.isRegularFile(lock, NOFOLLOW_LINKS))
 			throw new IOException("Nested session is missing its lock file");
@@ -2514,10 +2548,14 @@ public final class NestedSessionManager
 			return;
 		try (Stream<Path> harnesses = Files.list(root))
 		{
-			for (Path harness : harnesses.filter(path -> Files.isDirectory(path, NOFOLLOW_LINKS)).toList())
+			for (Path harness : harnesses.filter(Files::isDirectory).toList())
 			{
 				String harnessName = harness.getFileName().toString();
-				try (Stream<Path> sessionFolders = Files.list(harness))
+				Path harnessDirectory = harnessFolder(harnessName);
+				// A link that harnessFolder() does not follow holds no session that this manager owns
+				if (Files.isSymbolicLink(harnessDirectory))
+					continue;
+				try (Stream<Path> sessionFolders = Files.list(harnessDirectory))
 				{
 					for (Path sessionFolder : sessionFolders.filter(path -> Files.isDirectory(path, NOFOLLOW_LINKS)).toList())
 					{
@@ -3219,6 +3257,40 @@ public final class NestedSessionManager
 		{
 			// A concurrent terminal cleanup already removed this owned disposable directory.
 		}
+	}
+
+	/**
+	 * Indicates whether a directory lies where this manager keeps one harness's session folders: directly in the
+	 * harness's folder, with neither of the two a symbolic link.
+	 *
+	 * @param harness   the harness name
+	 * @param directory an absolute, normalized directory
+	 * @return {@code true} if the directory lies there
+	 * @throws IOException if a symbolic link cannot be resolved
+	 */
+	private boolean isSessionFolder(String harness, Path directory) throws IOException
+	{
+		Path harnessDirectory = harnessFolder(harness);
+		return root.resolve(harness).normalize().startsWith(root) && directory.getParent().equals(harnessDirectory) &&
+			!Files.isSymbolicLink(harnessDirectory) && !Files.isSymbolicLink(directory);
+	}
+
+	/**
+	 * Returns the directory that holds one harness's session folders. If {@code <results>/<harness>} is a symbolic link
+	 * to a directory and the results folder is its own real path, that is the real path of the directory, so that a
+	 * launch that denies reading does not take a link that was there before it for one that moved the session's folder.
+	 * Otherwise it is {@code <results>/<harness>}, so that such a launch refuses a results folder that a link moved.
+	 *
+	 * @param harness the harness name
+	 * @return the directory
+	 * @throws IOException if a symbolic link cannot be resolved
+	 */
+	private Path harnessFolder(String harness) throws IOException
+	{
+		Path folder = root.resolve(harness).normalize();
+		if (Files.isSymbolicLink(folder) && Files.isDirectory(folder) && RealPaths.resolve(root).equals(root))
+			return folder.toRealPath();
+		return folder;
 	}
 
 	/**

@@ -23,6 +23,8 @@ import com.holdmyspot.cat.common.runner.RetainedTrialUnresumableException;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import io.github.cowwoc.pouch10.core.WrappedCheckedException;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -93,6 +95,10 @@ final class Session implements SessionHandle
 	private final RunnerSessions sessions;
 	private final RunnerSessions.Settings settings;
 	private final SessionRequest request;
+	/**
+	 * The directory that holds this session's session folder.
+	 */
+	private final Path resultsFolder;
 	private final Optional<UUID> requestId;
 	private final Optional<RetainedTrialClaim> retained;
 	/**
@@ -160,6 +166,7 @@ final class Session implements SessionHandle
 		this.sessions = sessions;
 		this.settings = sessions.settings();
 		this.request = request;
+		this.resultsFolder = findResultsFolder(settings, request);
 		this.requestId = requestId;
 		this.retained = retained;
 		// An evaluator asks one question and needs no reply before it ends, so its runner can receive the question
@@ -638,7 +645,7 @@ final class Session implements SessionHandle
 	{
 		if (request.files().isEmpty())
 			return null;
-		Path directory = Files.createDirectories(resultsFolder().resolve("workspaces")).resolve(
+		Path directory = Files.createDirectories(resultsFolder.resolve("workspaces")).resolve(
 			UUID.randomUUID().toString());
 		Files.createDirectory(directory);
 		try
@@ -664,7 +671,7 @@ final class Session implements SessionHandle
 	{
 		if (request.extraPermissions().isEmpty())
 			return null;
-		Path directory = Files.createDirectories(resultsFolder().resolve("extra-permissions")).
+		Path directory = Files.createDirectories(resultsFolder.resolve("extra-permissions")).
 			resolve(UUID.randomUUID().toString());
 		Files.createDirectory(directory);
 		Path file = directory.resolve(ExtraPermissions.FILE_NAME);
@@ -691,7 +698,7 @@ final class Session implements SessionHandle
 	{
 		if (request.answerSchema().isEmpty())
 			return null;
-		Path directory = Files.createDirectories(resultsFolder().resolve("answer-schemas")).
+		Path directory = Files.createDirectories(resultsFolder.resolve("answer-schemas")).
 			resolve(UUID.randomUUID().toString());
 		Files.createDirectory(directory);
 		Path file = directory.resolve("answer-schema.json");
@@ -904,7 +911,7 @@ final class Session implements SessionHandle
 	{
 		List<RateLimitWindow> windows = events.windows();
 		if (ended != null)
-			new NestedSessionManager(settings.scope().fileLocks(), resultsFolder(),
+			new NestedSessionManager(settings.scope().fileLocks(), resultsFolder,
 				clock, settings.replacer()).pruneTerminalRuntimes(sessions.harness());
 		if (interruptRequested.get())
 			return new SessionResult.Interrupted(windows);
@@ -1009,7 +1016,7 @@ final class Session implements SessionHandle
 				plugin.appendArguments(arguments);
 		}
 		arguments.addAll(List.of("--artifact", artifact.toString(), "--project", request.source().toString(),
-			"--results", resultsFolder().toString()));
+			"--results", resultsFolder.toString()));
 		// A trial retains its agent evidence and a tracked contract author retains its completed checkpoint.
 		if (request.role() == SessionRole.TRIAL || trackedAuthor())
 			arguments.add("--session-transcripts");
@@ -1076,7 +1083,7 @@ final class Session implements SessionHandle
 		String retainedSession = claim.identity().session().orElseThrow().sessionId();
 		TrialProfile profile = request.profile();
 		List<String> options = new ArrayList<>(List.of(RunnerArguments.RESUME_OPTION, retainedSession,
-			"--results", resultsFolder().toString(), "--model", profile.model(), "--effort", profile.effort(),
+			"--results", resultsFolder.toString(), "--model", profile.model(), "--effort", profile.effort(),
 			"--session-transcripts"));
 		// A resumed session takes its credential from the resuming command's source home
 		options.addAll(settings.authentication().arguments());
@@ -1100,16 +1107,26 @@ final class Session implements SessionHandle
 	}
 
 	/**
-	 * Returns the directory that holds this session's session folder: the held-out results folder for a session that
-	 * keeps its results there, and the results folder otherwise.
+	 * Returns the directory that holds a session's session folder: the held-out results folder for a session that keeps
+	 * its results there, and the results folder otherwise. The held-out results folder, which CAT chooses, is named by
+	 * its real path, because a launch that denies reads refuses a session folder that a link leads away from.
 	 *
+	 * @param settings the settings of the port that starts the session
+	 * @param request  what the session does
 	 * @return the directory
 	 */
-	private Path resultsFolder()
+	private static Path findResultsFolder(RunnerSessions.Settings settings, SessionRequest request)
 	{
-		if (request.heldOutResults())
-			return settings.heldOutResultsFolder();
-		return settings.resultsFolder();
+		if (!request.heldOutResults())
+			return settings.resultsFolder();
+		try
+		{
+			return RealPaths.resolve(settings.heldOutResultsFolder().toAbsolutePath());
+		}
+		catch (IOException e)
+		{
+			throw WrappedCheckedException.wrap(e);
+		}
 	}
 
 	/**
@@ -1119,7 +1136,7 @@ final class Session implements SessionHandle
 	 */
 	private Path harnessDirectory()
 	{
-		return resultsFolder().resolve(sessions.harness());
+		return resultsFolder.resolve(sessions.harness());
 	}
 
 	/**

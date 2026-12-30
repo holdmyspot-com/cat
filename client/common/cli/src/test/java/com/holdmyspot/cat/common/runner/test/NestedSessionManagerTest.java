@@ -1201,6 +1201,37 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a project copy leaves out the results folder and also a folder of the project that a link below the
+	 * results folder leads to, which holds nested sessions.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void copyLeavesOutLinkedSessions() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.writeString(project.resolve("README.md"), "project");
+			Path results = Files.createDirectories(project.resolve("results"));
+			Path stored = Files.createDirectories(project.resolve("stored"));
+			Files.createSymbolicLink(results.resolve("harness"), stored);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+
+			manager.copyProject(project, nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.readString(copy.resolve("README.md")), "project").isEqualTo("project");
+			requireThat(Files.exists(copy.resolve("stored")), "sessionsCopied").isFalse();
+			requireThat(Files.exists(copy.resolve("results")), "resultsCopied").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that fixture files are copied into the project beside its files, and that a fixture whose path the
 	 * project holds already is refused without replacing the project's file.
 	 *
@@ -2599,6 +2630,74 @@ public final class NestedSessionManagerTest
 			manager.deleteStaleSessions(Duration.ofDays(7));
 
 			requireThat(Files.exists(nestedSession.directory()), "sessionFolder").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a results folder whose harness folder is a link that existed before holds its sessions below the
+	 * folder that the link leads to, where the manager locks, prunes and deletes them as it does others, keeping the
+	 * link and the folder that it leads to.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void keepsSessionsBelowLinkedHarnessFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path results = Files.createDirectories(root.resolve("results"));
+			Path stored = Files.createDirectories(root.resolve("stored"));
+			Path link = Files.createSymbolicLink(results.resolve("harness"), stored);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
+				Yielding.fileReplacer());
+
+			NestedSession nestedSession = manager.create("harness");
+			requireThat(nestedSession.directory().getParent(), "sessionParent").isEqualTo(stored);
+			try (NestedSessionLock lock = manager.acquireLock(nestedSession))
+			{
+				requireThat(lock.isHeld(), "lockHeld").isTrue();
+			}
+			Files.writeString(nestedSession.directory().resolve("home/cache.txt"), "cache");
+			manager.markCompleted(nestedSession);
+			manager.pruneTerminalRuntimes("harness");
+			requireThat(Files.notExists(nestedSession.directory().resolve("home")), "homeRemoved").isTrue();
+
+			manager.deleteSession(nestedSession);
+
+			requireThat(Files.exists(nestedSession.directory()), "sessionFolder").isFalse();
+			requireThat(Files.isSymbolicLink(link), "linkKept").isTrue();
+			requireThat(stored, "stored").isDirectory();
+		}
+	}
+
+	/**
+	 * Verifies that stale sessions below a harness folder that is a link are reclaimed after the retention period.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void deletesStaleSessionsBelowLink() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path results = Files.createDirectories(root.resolve("results"));
+			Path stored = Files.createDirectories(root.resolve("stored"));
+			Path link = Files.createSymbolicLink(results.resolve("harness"), stored);
+			NestedSessionManager oldManager = new NestedSessionManager(jvm.fileLocks(), results,
+				Clock.fixed(Instant.parse("2026-07-20T00:00:00Z"), UTC), Yielding.fileReplacer());
+			NestedSession nestedSession = oldManager.create("harness");
+			oldManager.fail(nestedSession, "failed");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results,
+				Clock.fixed(Instant.parse("2026-07-29T00:00:00Z"), UTC), Yielding.fileReplacer());
+
+			manager.deleteStaleSessions(Duration.ofDays(7));
+
+			requireThat(Files.exists(nestedSession.directory()), "sessionFolder").isFalse();
+			requireThat(Files.isSymbolicLink(link), "linkKept").isTrue();
 		}
 	}
 

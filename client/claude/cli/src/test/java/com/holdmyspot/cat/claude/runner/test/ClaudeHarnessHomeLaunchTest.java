@@ -1521,6 +1521,44 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a launch that denies reading is not refused because its results folder held a link to another folder
+	 * for the harness before the launch: the session lies below the folder that the link leads to, where it reads its own
+	 * project and neither another session's file there nor one below a further link of the results folder.
+	 *
+	 * @throws IOException          if a fixture cannot be created or the launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void launchesBelowLinkedHarnessFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			Path stored = Files.createDirectories(launch.root.resolve("stored")).toRealPath();
+			Path other = Files.createDirectories(launch.root.resolve("stored-other")).toRealPath();
+			Path earlier = Files.writeString(Files.createDirectories(stored.resolve("earlier")).resolve("transcript.md"),
+				"earlier");
+			Path further = Files.writeString(other.resolve("transcript.md"), "further");
+			Files.createDirectories(launch.results);
+			Files.createSymbolicLink(launch.results.resolve("claude"), stored);
+			Files.createSymbolicLink(launch.results.resolve("harness-b"), other);
+			launch.sandboxBound = launch.boundDenying(List.of());
+			launch.deniedReads = List.of(Files.createDirectories(launch.root.resolve("host")));
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				Path directory = session.nestedSession().directory();
+				requireThat(directory.getParent(), "sessionParent").isEqualTo(stored);
+				JsonNode settings = scope.json().readTree(launch.settings(session));
+				requireAccess(settings, "start", List.of(directory.resolve("project")), List.of(earlier, further));
+				requireThat(Files.exists(launch.results.resolve(".mcp.json")), "mcpInResults").isTrue();
+				requireThat(Files.exists(launch.root.resolve(".mcp.json")), "mcpOutsideResults").isFalse();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a requested session starts when its project, its results folder and the home folders that it takes
 	 * are reached through a link that existed when they were chosen.
 	 *

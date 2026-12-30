@@ -1404,6 +1404,51 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a launch that denies reading is not refused because its results folder held a link to another folder
+	 * for the harness before the launch: the session lies below the folder that the link leads to, where it reads its own
+	 * project and neither another session's file there nor one below a further link of the results folder.
+	 *
+	 * @throws IOException if a fixture cannot be created or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void launchesBelowLinkedHarnessFolder() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			launch.sandboxed = true;
+			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
+				toRealPath();
+			useToolsFolder(launch, outside, true);
+			// The stand-in records the options that it receives around the app server, which hold the mounts
+			Path record = outside.resolve("bubblewrap-options");
+			writeScript(launch.programs.resolve("bwrap"), "case \" $* \" in *' app-server '*) printf '%s\\n' \"$@\" > '" +
+				record + "' ;; esac\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"");
+			Path stored = Files.createDirectories(launch.root.resolve("stored")).toRealPath();
+			Path other = Files.createDirectories(launch.root.resolve("stored-other")).toRealPath();
+			Path earlier = Files.writeString(Files.createDirectories(stored.resolve("earlier")).resolve("transcript.md"),
+				"earlier");
+			Path further = Files.writeString(other.resolve("transcript.md"), "further");
+			Files.createDirectories(launch.results);
+			Files.createSymbolicLink(launch.results.resolve("codex"), stored);
+			Files.createSymbolicLink(launch.results.resolve("harness-b"), other);
+			launch.deniedReads = List.of(Files.createDirectories(launch.root.resolve("host")));
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				Path sessionDirectory = session.nestedSession().directory();
+				requireThat(sessionDirectory.getParent(), "sessionParent").isEqualTo(stored);
+				List<String> options = Files.readAllLines(record);
+				requireThat(isHidden(options, earlier), "hidden").withContext(earlier, "file").isTrue();
+				// The further folder holds nothing that the session reads, so the profile denies it without a mount
+				requireAccess(launch, sessionDirectory, "thread/start", List.of(further), "deny");
+				Path project = sessionDirectory.resolve("project");
+				requireThat(isHidden(options, project), "hidden").withContext(project, "project").isFalse();
+			}
+		}
+	}
+
+	/**
 	 * Returns where the denial of a requested session's evidence comes from, and who is asked for the session.
 	 *
 	 * @return for each case, {@code request} for the request's {@code --deny-read}, {@code link} for the same with the
