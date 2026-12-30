@@ -9,6 +9,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations.Location;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceLimitException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceReadBudget;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkTree;
 import com.holdmyspot.cat.common.optimizer.workspace.Workspace;
@@ -212,17 +214,58 @@ public final class PromptTestLocationsTest
 			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "project"));
 			Path directory = Files.createDirectories(project.resolve(".cat/tests/main/tone_kept"));
 			Files.writeString(directory.resolve("scenario.md"), "# Tone kept\n");
-			Path workspace = Files.createDirectory(directory.resolve("workspace"));
-			// 450 links, each leading through all that follow it, reach more than 100,000 links
-			Files.writeString(workspace.resolve("end.md"), "End");
-			for (int index = 0; index < 449; ++index)
-				Files.createSymbolicLink(workspace.resolve("c" + index), Path.of("c" + (index + 1)));
-			Files.createSymbolicLink(workspace.resolve("c449"), Path.of("end.md"));
+			writeLinkedWorkspace(project, directory, 101);
 			Contract contract = ContractFixtures.citing(ContractFixtures.contract(),
 				Map.of("formatting", List.of(".cat/tests/main/tone_kept/scenario.md")));
 
 			PromptTestLocations.excluded(contract, TARGET, project);
 		}
+	}
+
+	/**
+	 * Verifies that several prompt tests that cite one regression scenario take the room for reading its workspace once.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws WorkspaceLimitException never, because the cited workspace is within the limits
+	 */
+	@Test
+	public void readsCitedTestOnceForAllCiters() throws IOException, WorkspaceLimitException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "project"));
+			Path directory = Files.createDirectories(project.resolve(".cat/tests/main/tone_kept"));
+			Files.writeString(directory.resolve("scenario.md"), "# Tone kept\n");
+			// Some 60,000 entries: within the limit once, past it twice
+			writeLinkedWorkspace(project, directory, 60);
+			List<String> citation = List.of(".cat/tests/main/tone_kept/scenario.md");
+			Contract contract = ContractFixtures.citing(ContractFixtures.contract(),
+				Map.of("formatting", citation, "plain_list", citation, "safety", citation));
+
+			Set<Path> excluded = PromptTestLocations.excludedForTests(contract.tests(), TARGET, project,
+				new WorkspaceReadBudget());
+
+			requireThat(excluded, "excluded").contains(Path.of(".cat/tests/main/shared"));
+		}
+	}
+
+	/**
+	 * Adds to a prompt test a workspace of links to one directory of 1,000 directories, which is
+	 * {@code .cat/tests/main/shared} of the project.
+	 *
+	 * @param project       the project
+	 * @param testDirectory the prompt test's directory, in {@code .cat/tests/main}
+	 * @param links         the number of links
+	 * @throws IOException if the workspace cannot be written
+	 */
+	private static void writeLinkedWorkspace(Path project, Path testDirectory, int links) throws IOException
+	{
+		Path shared = project.resolve(".cat/tests/main/shared");
+		for (int index = 0; index < 1000; ++index)
+			Files.createDirectories(shared.resolve("d" + index));
+		Path workspace = Files.createDirectory(testDirectory.resolve("workspace"));
+		for (int index = 0; index < links; ++index)
+			Files.createSymbolicLink(workspace.resolve("l" + index), Path.of("../../shared"));
 	}
 
 	/**

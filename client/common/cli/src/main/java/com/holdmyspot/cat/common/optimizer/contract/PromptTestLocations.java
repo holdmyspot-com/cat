@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.PortablePaths;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -325,6 +326,8 @@ public final class PromptTestLocations
 		excluded.add(PromptConfiguration.location(target));
 		excluded.add(promptCertificationHistory(target));
 		excluded.add(earlierPromptCertificationHistory(target));
+		// Tests that cite one prompt test share one read of it, so that its workspace counts once toward the budget
+		Set<Path> readDirectories = new HashSet<>();
 		for (PromptTest test : tests)
 		{
 			for (WorkspaceFile workspaceFile : test.workspaceFiles())
@@ -340,7 +343,8 @@ public final class PromptTestLocations
 				if (scenario.getFileName().toString().equals(PromptTestFiles.SCENARIO) && scenario.getParent() != null)
 				{
 					excluded.add(scenario.getParent());
-					excluded.addAll(linkedTargets(project, scenario.getParent(), budgets.get()));
+					if (readDirectories.add(scenario.getParent()))
+						excluded.addAll(linkedTargets(project, scenario.getParent(), budgets.get()));
 				}
 				else
 					excluded.add(scenario);

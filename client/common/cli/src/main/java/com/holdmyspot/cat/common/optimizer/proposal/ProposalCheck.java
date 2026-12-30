@@ -1461,18 +1461,28 @@ public final class ProposalCheck
 		}
 
 		/**
-		 * Adds project locations that a refused test might have named before its assembly failed.
+		 * Adds project locations that a refused test might have named before its assembly failed: those of each recorded
+		 * test that no test of {@code tests} cites. A cited one is left out, because the exclusions of {@code tests} hold
+		 * its paths and reading its workspace again would count it twice toward the budget.
 		 *
 		 * @param excluded receives the recorded test paths
+		 * @param tests    the prompt tests that could be read
 		 * @throws IOException             if a recorded test cannot be read
 		 * @throws WorkspaceLimitException if a recorded test's workspace exceeds a limit
 		 */
-		private void excludeRecordedTests(Set<Path> excluded) throws IOException, WorkspaceLimitException
+		private void excludeRecordedTests(Set<Path> excluded, List<PromptTest> tests)
+			throws IOException, WorkspaceLimitException
 		{
+			Set<Path> cited = new HashSet<>();
+			for (PromptTest test : tests)
+			{
+				for (String citation : test.regressionScenarios())
+					cited.add(Path.of(citation).normalize());
+			}
 			for (RecordedTest test : recorded.values())
 			{
 				Path citation = Path.of(test.citation()).normalize();
-				if (PortablePaths.isRooted(citation))
+				if (PortablePaths.isRooted(citation) || cited.contains(citation))
 					continue;
 				Path parent = citation.getParent();
 				if (parent == null || !citation.getFileName().toString().equals(PromptTestFiles.SCENARIO))
@@ -1503,7 +1513,7 @@ public final class ProposalCheck
 				List<PromptTest> eligible = new ArrayList<>();
 				Set<Path> excluded = new HashSet<>(PromptTestLocations.excludedForTests(tests, target, project, readBudget));
 				if (partial)
-					excludeRecordedTests(excluded);
+					excludeRecordedTests(excluded, tests);
 				excluded.add(project.relativize(draft));
 				excluded.add(Path.of(".git"));
 				for (PromptTest test : tests)

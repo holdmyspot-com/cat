@@ -4781,6 +4781,84 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that a proposal check that skips an incomplete test reads a recorded prompt test once, when a drafted test
+	 * also cites it.
+	 *
+	 * @throws IOException if the authored draft cannot be read or written
+	 */
+	@Test
+	public void acceptsCitedRecordedTestWhenPartial() throws IOException
+	{
+		SessionResult.Completed result = session(changedDerivation(proposal ->
+			((ObjectNode) proposal.at("/tests/2")).putArray("regression_scenarios").
+				add(".cat/tests/CLAUDE/formatting/scenario.md")));
+		Path project = result.effects();
+		Path draft = project.resolve(DraftDirectory.name(result.initialProject()));
+		writeLargeWorkspace(project, project.resolve(".cat/tests/CLAUDE/formatting"));
+		Files.delete(draft.resolve(".cat/tests/CLAUDE/plain_list/scenario.md"));
+		ObjectNode output = (ObjectNode) json.readTree(Files.readString(
+			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
+		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true,
+			List.of(new ProposalCheck.RecordedTest(".cat/tests/CLAUDE/formatting/scenario.md",
+				Path.of(".cat/tests/CLAUDE/formatting"), List.of())));
+
+		ProposalCheck.Assessment assessed = check.inspect(output, project, draft, OBSERVED, PROFILES, SALT, Map.of());
+
+		requireThat(String.join("\n", assessed.problems()), "problems").
+			contains("plain_list/scenario.md").doesNotContain("reading workspace expands more than");
+	}
+
+	/**
+	 * Verifies that the workspaces of the drafted tests and the files that the links of cited tests reach share the limit
+	 * of the entries that one proposal check reads.
+	 *
+	 * @throws IOException if the authored draft cannot be read or written
+	 */
+	@Test
+	public void refusesDraftAndCitedTestsOverLimit() throws IOException
+	{
+		SessionResult.Completed result = session(fixture("derivation.json"));
+		Path project = result.effects();
+		Path draft = project.resolve(DraftDirectory.name(result.initialProject()));
+		writeLargeWorkspace(project, draft.resolve(".cat/tests/CLAUDE/formatting"));
+		writeLargeWorkspace(project, project.resolve(".cat/tests/CLAUDE/safety"));
+		ObjectNode output = (ObjectNode) json.readTree(Files.readString(
+			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
+		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true,
+			List.of(new ProposalCheck.RecordedTest(".cat/tests/CLAUDE/safety/scenario.md",
+				Path.of(".cat/tests/CLAUDE/safety"), List.of())));
+
+		ProposalCheck.Assessment assessed = check.inspect(output, project, draft, OBSERVED, PROFILES, SALT, Map.of());
+
+		requireThat(String.join("\n", assessed.problems()).replace('\\', '/'), "problems").
+			contains("CLAUDE/safety/workspace/l").contains("reading workspace expands more than 100000 entries").
+			doesNotContain("CLAUDE/formatting/workspace/l");
+	}
+
+	/**
+	 * Adds to a prompt test a workspace of 60 links to one directory of 1,000 directories, which hold some 60,000
+	 * entries. The directory is {@code .cat/tests/shared} of the project.
+	 *
+	 * @param project       the project
+	 * @param testDirectory the prompt test's directory, two levels below {@code .cat/tests} of the project or of its
+	 *                      draft directory
+	 * @throws IOException if the workspace cannot be written
+	 */
+	private static void writeLargeWorkspace(Path project, Path testDirectory) throws IOException
+	{
+		Path workspace = Files.createDirectories(testDirectory.resolve("workspace"));
+		Path shared = Files.createDirectories(project.resolve(".cat/tests/shared"));
+		for (int index = 0; index < 1000; ++index)
+			Files.createDirectories(shared.resolve("d" + index));
+		// A link to a directory outside the test root that holds no file is refused
+		Files.writeString(shared.resolve("notes.md"), "notes\n", UTF_8);
+		for (int index = 0; index < 60; ++index)
+			Files.createSymbolicLink(workspace.resolve("l" + index), Path.of("../../../shared"));
+		if (!Files.exists(testDirectory.resolve("scenario.md")))
+			Files.writeString(testDirectory.resolve("scenario.md"), "# Cited\n", UTF_8);
+	}
+
+	/**
 	 * Verifies that a missing scenario does not prevent checking the examples of other tests.
 	 *
 	 * @throws IOException if the authored draft cannot be read or written
