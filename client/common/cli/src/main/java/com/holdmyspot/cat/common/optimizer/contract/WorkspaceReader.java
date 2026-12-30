@@ -39,6 +39,13 @@ import java.util.stream.Stream;
 final class WorkspaceReader
 {
 	/**
+	 * The most entries that one read expands: the files, directories and links that it reaches, counted each time that
+	 * it reaches them. A read that reaches more fails. A draft comes from an untrusted session, whose links can multiply
+	 * the entries of a few directories: two links in each directory to the next double them at every level. The limit
+	 * bounds the time and memory that such a draft can take, and leaves a workspace room to link large directories.
+	 */
+	private static final int MAXIMUM_ENTRIES = 100_000;
+	/**
 	 * The project, which holds every target that {@link #tree} does not, and which problems name files relative to.
 	 */
 	private final Path project;
@@ -76,6 +83,10 @@ final class WorkspaceReader
 	 * it, by the link's path below {@value PromptTestFiles#WORKSPACE}, with {@code /} separators.
 	 */
 	private final Map<String, String> copiedLinks = new TreeMap<>();
+	/**
+	 * The entries that the read has expanded so far, which {@value #MAXIMUM_ENTRIES} limits.
+	 */
+	private int expandedEntries;
 
 	/**
 	 * Creates a reader.
@@ -105,7 +116,9 @@ final class WorkspaceReader
 	 *                                 or holds a link that is absolute, that has {@code ..} after a name in its target,
 	 *                                 whose target is missing, lies outside the project or has a name that a file system
 	 *                                 can open as {@code .git}, whose target directory holds the link, that forms a
-	 *                                 cycle, or that reaches a prompt test directory
+	 *                                 cycle, or that reaches a prompt test directory, or if the read reaches more than
+	 *                                 {@value #MAXIMUM_ENTRIES} files, directories and links, counted each time that it
+	 *                                 reaches them
 	 */
 	void read(Path directory) throws IOException, ScenarioFormatException
 	{
@@ -174,7 +187,8 @@ final class WorkspaceReader
 	 * @param origin        the link whose target the directory is or lies in, or {@code null} for the prompt test's own
 	 *                      {@value PromptTestFiles#WORKSPACE}
 	 * @throws IOException             if a file cannot be read
-	 * @throws ScenarioFormatException if an entry is refused
+	 * @throws ScenarioFormatException if an entry is refused or the read expands more than {@value #MAXIMUM_ENTRIES}
+	 *                                 entries
 	 */
 	private void walk(Path directory, Path relative, String workspacePath, Deque<Path> expanding, Path origin)
 		throws IOException, ScenarioFormatException
@@ -182,8 +196,10 @@ final class WorkspaceReader
 		List<Path> entries;
 		try (Stream<Path> list = Files.list(directory))
 		{
-			entries = new ArrayList<>(list.toList());
+			// Listing one entry past the room that is left refuses the read without holding the rest of a huge directory
+			entries = new ArrayList<>(list.limit(MAXIMUM_ENTRIES - expandedEntries + 1L).toList());
 		}
+		countEntries(entries.size(), workspacePath);
 		entries.sort(null);
 		for (Path entry : entries)
 		{
@@ -229,8 +245,9 @@ final class WorkspaceReader
 	 *   {@value PromptTestFiles#WORKSPACE} itself, so that the link is replaced by its target
 	 * @throws IOException             if a file cannot be read
 	 * @throws ScenarioFormatException if the link's target is missing, the link leads through links inside
-	 *                                 {@value PromptTestFiles#WORKSPACE} back to one of them, or the link or one of
-	 *                                 those links has {@code ..} after a name in its target
+	 *                                 {@value PromptTestFiles#WORKSPACE} back to one of them, the link or one of
+	 *                                 those links has {@code ..} after a name in its target, or the read expands more
+	 *                                 than {@value #MAXIMUM_ENTRIES} entries
 	 */
 	private boolean addInternalLink(Path link, Path relative, String workspacePath)
 		throws IOException, ScenarioFormatException
@@ -248,6 +265,7 @@ final class WorkspaceReader
 				throw problem(link, "the link's target " + display(target) + " forms a cycle of links");
 			if (!Files.isSymbolicLink(file))
 				break;
+			countEntries(1, workspacePath);
 		}
 		String text = PortablePaths.text(relative.getParent().relativize(first));
 		workspaceFiles.put(workspacePath, new WorkspaceEntry(workspacePath, false, Set.of(), Optional.of(text)));
@@ -285,7 +303,8 @@ final class WorkspaceReader
 	 * @param workspacePath the link's path below {@value PromptTestFiles#WORKSPACE}
 	 * @param expanding     the linked directories whose entries are being read, relative to the project
 	 * @throws IOException             if a file cannot be read
-	 * @throws ScenarioFormatException if the link is refused
+	 * @throws ScenarioFormatException if the link is refused or the read expands more than {@value #MAXIMUM_ENTRIES}
+	 *                                 entries
 	 */
 	private void resolve(Path link, Path relative, String workspacePath, Deque<Path> expanding)
 		throws IOException, ScenarioFormatException
@@ -344,6 +363,7 @@ final class WorkspaceReader
 			{
 				if (!chain.add(target))
 					throw problem(location, "the link's target " + display(target) + " forms a cycle of links");
+				countEntries(1, workspacePath);
 				location = file;
 				locationRelative = target;
 				continue;
@@ -378,6 +398,25 @@ final class WorkspaceReader
 			else
 				throw problem(location, "the link's target " + display(target) + " is a special file");
 			return;
+		}
+	}
+
+	/**
+	 * Counts entries that the read expands.
+	 *
+	 * @param entries       the number of entries
+	 * @param workspacePath the path below {@value PromptTestFiles#WORKSPACE} that reaches them, or an empty string for
+	 *                      {@value PromptTestFiles#WORKSPACE} itself
+	 * @throws ScenarioFormatException if the read has expanded more than {@value #MAXIMUM_ENTRIES} entries with these
+	 */
+	private void countEntries(int entries, String workspacePath) throws ScenarioFormatException
+	{
+		expandedEntries += entries;
+		if (expandedEntries > MAXIMUM_ENTRIES)
+		{
+			throw problem(tree.resolve(workspace).resolve(workspacePath), "reading " + PromptTestFiles.WORKSPACE +
+				" expands more than " + MAXIMUM_ENTRIES + " entries, the limit, when it reaches this path. Every file, " +
+				"directory and link counts each time that a link leads to it; link smaller directories or remove links");
 		}
 	}
 

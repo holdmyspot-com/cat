@@ -371,6 +371,100 @@ public final class TestWorkspacesTest
 	}
 
 	/**
+	 * Verifies that a directory that several links lead to gives its files at each link's path.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the prompt test is refused
+	 */
+	@Test
+	public void readsDirectoryLinkedTwice() throws IOException, ScenarioFormatException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path workspace = linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
+			link(workspace.resolve("history"), "../../shared/logs");
+
+			PromptTestFiles files = PromptTestFiles.read(json, project, project.resolve(".cat/tests"),
+				linkedTest(project));
+
+			requireThat(files.workspaceFiles().stream().map(PromptTestFiles.WorkspaceEntry::path).toList(),
+				"workspaceFiles").contains("history/{{notes}}").contains("logs/{{notes}}");
+		}
+	}
+
+	/**
+	 * Verifies that directories whose links double the number of paths at each level are refused once one read expands
+	 * more entries than its limit, although no link forms a cycle and the files on disk are few.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesLinksThatMultiplyEntries() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path levels = project.resolve(".cat/tests/guidance/shared/levels");
+			// 10 levels of two links reach the last directory 1,024 times, whose 100 files then expand 102,400 times
+			int depth = 10;
+			for (int level = 0; level < depth; ++level)
+			{
+				Path directory = Files.createDirectories(levels.resolve("d" + level));
+				link(directory.resolve("a"), "../d" + (level + 1));
+				link(directory.resolve("b"), "../d" + (level + 1));
+			}
+			Path last = Files.createDirectories(levels.resolve("d" + depth));
+			for (int file = 0; file < 100; ++file)
+				Files.createFile(last.resolve("f" + file));
+			link(linkedTest(project).resolve(PromptTestFiles.WORKSPACE).resolve("levels"), "../../shared/levels/d0");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/levels/",
+				"reading workspace expands more than 100000 entries");
+		}
+	}
+
+	/**
+	 * Verifies that each link that a chain of links leads through counts toward the limit of the entries that one read
+	 * expands, both for links that stay links and for links that are replaced by their targets. Each of the two chains
+	 * alone stays below the limit.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesChainsThatMultiplyEntries() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path workspace = linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
+			// 320 links, each leading through all that follow it, reach 51,360 links
+			createChain(workspace, 320);
+			createChain(Files.createDirectories(project.resolve(".cat/tests/guidance/shared/chain")), 320);
+			link(workspace.resolve("chain"), "../../shared/chain");
+
+			requireRefused(project, ".cat/tests/guidance/case/workspace/chain/c",
+				"reading workspace expands more than 100000 entries");
+		}
+	}
+
+	/**
+	 * Creates links {@code c0}, {@code c1} and so on in a directory, each leading to the next and the last to the file
+	 * {@code end.md}.
+	 *
+	 * @param directory the directory
+	 * @param links     the number of links
+	 * @throws IOException if the file or a link cannot be created
+	 */
+	private static void createChain(Path directory, int links) throws IOException
+	{
+		Files.writeString(directory.resolve("end.md"), "End");
+		for (int index = 0; index < links - 1; ++index)
+			link(directory.resolve("c" + index), "c" + (index + 1));
+		link(directory.resolve("c" + (links - 1)), "end.md");
+	}
+
+	/**
 	 * Verifies that a link of a prompt test in a draft directory resolves at the test's path relative to the project:
 	 * a target that the draft directory holds is read from it, and any other target from the project.
 	 *
