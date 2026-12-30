@@ -461,13 +461,14 @@ final class WorkspaceReader
 	}
 
 	/**
-	 * Returns where the file that a target's path leads to lies, following every link among the path's directories.
+	 * Returns where the file that a target's path leads to lies, following every link among the path's directories. A
+	 * file in the draft directory or the project has its path relative to that directory. For a prompt test that is read
+	 * from the project, a file that the prompt test's own test root holds through a link to a directory elsewhere has
+	 * its path below that test root, or its absolute real path when that directory has a name that a file system can
+	 * open as {@code .git}.
 	 *
 	 * @param target a path relative to the project, which exists
-	 * @return the file's path relative to the draft directory or the project that holds it, or below the prompt test's
-	 *   own test root when the project's test root is a link to a directory elsewhere that holds the file; the file's
-	 *   absolute real path when the directory that such a test root leads to has a name that a file system can open as
-	 *   {@code .git}; empty if the file lies in none of these directories
+	 * @return the file's path as described above, or empty if the file lies in none of these directories
 	 * @throws IOException if a real path cannot be determined
 	 */
 	private Optional<Path> findRealPath(Path target) throws IOException
@@ -480,6 +481,11 @@ final class WorkspaceReader
 			if (real.startsWith(realDirectory))
 				return Optional.of(realDirectory.relativize(real));
 		}
+		// A draft follows no link that leads the project's test root elsewhere: whoever writes the draft could otherwise
+		// copy any file of that outside directory into the drafted test's workspace
+		boolean readFromProject = tree.toRealPath().equals(project.toRealPath());
+		if (!readFromProject)
+			return Optional.empty();
 		// Only the prompt test's own test root may lead elsewhere: a link at another test root could reach any directory
 		Optional<Path> testRoot = PromptTestLocations.rootOf(target).
 			filter(path -> path.equals(root) && Files.isDirectory(project.resolve(path)));

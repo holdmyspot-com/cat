@@ -759,13 +759,10 @@ public final class TestWorkspacesTest
 	public void readsSharedFilesOfLinkedTestRoot() throws IOException, ScenarioFormatException
 	{
 		// Requirement: R-W15
-		try (TestJvmScope jvm = new TestJvmScope();
-			TemporaryDirectories cleanup = new TemporaryDirectories())
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path project = linkedProject(cleanup);
-			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "tests"));
-			Path moved = Files.move(project.resolve(".cat/tests"), outside.resolve("tests"));
-			Files.createSymbolicLink(project.resolve(".cat/tests"), moved);
+			moveTestRootOutside(cleanup, project);
 
 			PromptTestFiles files = PromptTestFiles.read(json, project, project.resolve(".cat/tests"),
 				linkedTest(project));
@@ -830,13 +827,10 @@ public final class TestWorkspacesTest
 	public void refusesOtherTestThroughOtherRoot() throws IOException
 	{
 		// Requirement: R-W15
-		try (TestJvmScope jvm = new TestJvmScope();
-			TemporaryDirectories cleanup = new TemporaryDirectories())
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path project = linkedProject(cleanup);
-			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "tests"));
-			Path moved = Files.move(project.resolve(".cat/tests"), outside.resolve("tests"));
-			Files.createSymbolicLink(project.resolve(".cat/tests"), moved);
+			Path moved = moveTestRootOutside(cleanup, project);
 			Path other = Files.createDirectories(moved.resolve("guidance/other/workspace"));
 			Files.writeString(other.resolveSibling(PromptTestFiles.SCENARIO), SCENARIO);
 			Files.writeString(other.resolve("notes.md"), "Another test's file");
@@ -871,6 +865,100 @@ public final class TestWorkspacesTest
 	}
 
 	/**
+	 * Verifies that a drafted prompt test does not read a file that the draft directory does not hold through the
+	 * project's test root when that root is a link to a directory outside the project.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if the prompt test is refused, as this test expects
+	 */
+	@Test(expectedExceptions = ScenarioFormatException.class,
+		expectedExceptionsMessageRegExp = ".*workspace/AGENTS\\.md: .*through a link to a place outside the project.*")
+	public void refusesDraftReadingLinkedRoot() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			moveTestRootOutside(cleanup, project);
+			Path draft = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "draft"));
+			Path directory = Files.createDirectories(draft.resolve(".cat/tests/guidance/case"));
+			Files.writeString(directory.resolve(PromptTestFiles.SCENARIO), SCENARIO);
+			Path workspace = Files.createDirectory(directory.resolve(PromptTestFiles.WORKSPACE));
+			link(workspace.resolve("AGENTS.md"), "../../shared/AGENTS.md");
+
+			PromptTestFiles.readScenario(project, draft, draft.resolve(".cat/tests"), directory);
+		}
+	}
+
+	/**
+	 * Verifies that a directory link of a linked test root does not reach a directory outside that root.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesDirectoryOutsideLinkedRoot() throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "outside"));
+			Files.writeString(outside.resolve("secret.md"), "Secret");
+			linkFromLinkedRoot(cleanup, project, outside, "secret.md");
+
+			requireRefused(project, "workspace/other.md: ", "through a link to a place outside the project");
+		}
+	}
+
+	/**
+	 * Verifies that a directory link of a linked test root does not reach a {@code .git} directory outside that root.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesGitDirectoryOutsideLinkedRoot() throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "outside"));
+			Path git = Files.createDirectory(outside.resolve(".git"));
+			Files.writeString(git.resolve("config"), "[core]");
+			linkFromLinkedRoot(cleanup, project, git, "config");
+
+			requireRefused(project, "workspace/other.md: ", "through a link to a place outside the project");
+		}
+	}
+
+	/**
+	 * Verifies that a directory link of a linked test root does not reach the {@code workspace/} of a prompt test
+	 * outside that root.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesWorkspaceOutsideLinkedRoot() throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "other"));
+			Path workspace = Files.createDirectories(outside.resolve(".cat/tests/guidance/other/workspace"));
+			Files.writeString(workspace.resolveSibling(PromptTestFiles.SCENARIO), SCENARIO);
+			Files.writeString(workspace.resolve("notes.md"), "Another test's file");
+			linkFromLinkedRoot(cleanup, project, workspace, "notes.md");
+
+			requireRefused(project, "workspace/other.md: ", "through a link to a place outside the project");
+		}
+	}
+
+	/**
 	 * Links the {@code src/test/resources} directory of a module, which is a test root other than the one of the
 	 * prompt test of {@link #linkedProject(TemporaryDirectories)}, to a directory, and links the prompt test's
 	 * {@code workspace/other.md} to a file below that test root.
@@ -886,6 +974,44 @@ public final class TestWorkspacesTest
 		Files.createSymbolicLink(tests.resolve("resources"), directory);
 		link(linkedTest(project).resolve(PromptTestFiles.WORKSPACE).resolve("other.md"),
 			"../../../../../module/src/test/resources/" + file);
+	}
+
+	/**
+	 * Moves the test root of the prompt test of {@link #linkedProject(TemporaryDirectories)} outside the project, links
+	 * a shared directory of that test root to a directory, and links the prompt test's {@code workspace/other.md} to a
+	 * file below that shared link.
+	 *
+	 * @param cleanup   receives the directory that the test root moves into
+	 * @param project   the project
+	 * @param directory the directory that the shared link leads to
+	 * @param file      the name of the file in {@code directory}
+	 * @throws IOException if a file cannot be moved or a link cannot be created
+	 */
+	private static void linkFromLinkedRoot(TemporaryDirectories cleanup, Path project, Path directory, String file)
+		throws IOException
+	{
+		Path moved = moveTestRootOutside(cleanup, project);
+		Files.createSymbolicLink(moved.resolve("guidance/shared/away"), directory);
+		link(linkedTest(project).resolve(PromptTestFiles.WORKSPACE).resolve("other.md"), "../../shared/away/" + file);
+	}
+
+	/**
+	 * Moves the {@code .cat/tests} directory of a project outside the project and links {@code .cat/tests} to it.
+	 *
+	 * @param cleanup receives the directory that the test root moves into
+	 * @param project the project
+	 * @return the directory that holds the files of the test root
+	 * @throws IOException if the directory cannot be moved or the link cannot be created
+	 */
+	private static Path moveTestRootOutside(TemporaryDirectories cleanup, Path project) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			Path outside = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "tests"));
+			Path moved = Files.move(project.resolve(".cat/tests"), outside.resolve("tests"));
+			Files.createSymbolicLink(project.resolve(".cat/tests"), moved);
+			return moved;
+		}
 	}
 
 	/**
