@@ -3322,6 +3322,10 @@ public final class CodexHarnessHomeLaunchTest
 					options.subList(index, index + 2).clear();
 			}
 			options.addFirst("serve");
+			// The requester's stand-in runner left a transcript at the output path, where a runner refuses to find one
+			int output = options.indexOf("--output");
+			if (output >= 0)
+				Files.deleteIfExists(Path.of(options.get(output + 1)));
 			options.addAll(List.of("--artifact", root.resolve("artifact").toString(), "--results", results.toString(),
 				AuthenticationOptions.HOME_OPTION, sourceHome.toString()));
 			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve("request-bound"),
