@@ -14126,7 +14126,9 @@ that time, because the ids drafted earlier may collide with other items.
 - **Scope:** `HarnessRunnerOptions`, `RunnerSessions`.
 - **Tests first:** a `link/..` path that makes one of the two folders contain the other is accepted today.
 - **Exit:** the test fails before the change and passes after it.
-- **Status:** not started.
+- **Status:** done 2026-12-31. A path with `..` after a link is now followed as the operating system follows it, for
+  the harness home, evidence folders and `--results`. `--results` also refuses a path whose part before a `..` does not
+  exist. Not run on Windows or macOS.
 
 ### WI-487 — Recorded tests' linked targets are looked up in a project that has no links
 
