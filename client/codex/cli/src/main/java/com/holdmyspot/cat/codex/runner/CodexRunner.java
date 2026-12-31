@@ -512,7 +512,7 @@ public final class CodexRunner
 		if (resumes)
 		{
 			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading,
-				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut));
+				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads));
 		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
@@ -532,8 +532,8 @@ public final class CodexRunner
 			// A resumed nested session keeps the project that its start copied, as its thread left it
 			if (!resumes)
 			{
-				CopyDenials copyDenials = manager.findCopyDenials(nestedSession, project, workspace, leftOut,
-					deniesReading, environment, executables);
+				CopyDenials copyDenials = manager.findCopyDenials(project, workspace, leftOut, namedReads,
+					deniesReading);
 				manager.copyProject(project, nestedSession, copyDenials);
 				if (workspace != null)
 					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks, copyDenials);

@@ -2251,8 +2251,8 @@ public final class CodexHarnessHomeLaunchTest
 
 	/**
 	 * Verifies that a start that denies reading files that a repository in a folder of the project, and one in a folder
-	 * of the workspace, have committed leaves no file or Git object with their content below the session's folder, keeps
-	 * the history of another such repository, and that a resume with the same denials is accepted.
+	 * of the workspace, have committed leaves no file or Git object with their content below the session's folder, copies
+	 * the files of another such repository without its history, and that a resume with the same denials is accepted.
 	 *
 	 * @throws IOException if a fixture cannot be created or a launch fails
 	 */
@@ -2271,8 +2271,9 @@ public final class CodexHarnessHomeLaunchTest
 			Path sessionDirectory = startResumable(launch, workspace);
 
 			requireNoWithheldContent(sessionDirectory);
-			requireThat(new Git(sessionDirectory.resolve("project/other")).lines("log", "--format=%s"), "history").
-				isEqualTo(List.of("add"));
+			Path other = sessionDirectory.resolve("project/other");
+			requireThat(Files.exists(other.resolve(".git")), "gitExists").isFalse();
+			requireThat(Files.readString(other.resolve("kept.txt")), "kept").isEqualTo("kept");
 			launch.start(launch.fakeCodex(true), workspace).close();
 		}
 	}

@@ -1497,13 +1497,13 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			" CAT refuses a launch whose --deny-read names all of the project or of the workspace, a folder that holds " +
 			"one of them, or the folder that one of them is a copy of. The session's copies of its project and of its " +
 			"workspace leave out such a path inside them, also where a link leads to it, and also a login or key file. " +
-			"When the launch denies a path inside them, the copies take the Git data of a repository in a folder of them " +
-			"only when its .git is a folder that holds all of its data, no link is inside it, its configuration moves or " +
-			"includes nothing, and its working folder neither holds nor lies below a denied path. They leave out every " +
-			"other .git, the Git folder that it names, and every bare repository. A hard link to a denied file is still " +
-			"copied, and the history of the original repository outside the session stays readable where the sandbox " +
-			"allows it. A resumed session keeps the copies that its start made, so a resume that denies a path that they " +
-			"may hold is refused; start a new session instead." +
+			"Git data can hold the content of a denied file, so the copies of a launch with --deny-read, wherever its path " +
+			"is, or of one that denies a path inside them that they would otherwise take, leave out every .git below them, " +
+			"the Git folder that it names, and every bare repository. A repository in a folder of them therefore reaches " +
+			"the session as its files, without its history. A hard link to a denied file is still copied, and the history " +
+			"of the original repository outside the session stays readable where the sandbox allows it. A resumed session " +
+			"keeps the copies that its start made, so a resume that denies a path that they may hold is refused; start a " +
+			"new session instead." +
 			"\n--cat-deny-read <path>: a path that CAT hides for its own purposes, which the session does not read either " +
 			"and its copies leave out. It takes nothing from what a --deny-read path denies, and the session still reads " +
 			"the evidence that the launch names below it." +

@@ -32,36 +32,28 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Finds the Git data that the copies of a launch that denies paths inside their sources leave out, because it may hold
- * the content of a denied file. It reads files only: it runs no Git on a repository and changes nothing.
+ * Finds the Git data that the copies of a launch that denies reading a path leave out, because it may hold the content
+ * of a denied file. It reads files only: it runs no Git on a repository and changes nothing.
  * <p>
- * The {@code .git} folder of a repository is safe to copy only when the folder itself holds all of its data, no link is
- * inside it, its configuration moves or includes nothing, and its working folder neither holds nor lies below a
- * denied path. Every other {@code .git} entry is left out, and so is every bare repository: a folder that holds
- * {@code HEAD}, {@code objects} and {@code refs}.
+ * Every {@code .git} entry below a source folder is left out, and so is every bare repository: a folder that holds
+ * {@code HEAD}, {@code objects} and {@code refs}. A repository's history can hold the content of a denied file, and
+ * nothing here reads history, so none is kept.
  * <p>
  * Also left out are the folders that hold the data of those repositories, and of the source folders' own
  * repositories: each Git folder that a {@code .git} file or link or a {@code commondir} file names, and each folder of
  * Git objects that an {@code objects/info/alternates} file or a link names, however many of those files lead to it.
  * <p>
  * A folder of Git objects is also left out because of what it holds, whether or not any Git data names it: packs or
- * pack indexes in its {@code pack} folder, or loose objects in folders named with two hexadecimal digits. The
- * {@code objects} folder of a nested repository that is safe to copy stays, unless Git data names it. A Windows
+ * pack indexes in its {@code pack} folder, or loose objects in folders named with two hexadecimal digits. A Windows
  * junction counts as a link.
  * <p>
  * Outside those folders, single files and links are left out as well: each file that starts with the header of a pack,
  * under whatever name, and each link that leads to such a file; and each file or link with the name of a pack or pack
  * index that ends in the pack's ID, such as {@code backup/old-pack-0123456789012345678901234567890123456789.pack}, of
- * a temporary loose object, such as {@code tmp_obj_Ab12Cd}, or of a loose object. The packs and pack indexes in the
- * {@code objects/pack} folder of a nested repository that is safe to copy stay, unless Git data names its
- * {@code objects} folder.
+ * a temporary loose object, such as {@code tmp_obj_Ab12Cd}, or of a loose object.
  */
 final class NestedGitData
 {
-	/**
-	 * The most bytes of a repository's configuration file that is checked. A larger one is not safe to copy.
-	 */
-	static final int MAXIMUM_CONFIG_BYTES = 1_048_576;
 	/**
 	 * The most bytes of a file that names Git folders or folders of Git objects. A larger one is refused, because it
 	 * might hold a name that was not read.
@@ -120,17 +112,11 @@ final class NestedGitData
 	private static final Set<String> PACK_HEADERS = Set.of("PACK\0\0\0\2", "PACK\0\0\0\3");
 	private final List<SourceFolder> folders;
 	private final Set<Path> deniedRelative;
-	private final ConfigCheck configCheck;
 	/**
 	 * The paths that were met in the source folders and are left out for what they are or hold: repositories and folders
 	 * of Git objects.
 	 */
 	private final Set<Path> metData = new HashSet<>();
-	/**
-	 * The {@code .git} folders that were met in the source folders and are safe to copy, whose {@code objects} folders
-	 * stay for what they hold.
-	 */
-	private final Set<Path> safeGitFolders = new HashSet<>();
 	/**
 	 * The paths inside the source folders that Git data names as holding repository data.
 	 */
@@ -145,33 +131,15 @@ final class NestedGitData
 	private final Set<Path> followedStores = new HashSet<>();
 
 	/**
-	 * Decides whether the configuration of a repository lets its Git data be copied.
-	 */
-	@FunctionalInterface
-	interface ConfigCheck
-	{
-		/**
-		 * Indicates whether a configuration file neither moves the repository's working folder nor includes a file.
-		 *
-		 * @param config the configuration file
-		 * @return {@code true} if it does neither
-		 * @throws IOException if the file cannot be read
-		 */
-		boolean isSafe(Path config) throws IOException;
-	}
-
-	/**
 	 * Creates a search.
 	 *
 	 * @param folders        as {@link #find} takes them
 	 * @param deniedRelative as {@link #find} takes them
-	 * @param configCheck    as {@link #find} takes it
 	 */
-	private NestedGitData(List<SourceFolder> folders, Set<Path> deniedRelative, ConfigCheck configCheck)
+	private NestedGitData(List<SourceFolder> folders, Set<Path> deniedRelative)
 	{
 		this.folders = folders;
 		this.deniedRelative = deniedRelative;
-		this.configCheck = configCheck;
 	}
 
 	/**
@@ -179,20 +147,17 @@ final class NestedGitData
 	 *
 	 * @param folders        the folders that are copied
 	 * @param deniedRelative the denied paths, each relative to the folder that holds it
-	 * @param configCheck    checks the configuration of a repository
 	 * @return the paths to leave out, below the real paths of {@code folders}
 	 * @throws NullPointerException    if any argument is null
 	 * @throws SessionRefusedException if a file that names Git folders or folders of Git objects is larger than
 	 *                                 1,048,576 bytes
 	 * @throws IOException             if a folder or a file that must be searched cannot be read
 	 */
-	static Set<Path> find(List<SourceFolder> folders, Set<Path> deniedRelative, ConfigCheck configCheck)
-		throws IOException
+	static Set<Path> find(List<SourceFolder> folders, Set<Path> deniedRelative) throws IOException
 	{
 		requireThat(folders, "folders").isNotNull();
 		requireThat(deniedRelative, "deniedRelative").isNotNull();
-		requireThat(configCheck, "configCheck").isNotNull();
-		NestedGitData search = new NestedGitData(folders, deniedRelative, configCheck);
+		NestedGitData search = new NestedGitData(folders, deniedRelative);
 		for (SourceFolder folder : folders)
 			search.search(folder);
 		Set<Path> leftOut = new HashSet<>(search.metData);
@@ -216,8 +181,7 @@ final class NestedGitData
 	{
 		requireThat(folders, "folders").isNotNull();
 		requireThat(deniedRelative, "deniedRelative").isNotNull();
-		// Which repositories are safe to copy does not change what Git data names, as a safe one names nothing
-		NestedGitData search = new NestedGitData(folders, deniedRelative, _ -> false);
+		NestedGitData search = new NestedGitData(folders, deniedRelative);
 		for (SourceFolder folder : folders)
 			search.search(folder);
 		return search.named;
@@ -266,16 +230,7 @@ final class NestedGitData
 					searchEntry(root, directory);
 					return SKIP_SUBTREE;
 				}
-				boolean isLeftOut;
-				if (isGitEntry(directory))
-				{
-					isLeftOut = !isSafeRepository(root, directory);
-					if (!isLeftOut)
-						safeGitFolders.add(directory);
-				}
-				else
-					isLeftOut = isBareRepository(directory);
-				if (isLeftOut)
+				if (isGitEntry(directory) || isBareRepository(directory))
 				{
 					metData.add(directory);
 					followGitFolder(directory);
@@ -326,29 +281,13 @@ final class NestedGitData
 			leaveOutStore(root, objects.get(), entry);
 			return;
 		}
-		boolean holdsObjects = !isPackOfSafeRepository(entry) &&
-			(ANY_FOLDER_OBJECT_FILE.matcher(entry.getFileName().toString()).matches() || startsAsPack(entry));
+		boolean holdsObjects = ANY_FOLDER_OBJECT_FILE.matcher(entry.getFileName().toString()).matches() ||
+			startsAsPack(entry);
 		if (!holdsObjects)
 			return;
 		metData.add(entry);
 		if (RealPaths.isLink(entry))
 			leaveOutNamed(entry.getParent(), entry.getFileName().toString());
-	}
-
-	/**
-	 * Indicates whether a file is a pack or pack index of a nested repository that is safe to copy, which keeps its
-	 * history.
-	 *
-	 * @param file the file
-	 * @return {@code true} if it lies in the {@code objects/pack} folder of such a repository's {@code .git} folder, and
-	 *   its name ends in {@code .pack} or {@code .idx}, as Git requires of the packs that it reads there
-	 */
-	private boolean isPackOfSafeRepository(Path file)
-	{
-		Path folder = file.getParent();
-		String name = file.getFileName().toString();
-		return folder.endsWith("objects/pack") && safeGitFolders.contains(folder.getParent().getParent()) &&
-			(name.endsWith(".pack") || name.endsWith(".idx"));
 	}
 
 	/**
@@ -409,8 +348,7 @@ final class NestedGitData
 	}
 
 	/**
-	 * Leaves out a folder of Git objects that holds objects, with the folders that it names, unless it is the
-	 * {@code objects} folder of a nested repository that is safe to copy.
+	 * Leaves out a folder of Git objects that holds objects, with the folders that it names.
 	 *
 	 * @param root    the real path of the folder that is copied
 	 * @param objects the object folder that holds objects
@@ -420,8 +358,6 @@ final class NestedGitData
 	private void leaveOutStore(Path root, Path objects, Path entry) throws IOException
 	{
 		Path store = objects.getParent();
-		if (store.endsWith("objects") && safeGitFolders.contains(store.getParent()))
-			return;
 		// The copied folder cannot be left out as a whole, so the object folder or the entry in it is left out instead
 		Stream.of(store, objects, entry).filter(path -> path.startsWith(root) && !path.equals(root)).findFirst().
 			ifPresent(metData::add);
@@ -449,108 +385,6 @@ final class NestedGitData
 	private static boolean isBareRepository(Path folder)
 	{
 		return REPOSITORY_ENTRIES.stream().allMatch(name -> Files.exists(folder.resolve(name), NOFOLLOW_LINKS));
-	}
-
-	/**
-	 * Indicates whether a {@code .git} folder is safe to copy.
-	 *
-	 * @param root      the real path of the folder that is copied
-	 * @param gitFolder the {@code .git} folder
-	 * @return {@code true} if it holds all of its data, moves and includes nothing, holds no link, and its working folder
-	 *   neither holds nor lies below a denied path
-	 * @throws IOException if its configuration cannot be read
-	 */
-	private boolean isSafeRepository(Path root, Path gitFolder) throws IOException
-	{
-		for (String elsewhere : List.of("objects/info/alternates", "commondir", "worktrees"))
-		{
-			if (Files.exists(gitFolder.resolve(elsewhere), NOFOLLOW_LINKS))
-				return false;
-		}
-		// Git reads config.worktree only when config names it, so it is checked whether or not Git reads it
-		for (String name : List.of("config", "config.worktree"))
-		{
-			Path config = gitFolder.resolve(name);
-			if (!Files.exists(config, NOFOLLOW_LINKS))
-				continue;
-			boolean isChecked = Files.isRegularFile(config, NOFOLLOW_LINKS) && Files.size(config) <= MAXIMUM_CONFIG_BYTES;
-			if (!isChecked || !configCheck.isSafe(config))
-				return false;
-		}
-		if (holdsLink(gitFolder))
-			return false;
-		Path workingFolder = gitFolder.getParent();
-		if (workingFolder.equals(root))
-			return false;
-		Path relative = root.relativize(workingFolder);
-		return deniedRelative.stream().noneMatch(denied -> haveCommonStart(relative, denied));
-	}
-
-	/**
-	 * Indicates whether one of two relative paths holds the other, comparing names ignoring case.
-	 *
-	 * @param first  a path
-	 * @param second a path
-	 * @return {@code true} if the names of the shorter path start the longer one
-	 */
-	private static boolean haveCommonStart(Path first, Path second)
-	{
-		int names = Math.min(first.getNameCount(), second.getNameCount());
-		for (int i = 0; i < names; ++i)
-		{
-			if (!first.getName(i).toString().equalsIgnoreCase(second.getName(i).toString()))
-				return false;
-		}
-		return true;
-	}
-
-	/**
-	 * Indicates whether a folder holds a link at any depth.
-	 *
-	 * @param folder the folder
-	 * @return {@code true} if it holds one, or cannot be read
-	 */
-	private static boolean holdsLink(Path folder)
-	{
-		boolean[] found = {false};
-		try
-		{
-			Files.walkFileTree(folder, new SimpleFileVisitor<>()
-			{
-				@Override
-				public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
-				{
-					// The walk enters a Windows junction, which is a link
-					return stopAtLink(attributes);
-				}
-
-				@Override
-				public FileVisitResult visitFile(Path file, BasicFileAttributes attributes)
-				{
-					return stopAtLink(attributes);
-				}
-
-				/**
-				 * Ends the walk at a link.
-				 *
-				 * @param attributes the attributes of the entry that the walk has reached, not following it
-				 * @return how the walk continues
-				 */
-				private FileVisitResult stopAtLink(BasicFileAttributes attributes)
-				{
-					// As RealPaths.isLink decides, from the attributes that the walk has read
-					if (!attributes.isSymbolicLink() && !attributes.isOther())
-						return CONTINUE;
-					found[0] = true;
-					return FileVisitResult.TERMINATE;
-				}
-			});
-		}
-		catch (IOException _)
-		{
-			return true;
-		}
-		return found[0];
 	}
 
 	/**
