@@ -13479,7 +13479,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Step 5, documents:** the Linux paragraph in `docs/security-model.md`, "CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`", and "Limits of a child" in `design.md`.
 - **Dependencies:** WI-472, which changes the same Codex permission code.
 - **Exit:** the tests of step 2 failed before the change and pass after it; step 1 repeated on the built runner gives the wanted result; step 4 is recorded; `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli,claude/cli -am verify` passes; `security-*` and `requirements-*` reviews approve.
-- **Status:** not started.
+- **Status:** in progress (2026-12-31).
 
 ### WI-474 — The refusals of Windows shares are tested where no test was found, and on mapped drives (R-I319, D395)
 
@@ -14163,7 +14163,11 @@ that time, because the ids drafted earlier may collide with other items.
   from the user's own project.
 - **Tests first:** both effects with untracked recorded tests.
 - **Exit:** both tests fail before the fix and pass after it.
-- **Status:** not started.
+- **Status:** done (2026-12-31). Both effects failed before the fix and pass after it; the module build passed (7,931 tests,
+  0 failures, 43 skipped) and the requirements review approved. Three gaps remain: a link that exists only in the
+  user's copy of a tracked recorded test excludes its target and excuses a collision; a recorded workspace over the
+  limit in the user's project adds a problem to the complete check; and the complete check of a proposal that omits a
+  recorded test does not exclude that test's own folder (predates this change).
 
 ### WI-490 — Nested repository history in a read-denied launch
 
@@ -14173,7 +14177,7 @@ that time, because the ids drafted earlier may collide with other items.
 - **Tests first:** a denied file whose content a nested repository's history holds; no copy holds that content.
 - **Exit:** the test fails before the change and passes after it: the history is left out unless it is shown not to hold
   the denied content; a security review approves.
-- **Status:** not started.
+- **Status:** in progress (2026-12-31).
 
 ### WI-491 — Filter Git data when every denied path lies outside the project and workspace
 
@@ -14186,4 +14190,5 @@ that time, because the ids drafted earlier may collide with other items.
 - **Tests first:** a linked worktree whose outside Git folder is the only denied path; no copy holds its objects.
 - **Exit:** the test fails before the change and passes after it, the help text matches the behavior, and a security
   review approves.
-- **Status:** not started.
+- **Status:** in progress (2026-12-31).
+
