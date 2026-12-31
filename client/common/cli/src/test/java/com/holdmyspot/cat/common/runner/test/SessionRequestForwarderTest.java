@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.runner.CopyProgress;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
+import com.holdmyspot.cat.common.runner.HarnessCapacityWaitExpiredException;
 import com.holdmyspot.cat.common.runner.HarnessEvaluationResult;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
@@ -46,6 +47,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -401,6 +403,126 @@ public final class SessionRequestForwarderTest
 			requireThat(fixture.entries.get("prompts/1"), "second").isEqualTo("second task");
 			requireThat(Files.readString(transcript), "transcript").isEqualTo(Fixture.TRANSCRIPT);
 			requireThat(output.size(), "standardOutput").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Supplies whether a forwarded launch holds a conversation.
+	 *
+	 * @return each launch form
+	 */
+	@DataProvider(name = "forwardedConversations")
+	public Object[][] forwardedConversations()
+	{
+		return new Object[][]
+		{
+			{false},
+			{true}
+		};
+	}
+
+	/**
+	 * Verifies that a forwarded launch whose {@code --output} names a file replaces that file with its transcript, and
+	 * writes nothing into the file itself, which keeps its content under its other name.
+	 *
+	 * @param conversation {@code true} if the launch holds a conversation
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "forwardedConversations", timeOut = 10_000)
+	public void replacesFileAtOutputPath(boolean conversation) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path other = Files.writeString(fixture.root.resolve("other.txt"), "kept");
+			Path transcript = Files.createLink(fixture.root.resolve("transcript.jsonl"), other);
+			List<String> args = new ArrayList<>(List.of("--project", fixture.project.toString(), "--model", "model-a",
+				"--effort", "effort-a", "--output", transcript.toString()));
+			if (conversation)
+				args.addAll(List.of("--conversation", fixture.root.resolve("conversation").toString()));
+
+			int status = fixture.forward("harness-a", args.toArray(String[]::new), new StringReader(RECORDS),
+				new ByteArrayOutputStream(), "completed");
+
+			requireThat(status, "status").isEqualTo(0);
+			requireThat(Files.readString(transcript), "transcript").isEqualTo(Fixture.TRANSCRIPT);
+			requireThat(Files.readString(other), "other").isEqualTo("kept");
+		}
+	}
+
+	/**
+	 * Verifies that a forwarded launch that found no capacity can be run again with the same {@code --output}.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void rerunsForwardedLaunchThatFoundNoCapacity() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture first = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Fixture second = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path transcript = first.root.resolve("transcript.jsonl");
+
+			int firstStatus = first.forward("harness-a", new String[]{"--project", first.project.toString(), "--model",
+				"model-a", "--effort", "effort-a", "--output", transcript.toString()}, new StringReader(RECORDS),
+				new ByteArrayOutputStream(), "capacity");
+			int secondStatus = second.forward("harness-a", new String[]{"--project", second.project.toString(), "--model",
+				"model-a", "--effort", "effort-a", "--output", transcript.toString()}, new StringReader(RECORDS),
+				new ByteArrayOutputStream(), "completed");
+
+			requireThat(firstStatus, "firstStatus").isEqualTo(HarnessCapacityWaitExpiredException.EXIT_STATUS);
+			requireThat(secondStatus, "secondStatus").isEqualTo(0);
+			requireThat(Files.readString(transcript), "transcript").isEqualTo(Fixture.TRANSCRIPT);
+		}
+	}
+
+	/**
+	 * Supplies what lies where a forwarded launch must create no transcript.
+	 *
+	 * @return each obstruction
+	 */
+	@DataProvider(name = "outputObstructions")
+	public Object[][] outputObstructions()
+	{
+		return Arrays.stream(Obstruction.values()).map(obstruction -> new Object[]{obstruction}).
+			toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a launch whose {@code --output} names a link or a folder publishes no request, so that no session
+	 * starts, fails naming that place, and leaves what lies there, and what a link leads to, as they are.
+	 *
+	 * @param obstruction what lies at the output path
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "outputObstructions")
+	public void forwardsNoLaunchWhoseOutputIsNoFile(Obstruction obstruction) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path other = fixture.root.resolve("other");
+			Path transcript = fixture.root.resolve("transcript.jsonl");
+			obstruction.place(transcript, other);
+
+			IOException failure = expectThrows(IOException.class, () -> fixture.forward("harness-a",
+				new String[]{"--project", fixture.project.toString(), "--model", "model-a", "--effort", "effort-a",
+					"--output", transcript.toString()}, new StringReader(RECORDS), new ByteArrayOutputStream(), "completed"));
+
+			requireThat(failure.getMessage(), "message").contains(transcript.toString());
+			obstruction.requireUntouched(transcript, other);
+			try (Stream<Path> published = Files.list(fixture.requests))
+			{
+				requireThat(published.toList(), "published").isEmpty();
+			}
 		}
 	}
 
