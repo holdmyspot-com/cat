@@ -33,7 +33,9 @@ import java.util.stream.Stream;
  * <p>
  * The prompt test may lie in a draft directory, which holds files at their paths relative to the project. A link
  * resolves at the path where it lies relative to the draft directory: a target that the draft directory holds is read
- * from it, and any other target from the project.
+ * from it, and any other target from the project with its symbolic links. That project can be a different directory
+ * than the one that problems name files relative to, such as when the draft directory lies in a copy of the project
+ * that lacks the project's links.
  * <p>
  * A link's target may have {@code ..} only before its names, so that its text shows the path that it names. A link
  * among the directories of that path can still lead elsewhere, so the place that the path of a target outside
@@ -69,9 +71,14 @@ final class WorkspaceReader
 	 */
 	private static final int MAXIMUM_TARGET_NAMES = 256;
 	/**
-	 * The project, which holds every target that {@link #tree} does not, and which problems name files relative to.
+	 * The directory that problems name the files of {@link #tree} relative to.
 	 */
 	private final Path project;
+	/**
+	 * The project with its symbolic links, which holds every target that {@link #tree} does not. Problems name those
+	 * files relative to it.
+	 */
+	private final Path projectWithLinks;
 	/**
 	 * The directory that holds the prompt test at its path relative to the project: the project or a draft directory.
 	 */
@@ -125,18 +132,21 @@ final class WorkspaceReader
 	/**
 	 * Creates a reader.
 	 *
-	 * @param project  the project, which holds every target that {@code tree} does not, and which problems name files
-	 *                 relative to
-	 * @param tree     the directory that holds the prompt test at its path relative to the project: the project or a
-	 *                 draft directory
-	 * @param root     the test root that holds the prompt test, at or below {@code tree}
-	 * @param declared the names of the prompt test's variables
-	 * @param budget   the room that is left for reading workspaces, which this reader reduces
+	 * @param project          the directory that problems name the files of {@code tree} relative to
+	 * @param projectWithLinks the project with its symbolic links, which holds every target that {@code tree} does not,
+	 *                         and which problems name those files relative to
+	 * @param tree             the directory that holds the prompt test at its path relative to the project: the project
+	 *                         or a draft directory
+	 * @param root             the test root that holds the prompt test, at or below {@code tree}
+	 * @param declared         the names of the prompt test's variables
+	 * @param budget           the room that is left for reading workspaces, which this reader reduces
 	 */
-	WorkspaceReader(Path project, Path tree, Path root, Set<String> declared, WorkspaceReadBudget budget)
+	WorkspaceReader(Path project, Path projectWithLinks, Path tree, Path root, Set<String> declared,
+		WorkspaceReadBudget budget)
 	{
 		assert root.startsWith(tree) : "root: " + root + ", tree: " + tree;
 		this.project = project;
+		this.projectWithLinks = projectWithLinks;
 		this.tree = tree;
 		this.root = tree.relativize(root);
 		for (String name : declared)
@@ -163,8 +173,8 @@ final class WorkspaceReader
 			return;
 		if (!Files.isDirectory(workspace, LinkOption.NOFOLLOW_LINKS))
 		{
-			throw new ScenarioFormatException(PromptTestFiles.display(project, workspace) + ": " +
-				PromptTestFiles.WORKSPACE + " must be a directory");
+			throw new ScenarioFormatException(name(workspace) + ": " + PromptTestFiles.WORKSPACE +
+				" must be a directory");
 		}
 		this.workspace = tree.relativize(workspace);
 		// The path without links is opened for each entry, so that links above the directory are followed once
@@ -276,8 +286,8 @@ final class WorkspaceReader
 				throw problem(entry.named(), "a workspace file must be a regular file, a directory or a symbolic link");
 			else if (origin != null && name.equals(PromptTestFiles.SCENARIO))
 			{
-				throw problem(origin, "the link reaches the prompt test directory " +
-					PromptTestFiles.display(project, directory.named()) + "; a trial may not receive a prompt test's files");
+				throw problem(origin, "the link reaches the prompt test directory " + name(directory.named()) +
+					"; a trial may not receive a prompt test's files");
 			}
 			else
 				addWorkspaceFile(path, entry);
@@ -417,8 +427,12 @@ final class WorkspaceReader
 			{
 				if (projectLink)
 				{
-					throw projectLinkProblem(link.named(), locationRelative, "target " + text + " lies outside the " +
-						"project");
+					// A copy of the project stores another target for a link that leads outside, one that names the copy's own
+					// folders, which the user never wrote
+					String stored = "";
+					if (project.equals(projectWithLinks))
+						stored = text + " ";
+					throw projectLinkProblem(link.named(), locationRelative, "target " + stored + "lies outside the project");
 				}
 				throw problem(location.named(), "the link's target " + text + " lies outside the project");
 			}
@@ -583,7 +597,7 @@ final class WorkspaceReader
 	{
 		Path real = file.toRealPath();
 		// The draft directory comes first, because it can lie inside the project.
-		for (Path directory : List.of(tree, project))
+		for (Path directory : List.of(tree, projectWithLinks))
 		{
 			Path realDirectory = directory.toRealPath();
 			if (real.startsWith(realDirectory))
@@ -591,15 +605,15 @@ final class WorkspaceReader
 		}
 		// A draft follows no link that leads the project's test root elsewhere: whoever writes the draft could otherwise
 		// copy any file of that outside directory into the drafted test's workspace
-		boolean readFromProject = tree.toRealPath().equals(project.toRealPath());
+		boolean readFromProject = tree.toRealPath().equals(projectWithLinks.toRealPath());
 		if (!readFromProject)
 			return Optional.empty();
 		// Only the prompt test's own test root may lead elsewhere: a link at another test root could reach any directory
 		Optional<Path> testRoot = PromptTestLocations.rootOf(target).
-			filter(path -> path.equals(root) && Files.isDirectory(project.resolve(path)));
+			filter(path -> path.equals(root) && Files.isDirectory(projectWithLinks.resolve(path)));
 		if (testRoot.isEmpty())
 			return Optional.empty();
-		Path realTestRoot = project.resolve(testRoot.get()).toRealPath();
+		Path realTestRoot = projectWithLinks.resolve(testRoot.get()).toRealPath();
 		if (!real.startsWith(realTestRoot))
 			return Optional.empty();
 		// The names below the test root would hide that the files are Git's
@@ -635,7 +649,7 @@ final class WorkspaceReader
 		Path inTree = tree.resolve(relative);
 		if (Files.exists(inTree, LinkOption.NOFOLLOW_LINKS))
 			return inTree;
-		return project.resolve(relative);
+		return projectWithLinks.resolve(relative);
 	}
 
 	/**
@@ -653,9 +667,9 @@ final class WorkspaceReader
 	private Optional<LocatedFile> find(Path relative, FollowedLinks links, String workspacePath)
 		throws IOException, WorkspaceLimitException
 	{
-		List<Path> directories = List.of(project);
-		if (!tree.equals(project))
-			directories = List.of(tree, project);
+		List<Path> directories = List.of(projectWithLinks);
+		if (!tree.equals(projectWithLinks))
+			directories = List.of(tree, projectWithLinks);
 		int followedBefore = links.count;
 		for (Path directory : directories)
 		{
@@ -752,7 +766,7 @@ final class WorkspaceReader
 	{
 		if (target.getNameCount() > MAXIMUM_TARGET_NAMES)
 		{
-			throw new WorkspaceLimitException(PromptTestFiles.display(project, link) + ": the link's target has more " +
+			throw new WorkspaceLimitException(name(link) + ": the link's target has more " +
 				"than " + MAXIMUM_TARGET_NAMES + " names, the limit, counting the names of the path that its links lead " +
 				"to; move the file nearer to the project directory or remove the link");
 		}
@@ -831,7 +845,7 @@ final class WorkspaceReader
 	 */
 	private String location(String workspacePath)
 	{
-		return PromptTestFiles.display(project, tree.resolve(workspace).resolve(workspacePath));
+		return name(tree.resolve(workspace).resolve(workspacePath));
 	}
 
 	/**
@@ -855,7 +869,21 @@ final class WorkspaceReader
 	private ScenarioFormatException problem(Path file, String message)
 	{
 		requireThat(message, "message").isNotBlank();
-		return new ScenarioFormatException(PromptTestFiles.display(project, file) + ": " + message);
+		return new ScenarioFormatException(name(file) + ": " + message);
+	}
+
+	/**
+	 * Returns a file as a problem names it.
+	 *
+	 * @param file a file of {@link #tree} or of {@link #projectWithLinks}
+	 * @return the file's path relative to {@link #project} if the file lies in {@link #tree}, and otherwise relative to
+	 *   {@link #projectWithLinks}
+	 */
+	private String name(Path file)
+	{
+		if (file.startsWith(tree))
+			return PromptTestFiles.display(project, file);
+		return PromptTestFiles.display(projectWithLinks, file);
 	}
 
 	/**

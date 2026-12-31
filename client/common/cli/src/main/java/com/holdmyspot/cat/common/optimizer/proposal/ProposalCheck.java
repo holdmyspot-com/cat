@@ -462,9 +462,10 @@ public final class ProposalCheck
 	}
 
 	/**
-	 * Assesses a newly authored draft for a proposal or test revision, reading the declared referenced files in the
-	 * directory that the contract author saw them in. A finished session's returned project leaves out every symbolic
-	 * link, so a referenced file that is a link is read there, as the author's {@code contract check} read it. A prompt
+	 * Assesses a newly authored draft for a proposal or test revision, reading the declared referenced files and the
+	 * targets of prompt tests' workspace links in the directory that the contract author saw them in. A finished
+	 * session's returned project leaves out the project's symbolic links, so a referenced file that is a link, or a
+	 * link target that is or goes through one, is read there, as the author's {@code contract check} read it. A prompt
 	 * test's workspace file that lands on a path that either directory holds is a problem.
 	 *
 	 * @param proposalFile the proposal file, which this method changes
@@ -581,7 +582,8 @@ public final class ProposalCheck
 	 *
 	 * @param proposalFile    the proposal file, which this method changes
 	 * @param project         the directory that problems name files relative to
-	 * @param authored        the directory in which the declared referenced files are read
+	 * @param authored        the directory in which the declared referenced files and the targets of workspace links
+	 *                        are read
 	 * @param draft           the draft directory
 	 * @param observedSources the prompt sources that the harness reported loading in the contract author session
 	 * @param profiles        the profile inventory, its shipped capability ranking and the bindings that CAT read
@@ -612,7 +614,8 @@ public final class ProposalCheck
 	 *
 	 * @param proposalFile     the proposal file, which this method changes
 	 * @param project          the directory that problems name files relative to
-	 * @param authored         the directory in which the declared referenced files are read
+	 * @param authored         the directory in which the declared referenced files and the targets of workspace links
+	 *                         are read
 	 * @param draft            the draft directory
 	 * @param observedSources  the prompt sources that the harness reported loading in the contract author session
 	 * @param profiles         the profile inventory, its shipped capability ranking and the bindings
@@ -1363,8 +1366,8 @@ public final class ProposalCheck
 		private final Path project;
 		/**
 		 * The directory that held the project's files, with each symbolic link intact, when the draft was written.
-		 * Delivery writes the recorded files that it holds, and a prompt test's workspace file may not land on a path
-		 * that it holds.
+		 * Delivery writes the recorded files that it holds, a prompt test's workspace links resolve in it, and a
+		 * workspace file may not land on a path that it holds.
 		 */
 		private final Path authored;
 		private final Path draft;
@@ -1404,8 +1407,8 @@ public final class ProposalCheck
 		 * Creates a reader.
 		 *
 		 * @param project   the directory that problems name files relative to
-		 * @param authored  the directory that holds the recorded files that delivery writes, which a session's copy of
-		 *                  the project need not match
+		 * @param authored  the directory that holds the recorded files that delivery writes and the targets of
+		 *                  workspace links, which a session's copy of the project need not match
 		 * @param draft     the draft directory
 		 * @param authoring whether to apply the checks for authoring a proposal
 		 * @param fixed     the completed form of each prompt test whose files the draft directory need not hold, by
@@ -1684,9 +1687,9 @@ public final class ProposalCheck
 			{
 				Path root = draft.resolve(PromptTestLocations.rootOf(directory).orElseThrow());
 				if (authoring)
-					files = PromptTestFiles.readScenario(project, draft, root, testDirectory, readBudget);
+					files = PromptTestFiles.readScenario(project, authored, draft, root, testDirectory, readBudget);
 				else
-					files = PromptTestFiles.readRecordedScenario(project, draft, root, testDirectory, readBudget);
+					files = PromptTestFiles.readRecordedScenario(project, authored, draft, root, testDirectory, readBudget);
 				content = Files.readString(scenarioFile, UTF_8);
 			}
 			catch (ScenarioFormatException e)
@@ -2196,12 +2199,12 @@ public final class ProposalCheck
 			for (PromptTestFiles.WorkspaceEntry workspaceFile : files.workspaceFiles())
 			{
 				Path source = files.source(workspaceFile);
-				// A link's target that the draft directory does not hold is read from the project
+				// A link's target that the draft directory does not hold is read from the project with its links
 				Path relative;
 				if (source.startsWith(draft))
 					relative = draft.relativize(source);
 				else
-					relative = project.relativize(source);
+					relative = authored.relativize(source);
 				try
 				{
 					// The recorded file at the source's path is the one that delivery writes

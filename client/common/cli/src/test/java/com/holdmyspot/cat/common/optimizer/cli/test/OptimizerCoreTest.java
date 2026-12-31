@@ -117,6 +117,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
+import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
@@ -2448,7 +2449,8 @@ public final class OptimizerCoreTest
 		 */
 		private volatile Duration sessionDuration = Duration.ZERO;
 		/**
-		 * Whether each completed session returns its project without symbolic links.
+		 * Whether each completed session returns its project without the symbolic links that a request server does not
+		 * return.
 		 */
 		private volatile boolean returnsNoLinks;
 		/**
@@ -2523,7 +2525,9 @@ public final class OptimizerCoreTest
 
 		/**
 		 * Makes each session that completes afterwards return its project without the project's symbolic links, as the
-		 * results copy of a session that a request server ran does.
+		 * results copy of a session that a request server ran does. A contract author session that received files keeps
+		 * the links of its draft directory, because the production session adapter asks the request server for those
+		 * with {@code --result-project-links}.
 		 */
 		void returnProjectsWithoutLinks()
 		{
@@ -2593,7 +2597,7 @@ public final class OptimizerCoreTest
 			if (response instanceof SessionResult.Completed completed)
 			{
 				if (returnsNoLinks)
-					deleteLinks(completed.effects());
+					deleteUnreturnedLinks(request, completed.effects());
 				for (Path file : deletedFiles)
 					deleteFile(completed.effects().resolve(file));
 			}
@@ -2619,17 +2623,26 @@ public final class OptimizerCoreTest
 		}
 
 		/**
-		 * Deletes the symbolic links of a directory tree.
+		 * Deletes the symbolic links of a session's returned project that a request server does not return. It returns the
+		 * links of the draft directory of a contract author session that received files, and no other link.
 		 *
-		 * @param root the root of the tree
+		 * @param request the session's request
+		 * @param root    the session's returned project
 		 * @throws UncheckedIOException if the tree cannot be read or a link cannot be deleted
 		 */
-		private static void deleteLinks(Path root)
+		private static void deleteUnreturnedLinks(SessionRequest request, Path root)
 		{
+			boolean returnsDraftLinks = request.role() == SessionRole.CONTRACT_AUTHOR && !request.files().isEmpty();
+			Path draft = root.resolve(DraftDirectory.name(request.source()));
 			try (Stream<Path> paths = Files.walk(root))
 			{
 				for (Path link : paths.filter(Files::isSymbolicLink).toList())
+				{
+					boolean isReturned = returnsDraftLinks && link.startsWith(draft);
+					if (isReturned)
+						continue;
 					Files.delete(link);
+				}
 			}
 			catch (IOException e)
 			{
@@ -13608,6 +13621,167 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code start} accepts a recorded prompt test whose {@code workspace/} link goes through a linked file
+	 * of the project, although the contract author's session returns its project without that link, and that
+	 * {@code approve} confirms the proposal.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if the project cannot start or confirm a campaign
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void startAcceptsLinkThroughLinkedFile() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryCitingScenario(scope,
+				Set.of(Path.of("CLAUDE.md"), Path.of("docs/guide.md"), Path.of("docs/linked-guide.md")));
+			Path docs = Files.createDirectory(repository.root().resolve("docs"));
+			Files.writeString(docs.resolve("guide.md"), "Ship on Fridays.\n");
+			Files.createSymbolicLink(docs.resolve("linked-guide.md"), Path.of("guide.md"));
+			repository.sessions().returnProjectsWithoutLinks();
+			linkCitedWorkspaceFile(repository, "docs/linked-guide.md");
+
+			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(started.message(), "startMessage").isNull();
+			String id = started.status().campaignId();
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+			requireThat(repository.load(id).isConfirmed(), "isConfirmed").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that {@code start} accepts a recorded prompt test whose {@code workspace/} link goes through a linked
+	 * folder of the project, although the contract author's session returns its project without that link, and that
+	 * {@code approve} confirms the proposal.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if the project cannot start or confirm a campaign
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void startAcceptsLinkThroughLinkedFolder() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryWithLinkedFolder(scope);
+			linkCitedWorkspaceFile(repository, "docs/linked/guide.md");
+
+			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(started.message(), "startMessage").isNull();
+			String id = started.status().campaignId();
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+			requireThat(repository.load(id).isConfirmed(), "isConfirmed").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that {@code start} refuses a recorded prompt test whose {@code workspace/} link goes through a linked
+	 * folder of the project to a file that the folder does not hold.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void startRefusesMissingTargetOfLinkedFolder() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryWithLinkedFolder(scope);
+			linkCitedWorkspaceFile(repository, "docs/linked/absent.md");
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains("workspace/docs/guide.md: the link's target " +
+				"docs/linked/absent.md does not exist;");
+		}
+	}
+
+	/**
+	 * Returns the links of a project that lead outside it.
+	 *
+	 * @return for each, whether the link is a folder, the file that the workspace link reaches and the refusal
+	 */
+	@DataProvider
+	public Object[][] externalLinks()
+	{
+		return new Object[][]
+			{
+				{false, "docs/shared.md", "workspace/docs/guide.md: the link reaches docs/shared.md, a link of the project " +
+					"whose target lies outside the project, so no trial can receive it;"},
+				{true, "docs/shared/guide.md", "workspace/docs/guide.md: the link's target docs/shared/guide.md leads " +
+					"through a link to a place outside the project;"}
+			};
+	}
+
+	/**
+	 * Verifies that {@code start} refuses a recorded prompt test whose {@code workspace/} link goes through a link of the
+	 * project that leads outside the project.
+	 *
+	 * @param folder whether the project's link is the folder that holds the reached file, rather than that file
+	 * @param reached the file that the workspace link reaches, relative to the project
+	 * @param refusal the part of the refusal that names the problem
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(dataProvider = "externalLinks")
+	public void startRefusesLinkThroughExternalLink(boolean folder, String reached, String refusal) throws IOException,
+		CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path external = scope.add(Files.createTempDirectory("optimizer-external")).toRealPath();
+			Repository repository = repositoryCitingScenario(scope, Set.of(Path.of("CLAUDE.md"), Path.of(reached)));
+			Path link = repository.root().resolve(reached);
+			if (folder)
+				link = link.getParent();
+			Path target = external.resolve(link.getFileName());
+			Path file = target;
+			if (folder)
+			{
+				Files.createDirectory(target);
+				file = target.resolve("guide.md");
+			}
+			Files.writeString(file, "Shared rules.\n");
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, target);
+			repository.sessions().returnProjectsWithoutLinks();
+			linkCitedWorkspaceFile(repository, reached);
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains(refusal);
+		}
+	}
+
+	/**
+	 * Creates a repository whose {@code docs/linked} links to {@code docs/shared/}, which holds {@code guide.md}, and
+	 * whose contract author cites the recorded scenario {@code .cat/tests/CLAUDE/formatting/scenario.md}. The contract
+	 * author's session returns its project without links.
+	 *
+	 * @param scope removes the repository
+	 * @return the repository
+	 * @throws IOException if the repository cannot be written
+	 */
+	private static Repository repositoryWithLinkedFolder(TemporaryDirectories scope) throws IOException
+	{
+		Repository repository = repositoryCitingScenario(scope,
+			Set.of(Path.of("CLAUDE.md"), Path.of("docs/shared/guide.md"), Path.of("docs/linked")));
+		Path shared = Files.createDirectories(repository.root().resolve("docs/shared"));
+		Files.writeString(shared.resolve("guide.md"), "Ship on Fridays.\n");
+		Files.createSymbolicLink(repository.root().resolve("docs/linked"), Path.of("shared"));
+		repository.sessions().returnProjectsWithoutLinks();
+		return repository;
+	}
+
+	/**
 	 * Verifies that {@code approve} refuses to confirm a proposal whose workspace file lands on a derived source that
 	 * Git ignores. {@code start} presents that proposal, because the campaign's copy of the project receives the source
 	 * only when the proposal is presented.
@@ -13722,9 +13896,22 @@ public final class OptimizerCoreTest
 	private static void confirmWithWorkspaceLink(Repository repository, String source)
 		throws IOException, CommandRefusedException, InterruptedException
 	{
+		linkCitedWorkspaceFile(repository, source);
+		startAndConfirm(repository);
+	}
+
+	/**
+	 * Writes the scenario that {@link #repositoryCitingScenario} cites and links its {@code workspace/docs/guide.md} to
+	 * a file of the project.
+	 *
+	 * @param repository the repository
+	 * @param source     the file that the workspace link leads to, relative to the project
+	 * @throws IOException if the scenario cannot be written
+	 */
+	private static void linkCitedWorkspaceFile(Repository repository, String source) throws IOException
+	{
 		Path workspace = Files.createDirectories(writeCitedScenario(repository).resolve("workspace/docs"));
 		Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../..").resolve(source));
-		startAndConfirm(repository);
 	}
 
 	/**

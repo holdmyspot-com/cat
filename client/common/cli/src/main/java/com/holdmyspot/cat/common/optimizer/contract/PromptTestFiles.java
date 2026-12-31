@@ -286,7 +286,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(budget, "budget").isNotNull();
-		PromptTestFiles files = readScenario(project, project, root, directory, recorded, budget);
+		PromptTestFiles files = readScenario(project, project, project, root, directory, recorded, budget);
 		Set<String> exampleDirectories = new HashSet<>(files.exampleDirectories());
 		for (String path : readExamplesFile(json, project, directory, files.exampleSources(), exampleDirectories, budget))
 		{
@@ -523,7 +523,36 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	public static PromptTestFiles readScenario(Path project, Path tree, Path root, Path directory,
 		WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
 	{
-		return readScenario(project, tree, root, directory, false, budget);
+		return readScenario(project, project, tree, root, directory, false, budget);
+	}
+
+	/**
+	 * Reads a prompt test as {@link #readScenario(Path, Path, Path, Path, WorkspaceReadBudget)} does, when the directory
+	 * that problems name files relative to lacks symbolic links of the project, such as the copy of the project that a
+	 * finished session returns.
+	 *
+	 * @param project          the directory that problems name the files of {@code tree} relative to
+	 * @param projectWithLinks the project with its symbolic links, from which every workspace link target that
+	 *                         {@code tree} does not hold is read, and which problems name those files relative to
+	 * @param tree             the project or draft directory that holds the prompt test
+	 * @param root             the test root, which holds the prompt test directory or is that directory
+	 * @param directory        the prompt test directory
+	 * @param budget           the room that is left, which this read reduces
+	 * @return the prompt test's files, without test cases
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code directory} does not lie at or below {@code root}, or {@code root}
+	 *                                  does not lie at or below {@code tree}
+	 * @throws IOException              if a file cannot be read
+	 * @throws ScenarioFormatException  if the scenario, workspace or examples are invalid
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO} or {@value #EXAMPLES} exceeds a limit, or
+	 *                                  {@value #WORKSPACE} exceeds the budget, or has a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
+	 */
+	public static PromptTestFiles readScenario(Path project, Path projectWithLinks, Path tree, Path root,
+		Path directory, WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
+	{
+		return readScenario(project, projectWithLinks, tree, root, directory, false, budget);
 	}
 
 	/**
@@ -575,18 +604,50 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	public static PromptTestFiles readRecordedScenario(Path project, Path tree, Path root, Path directory,
 		WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
 	{
-		return readScenario(project, tree, root, directory, true, budget);
+		return readScenario(project, project, tree, root, directory, true, budget);
+	}
+
+	/**
+	 * Reads a recorded prompt test as
+	 * {@link #readRecordedScenario(Path, Path, Path, Path, WorkspaceReadBudget)} does, when the directory that problems
+	 * name files relative to lacks symbolic links of the project, such as the copy of the project that a finished
+	 * session returns.
+	 *
+	 * @param project          the directory that problems name the files of {@code tree} relative to
+	 * @param projectWithLinks the project with its symbolic links, from which every workspace link target that
+	 *                         {@code tree} does not hold is read, and which problems name those files relative to
+	 * @param tree             the project or saved draft that holds the prompt test
+	 * @param root             the test root, which holds the prompt test directory or is that directory
+	 * @param directory        the prompt test directory
+	 * @param budget           the room that is left, which this read reduces
+	 * @return the recorded prompt test's files, without test cases
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code directory} does not lie at or below {@code root}, or {@code root}
+	 *                                  does not lie at or below {@code tree}
+	 * @throws IOException              if a file cannot be read
+	 * @throws ScenarioFormatException  if the remaining scenario, workspace or examples are invalid
+	 * @throws WorkspaceLimitException  if {@value #SCENARIO} or {@value #EXAMPLES} exceeds a limit, or
+	 *                                  {@value #WORKSPACE} exceeds the budget, or has a path that is too
+	 *                                  long, directories that nest too deeply, or a link that takes too many
+	 *                                  links to resolve or whose target has too many names
+	 */
+	public static PromptTestFiles readRecordedScenario(Path project, Path projectWithLinks, Path tree, Path root,
+		Path directory, WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
+	{
+		return readScenario(project, projectWithLinks, tree, root, directory, true, budget);
 	}
 
 	/**
 	 * Reads a prompt test's scenario, workspace and examples using the caller's choice for the retired subsection.
 	 *
-	 * @param project   the project
-	 * @param tree      the project or draft that holds the prompt test
-	 * @param root      the test root
-	 * @param directory the prompt test directory
-	 * @param recorded  whether the prompt test is trusted recorded input
-	 * @param budget    the room that is left for reading workspaces
+	 * @param project          the directory that problems name the files of {@code tree} relative to
+	 * @param projectWithLinks the project with its symbolic links, which holds every workspace link target that
+	 *                         {@code tree} does not
+	 * @param tree             the project or draft that holds the prompt test
+	 * @param root             the test root
+	 * @param directory        the prompt test directory
+	 * @param recorded         whether the prompt test is trusted recorded input
+	 * @param budget           the room that is left for reading workspaces
 	 * @return the prompt test's files, without test cases
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code directory} does not lie at or below {@code root}, or {@code root}
@@ -599,10 +660,11 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 *                                  directories that nest too deeply, or a link that takes too many links to
 	 *                                  resolve or whose target has too many names
 	 */
-	private static PromptTestFiles readScenario(Path project, Path tree, Path root, Path directory, boolean recorded,
-		WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
+	private static PromptTestFiles readScenario(Path project, Path projectWithLinks, Path tree, Path root,
+		Path directory, boolean recorded, WorkspaceReadBudget budget) throws IOException, ScenarioFormatException
 	{
 		requireThat(project, "project").isNotNull();
+		requireThat(projectWithLinks, "projectWithLinks").isNotNull();
 		requireThat(tree, "tree").isNotNull();
 		requireThat(root, "root").isNotNull();
 		requireThat(directory, "directory").isNotNull();
@@ -624,7 +686,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		for (VariableDeclaration variable : scenario.variables())
 			declared.add(variable.name());
 
-		WorkspaceReader reader = new WorkspaceReader(project, tree, root, declared, budget);
+		WorkspaceReader reader = new WorkspaceReader(project, projectWithLinks, tree, root, declared, budget);
 		reader.read(directory);
 		if (scenario.stubDirectory().isPresent())
 		{
@@ -699,7 +761,7 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 		Optional<Path> root = PromptTestLocations.rootOf(normalized);
 		if (root.isEmpty())
 			return Set.of();
-		WorkspaceReader reader = new WorkspaceReader(project, tree, tree.resolve(root.get()), Set.of(), budget);
+		WorkspaceReader reader = new WorkspaceReader(project, project, tree, tree.resolve(root.get()), Set.of(), budget);
 		reader.read(tree.resolve(normalized));
 		return reader.linkedTargets();
 	}
