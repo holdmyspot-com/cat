@@ -14177,7 +14177,12 @@ that time, because the ids drafted earlier may collide with other items.
 - **Tests first:** a denied file whose content a nested repository's history holds; no copy holds that content.
 - **Exit:** the test fails before the change and passes after it: the history is left out unless it is shown not to hold
   the denied content; a security review approves.
-- **Status:** in progress (2026-12-31).
+- **Status:** merged 2026-12-31, not done. The security re-review approved a start and nested repositories on a resume.
+  Open: a resume accepts a login or key file that the user's settings name only at the resume, when the session's own
+  Git history holds it (`git show HEAD:<path>` reads the denied content). Fix: refuse that resume when a commit of the
+  session's repository holds a login or key file that the start did not hide; keep accepting files the start hid;
+  failing test first; correct the resume sentence in `docs/security-model.md`. Runs after WI-473 merges, which edits
+  the same files. Not verified live, on Windows or on macOS; full build pending.
 
 ### WI-491 — Filter Git data when every denied path lies outside the project and workspace
 
@@ -14190,5 +14195,6 @@ that time, because the ids drafted earlier may collide with other items.
 - **Tests first:** a linked worktree whose outside Git folder is the only denied path; no copy holds its objects.
 - **Exit:** the test fails before the change and passes after it, the help text matches the behavior, and a security
   review approves.
-- **Status:** in progress (2026-12-31).
+- **Status:** done 2026-12-31: merged, security review approved. Not verified live, on Windows or on macOS; full
+  build pending.
 
