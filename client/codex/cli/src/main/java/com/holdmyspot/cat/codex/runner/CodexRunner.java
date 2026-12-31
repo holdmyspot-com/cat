@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.CatDenials;
+import com.holdmyspot.cat.common.runner.CopyDenials;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
 import com.holdmyspot.cat.common.runner.HarnessCommand;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCache;
@@ -75,6 +76,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -495,22 +497,22 @@ public final class CodexRunner
 		requireHarnessHomeCompatible(harnessHome, installCat, trialPlugins, agent);
 		artifact = artifactCheck.check(artifact);
 		executable = checkedExecutable(executable, environment, bound);
-		boolean resumes = resumedSession != null;
-		// The session's copies leave out what the launch denies it reading. The login's own files are left to
-		// removeProjectCopies, which keeps a key that the token command reads by a relative path
+		// The session's copies leave out what the launch denies it reading. The login's own files that no --deny-read
+		// names are left to removeProjectCopies, which keeps a key that the token command reads by a relative path
+		List<Path> namedReads = catDenials.findNamed(deniedReads);
+		manager.requireSourcesNotDenied(project, workspace, namedReads);
+		Set<Path> copiedLoginFiles = new HashSet<>(login.secretFiles());
+		copiedLoginFiles.addAll(login.folderLoginFiles());
+		namedReads.forEach(copiedLoginFiles::remove);
 		List<Path> leftOut = new ArrayList<>(deniedReads);
-		leftOut.removeAll(login.secretFiles());
-		leftOut.removeAll(login.folderLoginFiles());
+		leftOut.removeAll(copiedLoginFiles);
 		NestedSession nestedSession;
+		boolean resumes = resumedSession != null;
 		if (resumes)
 		{
-			try (AbstractHarnessRunnerScope checkScope = new MainHarnessRunnerScope(environment, waiting))
-			{
-				nestedSession = manager.resume(HARNESS_ID, resumedSession,
-					LaunchDenials.deniesReading(deniedReads, catDenials, bound.asParentPolicy()),
-					session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, environment,
-						checkScope.executableFiles()));
-			}
+			nestedSession = manager.resume(HARNESS_ID, resumedSession,
+				LaunchDenials.deniesReading(deniedReads, catDenials, bound.asParentPolicy()),
+				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut));
 		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
@@ -530,10 +532,11 @@ public final class CodexRunner
 			// A resumed nested session keeps the project that its start copied, as its thread left it
 			if (!resumes)
 			{
-				manager.copyProject(project, nestedSession, leftOut);
+				CopyDenials copyDenials = manager.findCopyDenials(nestedSession, project, workspace, leftOut, environment,
+					executables);
+				manager.copyProject(project, nestedSession, copyDenials);
 				if (workspace != null)
-					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks, leftOut);
-				manager.removeDeniedNestedHistories(nestedSession, project, workspace, leftOut, environment, executables);
+					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks, copyDenials);
 			}
 			// The session takes its login from the source home or the harness home, so its project needs no copy of that
 			// home's login files, and a resume removes a copy that an earlier launch left. The token command reads a key

@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.CommandPaths;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.ShellCommand;
 import com.holdmyspot.cat.common.runner.policy.SubfolderFileCheck;
@@ -40,6 +41,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -1523,6 +1525,55 @@ public final class ClaudeAuthentication
 			}
 		}
 		return List.copyOf(files);
+	}
+
+	/**
+	 * Refuses a launch that names as unreadable a file that a checked command reads by a relative path in a folder that
+	 * the session's project is copied from, or a folder that holds such a file. The session's copy of the folder holds no
+	 * file that {@code --deny-read} names, so the command could not read its key.
+	 *
+	 * @param sourceFolders the folders that the session's project is copied from
+	 * @param namedReads    the files and folders that the launch's caller names as unreadable
+	 * @throws SessionRefusedException if a command reads such a file
+	 * @throws IOException             if a file cannot be read, or a symbolic link in a path cannot be followed
+	 */
+	void requireKeysCopied(List<Path> sourceFolders, List<Path> namedReads) throws IOException
+	{
+		for (Path sourceFolder : sourceFolders)
+		{
+			Path folder = sourceFolder.toAbsolutePath().normalize();
+			for (Path file : findRelativeFiles(folder))
+			{
+				// ../key names a file outside the folder, which the copy does not hold
+				if (!file.startsWith(folder))
+					continue;
+				for (Path denied : namedReads)
+				{
+					if (!leadsTo(denied, file))
+						continue;
+					throw new SessionRefusedException("CAT does not start the session: the apiKeyHelper reads its key from " +
+						file + " by a path relative to the session's project, and --deny-read " + denied +
+						" denies the session reading it. A session's copy of its project never holds a file that " +
+						"--deny-read names, so the helper could not read it. Remove --deny-read " + denied +
+						", or name the key by an absolute path outside the project.");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Indicates whether a denial covers a file, as either path is written or by the real path that it leads to.
+	 *
+	 * @param denied the denied file or folder
+	 * @param file   the file
+	 * @return {@code true} if it does
+	 * @throws IOException if a symbolic link in a path cannot be followed
+	 */
+	private static boolean leadsTo(Path denied, Path file) throws IOException
+	{
+		List<Path> fileForms = List.of(file, RealPaths.resolve(file));
+		return Stream.of(denied.toAbsolutePath().normalize(), RealPaths.resolve(denied)).
+			anyMatch(form -> fileForms.stream().anyMatch(fileForm -> fileForm.startsWith(form)));
 	}
 
 	/**

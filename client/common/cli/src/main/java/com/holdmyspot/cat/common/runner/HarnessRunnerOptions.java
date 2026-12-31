@@ -1466,13 +1466,19 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>" +
 			"\n\n--deny-read <path>: a file or directory that the session, and every session that it requests, must not " +
 			"read, with everything below it. No --read-only-evidence or project link gives the session anything below it." +
-			" The session's copies of its project and of its workspace leave out such a path inside them, and the .git " +
-			"of a repository in a folder of them whose history or index names such a path, or that Git cannot read. A " +
-			"resumed session keeps the copies that its start made, so a resume that denies a path that they already " +
-			"hold, in a file or in Git history, is refused; start a new session instead." +
-			"\n--cat-deny-read <path>: a path that CAT hides for its own purposes, which the session does not read either. " +
-			"It takes nothing from what a --deny-read path denies, and the session still reads the evidence that the " +
-			"launch names below it." +
+			" CAT refuses a launch whose --deny-read names all of the project or of the workspace, a folder that holds " +
+			"one of them, or the folder that one of them is a copy of. The session's copies of its project and of its " +
+			"workspace leave out such a path inside them, also where a link leads to it, and also a login or key file. " +
+			"When the launch denies a path inside them, the copies take the Git data of a repository in a folder of them " +
+			"only when its .git is a folder that holds all of its data, no link is inside it, its configuration moves or " +
+			"includes nothing, and its working folder neither holds nor lies below a denied path. They leave out every " +
+			"other .git, the Git folder that it names, and every bare repository. A hard link to a denied file is still " +
+			"copied, and the history of the original repository outside the session stays readable where the sandbox " +
+			"allows it. A resumed session keeps the copies that its start made, so a resume that denies a path that they " +
+			"may hold is refused; start a new session instead." +
+			"\n--cat-deny-read <path>: a path that CAT hides for its own purposes, which the session does not read either " +
+			"and its copies leave out. It takes nothing from what a --deny-read path denies, and the session still reads " +
+			"the evidence that the launch names below it." +
 			"\n\n--input <file>: a JSON Lines file with one record per line, one " +
 			"{\"type\":\"turn\",\"prompt\":\"<text>\"} record for each prompt, then {\"type\":\"complete\"}. " +
 			"A plain-text file is refused." +
@@ -1642,8 +1648,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	}
 
 	/**
-	 * Returns these options with more files and directories that the session, and every session that it requests, must
-	 * not read, each as {@code --deny-read} denies it.
+	 * Returns these options with the files of the session's login, which the session, and every session that it requests,
+	 * must not read, each as {@code --deny-read} denies it. The session's copies of its project may still hold the ones
+	 * that no {@code --deny-read} names, as {@link CatDenials#loginFiles()} describes.
 	 *
 	 * @param denied the absolute files and directories to deny, after the ones that the options already deny
 	 * @return the options, each path denied once
@@ -1655,7 +1662,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(denied, "denied").isNotNull();
 		Set<Path> all = new LinkedHashSet<>(deniedReads);
 		all.addAll(denied);
-		return withDenials(List.copyOf(all), catDenials.without(denied));
+		return withDenials(List.copyOf(all), catDenials.withLoginFiles(denied, deniedReads));
 	}
 
 	/**
@@ -1671,6 +1678,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	{
 		Set<Path> all = new LinkedHashSet<>(deniedReads);
 		List<Path> catPaths = new ArrayList<>(catDenials.paths());
+		List<Path> loginFiles = new ArrayList<>(catDenials.loginFiles());
 		for (Entry<Path, Path> origin : folderOrigins.entrySet())
 		{
 			Path copy = origin.getKey();
@@ -1688,9 +1696,11 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 				boolean isNewDenial = all.add(deniedCopy);
 				if (isNewDenial && catDenials.paths().contains(denied))
 					catPaths.add(deniedCopy);
+				if (isNewDenial && catDenials.loginFiles().contains(denied))
+					loginFiles.add(deniedCopy);
 			}
 		}
-		return withDenials(List.copyOf(all), new CatDenials(catPaths, catDenials.folders()));
+		return withDenials(List.copyOf(all), new CatDenials(catPaths, catDenials.folders(), loginFiles));
 	}
 
 	/**
@@ -1922,8 +1932,11 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		 */
 		private CatDenials catDenials()
 		{
-			CatDenials named = new CatDenials(List.copyOf(catReads), List.copyOf(catFolderReads));
-			return named.without(List.copyOf(namedDeniedReads));
+			List<Path> paths = new ArrayList<>(catReads);
+			paths.removeAll(namedDeniedReads);
+			List<Path> folders = new ArrayList<>(catFolderReads);
+			folders.removeAll(namedDeniedReads);
+			return new CatDenials(paths, folders);
 		}
 	}
 }

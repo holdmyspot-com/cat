@@ -492,7 +492,9 @@ Windows `\`) or starts with `~`, is the value of `op --config`, or is a keychain
 script file and every other program, any argument may name a file.
 
 One of the files that your sessions cannot read can lie in `--project` or `--workspace`, such as a key file `api.key`
-that the helper reads. When the helper names the file only by an absolute path or a `~/` path, the new session's
+that the helper reads. A file that `--deny-read` names is never copied, and CAT refuses a launch whose helper reads
+such a file by a relative path. For a key file that only CAT denies, the following holds. When the helper names the file
+only by an absolute path or a `~/` path, the new session's
 project holds no copy of it, and neither does the copy of the project as the session received it, which CAT keeps with
 the session's results: the helper reads the original. When the helper names it by a relative path, the new session's
 project holds a copy. The session's file tools can read neither that copy nor the original, and a sandboxed session's
@@ -1118,27 +1120,42 @@ A sandboxed session writes its own session requests, so nothing in a request loo
 requested launch names with `--deny-read`, such as a folder of held-out files, is a launch read denial of the requested
 session.
 
+- CAT refuses a launch, at its start and at a resume, whose `--deny-read` names all of the project or of the
+	workspace, a folder that holds one of them, or the folder that one of them is a copy of. A denial that CAT adds
+	itself, such as one of `--cat-deny-read`, does not refuse a launch.
 - The new session's copies of its project and of its workspace hold nothing of a path inside them that the launch names
 	with `--deny-read`, and so neither do the copy of the project as the session received it, which CAT keeps with the
-	session's results, and the first commit of the Git repository that CAT creates for the project. A requested session's
-	project and workspace are copies that its request carries, so a denied path inside the original project or workspace
-	also denies, and leaves out, the same path of that copy. A denial of the whole project or workspace, or of a folder
-	that holds it, leaves nothing out of that folder's copy. A file of the session's login is copied or left out as
-	[Login](#login) describes.
-- A Git repository in a folder of the project or workspace is copied with its `.git` folder, so that the session has
-	its history. When that history or the repository's index names a denied path inside the folder, or Git cannot read
-	the repository, the copies leave out its `.git`: the session has the folder's other files without their history, and
-	repositories in other folders keep theirs. A `.git` file is treated alike, and the copies also leave out the Git
-	folder that it names when Git can read it and it lies in the project or workspace. CAT does not search a bare
-	repository in the project or workspace, so its history can still hold the content of a denied file.
+	session's results, and the first commit of the Git repository that CAT creates for the project. The copies leave out
+	CAT's own denials too. CAT matches a denied path both as written and by where its links lead when the launch starts,
+	and copies no file through a link that replaced it during the copy. A requested session's project and workspace are
+	copies that its request carries, so a denied path inside the original project or workspace also denies, and leaves
+	out, the same path of that copy.
+- A login file or key file that the launch names with `--deny-read` is left out like any other file. When the
+	`apiKeyHelper` of a Claude Code session reads its key by a path relative to the project, CAT then refuses the launch,
+	naming the file, because the helper could not read it. A login file that only CAT denies is copied or left out as
+	[Login](#login) describes. A requested session receives each read denial of its requester's launch as its own
+	`--deny-read`, so this holds for a key file that the requester's launch denied.
+- When the launch denies no path inside the project or workspace, the copies take a Git repository in one of their
+	folders as it is. When it denies one, Git data can hold the content of a denied file, so the copies take the Git data
+	of such a repository only when all of these hold: its `.git` is a folder, not a file or a link; it has no
+	`objects/info/alternates`, `commondir` or `worktrees` entry; its configuration sets no `core.worktree` and includes
+	no file; nothing inside it is a link; and its working folder neither holds nor lies below a denied path, compared
+	ignoring case. The copies leave out every other `.git`, the Git folder that a `.git` file or link names, and every
+	bare repository, which is a folder that holds `HEAD`, `objects` and `refs`. The session then has the folder's other
+	files without their history. CAT runs no Git on these repositories and changes nothing in them.
+- The copies still hold a hard link to a denied file, under its other name, and the history of the original repository
+	outside the session stays readable where the sandbox allows the session to read it.
 - A resume keeps the copies that the session's start made. CAT therefore refuses, before the session changes, a resume
-	that denies a path that those copies already hold: a file or folder at that place in the session's project or in the
-	copy of the project as the session received it, or a path that the history or index of a Git repository in either of
-	them names, such as a file that was committed and then deleted. The refusal names the denied path and says to start a
-	new session. A resume that denies what the start left out, or a path that the copies do not hold, goes ahead, also
-	when the session has since made its own file where the start left one out. The check looks at the denied path's own
-	place only, so it does not find content that the session holds under another name, such as a renamed copy, or
-	elsewhere, such as in its conversation.
+	that denies a path that those copies may hold: a file, folder or link at that place in the session's project or in the
+	copy of the project as the session received it, or Git data in either of them that the rule above would have left out,
+	such as that of a repository whose working folder holds the path. The history of the session's own repository is not
+	searched, but the copy of the project as the session received it, which a sandboxed session's commands cannot change,
+	holds what that repository's first commit holds. The refusal names the denied path and says to start a new session. A
+	resume that denies what the start left
+	out, or a path that the copies do not hold, goes ahead, also when the session has since made its own file where the
+	start left one out. The check looks at the denied path's own place only, so it does not find content that the session
+	holds under another name, such as a renamed copy, or elsewhere, such as in its conversation or in the history of the
+	repository that CAT created for its project.
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
 - Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a

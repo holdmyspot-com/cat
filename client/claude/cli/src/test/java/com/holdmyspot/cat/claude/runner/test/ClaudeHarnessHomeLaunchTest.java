@@ -2119,29 +2119,41 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that a resume that denies reading a file that the session's copies hold only in the history of the
-	 * session project's Git repository is refused.
+	 * Verifies that a resume that denies reading a file that the session has removed from its project is refused: the
+	 * copy of the project as the session received it, which the session's commands may not write, still holds the file.
 	 *
 	 * @throws IOException if a fixture cannot be created or the start fails
 	 */
 	@Test(timeOut = 60_000)
-	public void resumeRefusesDenialOfPathInHistory() throws IOException
+	public void resumeRefusesDenialOfRemovedCopy() throws IOException
 	{
-		try (Launch launch = new Launch())
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
 		{
 			launch.confine();
 			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
 			Path notes = Files.writeString(launch.project.resolve("notes.txt"), "notes");
-			Path sessionDirectory = startResumable(launch, workspace);
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+				Path snapshot = sessionDirectory.resolve("initial-project").toRealPath();
+				JsonNode sandbox = scope.json().readTree(launch.settings(session)).path("sandbox");
+				requireThat(sandbox.path("enabled").asBoolean(), "sandboxed").isTrue();
+				requireThat(strings(sandbox.path("filesystem").path("allowWrite")).stream().map(Path::of).
+					filter(snapshot::startsWith).toList(), "writableHoldersOfSnapshot").isEmpty();
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = HARNESS_SESSION;
 			Files.delete(sessionDirectory.resolve("project/notes.txt"));
-			Files.delete(sessionDirectory.resolve("initial-project/notes.txt"));
 			launch.deniedReads = List.of(notes);
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> launch.start(launch.fakeClaude(), workspace).close());
 
-			requireThat(refusal.getMessage(), "message").contains(notes.toString()).contains("Git history");
+			requireThat(refusal.getMessage(), "message").contains(notes.toString()).contains("Start a new session");
 		}
 	}
 
@@ -2171,6 +2183,110 @@ public final class ClaudeHarnessHomeLaunchTest
 			requireThat(new Git(sessionDirectory.resolve("project/other")).lines("log", "--format=%s"), "history").
 				isEqualTo(List.of("add"));
 			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
+	 * Verifies that a session neither starts nor resumes when the launch denies reading a key file that its
+	 * {@code apiKeyHelper} command names by a relative path in the project: the helper reads the copy in the session's
+	 * project, which never holds a denied file.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesDeniedKeyOfHelper() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = SourceHomes.secret(launch.project.resolve("api.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			SourceHomes.settings(home, """
+				{"apiKeyHelper": "cat api.key"}
+				""");
+			launch.isolatedHome = true;
+			launch.sourceAuthentication = ClaudeAuthentication.read(scope.json(),
+				new AuthenticationOptions(Optional.of(home), false), Map.of("PATH", System.getenv("PATH")),
+				Platform.current(), SourceHomes.PLUGIN).
+				withTrustedHelper(scope.json(), List.of(), List.of(launch.project));
+			launch.deniedReads = List.of(key);
+
+			SessionRefusedException start = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+			launch.deniedReads = List.of();
+			startResumable(launch, workspace);
+			launch.deniedReads = List.of(key);
+			SessionRefusedException resume = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			for (SessionRefusedException refusal : List.of(start, resume))
+				requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("--deny-read");
+		}
+	}
+
+	/**
+	 * Verifies that a session neither starts nor resumes when the launch denies reading all of the project, of the
+	 * workspace or of a folder that holds them, while a denial that only CAT's own options name does not refuse it.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesDeniedSourceFolders() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			List<Path> folders = List.of(launch.project, workspace, launch.root);
+			for (Path folder : folders)
+			{
+				launch.deniedReads = List.of(folder);
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> launch.start(launch.fakeClaude(), workspace));
+				requireThat(refusal.getMessage(), "message").contains(folder.toString()).contains("all of the folder");
+			}
+			launch.deniedReads = List.of();
+			launch.catDeniedReads = List.of(launch.project);
+			startResumable(launch, workspace);
+			launch.start(launch.fakeClaude(), workspace).close();
+			for (Path folder : folders)
+			{
+				launch.deniedReads = List.of(folder);
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> launch.start(launch.fakeClaude(), workspace));
+				requireThat(refusal.getMessage(), "message").contains(folder.toString()).contains("all of the folder");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the copies of a session's project leave out a file that only CAT's own option
+	 * {@code --cat-deny-read} names.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void leavesOutFileThatCatDenies() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = Files.writeString(launch.project.resolve("cat-key.txt"), "key");
+			Files.writeString(launch.project.resolve("kept.txt"), "kept");
+			launch.catDeniedReads = List.of(key);
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				for (String folder : List.of("project", "initial-project"))
+				{
+					Path copy = session.nestedSession().directory().resolve(folder);
+					requireThat(Files.exists(copy.resolve("cat-key.txt")), "copied").isFalse();
+					requireThat(Files.exists(copy.resolve("kept.txt")), "kept").isTrue();
+				}
+			}
 		}
 	}
 

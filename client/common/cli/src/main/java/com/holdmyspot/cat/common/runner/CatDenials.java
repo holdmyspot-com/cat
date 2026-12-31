@@ -4,20 +4,28 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * The denied reads of a launch that only CAT's own options name. They add to what the session may not read and are no
- * launch denials, so the session still reads what the launch gives it from inside them, such as its evidence.
+ * The denied reads of a launch that CAT adds itself, which no {@code --deny-read} names.
  * <p>
- * Only {@code folders} also open what another denial covers, because a session request can name the other paths, and
- * nothing that a request names may loosen a denial.
+ * {@code paths} are the ones that only CAT's own options name. They add to what the session may not read and are no
+ * launch denials, so the session still reads what the launch gives it from inside them, such as its evidence. Only
+ * {@code folders} also open what another denial covers, because a session request can name the other paths, and nothing
+ * that a request names may loosen a denial.
+ * <p>
+ * {@code loginFiles} are the files that the runner denies because they hold the session's login. They are launch
+ * denials, but the session's copies of its project may hold them, so that the command that reads a key finds it there.
  *
- * @param paths   the paths that {@code --cat-deny-read} or {@code --cat-folder-deny-read} names and that no
+ * @param paths      the paths that {@code --cat-deny-read} or {@code --cat-folder-deny-read} names and that no
  *   {@code --deny-read} names
- * @param folders the entries of {@code paths} that {@code --cat-folder-deny-read} names
+ * @param folders    the entries of {@code paths} that {@code --cat-folder-deny-read} names
+ * @param loginFiles the denied login files that no {@code --deny-read} names
  */
-public record CatDenials(List<Path> paths, List<Path> folders)
+public record CatDenials(List<Path> paths, List<Path> folders, List<Path> loginFiles)
 {
 	/**
 	 * The denials of a launch that names none of CAT's.
@@ -27,18 +35,21 @@ public record CatDenials(List<Path> paths, List<Path> folders)
 	/**
 	 * Creates the denials.
 	 *
-	 * @param paths   the paths that {@code --cat-deny-read} or {@code --cat-folder-deny-read} names and that no
+	 * @param paths      the paths that {@code --cat-deny-read} or {@code --cat-folder-deny-read} names and that no
 	 *   {@code --deny-read} names
-	 * @param folders the entries of {@code paths} that {@code --cat-folder-deny-read} names
-	 * @throws NullPointerException     if {@code paths} or {@code folders} are null or contain null
+	 * @param folders    the entries of {@code paths} that {@code --cat-folder-deny-read} names
+	 * @param loginFiles the denied login files that no {@code --deny-read} names
+	 * @throws NullPointerException     if any argument is null or contains null
 	 * @throws IllegalArgumentException if {@code folders} holds a path that {@code paths} does not
 	 */
 	public CatDenials
 	{
 		requireThat(paths, "paths").isNotNull();
 		requireThat(folders, "folders").isNotNull();
+		requireThat(loginFiles, "loginFiles").isNotNull();
 		paths = List.copyOf(paths);
 		folders = List.copyOf(folders);
+		loginFiles = List.copyOf(loginFiles);
 		if (!paths.containsAll(folders))
 		{
 			throw new IllegalArgumentException("Each of CAT's folder denials must be one of its denials: " + folders +
@@ -47,17 +58,51 @@ public record CatDenials(List<Path> paths, List<Path> folders)
 	}
 
 	/**
-	 * Returns these denials without the paths that the launch also denies on its caller's behalf.
+	 * Creates the denials of CAT's own options.
 	 *
-	 * @param named the paths that the launch denies on its caller's behalf
-	 * @return the denials without {@code named}
+	 * @param paths   the paths that {@code --cat-deny-read} or {@code --cat-folder-deny-read} names and that no
+	 *   {@code --deny-read} names
+	 * @param folders the entries of {@code paths} that {@code --cat-folder-deny-read} names
+	 * @throws NullPointerException     if any argument is null or contains null
+	 * @throws IllegalArgumentException if {@code folders} holds a path that {@code paths} does not
 	 */
-	CatDenials without(List<Path> named)
+	public CatDenials(List<Path> paths, List<Path> folders)
+	{
+		this(paths, folders, List.of());
+	}
+
+	/**
+	 * Returns the denied reads of a launch that its caller names, which are the ones that CAT does not add itself.
+	 *
+	 * @param deniedReads the denied reads of the launch
+	 * @return the entries of {@code deniedReads} that neither {@code paths} nor {@code loginFiles} holds, in their order
+	 * @throws NullPointerException if {@code deniedReads} is null
+	 */
+	public List<Path> findNamed(Collection<Path> deniedReads)
+	{
+		List<Path> named = new ArrayList<>(deniedReads);
+		named.removeAll(paths);
+		named.removeAll(loginFiles);
+		return named;
+	}
+
+	/**
+	 * Returns these denials after the launch also denies the files of its login. Each of those files is then a launch
+	 * denial, and it is one of {@code loginFiles} unless {@code --deny-read} already names it.
+	 *
+	 * @param denied      the login files that the launch denies
+	 * @param deniedReads the denied reads of the launch before it denies them
+	 * @return the denials
+	 */
+	CatDenials withLoginFiles(List<Path> denied, List<Path> deniedReads)
 	{
 		List<Path> remainingPaths = new ArrayList<>(paths);
-		remainingPaths.removeAll(named);
+		remainingPaths.removeAll(denied);
 		List<Path> remainingFolders = new ArrayList<>(folders);
-		remainingFolders.removeAll(named);
-		return new CatDenials(remainingPaths, remainingFolders);
+		remainingFolders.removeAll(denied);
+		Set<Path> logins = new LinkedHashSet<>(loginFiles);
+		logins.addAll(denied);
+		logins.removeAll(findNamed(deniedReads));
+		return new CatDenials(remainingPaths, remainingFolders, List.copyOf(logins));
 	}
 }

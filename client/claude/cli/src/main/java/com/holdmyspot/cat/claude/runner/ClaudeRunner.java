@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.NestedSessionFolders;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.CatDenials;
+import com.holdmyspot.cat.common.runner.CopyDenials;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
 import com.holdmyspot.cat.common.runner.HarnessCommand;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCache;
@@ -76,6 +77,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -551,24 +553,26 @@ public final class ClaudeRunner
 				toList());
 		}
 		Path artifactRoot = artifactCheck.check(artifact);
-		boolean resumes = resumedSession != null;
-		// The session's copies leave out what the launch denies it reading. The login's own files are left to
-		// removeProjectCopies, which keeps a key that the helper reads by a relative path
+		// The session's copies leave out what the launch denies it reading. The login's own files that no --deny-read
+		// names are left to removeProjectCopies, which keeps a key that the helper reads by a relative path
+		List<Path> sourceFolders = Stream.of(project, workspace).filter(Objects::nonNull).toList();
+		List<Path> namedReads = catDenials.findNamed(deniedReads);
+		manager.requireSourcesNotDenied(project, workspace, namedReads);
+		authentication.requireKeysCopied(sourceFolders, namedReads);
+		Set<Path> copiedLoginFiles = new HashSet<>(authentication.deniedFiles());
+		namedReads.forEach(copiedLoginFiles::remove);
 		List<Path> leftOut = new ArrayList<>(deniedReads);
-		leftOut.removeAll(authentication.deniedFiles());
+		leftOut.removeAll(copiedLoginFiles);
 		NestedSession nestedSession;
+		boolean resumes = resumedSession != null;
 		if (resumes)
 		{
 			ParentPolicy caller = ParentPolicy.UNSANDBOXED;
 			if (bound != null)
 				caller = bound.asParentPolicy();
-			try (AbstractHarnessRunnerScope checkScope = new MainHarnessRunnerScope(environment, waiting))
-			{
-				nestedSession = manager.resume(HARNESS_ID, resumedSession,
-					LaunchDenials.deniesReading(deniedReads, catDenials, caller),
-					session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, environment,
-						checkScope.executableFiles()));
-			}
+			nestedSession = manager.resume(HARNESS_ID, resumedSession,
+				LaunchDenials.deniesReading(deniedReads, catDenials, caller),
+				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut));
 		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
@@ -578,22 +582,22 @@ public final class ClaudeRunner
 		try
 		{
 			Path worktree = nestedSession.directory().resolve("project");
-			List<Path> sourceFolders = Stream.of(project, workspace).filter(Objects::nonNull).toList();
 			// The empty files keep Claude Code's sandbox from mounting a file that the session's tools could not find
 			if (confined)
 				ClaudeMarketplace.writeEmptyMcpConfiguration(manager.root());
 			// A resumed nested session keeps the project that its start copied, as its session left it
 			if (!resumes)
 			{
-				manager.copyProject(project, nestedSession, leftOut);
+				CopyDenials copyDenials = manager.findCopyDenials(nestedSession, project, workspace, leftOut, environment,
+					executables);
+				manager.copyProject(project, nestedSession, copyDenials);
 				if (workspace != null)
 				{
 					ParentPolicy caller = null;
 					if (bound != null)
 						caller = bound.asParentPolicy();
-					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks, leftOut);
+					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks, copyDenials);
 				}
-				manager.removeDeniedNestedHistories(nestedSession, project, workspace, leftOut, environment, executables);
 			}
 			// The session takes its login from the source home or the harness home, so its project needs no copy of that
 			// folder's login files, and a resume removes a copy that an earlier launch left. The helper reads a key that it
