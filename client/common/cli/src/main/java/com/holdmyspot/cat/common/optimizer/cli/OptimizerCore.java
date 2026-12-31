@@ -4320,9 +4320,10 @@ public final class OptimizerCore implements Core
 	private static Set<String> collisionsOf(FileInventory inventory, Contract contract, SourceSelection selection)
 		throws IOException
 	{
+		// rootOf() rejects a rooted path, the target of a link that leads outside the project, which no test root holds
 		Set<Path> heldPaths = StagedSourcesSecrets.getStagedSourcesAccess().findHeldPaths(inventory,
-			file -> PromptTestLocations.rootOf(file).isEmpty(), file -> isReceivedAtItsPath(file, selection),
-			selection.copies());
+			file -> PortablePaths.isRooted(file) || PromptTestLocations.rootOf(file).isEmpty(),
+			file -> isReceivedAtItsPath(file, selection), selection.copies());
 		Set<String> collisions = new TreeSet<>();
 		for (PromptTest test : contract.tests())
 		{

@@ -2184,6 +2184,39 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code approve} confirms a proposal of a project that has a derived source that links to a file
+	 * outside the project.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if the project cannot start or confirm a campaign
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void approveAcceptsLinkToExternalFile() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path external = scope.add(Files.createTempDirectory("optimizer-external")).toRealPath().
+				resolve("shared.md");
+			Files.writeString(external, "Shared rules.\n");
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md"), Path.of("linked.md")));
+			Files.createSymbolicLink(repository.root().resolve("linked.md"), external);
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("linked.md", "CLAUDE.md imports the shared rules.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+			String id = repository.core().start(Path.of("read-file.md")).status().campaignId();
+
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+
+			requireThat(repository.load(id).isConfirmed(), "isConfirmed").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that the contract author's request marks a derived source that Git ignores and that is a link to an
 	 * editable file inside the project as editable, because confirmation resolves the link to that file.
 	 *
