@@ -3000,6 +3000,145 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a denial that names only a path in a results folder inside the project, which no copy takes, leaves
+	 * the project's Git data as it is.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void keepsGitDataWhenOnlyResultsAreDenied() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			writeSeparateRepository(project, "linked", "key.txt");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), project.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null,
+				List.of(project.resolve("results/old.txt")));
+
+			requireThat(new Git(nestedSession.directory().resolve("project/linked")).lines("log", "--format=%s"),
+				"history").isEqualTo(List.of("remove", "add"));
+		}
+	}
+
+	/**
+	 * Returns the paths of a project's Git folder that a launch can deny, relative to the project.
+	 *
+	 * @return the folder, and a path inside it
+	 */
+	@DataProvider
+	public Object[][] gitFolderPaths()
+	{
+		return new Object[][]{{".git"}, {".git/objects"}};
+	}
+
+	/**
+	 * Verifies that the copies of a launch that denies nothing but the project's Git folder, or a path inside it, hold
+	 * neither a pack of that repository that the project keeps in another folder nor a folder that the repository names
+	 * as holding Git objects, and that a resume with the same denial is accepted.
+	 *
+	 * @param denied the denied path, relative to the project
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "gitFolderPaths")
+	public void leavesOutGitDataWhenOnlyGitIsDenied(String denied) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			String pack = "backup/pack-" + writePackedHistory(project, project.resolve("backup"));
+			writeFiles(project.resolve("store"), List.of("object.bin"), WITHHELD_CONTENT);
+			writeAlternates(project.resolve(".git"), "../../store");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of(project.resolve(denied)));
+
+			for (String folder : List.of("project", "initial-project"))
+			{
+				Path copy = nestedSession.directory().resolve(folder);
+				for (String removed : List.of(pack + ".pack", pack + ".idx", "store"))
+					requireThat(Files.exists(copy.resolve(removed)), "exists(" + removed + ")").isFalse();
+			}
+			requireNotCopied(manager, nestedSession, project, project.resolve(denied));
+		}
+	}
+
+	/**
+	 * Verifies that the copies of a launch that denies nothing but the workspace's Git folder hold neither a pack that
+	 * the workspace keeps nor a folder that a repository of the workspace names as holding Git objects, and that a resume
+	 * with the same denial is accepted.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void leavesOutGitDataOfDeniedWorkspaceGit() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			String pack = "backup/pack-" + writePackedHistory(root.resolve("donor"), workspace.resolve("backup"));
+			writeFiles(workspace.resolve("store"), List.of("object.bin"), WITHHELD_CONTENT);
+			writeAlternates(writeRepository(workspace.resolve("lib")), "../../../store");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			List<Path> denied = List.of(workspace.resolve(".git"));
+
+			NestedSession nestedSession = copySession(manager, root, project, workspace, denied);
+
+			for (String folder : List.of("project", "initial-project"))
+			{
+				Path copy = nestedSession.directory().resolve(folder);
+				for (String removed : List.of(pack + ".pack", pack + ".idx", "store"))
+					requireThat(Files.exists(copy.resolve(removed)), "exists(" + removed + ")").isFalse();
+			}
+			manager.requireDeniedNotCopied(nestedSession, project, workspace, denied);
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused that newly denies the Git folder of the project or of the workspace, or a path
+	 * inside it, when the session's copies hold a pack.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesGitDenialWhenCopiesHoldGitData() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			String pack = "backup/pack-" + writePackedHistory(project, project.resolve("backup"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = copySession(manager, root, project, workspace, List.of());
+			Path firstCopy = nestedSession.directory().resolve("initial-project");
+
+			for (Path denied : List.of(project.resolve(".git"), project.resolve(".git/objects"),
+				workspace.resolve(".git")))
+			{
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> manager.requireDeniedNotCopied(nestedSession, project, workspace, List.of(denied)));
+
+				requireThat(refusal.getMessage(), "message").contains(denied.toString()).
+					contains("Git data at " + firstCopy.resolve(pack + ".idx"));
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a start is refused that denies reading all of the project, of the workspace, of the folder that
 	 * either is a copy of, or of a folder that holds them, and not for a path inside them.
 	 *
@@ -3992,6 +4131,25 @@ public final class NestedSessionManagerTest
 			return process;
 		});
 		return git.lines("pack-objects", "--quiet", "--all", prefix.toString()).getFirst();
+	}
+
+	/**
+	 * Commits a file that holds {@link #WITHHELD_CONTENT} in a repository, deletes the file, and writes a pack of the
+	 * repository's history and its index into a folder.
+	 *
+	 * @param repository the repository's folder, in which a repository is created if it holds none
+	 * @param folder     the folder that receives the pack
+	 * @return the pack's ID
+	 * @throws IOException if the repository or the pack cannot be written
+	 */
+	private static String writePackedHistory(Path repository, Path folder) throws IOException
+	{
+		writeRepository(repository);
+		Path key = Files.writeString(repository.resolve("key.txt"), WITHHELD_CONTENT);
+		commit(repository, "add");
+		Files.delete(key);
+		Files.createDirectories(folder);
+		return packObjects(repository, folder.resolve("pack"));
 	}
 
 	/**

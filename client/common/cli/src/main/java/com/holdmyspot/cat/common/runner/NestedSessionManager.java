@@ -1143,10 +1143,11 @@ public final class NestedSessionManager
 	 * source folder or not, has its copies refused at a junction.
 	 * <p>
 	 * A denied path lies inside a source folder if it does so as it is written or by the real path that its links lead
-	 * to, below the source folder or the folder that the source folder is a copy of. A denial of a path that the copy
-	 * of a source folder never takes from it is ignored for that folder: the folder's {@code .git} folder and, for the
-	 * project's source, its session state folders and a results folder inside it. The links are followed now, so a
-	 * later change to a link does not change what the copies leave out.
+	 * to, below the source folder or the folder that the source folder is a copy of. A denial that lies in a session
+	 * state folder of the project's source, or in a results folder inside it, is ignored for that source folder, whose
+	 * copy never takes them. A denial of a source folder's {@code .git}, or of a path inside it, is not ignored,
+	 * although the copy of that folder never takes it, because Git data elsewhere in a source folder can hold the same
+	 * content. The links are followed now, so a later change to a link does not change what the copies leave out.
 	 *
 	 * @param nestedSession the nested session that the copies are made for
 	 * @param project       the folder that its project is copied from
@@ -1158,8 +1159,8 @@ public final class NestedSessionManager
 	 * @param executables   the runner's executable-file services, for Git
 	 * @return what the denials change about the copies
 	 * @throws NullPointerException    if any of the arguments other than {@code workspace} is null
-	 * @throws SessionRefusedException if the launch denies a path inside a source folder, and a file that names Git
-	 *                                 folders or folders of Git objects is larger than 1,048,576 bytes
+	 * @throws SessionRefusedException if the launch denies a path inside a source folder that is not ignored, and a file
+	 *                                 that names Git folders or folders of Git objects is larger than 1,048,576 bytes
 	 * @throws IOException             if a symbolic link in a path cannot be followed, or a source folder cannot be
 	 *                                 searched
 	 */
@@ -1188,7 +1189,7 @@ public final class NestedSessionManager
 					if (relative.isEmpty())
 						continue;
 					Path inside = folder.real().resolve(relative.get());
-					if (folder.isNeverCopied(inside))
+					if (folder.isDenialIgnored(inside))
 						continue;
 					denied.add(inside);
 					deniedRelative.add(relative.get());
@@ -1303,11 +1304,12 @@ public final class NestedSessionManager
 	/**
 	 * Refuses to resume a nested session whose copies hold a path that the resume denies reading. The copies are its
 	 * project and the copy that its file changes are compared with. A denied path counts when it lies inside a source
-	 * folder, as {@link #findCopyDenials} decides. The copies hold it if a file or folder is at its place in one of them,
-	 * or if they hold Git data that may record it: Git data that {@link #copyProject(Path, NestedSession, CopyDenials)}
-	 * would leave out, a repository whose configuration mentions a working folder or an included file, or a file or
-	 * folder at a place that Git data in a source folder that still exists names as holding repository data. No Git runs
-	 * on the copies.
+	 * folder and is not ignored, as {@link #findCopyDenials} decides. The copies hold it if a file or folder is at its
+	 * place in one of them, unless that place is in the {@code .git} folder at the top of the copy, which holds the
+	 * repository that CAT created for the session, or if they hold Git data that may record it: Git data that
+	 * {@link #copyProject(Path, NestedSession, CopyDenials)} would leave out, a repository whose configuration mentions a
+	 * working folder or an included file, or a file or folder at a place that Git data in a source folder that still
+	 * exists names as holding repository data. No Git runs on the copies.
 	 * <p>
 	 * A path that the session's start left out does not count, whatever the session has since made at its place. Content
 	 * that the session holds at another path, such as a renamed copy or a file that the session added to its own
@@ -1344,6 +1346,9 @@ public final class NestedSessionManager
 			return;
 		for (Entry<Path, Path> denied : newlyDenied.entrySet())
 		{
+			// The .git at the top of a copy holds the repository that CAT created for the session, not the source's
+			if (denied.getKey().startsWith(".git"))
+				continue;
 			for (Path copy : copies)
 			{
 				if (Files.exists(copy.resolve(denied.getKey()), NOFOLLOW_LINKS))
@@ -1374,9 +1379,9 @@ public final class NestedSessionManager
 				Optional<Path> relative = source.findRelative(form);
 				if (relative.isEmpty())
 					continue;
-				boolean isNeverCopied = source.isNeverCopied(source.real().resolve(relative.get()));
+				boolean isIgnored = source.isDenialIgnored(source.real().resolve(relative.get()));
 				boolean isLeftOutByStart = leftOut.stream().anyMatch(relative.get()::startsWith);
-				if (!isNeverCopied && !isLeftOutByStart)
+				if (!isIgnored && !isLeftOutByStart)
 					newlyDenied.putIfAbsent(relative.get(), denied);
 			}
 		}
@@ -2069,15 +2074,16 @@ public final class NestedSessionManager
 	 * the files and directories of the project that the session must not read. Each denied path of {@code denials} inside
 	 * the project is left out of the copy, with everything below it.
 	 * <p>
-	 * A launch that denies a path inside a source folder also copies the Git data of a nested repository only if all of
-	 * these hold: its {@code .git} is a real folder; that folder has no {@code objects/info/alternates},
-	 * {@code commondir} or {@code worktrees} entry; its configuration has no {@code core.worktree}, {@code include} or
-	 * {@code includeIf}; it holds no link; and the repository's working folder neither holds nor lies below a denied
-	 * path, comparing names ignoring case. All other Git data is left out: {@code .git} files and links, and bare
-	 * repositories, which are folders that hold {@code HEAD}, {@code objects} and {@code refs}. So is each folder
-	 * inside a source folder that holds data of a repository that is left out, or of a source folder's own repository:
-	 * a Git folder that a {@code .git} file or link or a {@code commondir} file names, and a folder of Git objects that
-	 * an {@code objects/info/alternates} file or a link names, however many of those files lead to it.
+	 * A launch that denies a path inside a source folder, one that {@link #findCopyDenials} does not ignore, also copies
+	 * the Git data of a nested repository only if all of these hold: its {@code .git} is a real folder; that folder has
+	 * no {@code objects/info/alternates}, {@code commondir} or {@code worktrees} entry; its configuration has no
+	 * {@code core.worktree}, {@code include} or {@code includeIf}; it holds no link; and the repository's working folder
+	 * neither holds nor lies below a denied path, comparing names ignoring case. All other Git data is left out:
+	 * {@code .git} files and links, and bare repositories, which are folders that hold {@code HEAD}, {@code objects} and
+	 * {@code refs}. So is each folder inside a source folder that holds data of a repository that is left out, or of a
+	 * source folder's own repository: a Git folder that a {@code .git} file or link or a {@code commondir} file names,
+	 * and a folder of Git objects that an {@code objects/info/alternates} file or a link names, however many of those
+	 * files lead to it.
 	 * <p>
 	 * A folder of Git objects inside a source folder is left out too for what it holds, whether or not any Git data
 	 * names it: packs or pack indexes in its {@code pack} folder, or loose objects in folders named with two

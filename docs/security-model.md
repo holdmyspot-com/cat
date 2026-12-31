@@ -1135,29 +1135,33 @@ session.
 	naming the file, because the helper could not read it. A login file that only CAT denies is copied or left out as
 	[Login](#login) describes. A requested session receives each read denial of its requester's launch as its own
 	`--deny-read`, so this holds for a key file that the requester's launch denied.
-- When the launch denies no path inside the project or workspace, the copies take a Git repository in one of their
-	folders as it is. When it denies one, Git data can hold the content of a denied file, so the copies take the Git data
-	of such a repository only when all of these hold: its `.git` is a folder, not a file or a link; it has no
-	`objects/info/alternates`, `commondir` or `worktrees` entry; its configuration sets no `core.worktree` and includes
-	no file; nothing inside it is a link; and its working folder neither holds nor lies below a denied path, compared
-	ignoring case. The copies leave out every other `.git`, the Git folder that a `.git` file or link names, and every
-	bare repository, which is a folder that holds `HEAD`, `objects` and `refs`. The session then has the folder's other
-	files without their history. CAT runs no Git on these repositories and changes nothing in them.
-- Git can keep a repository's objects in another folder, which an `objects/info/alternates` file, a `commondir` file or a
-	link names, and that folder can name a further one. When the launch denies a path inside the project or workspace, the
-	copies also leave out each folder inside them that such a name leads to, however many names lead there. They follow the
-	names of the repositories that they leave out, and of the repository at the top of the project, of the workspace, or of
-	the folder that one of them is a copy of. For example, when the project's `.git/objects/info/alternates` names the
-	project's folder `store`, the copy has no `store`. CAT refuses such a launch when a file that names these folders is
-	larger than 1,048,576 bytes, and names the file.
-- A repository anywhere, also one outside the project and workspace, can keep its objects in a folder inside them, so
-	no file that CAT reads need name that folder. When the launch denies a path inside the project or workspace, the
-	copies therefore also leave out each folder inside them that holds Git objects, whether or not any Git data names it.
-	A folder holds Git objects when its `pack` folder holds a `.pack` or `.idx` file whose name starts with `pack-` or
-	`loose-`, or when a folder in it that is named with two hexadecimal digits holds a file named with 38 or 62
-	hexadecimal digits. When the project or workspace is itself such a folder, the copies leave out that `pack` folder and
-	those two-digit folders. The one exception is the `objects` folder of a nested repository whose `.git` the copies
-	take, as long as none of the names above leads to it: that repository keeps its history.
+- CAT filters Git data when the launch denies a path inside the workspace, or a path inside the project that is in
+	neither its session state folders (`.cat/sessions`, `.claude/sessions` and `.codex/sessions`) nor a results folder
+	inside it. A denial of the project's or workspace's `.git`, or of a path inside it, is such a denial, although no copy
+	takes that folder: a file elsewhere, such as a copy of one of its packs, can hold the same content. In any other
+	launch the copies take a Git repository in one of their folders as it is. Git data can hold the content of a denied
+	file, so when CAT filters, the copies take the Git data of such a repository only when all of these hold: its `.git`
+	is a folder, not a file or a link; it has no `objects/info/alternates`, `commondir` or `worktrees` entry; its
+	configuration sets no `core.worktree` and includes no file; nothing inside it is a link; and its working folder
+	neither holds nor lies below a denied path, compared ignoring case. The copies leave out every other `.git`, the Git
+	folder that a `.git` file or link names, and every bare repository, which is a folder that holds `HEAD`, `objects` and
+	`refs`. The session then has the folder's other files without their history. CAT runs no Git on these repositories and
+	changes nothing in them.
+- Git can keep a repository's objects in another folder, which an `objects/info/alternates` file, a `commondir` file or
+	a link names, and that folder can name a further one. When CAT filters Git data, the copies also leave out each folder
+	inside them that such a name leads to, however many names lead there. They follow the names of the repositories that
+	they leave out, and of the repository at the top of the project, of the workspace, or of the folder that one of them
+	is a copy of. For example, when the project's `.git/objects/info/alternates` names the project's folder `store`, the
+	copy has no `store`. CAT refuses such a launch when a file that names these folders is larger than 1,048,576 bytes,
+	and names the file.
+- A repository anywhere, also one outside the project and workspace, can keep its objects in a folder inside them, so no
+	file that CAT reads need name that folder. When CAT filters Git data, the copies therefore also leave out each folder
+	inside them that holds Git objects, whether or not any Git data names it. A folder holds Git objects when its `pack`
+	folder holds a `.pack` or `.idx` file whose name starts with `pack-` or `loose-`, or when a folder in it that is named
+	with two hexadecimal digits holds a file named with 38 or 62 hexadecimal digits. When the project or workspace is
+	itself such a folder, the copies leave out that `pack` folder and those two-digit folders. The one exception is the
+	`objects` folder of a nested repository whose `.git` the copies take, as long as none of the names above leads to it:
+	that repository keeps its history.
 - A single file can hold Git objects in any folder, so the copies of such a launch also leave out, wherever it lies:
 	- each file whose first 8 bytes are a Git pack header (`PACK`, then version 2 or 3 as a 4-byte big-endian number),
 		whatever its name, such as a pack that you renamed to `backup/old.pack`, and each link that leads to such a file;
@@ -1180,21 +1184,22 @@ session.
 	for example to `backup/object.bin`.
 - A nested repository that the copies take with its history can hold a denied file in that history, for example after
 	someone committed a copy of the file to that repository.
-- When every denied path lies outside the project and the workspace, CAT filters no Git data. A copy of an enclosing
-	repository's objects that is kept inside the project, such as a backup of its `.git` folder, can then carry denied
-	content into the copies.
+- When CAT filters no Git data, for example because every denied path lies outside the project and the workspace, a copy
+	of an enclosing repository's objects that is kept inside the project, such as a backup of its `.git` folder, can carry
+	denied content into the copies.
 - A resume keeps the copies that the session's start made. CAT therefore refuses, before the session changes, a resume
 	that denies a path that those copies may hold: a file, folder or link at that place in the session's project or in the
-	copy of the project as the session received it, or Git data in either of them that the rule above would have left out,
-	such as that of a repository whose working folder holds the path. They may also hold it when either of them has a file
-	or folder at a place that Git data in the project or workspace names, at the time of the resume, as holding a
-	repository's data. CAT does not search a project or workspace that no longer exists. The history of the session's own
-	repository is not searched, but the copy of the project as the session received it, which a sandboxed session's
-	commands cannot change, holds what that repository's first commit holds. The refusal names the denied path and says to
-	start a new session. A resume that denies what the start left out, or a path that the copies do not hold, goes ahead,
-	also when the session has since made its own file where the start left one out. The check looks at the denied path's
-	own place only, so it does not find content that the session holds under another name, such as a renamed copy, or
-	elsewhere, such as in its conversation or in the history of the repository that CAT created for its project.
+	copy of the project as the session received it, except in the `.git` of the session's project, which is the repository
+	that CAT created for it, or Git data in either of them that the rule above would have left out, such as that of a
+	repository whose working folder holds the path. They may also hold it when either of them has a file or folder at a
+	place that Git data in the project or workspace names, at the time of the resume, as holding a repository's data. CAT
+	does not search a project or workspace that no longer exists. The history of the session's own repository is not
+	searched, but the copy of the project as the session received it, which a sandboxed session's commands cannot change,
+	holds what that repository's first commit holds. The refusal names the denied path and says to start a new session. A
+	resume that denies what the start left out, or a path that the copies do not hold, goes ahead, also when the session
+	has since made its own file where the start left one out. The check looks at the denied path's own place only, so it
+	does not find content that the session holds under another name, such as a renamed copy, or elsewhere, such as in its
+	conversation or in the history of the repository that CAT created for its project.
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
 - Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a

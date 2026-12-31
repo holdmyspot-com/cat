@@ -13,8 +13,7 @@ import java.util.Set;
  * @param real        the folder's real path
  * @param aliases     the absolute paths that name the folder or, for a copy that a requested session is made from, the
  *   folder that it is a copy of
- * @param neverCopied the files and folders below {@code real} that the copy of this folder never takes from it, so a
- *   denial of one of them needs nothing left out of that copy
+ * @param neverCopied the files and folders below {@code real} that the copy of this folder never takes from it
  */
 record SourceFolder(Path real, List<Path> aliases, Set<Path> neverCopied)
 {
@@ -66,5 +65,20 @@ record SourceFolder(Path real, List<Path> aliases, Set<Path> neverCopied)
 	{
 		requireThat(path, "path").isNotNull();
 		return neverCopied.stream().anyMatch(path::startsWith);
+	}
+
+	/**
+	 * Indicates whether a denial of a path is ignored for the copy of this folder: the copy never takes the path, and the
+	 * path does not lie in the folder's {@code .git}. A denial in {@code .git} counts although the copy never takes it,
+	 * because a file or folder that the copy does take can hold the same Git data.
+	 *
+	 * @param path a path below the folder's real path
+	 * @return {@code true} if it is ignored
+	 * @throws NullPointerException if {@code path} is null
+	 */
+	boolean isDenialIgnored(Path path)
+	{
+		requireThat(path, "path").isNotNull();
+		return isNeverCopied(path) && !path.startsWith(real.resolve(".git"));
 	}
 }
