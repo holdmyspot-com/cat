@@ -1785,10 +1785,12 @@ public final class CodexRunnerTest
 	 * reading, under the same name or through a symbolic link, stay denied: the session's profile denies each one, and
 	 * the bubblewrap around the app-server mounts neither back. Evidence that the caller does not deny stays readable.
 	 *
+	 * @param platform the session's platform: on Linux, the command of the app-server is wrapped in bubblewrap; on macOS,
+	 *   only the permission profile denies a read
 	 * @throws IOException if the fixture cannot be created
 	 */
-	@Test
-	public void deniesEvidenceThatCallerDenies() throws IOException
+	@Test(dataProvider = "platformsThatHideOrDenyFolders")
+	public void deniesEvidenceThatCallerDenies(Platform platform) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1806,10 +1808,11 @@ public final class CodexRunnerTest
 			Path alias = Files.createSymbolicLink(held.resolve("alias.md"), answers);
 			Path configuration = nestedSession.directory().resolve("home/config.toml");
 			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
-				nestedSession.directory().resolve("project"));
+				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
+				nestedSession.directory().resolve("tmp"), 0, platform);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
-				List.of(alias, rubric, report), List.of(answers, rubric), Platform.LINUX_X64,
+				List.of(alias, rubric, report), List.of(answers, rubric), platform,
 				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
 				CodexRunner.appServerCommand("codex", false));
 
