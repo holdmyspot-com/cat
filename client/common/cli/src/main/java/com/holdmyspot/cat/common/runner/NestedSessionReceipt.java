@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -201,6 +202,11 @@ public final class NestedSessionReceipt
 		try (InputStream content = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS))
 		{
 			receipt = json.readTree(content);
+		}
+		catch (JacksonException _)
+		{
+			// The parser's error repeats text that it could not read, so it is not kept as the cause
+			throw new IOException("Harness receipt is not valid JSON: " + source);
 		}
 		return fromReceipt(receipt, source, retainedProjectRoot);
 	}

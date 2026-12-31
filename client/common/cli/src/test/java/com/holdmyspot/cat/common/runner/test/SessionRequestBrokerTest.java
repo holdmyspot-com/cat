@@ -765,14 +765,26 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
-	 * Verifies that the server, which checks a successful session's receipt after it copies the session's results, reads
-	 * no file through a link that the requesting session put in place of that receipt during the copy, whose text the
-	 * response's reason could then repeat.
+	 * Supplies what the requesting session can put in place of a receipt that the server has yet to read.
 	 *
+	 * @return whether it is a link to a file, rather than a file of its own that is not JSON
+	 */
+	@DataProvider
+	public Object[][] unreadableReceipts()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that the server, which checks a successful session's receipt after it copies the session's results,
+	 * answers as failed, naming the receipt, a request whose receipt the requesting session replaced during the copy with
+	 * a link or with text that is not JSON, and repeats none of that text in the reason.
+	 *
+	 * @param isLink indicates whether the receipt is replaced with a link to the text, rather than with the text
 	 * @throws IOException if fixture, broker or retained evidence I/O fails
 	 */
-	@Test(timeOut = 30_000)
-	public void readsNoReceiptThroughLink() throws IOException
+	@Test(dataProvider = "unreadableReceipts", timeOut = 30_000)
+	public void failsUnreadableReceipt(boolean isLink) throws IOException
 	{
 		FileLocks fileLocks = new FileLocks();
 		try (Fixture fixture = new Fixture(new TickingClock(Duration.ofSeconds(10)), "--session-requests", "1"))
@@ -787,7 +799,10 @@ public final class SessionRequestBrokerTest
 				if (planted.compareAndSet(false, true))
 				{
 					Files.delete(receipt.get());
-					Files.createSymbolicLink(receipt.get(), outside);
+					if (isLink)
+						Files.createSymbolicLink(receipt.get(), outside);
+					else
+						Files.writeString(receipt.get(), content);
 				}
 				renameAcrossFileSystems(source, target);
 			};
@@ -811,7 +826,9 @@ public final class SessionRequestBrokerTest
 				contains(receipt.get().toString()).doesNotContain(content);
 			requireThat(response.path("status").asString(), "status").withContext(response, "response").
 				isEqualTo("failed");
-			requireThat(response.has("receipt"), "namesReceipt").isFalse();
+			// A response names a receipt that is a file, so that the requester can read what it holds
+			if (isLink)
+				requireThat(response.has("receipt"), "namesReceipt").isFalse();
 		}
 	}
 
