@@ -13434,53 +13434,98 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} has a file where every trial
-	 * receives a link or a linked file only because the rules directory {@code .claude/rules} is a link to
-	 * {@code docs/rules/}: at a file link of {@code docs/rules/}, below a directory link there, and at
-	 * {@code docs/shared/tone.md}, a regular file of the directory that the directory link leads to. The user removes
-	 * both links from the project while the contract author session runs, and the session returns its project without
-	 * links and without {@code docs/shared/tone.md}, as a session that deleted that file does, so only the campaign's
-	 * copy of the project still holds them. A workspace file at a free path of {@code docs/rules/} is not named.
+	 * Returns the {@code tool} field of a proposal's assertion for each way that {@code start} treats the assertion.
 	 *
+	 * @return null, for an assertion that a model judges, and a program's check
+	 */
+	@DataProvider
+	public Object[][] assertionTools()
+	{
+		return new Object[][]{{null}, {"pattern turn=1 \"answer(?! without)\""}};
+	}
+
+	/**
+	 * Verifies that {@code start} refuses a proposal whose workspace file lands on a rules file of the project that is a
+	 * link to a file outside the project, although the contract author's session returns its project without the link.
+	 *
+	 * @param tool the {@code tool} field of the proposal's assertion, or null for an assertion that a model judges
 	 * @throws IOException if the project cannot be written
-	 * @throws CommandRefusedException for the expected confirmation refusal
+	 * @throws CommandRefusedException if {@code start} is refused
 	 * @throws InterruptedException if the session wait is interrupted
 	 */
-	@Test(expectedExceptions = CommandRefusedException.class)
-	public void confirmRefusesFileAtLinkedRulesFile() throws IOException, CommandRefusedException,
+	@Test(dataProvider = "assertionTools")
+	public void startRefusesFileAtExternalLinkedRules(String tool) throws IOException, CommandRefusedException,
 		InterruptedException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			AtomicReference<Path> linkedRules = new AtomicReference<>();
-			Repository repository = repository(scope, _ ->
-			{
-				try
+			Path external = scope.add(Files.createTempDirectory("optimizer-external")).toRealPath().
+				resolve("shared.md");
+			Files.writeString(external, "Shared rules.\n");
+			Repository repository = repository(scope,
+				_ -> derivation(OptimizerCoreTest.class, "derivation-one-test.json", output ->
 				{
-					Files.deleteIfExists(linkedRules.get().resolve("alias.md"));
-					Files.deleteIfExists(linkedRules.get().resolve("shared"));
-				}
-				catch (IOException e)
-				{
-					throw new UncheckedIOException(e);
-				}
-				return derivation(output ->
-				{
-					citeRecordedScenario(output);
-					// Without a tool, start's check of the assertion stages the trial project and fails on these files before
-					// the confirmation
-					ObjectNode assertion = (ObjectNode) output.get("tests").get(0).get("assertions").get(0);
-					assertion.put("tool", "pattern turn=1 \"answer(?! without)\"");
-				});
-			}, Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"), Path.of("docs/rules/CLAUDE.md"),
-				Path.of("docs/rules/alias.md"), Path.of("docs/rules/shared"), Path.of("docs/shared/CLAUDE.md"),
-				Path.of("docs/shared/tone.md")));
-			// Otherwise start reads the links and tone.md in the returned project and refuses these files before the
-			// confirmation
+					ObjectNode test = (ObjectNode) output.get("tests").get(0);
+					((ObjectNode) test.get("assertions").get(0)).put("tool", tool);
+					test.putArray("workspace_files").addObject().put("path", ".claude/rules/shared.md").
+						put("content", "Ship on Fridays.\n");
+				}), Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules/shared.md")));
+			Path rules = Files.createDirectories(repository.root().resolve(".claude/rules"));
+			Files.createSymbolicLink(rules.resolve("shared.md"), external);
+			repository.sessions().returnProjectsWithoutLinks();
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains("The contract author's proposal is invalid: Prompt test " +
+				"`formatting`, values file case 1: .claude/rules/shared.md: A workspace file lands at a path that the " +
+				"workspace holds. Give the workspace file another path.");
+		}
+	}
+
+	/**
+	 * Returns each path where every trial receives a link or a linked file only because the rules directory
+	 * {@code .claude/rules} is a link to {@code docs/rules/}: a file link of {@code docs/rules/}, a path below a
+	 * directory link there, and a regular file of the directory that the directory link leads to.
+	 *
+	 * @return the workspace file's path, and the collision that {@code start} reports for it
+	 */
+	@DataProvider
+	public Object[][] linkedRulesPaths()
+	{
+		return new Object[][]{
+			{"docs/rules/alias.md", "docs/rules/alias.md: A workspace file lands at a path that the workspace holds"},
+			{"docs/rules/shared/new.md",
+				"docs/rules/shared: A workspace file needs this path as a directory, but the workspace holds a file there"},
+			{"docs/shared/tone.md", "docs/shared/tone.md: A workspace file lands at a path that the workspace holds"}};
+	}
+
+	/**
+	 * Verifies that {@code start} refuses a proposal whose workspace file lands where every trial receives a link or a
+	 * linked file only because of a linked rules directory, although the contract author's session returns its project
+	 * without links and without {@code docs/shared/tone.md}, as a session that deleted that file does.
+	 *
+	 * @param path      the workspace file's path
+	 * @param collision the collision that the refusal reports
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(dataProvider = "linkedRulesPaths")
+	public void startRefusesFileAtLinkedRulesFile(String path, String collision) throws IOException,
+		CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope,
+				_ -> derivation(OptimizerCoreTest.class, "derivation-one-test.json", output ->
+					((ObjectNode) output.get("tests").get(0)).putArray("workspace_files").addObject().
+						put("path", path).put("content", "Ship on Fridays.\n")),
+				Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"), Path.of("docs/rules/CLAUDE.md"),
+					Path.of("docs/rules/alias.md"), Path.of("docs/rules/shared"), Path.of("docs/shared/CLAUDE.md"),
+					Path.of("docs/shared/tone.md")));
 			repository.sessions().returnProjectsWithoutLinks();
 			repository.sessions().returnProjectsWithout(Path.of("docs/shared/tone.md"));
 			Path rules = Files.createDirectories(repository.root().resolve("docs/rules"));
-			linkedRules.set(rules);
 			// The trial holds this file by its name, so the rules link keeps leading to docs/rules/ itself
 			Files.writeString(rules.resolve("CLAUDE.md"), "Follow the style rules.\n");
 			Files.createSymbolicLink(rules.resolve("alias.md"), Path.of("CLAUDE.md"));
@@ -13492,24 +13537,11 @@ public final class OptimizerCoreTest
 			Files.createSymbolicLink(rules.resolve("shared"), Path.of("../shared"));
 			Files.createDirectory(repository.root().resolve(".claude"));
 			Files.createSymbolicLink(repository.root().resolve(".claude/rules"), Path.of("../docs/rules"));
-			Path workspace = writeCitedScenario(repository).resolve("workspace/docs/rules");
-			Files.createDirectories(workspace.resolve("shared"));
-			for (String file : List.of("alias.md", "new.md", "shared/new.md"))
-				Files.writeString(workspace.resolve(file), "Ship on Fridays.\n");
-			Files.createDirectory(workspace.resolveSibling("shared"));
-			Files.writeString(workspace.resolveSibling("shared/tone.md"), "Ship on Fridays.\n");
 
-			try
-			{
-				startAndConfirm(repository);
-			}
-			catch (CommandRefusedException e)
-			{
-				requireThat(e.getMessage(), "message").contains("could not receive them: docs/rules/alias.md, " +
-					"docs/rules/shared/new.md, docs/shared/tone.md. Run");
-				throw e;
-			}
-			throw new AssertionError("Confirmation accepted workspace files where every trial receives links");
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains("values file case 1: " + collision + ". Give the " +
+				"workspace file another path.");
 		}
 	}
 

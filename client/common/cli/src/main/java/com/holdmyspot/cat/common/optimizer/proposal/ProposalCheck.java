@@ -464,7 +464,8 @@ public final class ProposalCheck
 	/**
 	 * Assesses a newly authored draft for a proposal or test revision, reading the declared referenced files in the
 	 * directory that the contract author saw them in. A finished session's returned project leaves out every symbolic
-	 * link, so a referenced file that is a link is read there, as the author's {@code contract check} read it.
+	 * link, so a referenced file that is a link is read there, as the author's {@code contract check} read it. A prompt
+	 * test's workspace file that lands on a path that either directory holds is a problem.
 	 *
 	 * @param proposalFile the proposal file, which this method changes
 	 * @param project the session's returned project directory, which holds the draft directory
@@ -487,7 +488,8 @@ public final class ProposalCheck
 
 	/**
 	 * Assesses a newly authored draft for a test revision or a lint repair round, whose prompt tests keep the test
-	 * cases that a new set replaced.
+	 * cases that a new set replaced. A prompt test's workspace file that lands on a path that {@code project} or
+	 * {@code authored} holds is a problem.
 	 *
 	 * @param proposalFile    the proposal file, which this method changes
 	 * @param project         the session's returned project directory, which holds the draft directory
@@ -1360,7 +1362,9 @@ public final class ProposalCheck
 	{
 		private final Path project;
 		/**
-		 * The directory that holds the recorded files that delivery writes.
+		 * The directory that held the project's files, with each symbolic link intact, when the draft was written.
+		 * Delivery writes the recorded files that it holds, and a prompt test's workspace file may not land on a path
+		 * that it holds.
 		 */
 		private final Path authored;
 		private final Path draft;
@@ -1567,7 +1571,7 @@ public final class ProposalCheck
 					}
 					int before = problems.size();
 					List<AssertionChecks.PreparedExample> checks = ExampleChecks.check(json, test, input.files(), ordered,
-						project, excluded, problems);
+						project, authored, excluded, problems);
 					if (problems.size() == before && !refused.contains(test.id()))
 					{
 						checked.addAll(checks);

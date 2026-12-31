@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -136,17 +138,19 @@ final class ExampleChecks
 	 * @param files the prompt test's source files
 	 * @param orderedCases the test cases in the values file's order
 	 * @param project the base project
+	 * @param authored the directory that held the project's files, with each symbolic link intact, when the draft was
+	 *   written
 	 * @param excluded the paths relative to the project that trials do not receive
-	 * @param problems receives contradictions and malformed examples
+	 * @param problems receives contradictions, malformed examples and colliding workspace files
 	 * @return the mechanical results of the valid examples
 	 */
 	static List<PreparedExample> check(JsonMapper json, PromptTest test, PromptTestFiles files,
-		List<TestCase> orderedCases, Path project, Set<Path> excluded, List<String> problems)
+		List<TestCase> orderedCases, Path project, Path authored, Set<Path> excluded, List<String> problems)
 	{
 		PromptTest.Draft draft = test.draft().orElseThrow();
 		Map<String, Set<String>> examples = exampleIds(draft.exampleDirectories());
 		List<PreparedExample> checks = new ArrayList<>();
-		boolean collides = checkWorkspaceFiles(test, files, orderedCases, project, excluded, problems);
+		boolean collides = checkWorkspaceFiles(test, files, orderedCases, project, authored, excluded, problems);
 		for (MappedAssertion mapped : test.assertions())
 		{
 			Assertion assertion = mapped.assertion();
@@ -199,24 +203,33 @@ final class ExampleChecks
 	}
 
 	/**
-	 * Refuses each test case whose workspace file lands on a path that the staged project holds, or needs as a
-	 * directory a path where it holds a file (design section 4.4). It examines every test case of the values file,
-	 * whatever the test's assertions are and whichever test cases its examples use, because a trial stages the project
-	 * and then the test case's workspace files whether or not an example does.
+	 * Refuses each test case whose workspace file lands on a path that {@code authored} or {@code project} holds, or
+	 * needs as a directory a path where one of them holds a file or a symbolic link. Both directories count, because
+	 * the assertion evaluator's checks of the examples stage {@code authored}, which holds the symbolic links that a
+	 * session's returned project lacks, and the checks in this class stage {@code project}. It examines every test
+	 * case of the values file, whatever the test's assertions are and whichever test cases its examples use, because a
+	 * trial stages the project and then the test case's workspace files whether or not an example does.
 	 *
 	 * @param test the parsed prompt test
 	 * @param files the prompt test's source files
 	 * @param orderedCases the test cases in the values file's order
 	 * @param project the base project
+	 * @param authored the directory that held the project's files, with each symbolic link intact, when the draft was
+	 *   written
 	 * @param excluded the paths relative to the project that trials do not receive
-	 * @param problems receives a problem for each collision, once for each test case and path
-	 * @return whether a test case's workspace file collides
+	 * @param problems receives one problem for each test case that has a collision, naming its first colliding path
+	 * @return {@code true} if a test case's workspace file collides
 	 */
 	private static boolean checkWorkspaceFiles(PromptTest test, PromptTestFiles files, List<TestCase> orderedCases,
-		Path project, Set<Path> excluded, List<String> problems)
+		Path project, Path authored, Set<Path> excluded, List<String> problems)
 	{
-		Map<Integer, WorkspaceCollisionException> collisions = TestWorkspaces.collisions(files, orderedCases, project,
-			path -> excluded.stream().anyMatch(project.relativize(path)::startsWith));
+		SortedMap<Integer, WorkspaceCollisionException> collisions = new TreeMap<>();
+		for (Path tree : List.of(authored, project))
+		{
+			TestWorkspaces.collisions(files, orderedCases, tree,
+					path -> excluded.stream().anyMatch(tree.relativize(path)::startsWith)).
+				forEach(collisions::putIfAbsent);
+		}
 		collisions.forEach((index, collision) -> problems.add("Prompt test `" + test.id() + "`, values file case " +
 			(index + 1) + ": " + collision.getMessage() + ". Give the workspace file another path."));
 		return !collisions.isEmpty();
