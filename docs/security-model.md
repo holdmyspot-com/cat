@@ -1253,19 +1253,29 @@ CAT applies these rules to a new session whose own folder lies under `~/.cat/nes
 		deny rules also cover what is created there later. The folder of the sessions that it requests is denied as a
 		whole, so that the denial covers the sessions that it requests later.
 	- The sessions that it requests are bounded by the same denial of what is there when it starts or resumes.
+	- Its commands cannot write the responses to its requests, also when a write that its launch names holds them.
 - When the asking session has a sandbox, a new Codex session may read nothing under `~/.cat/nested` except what it
 	works with, such as its project, its home, the responses to its requests and what its links lead to. It may not read
 	the runner's records in its own folder, or the folder of the sessions that it requests. This holds whether it starts
 	or resumes:
-	- Its sandbox denies `~/.cat/nested` as a whole, so that the denial covers what is created there later, except in the
-		two cases below. When `~/.cat/nested` or your home folder is a symbolic link, the sandbox denies the folder that the
-		link leads to.
-	- On Linux without bubblewrap, the sandbox cannot show the session the responses to its requests, or evidence, inside
-		a folder that it denies as a whole. CAT therefore refuses to start or continue a session there that may request
-		sessions, or whose launch names evidence under `~/.cat/nested`. Install your distribution's `bubblewrap` package to
-		run it. A session that may request no sessions does start: it is denied each other file and folder that is there
-		when it starts or resumes, and can read what is created there later.
-	- Under Codex's `elevated` sandbox on native Windows, the session is also denied only what is there when it starts or
+	- Its sandbox denies `~/.cat/nested` as a whole, so that the denial covers what is created there later, except under
+		Codex's `elevated` sandbox on native Windows. When `~/.cat/nested` or your home folder is a symbolic link, the
+		sandbox denies the folder that the link leads to.
+	- The responses to its requests are in `response-area/responses` in its own folder. Its commands can read them and
+		cannot write, delete or rename them. CAT refuses to start or continue the session when a symbolic link or a file
+		lies in place of `response-area` or `responses`, and names it.
+	- Its commands can write the rest of `response-area`. CAT grants this because Codex's Linux sandbox shows a
+		read-only folder inside a denied one only when that folder lies in a writable one.
+	- What was probed, with Codex 0.180.0 on x86-64 Linux under WSL2 (kernel 6.18.58.1): a session started without
+		`bwrap` on `PATH` and allowed one session request, resumed once in the same way, and in another run resumed with
+		`/usr/bin/bwrap` (bubblewrap 0.9.0) on `PATH` and allowed none. At the start and after each resume, its commands
+		read the responses and could not write, delete or rename them, also from a nested user and mount namespace. They
+		could not read the files that other sessions under `~/.cat/nested` held, directly or from those namespaces, and no
+		listing of `~/.cat/nested` showed anything but the folders that lead to the session's own.
+	- On Linux without bubblewrap, the sandbox cannot show the session evidence inside a folder that it denies as a
+		whole. CAT therefore refuses to start or continue a session there whose launch names evidence under
+		`~/.cat/nested`. Install your distribution's `bubblewrap` package to run it.
+	- Under Codex's `elevated` sandbox on native Windows, the session is denied only what is there when it starts or
 		resumes, so it can read what is created there later. Codex's `unelevated` sandbox there denies no reading.
 - When the asking session has a sandbox, for a new Claude Code or Codex session:
 	- The request server refuses a request of the new session whose project links to something under `~/.cat/nested`
@@ -1306,8 +1316,7 @@ a message that begins "CAT cannot start the request server:" and names each caus
 A Codex session whose sandbox has network access off cannot start runner sessions, because a session that it started
 could not reach its model either. CAT then starts no session for it. On Linux, `codex-runner` needs bubblewrap
 (`bwrap`) on `PATH` to start a session that reads earlier sessions' results, such as a prompt optimizer's judge: it
-lets that session read those results while it hides the rest of the project. It needs it too to start or continue a
-session that may request sessions and whose folder lies under `~/.cat/nested`.
+lets that session read those results while it hides the rest of the project.
 
 ### Which sandbox a session gets
 

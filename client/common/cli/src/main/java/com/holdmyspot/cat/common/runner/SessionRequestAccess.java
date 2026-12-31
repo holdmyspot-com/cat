@@ -1,9 +1,13 @@
 package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,11 +22,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * What every session that a runner starts reaches beyond the limits of {@link SessionCommandLimits}, the same in
- * every harness. The session's commands may write the nested session's requests directory, the one directory outside
- * the session's project and home that they may write, and may read, but not write, the nested session's responses
- * directory, so that a link that the session plants cannot redirect the runner's writes. Their environment names the
- * requests directory and the {@code request-session} launcher of the artifact that the nested session uses. The session
- * folders of the requested sessions are built below the nested session's slots directory, which exists before the
+ * every harness. The session's commands may write the nested session's requests directory, and may read, but not write,
+ * the nested session's responses directory. The responses directory lies in a directory of its own, the response area,
+ * which a harness's sandbox may let the commands write: a sandbox that denies the nested sessions root as a whole shows
+ * the commands a directory below it that they may only read when that directory lies in one that they may write. The
+ * runner writes nothing through a link in place of the response area or of the responses directory. The commands'
+ * environment names the requests directory and the {@code request-session} launcher of the artifact that the nested
+ * session uses. The session folders of the requested sessions are built below the nested session's slots directory,
+ * which exists before the
  * session starts so that its sandbox denies the session's commands every read below it, the logins of those sessions
  * included. The nested session's broker builds each of those session folders in a {@link SessionSlots slot}, a
  * directory that it creates below the slots directory, named for the part of the session and the slot's number, when a
@@ -42,7 +49,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * @param requests  the nested session's requests directory, where the {@code request-session} launcher writes each
  *                  request
- * @param responses the nested session's responses directory, where the runner answers each request
+ * @param responses the nested session's responses directory, where the runner answers each request, in the response
+ *                  area
  * @param requestedSlots the directory below which the session folders of the requested sessions are built
  * @param launcher  the {@code request-session} launcher of the nested session's artifact
  * @param shell the shell of the session's commands, in whose form the launcher prints the command that waits again
@@ -121,6 +129,10 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	 * harness sends the model.
 	 */
 	static final String REQUESTED_SLOTS = "slots";
+	/**
+	 * The directory, in a nested session's directory, that holds the responses directory.
+	 */
+	static final String RESPONSE_AREA = "response-area";
 	/**
 	 * The field of a {@link #LIMITS_FILE} in which the runner states its build.
 	 */
@@ -370,19 +382,23 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	public static Path responsesDirectory(NestedSession nestedSession)
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
-		return responsesDirectory(requestsDirectory(nestedSession));
+		return nestedSession.directory().toAbsolutePath().resolve(RESPONSE_AREA).resolve(RequestServer.RESPONSES);
 	}
 
 	/**
 	 * Returns the directory in which the request server puts the responses to the requests of a requests directory, one
-	 * directory for each request.
+	 * directory for each request. For the requests directory of a nested session it lies in the response area beside
+	 * that directory. For any other requests directory it lies beside it.
 	 *
 	 * @param requests the requests directory
-	 * @return the absolute path of the {@code responses} directory beside it
+	 * @return the absolute path of the {@code responses} directory
 	 */
 	static Path responsesDirectory(Path requests)
 	{
 		assert requests != null;
+		Path inArea = requests.toAbsolutePath().resolveSibling(RESPONSE_AREA).resolve(RequestServer.RESPONSES);
+		if (Files.isDirectory(inArea, NOFOLLOW_LINKS))
+			return inArea;
 		return requests.toAbsolutePath().resolveSibling(RequestServer.RESPONSES);
 	}
 
@@ -449,6 +465,17 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	}
 
 	/**
+	 * Returns the response area, the directory that holds the responses directory and that a harness's sandbox may let
+	 * the session's commands write.
+	 *
+	 * @return the directory
+	 */
+	public Path responseArea()
+	{
+		return responses.getParent();
+	}
+
+	/**
 	 * Indicates whether the session may request a session, which is whether the nested session holds the directory that
 	 * stands for a first requested session.
 	 *
@@ -475,7 +502,10 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	 * @return the access, which is never empty
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code sessionRequests} is negative
-	 * @throws IOException              if a directory cannot be created
+	 * @throws SessionRefusedException  if a link or a file lies where the response area or a responses directory belongs,
+	 *                                  or the nested session holds a responses directory both in the response area and
+	 *                                  beside its requests directory
+	 * @throws IOException              if a directory cannot be created or moved
 	 */
 	public static Optional<SessionRequestAccess> allowing(NestedSession nestedSession, Path artifact, int sessionRequests,
 		Platform platform, Shell shell) throws IOException
@@ -486,12 +516,62 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 		requireThat(platform, "platform").isNotNull();
 		requireThat(shell, "shell").isNotNull();
 		Path requests = Files.createDirectories(requestsDirectory(nestedSession));
-		Path responses = Files.createDirectories(responsesDirectory(nestedSession));
+		Path responses = createResponsesDirectory(nestedSession);
 		Path requestedSlots = Files.createDirectories(requestedSlotsDirectory(nestedSession));
 		for (int ordinal = 1; ordinal <= sessionRequests; ++ordinal)
 			Files.createDirectories(requestedResultsFolder(requestedSlots, ordinal));
 		return Optional.of(new SessionRequestAccess(requests, responses, requestedSlots, launcher(artifact, platform),
 			shell));
+	}
+
+	/**
+	 * Creates a nested session's responses directory, moving one that lies beside its requests directory into the
+	 * response area first. A harness session of the nested session may have been able to write these places, so nothing
+	 * that lies there is followed.
+	 *
+	 * @param nestedSession the nested session
+	 * @return the directory
+	 * @throws SessionRefusedException if a link or a file lies where the response area or a responses directory belongs,
+	 *                                 or the nested session holds a responses directory in both places
+	 * @throws IOException             if a directory cannot be created or moved
+	 */
+	private static Path createResponsesDirectory(NestedSession nestedSession) throws IOException
+	{
+		Path responses = responsesDirectory(nestedSession);
+		Path area = responses.getParent();
+		Path besideRequests = nestedSession.directory().toAbsolutePath().resolve(RequestServer.RESPONSES);
+		requireDirectoryOrNothing(area);
+		requireDirectoryOrNothing(responses);
+		requireDirectoryOrNothing(besideRequests);
+		if (Files.exists(besideRequests, NOFOLLOW_LINKS))
+		{
+			if (Files.exists(responses, NOFOLLOW_LINKS))
+			{
+				throw new SessionRefusedException("CAT keeps the responses of a nested session in " + responses +
+					", and this nested session holds a second responses folder. Remove one of the two folders: " +
+					besideRequests);
+			}
+			Files.createDirectories(area);
+			Files.move(besideRequests, responses, ATOMIC_MOVE);
+		}
+		return Files.createDirectories(responses);
+	}
+
+	/**
+	 * Refuses a link or a file that lies where a directory of a nested session's responses belongs.
+	 *
+	 * @param directory the path of that directory
+	 * @throws SessionRefusedException if something other than a directory lies there
+	 * @throws IOException             if the attributes of what lies there cannot be read
+	 */
+	private static void requireDirectoryOrNothing(Path directory) throws IOException
+	{
+		if (RealPaths.isLink(directory) ||
+			Files.exists(directory, NOFOLLOW_LINKS) && !Files.isDirectory(directory, NOFOLLOW_LINKS))
+		{
+			throw new SessionRefusedException("CAT follows no link and takes no file where it keeps the responses of a " +
+				"nested session, so it starts no harness session there. Remove it: " + directory);
+		}
 	}
 
 	/**

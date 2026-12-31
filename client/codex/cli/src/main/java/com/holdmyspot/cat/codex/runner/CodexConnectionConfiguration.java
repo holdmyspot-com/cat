@@ -903,10 +903,15 @@ public final class CodexConnectionConfiguration
 				String.valueOf(toolOutputTokenLimit));
 		}
 		List<Path> writable = new ArrayList<>(keptWrites);
+		List<Path> unwritable = new ArrayList<>();
 		if (requestAccess != null)
 		{
 			commandEnvironment.putAll(requestAccess.environment());
 			writable.add(requestAccess.requests());
+			// Codex's Linux sandbox shows a read-only folder inside a denied one only below a folder that the profile lets
+			// the session write, so the response area is writable and the responses in it are not
+			writable.add(requestAccess.responseArea());
+			unwritable.add(requestAccess.responses());
 		}
 		for (Entry<String, String> variable : commandEnvironment.entrySet())
 		{
@@ -936,8 +941,8 @@ public final class CodexConnectionConfiguration
 		appendTable(copied, mapper, "windows", windows);
 		if (policy.sandboxed())
 		{
-			appendRunnerProfile(copied, sessionHome, codexFolder, writable, temporaryDirectory, project, platform,
-				policy, harnessHome == null);
+			appendRunnerProfile(copied, sessionHome, codexFolder, writable, unwritable, temporaryDirectory, project,
+				platform, policy, harnessHome == null);
 		}
 		Files.createDirectories(destination.getParent());
 		Files.writeString(destination, copied.toString());
@@ -1161,7 +1166,9 @@ public final class CodexConnectionConfiguration
 	 *                           configuration, hooks and plugins stay read-only to the commands
 	 * @param writable           the other directories that the session may write: the verified shared dependency caches
 	 *                           and the extra writes that its launch asks for, which the policy keeps, and the nested
-	 *                           session's requests directory when the session may request sessions
+	 *                           session's requests directory and response area when the session may request sessions
+	 * @param unwritable         the directories inside {@code writable} ones that the session may only read: the nested
+	 *                           session's responses directory when the session may request sessions
 	 * @param temporaryDirectory the fresh harness temporary directory owned by the runner
 	 * @param project            the copied project that the isolated session runs in
 	 * @param platform           the platform that the session runs on
@@ -1173,13 +1180,14 @@ public final class CodexConnectionConfiguration
 	 * @throws IOException             if the real path of a policy denial cannot be read
 	 */
 	private static void appendRunnerProfile(StringBuilder configuration, Path isolatedHome, Path codexFolder,
-		List<Path> writable, Path temporaryDirectory, Path project, Platform platform, ChildPolicy policy,
-		boolean ownsCodexFolder) throws IOException
+		List<Path> writable, List<Path> unwritable, Path temporaryDirectory, Path project, Platform platform,
+		ChildPolicy policy, boolean ownsCodexFolder) throws IOException
 	{
 		assert configuration != null;
 		assert isolatedHome != null;
 		assert codexFolder != null;
 		assert writable != null;
+		assert unwritable != null;
 		assert temporaryDirectory != null;
 		configuration.append(System.lineSeparator()).append("[permissions.").append(RUNNER_PERMISSION_PROFILE).
 			append(']').append(System.lineSeparator()).append("extends = \":workspace\"").
@@ -1197,6 +1205,8 @@ public final class CodexConnectionConfiguration
 		if (ownsCodexFolder)
 			addIsolatedHomeProtections(protections, codexFolder);
 		addProjectGitPermissions(protections, project, platform);
+		for (Path directory : unwritable)
+			protections.put(directory, "read");
 		for (Path denial : policy.writeDenials())
 		{
 			// Codex's Linux sandbox creates an empty placeholder at a denied path that is missing, which would add an

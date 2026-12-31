@@ -3517,7 +3517,7 @@ public final class HarnessRunnerBridgeTest
 			project = Files.createDirectories(nestedSession.directory().resolve("project"));
 			Files.writeString(project.resolve("marker"), "original");
 			requests = Files.createDirectory(SessionRequestAccess.requestsDirectory(nestedSession));
-			Files.createDirectory(SessionRequestAccess.responsesDirectory(nestedSession));
+			Files.createDirectories(SessionRequestAccess.responsesDirectory(nestedSession));
 			options = HarnessRunnerOptions.parse(new String[]{"--artifact", root.toString(), "--project",
 				project.toString(), "--model", "model-a", "--effort", "effort-a", "--session-requests",
 				String.valueOf(sessionRequests)}, "harness", HarnessTemporaryRoot.of(root));

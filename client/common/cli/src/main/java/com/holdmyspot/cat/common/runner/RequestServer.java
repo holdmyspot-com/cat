@@ -449,8 +449,8 @@ public final class RequestServer
 	public static Set<Path> ownEntries(Path session)
 	{
 		requireThat(session, "session").isNotNull();
-		return Set.of(session.resolve(REQUESTS), session.resolve(RESPONSES), session.resolve(LOCK_FILE),
-			session.resolve(RUNS));
+		return Set.of(session.resolve(REQUESTS), session.resolve(RESPONSES),
+			session.resolve(SessionRequestAccess.RESPONSE_AREA), session.resolve(LOCK_FILE), session.resolve(RUNS));
 	}
 
 	/**

@@ -341,7 +341,7 @@ public final class CodexConnectionConfigurationTest
 			Path project = Files.createDirectories(session.resolve("project"));
 			Files.createDirectories(session.resolve("home"));
 			Path requests = Files.createDirectories(session.resolve("requests"));
-			Path responses = Files.createDirectories(session.resolve("responses"));
+			Path responses = Files.createDirectories(session.resolve("response-area/responses"));
 			ParentPolicy bound = new ParentPolicy(true, List.of(requests), List.of(), List.of(requestedSessions),
 				List.of(), HostAccess.listed(Set.of("model.example")), false, List.of());
 			SessionRequestAccess access = new SessionRequestAccess(requests, responses, root.resolve("requested-results"),
@@ -364,6 +364,44 @@ public final class CodexConnectionConfigurationTest
 			}
 			requireThat(covers(denied, responses), "deniesOwnResponses").withContext(denied, "denied").isFalse();
 			requireThat(covers(denied, sibling), "deniesSibling").withContext(denied, "denied").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that the profile of a session that may request sessions lets its commands write the folder that holds its
+	 * responses and only read the responses, which the Linux sandbox of Codex shows inside a denied folder only so.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void writesResponseAreaAndReadsResponses() throws IOException
+	{
+		// Requirement: R-I323
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-response-area-")).toRealPath();
+			Path session = Files.createDirectories(root.resolve("session"));
+			Path project = Files.createDirectories(session.resolve("project"));
+			Path requests = Files.createDirectories(session.resolve("requests"));
+			Path responses = Files.createDirectories(session.resolve("response-area/responses"));
+			SessionRequestAccess access = new SessionRequestAccess(requests, responses, root.resolve("requested-results"),
+				root.resolve("artifact/bin/request-session"), SessionRequestAccess.Shell.POSIX);
+			ParentPolicy bound = new ParentPolicy(true, List.of(root), List.of(), List.of(), List.of(),
+				HostAccess.listed(Set.of("model.example")), false, List.of());
+			ChildPolicy policy = CodexRunner.sessionPolicy(bound, new ChildNeeds(session, List.of(), List.of(),
+				Set.of("model.example")), access);
+			Path destination = root.resolve("home/config.toml");
+
+			CodexConnectionConfiguration.copy(root.resolve("missing.toml"), destination, project,
+				HarnessDependencyCaches.NONE, root.resolve("tmp"), 0, access, Platform.LINUX_X64,
+				CodexParentMultiAgentState.NONE, policy);
+
+			JsonNode filesystem = TomlMapper.builder().build().readTree(Files.readString(destination)).
+				path("permissions").path("cat-runner").path("filesystem");
+			requireThat(filesystem.path(responses.getParent().toString()).asString(), "area").isEqualTo("write");
+			requireThat(filesystem.path(responses.toString()).asString(), "responses").isEqualTo("read");
+			requireThat(filesystem.path(requests.toString()).asString(), "requests").isEqualTo("write");
+			requireThat(filesystem.has(session.toString()), "sessionFolderEntry").isFalse();
 		}
 	}
 

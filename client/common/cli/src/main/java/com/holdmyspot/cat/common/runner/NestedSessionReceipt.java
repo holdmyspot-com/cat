@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.DirectoryStream;
@@ -16,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -64,8 +66,10 @@ public final class NestedSessionReceipt
 	 * @param nestedSession the retained nested session
 	 * @param rawResult the harness response, retained in the nested session if it is outside the nested session
 	 * @param sessionTranscripts the copies of the harness's native session transcripts
-	 * @throws IOException if retained evidence cannot be verified, copied, or written, or a harness response outside the
-	 *                     nested session is a link
+	 * @throws SessionRefusedException if a link lies where the responses of the sessions that the nested session
+	 *                                 requested, or their response area, belong
+	 * @throws IOException             if retained evidence cannot be verified, copied, or written, or a harness response
+	 *                                 outside the nested session is a link
 	 */
 	public static void write(JsonMapper json, FileReplacer replacer, Path destination, NestedSession nestedSession,
 		Path rawResult, List<Path> sessionTranscripts) throws IOException
@@ -137,6 +141,12 @@ public final class NestedSessionReceipt
 				copies.add(relative(base, transcript, SESSION_TRANSCRIPTS));
 		}
 		Path responses = SessionRequestAccess.responsesDirectory(nestedSession);
+		Optional<Path> linkedResponses = ResponseFolder.findLinkedResponses(responses);
+		if (linkedResponses.isPresent())
+		{
+			throw new SessionRefusedException("CAT follows no link in place of a folder of the responses, so it wrote no " +
+				"receipt: " + linkedResponses.get());
+		}
 		if (Files.isDirectory(responses))
 		{
 			ArrayNode sessions = receipt.putArray(REQUESTED_SESSIONS);

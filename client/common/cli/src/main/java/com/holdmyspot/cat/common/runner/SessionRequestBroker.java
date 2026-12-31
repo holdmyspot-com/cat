@@ -2782,7 +2782,8 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
-	 * Returns the response directories of the requests that were taken.
+	 * Returns the response directories of the requests that were taken. A link in place of the responses folder, or of
+	 * the response area that holds it, is not followed, so it leads to none.
 	 *
 	 * @return the directories, in the order of their names
 	 * @throws IOException if the responses cannot be listed
@@ -2790,7 +2791,8 @@ public final class SessionRequestBroker implements Closeable
 	private List<Path> responseDirectories() throws IOException
 	{
 		Path responses = site.responses();
-		if (!Files.isDirectory(responses, LinkOption.NOFOLLOW_LINKS))
+		boolean isLinked = ResponseFolder.findLinkedResponses(responses).isPresent();
+		if (isLinked || !Files.isDirectory(responses, LinkOption.NOFOLLOW_LINKS))
 			return List.of();
 		try (Stream<Path> entries = Files.list(responses))
 		{
@@ -3805,8 +3807,8 @@ public final class SessionRequestBroker implements Closeable
 		public void accepted(JsonMapper json, int accepted) throws IOException
 		{
 			manager.recordRequestsUsed(nestedSession, accepted);
-			// The file of limits lies in the responses folder, which the nested session can replace with a link
-			ResponseFolder.replaceLink(responses());
+			// The file of limits lies in the responses folder, which lies where the nested session can put a link
+			ResponseFolder.replaceLinkedResponses(responses());
 			ObjectNode limits = json.createObjectNode().put("format_version", 1).
 				put("requests_allowed", options.sessionRequests()).put("requests_used", accepted).
 				put("depth_remaining", options.requestDepth());

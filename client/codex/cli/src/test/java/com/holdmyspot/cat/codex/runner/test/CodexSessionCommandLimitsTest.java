@@ -116,7 +116,7 @@ public final class CodexSessionCommandLimitsTest extends SessionCommandLimitsCon
 			}
 			current = permissions.path(current).path("extends").stringValue("");
 		}
-		return new Limits(commandEnvironment, deniedReads, writable, readable);
+		return new Limits(commandEnvironment, deniedReads, writable, readable, readable);
 	}
 
 	@Override

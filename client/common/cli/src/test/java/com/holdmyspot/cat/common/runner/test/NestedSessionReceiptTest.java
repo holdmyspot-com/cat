@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
 import com.holdmyspot.cat.common.runner.WorktreeRequest;
 import com.holdmyspot.cat.common.runner.WorktreeResponse;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -61,8 +63,8 @@ public final class NestedSessionReceiptTest
 				resolve("output.jsonl"), "response bytes");
 			Path nativeTranscript = Files.writeString(Files.createDirectories(
 				nestedSession.sessionTranscripts().resolve("subagents")).resolve("native.jsonl"), "native bytes");
-			Path nestedResponse = Files.createDirectories(nestedSession.directory().resolve("responses/nested")).
-				resolve("response.json");
+			Path nestedResponse = Files.createDirectories(
+				nestedSession.directory().resolve("response-area/responses/nested")).resolve("response.json");
 			ObjectNode response = scope.json().createObjectNode().put("id", "nested").put("harness", "harness").
 				put("status", "completed").put("session_id", "child-session");
 			scope.json().writeValue(nestedResponse.toFile(), response);
@@ -80,7 +82,7 @@ public final class NestedSessionReceiptTest
 			requireThat(written.path("session_transcripts").get(0).asString(), "sessionTranscript").
 				isEqualTo("artifacts/session-transcripts/subagents/native.jsonl");
 			requireThat(written.path("requested_sessions").get(0).path("response").asString(), "response").
-				isEqualTo("responses/nested/response.json");
+				isEqualTo("response-area/responses/nested/response.json");
 			requireThat(written.toString(), "receipt").doesNotContain(root.toString());
 		}
 	}
@@ -229,7 +231,7 @@ public final class NestedSessionReceiptTest
 				Clock.systemUTC(), Yielding.fileReplacer()).create("harness");
 			Path response = Files.writeString(nestedSession.directory().resolve("artifacts/response.txt"),
 				"completed response");
-			Path child = Files.createDirectories(nestedSession.directory().resolve("responses/first")).resolve(
+			Path child = Files.createDirectories(nestedSession.directory().resolve("response-area/responses/first")).resolve(
 				"response.json");
 			ObjectNode result = scope.json().createObjectNode().put("id", "first").put("harness", "harness").
 				put("status", "completed").put("session_id", "child-session");
@@ -241,7 +243,7 @@ public final class NestedSessionReceiptTest
 			ObjectNode written = (ObjectNode) scope.json().readTree(receipt.toFile());
 			requireThat(written.path("requested_sessions").size(), "requestedSessions").isEqualTo(1);
 			requireThat(written.path("requested_sessions").get(0).path("response").asString(), "response").
-				isEqualTo("responses/first/response.json");
+				isEqualTo("response-area/responses/first/response.json");
 			requireThat(NestedSessionReceipt.read(scope.json(), receipt,
 				nestedSession.directory().resolve("project")).rawResult(), "rawResult").isEqualTo(response);
 		}
@@ -270,7 +272,7 @@ public final class NestedSessionReceiptTest
 				"unresumable");
 			for (String status : statuses)
 			{
-				Path child = Files.createDirectories(nestedSession.directory().resolve("responses/" + status)).
+				Path child = Files.createDirectories(nestedSession.directory().resolve("response-area/responses/" + status)).
 					resolve("response.json");
 				ObjectNode result = scope.json().createObjectNode().put("id", status).put("harness", "harness").
 					put("status", status).put("session_id", "child-session");
@@ -281,6 +283,57 @@ public final class NestedSessionReceiptTest
 			NestedSessionReceipt.write(scope.json(), Yielding.fileReplacer(), receipt, nestedSession, response, List.of());
 
 			NestedSessionReceipt.read(scope.json(), receipt, nestedSession.directory().resolve("project"));
+		}
+	}
+
+	/**
+	 * Supplies each folder of the responses that a link can lie in place of.
+	 *
+	 * @return the folder's path in the nested session's folder, and the path in the link's target at which the folder of
+	 *   the responses then lies
+	 */
+	@DataProvider
+	public Object[][] linkedFoldersOfResponses()
+	{
+		return new Object[][]{{"response-area", "responses"}, {"response-area/responses", ""}};
+	}
+
+	/**
+	 * Verifies that a receipt reads no response through a link that lies in place of a folder of the responses, and that
+	 * the refusal names the link.
+	 *
+	 * @param linked the folder that the link replaces
+	 * @param below  where the responses folder lies in the link's target
+	 * @throws IOException if fixture I/O fails
+	 */
+	// Requirement: R-I323
+	@Test(dataProvider = "linkedFoldersOfResponses")
+	public void refusesLinkedResponseFolder(String linked, String below) throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "receipt-"));
+			NestedSession nestedSession = new NestedSessionManager(fileLocks, root,
+				Clock.systemUTC(), Yielding.fileReplacer()).create("harness");
+			Path response = Files.writeString(nestedSession.directory().resolve("artifacts/response.txt"),
+				"completed response");
+			Path outside = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "outside-"));
+			Path child = Files.createDirectories(outside.resolve(below).resolve("first")).resolve("response.json");
+			ObjectNode result = scope.json().createObjectNode().put("id", "first").put("harness", "harness").
+				put("status", "completed").put("session_id", "outside-session");
+			scope.json().writeValue(child.toFile(), result);
+			Path link = nestedSession.directory().resolve(linked);
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, outside);
+			Path receipt = root.resolve("receipt.json");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> NestedSessionReceipt.write(scope.json(), Yielding.fileReplacer(), receipt, nestedSession, response,
+					List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains(link.toString());
+			requireThat(Files.exists(receipt), "receiptWritten").isFalse();
 		}
 	}
 
@@ -301,7 +354,7 @@ public final class NestedSessionReceiptTest
 				Clock.systemUTC(), Yielding.fileReplacer()).create("harness");
 			Path response = Files.writeString(nestedSession.directory().resolve("artifacts/response.txt"),
 				"completed response");
-			Path responses = Files.createDirectories(nestedSession.directory().resolve("responses"));
+			Path responses = Files.createDirectories(nestedSession.directory().resolve("response-area/responses"));
 			Files.writeString(responses.resolve("limits.json"), "{}");
 			Path child = Files.createDirectories(responses.resolve("first")).resolve("response.json");
 			ObjectNode result = scope.json().createObjectNode().put("id", "first").put("harness", "harness").
@@ -332,7 +385,7 @@ public final class NestedSessionReceiptTest
 				Clock.systemUTC(), Yielding.fileReplacer()).create("harness");
 			Path response = Files.writeString(nestedSession.directory().resolve("artifacts/response.txt"),
 				"completed response");
-			Path responses = Files.createDirectories(nestedSession.directory().resolve("responses"));
+			Path responses = Files.createDirectories(nestedSession.directory().resolve("response-area/responses"));
 			String worktreeId = WorktreeRequest.PREFIX + "62099d29-79f4-49d7-be67-142b73709c53";
 			Path worktree = Files.createDirectories(responses.resolve(worktreeId));
 			ObjectNode done = scope.json().createObjectNode().put("format_version", 1).

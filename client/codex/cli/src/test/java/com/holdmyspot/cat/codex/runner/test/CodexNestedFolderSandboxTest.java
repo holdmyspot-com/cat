@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.codex.runner.CodexConnectionConfiguration;
+import com.holdmyspot.cat.codex.runner.CodexParentMultiAgentState;
 import com.holdmyspot.cat.codex.runner.CodexRunner.SessionSandbox;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
@@ -11,6 +12,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.CatDenials;
+import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
@@ -260,8 +262,9 @@ public final class CodexNestedFolderSandboxTest
 			{Platform.MACOS_ARM64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.of(1), true},
 			// The mounts of bubblewrap hide the folder
 			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, true, OptionalInt.of(1), true},
-			// The session reads its responses inside the denied folder, so the profile denies each other entry that exists
-			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.of(0), false},
+			// The session reads its responses in a folder that it may write, which Codex shows inside the denied folder
+			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.of(0), true},
+			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, false, OptionalInt.of(1), true},
 			{Platform.WINDOWS_X64, ReadDenials.BESIDE_THE_CHAIN, false, OptionalInt.of(1), false}
 		};
 		List<Object[]> rows = new ArrayList<>();
@@ -328,11 +331,11 @@ public final class CodexNestedFolderSandboxTest
 				requireThat(bubblewrap.toFile().setExecutable(true), "setExecutable").isTrue();
 			}
 			Path configuration = folder.resolve("home/config.toml");
-			CodexConnectionConfiguration.copy(folder.resolve("missing.toml"), configuration, project);
 			ParentPolicy parent = new ParentPolicy(true, List.of(userHome), List.of(nested), List.of(), List.of(),
 				HostAccess.ALL, false, List.of());
 			ChildPolicy policy = CodexRunner.sessionPolicy(parent, new ChildNeeds(folder, List.of(), List.of(), Set.of()),
 				requestAccess, folder.resolve("home/.codex"));
+			configure(configuration, project, requestAccess, platform, policy);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
 				CatDenials.NONE, List.of(), platform, environment(userHome, programs), requestAccess,
@@ -355,12 +358,165 @@ public final class CodexNestedFolderSandboxTest
 				requireThat(isDenied(platform, configuration, sandbox, reachedProject, file.toRealPath()), "denied").
 					withContext(file, "file").isFalse();
 			}
+			if (requestAccess != null)
+			{
+				// Codex starts no command when a folder that the thread's profile lets commands write is read-only around it
+				for (Path written : List.of(requestAccess.requests(), requestAccess.responseArea()))
+				{
+					requireThat(isReadOnlyByMounts(sandbox, written.toRealPath()), "readOnly").
+						withContext(written, "written").isFalse();
+				}
+				Path response = requestAccess.responses().resolve("response.json").toRealPath();
+				requireThat(access(configuration, sandbox.profile(), reachedProject, response), "responseAccess").
+					isEqualTo("read");
+			}
 		}
 	}
 
 	/**
-	 * Verifies that a session is refused when the folder of requested sessions, which lies behind a symbolic link,
-	 * cannot be listed to deny what it holds.
+	 * Verifies that a session on Linux without bubblewrap whose project links to its own folder and to its home folder
+	 * is denied what another session creates after it starts or resumes, gets no permission for its own folder and keeps
+	 * writing its home folder.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void linkToOwnFolderKeepsSiblingsDenied() throws IOException
+	{
+		// Requirement: R-I323
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-own-link-")).
+				toRealPath();
+			NestedSessionManager manager = requesterSlots(jvm, userHome).withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path folder = nestedSession.directory();
+			Path project = Files.createDirectories(folder.resolve("project"));
+			Path notes = write(folder.resolve("home/notes.md"));
+			Path record = write(folder.resolve("control/record.json"));
+			Files.createSymbolicLink(project.resolve("own"), folder);
+			Files.createSymbolicLink(project.resolve("session-home"), folder.resolve("home"));
+			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession, userHome.resolve("artifact"),
+				1, Platform.LINUX_X64, SessionRequestAccess.Shell.POSIX).orElseThrow();
+			ParentPolicy parent = new ParentPolicy(true, List.of(userHome), List.of(userHome.resolve(".cat/nested")),
+				List.of(), List.of(), HostAccess.ALL, false, List.of());
+			ChildPolicy policy = CodexRunner.sessionPolicy(parent, new ChildNeeds(folder, List.of(), List.of(), Set.of()),
+				requestAccess, folder.resolve("home/.codex"));
+			Map<String, String> environment = environment(userHome, userHome.resolve("programs"));
+			Path configuration = folder.resolve("home/config.toml");
+
+			for (String turn : List.of("start", "resume"))
+			{
+				configure(configuration, project, requestAccess, Platform.LINUX_X64, policy);
+				List<Path> granted = CodexRunner.grantedLinkTargets(manager, nestedSession, List.of(), CatDenials.NONE,
+					List.of(), Platform.LINUX_X64, environment, requestAccess, policy.asParentPolicy(), null);
+				SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
+					List.of(), CatDenials.NONE, List.of(), Platform.LINUX_X64, environment, requestAccess,
+					CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
+				Path later = write(userHome.resolve(".cat/nested/codex/requester/slots/later-" + turn +
+					"/project/notes.md"));
+
+				requireThat(granted, "granted").withContext(turn, "turn").doesNotContain(folder);
+				for (Path file : List.of(later, record))
+				{
+					requireThat(isDenied(Platform.LINUX_X64, configuration, sandbox, project, file), "denied").
+						withContext(file, "file").isTrue();
+				}
+				requireThat(isDenied(Platform.LINUX_X64, configuration, sandbox, project, notes), "homeDenied").
+					withContext(turn, "turn").isFalse();
+				requireThat(access(configuration, sandbox.profile(), project, notes), "homeAccess").
+					withContext(turn, "turn").isEqualTo("write");
+			}
+		}
+	}
+
+	/**
+	 * Returns the folders that a requester may be denied reading that hold the folder of requested sessions, relative to
+	 * the user's home folder.
+	 *
+	 * @return the home folder itself and the user's {@code .cat} folder
+	 */
+	@DataProvider
+	public static Object[][] requesterDenials()
+	{
+		return new Object[][]{{""}, {".cat"}};
+	}
+
+	/**
+	 * Verifies that a session on Linux without bubblewrap whose requester is denied reading a folder that holds the
+	 * folder of requested sessions reads nothing of another session inside it, while it reads its responses.
+	 *
+	 * @param denial the folder that the requester is denied reading, relative to the user's home folder
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "requesterDenials")
+	public void requesterDenialHidesOtherSessions(String denial) throws IOException
+	{
+		// Requirement: R-I323
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-parent-deny-")).
+				toRealPath();
+			NestedSessionManager manager = requesterSlots(jvm, userHome).withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path folder = nestedSession.directory();
+			Path project = Files.createDirectories(folder.resolve("project"));
+			Path denied = userHome.resolve(denial);
+			Path existing = write(userHome.resolve(".cat/nested/claude/other/slots/d0/project/notes.md"));
+			Path outside = write(denied.resolve("other-project/.cat/sessions/other/events.log"));
+			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession, userHome.resolve("artifact"),
+				1, Platform.LINUX_X64, SessionRequestAccess.Shell.POSIX).orElseThrow();
+			Path response = write(requestAccess.responses().resolve("response.json"));
+			ParentPolicy parent = new ParentPolicy(true, List.of(userHome), List.of(), List.of(denied), List.of(),
+				HostAccess.ALL, false, List.of());
+			ChildPolicy policy = CodexRunner.sessionPolicy(parent, new ChildNeeds(folder, List.of(), List.of(), Set.of()),
+				requestAccess, folder.resolve("home/.codex"));
+			Path configuration = folder.resolve("home/config.toml");
+			configure(configuration, project, requestAccess, Platform.LINUX_X64, policy);
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
+				CatDenials.NONE, List.of(), Platform.LINUX_X64, environment(userHome, userHome.resolve("programs")),
+				requestAccess, CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
+			Path later = write(userHome.resolve(".cat/nested/codex/requester/slots/later/project/notes.md"));
+			Path laterKey = write(userHome.resolve(".cat/nested/codex/requester/slots/later/home/.codex/cat-api-key"));
+
+			for (Path file : List.of(existing, outside, later, laterKey))
+			{
+				requireThat(isDenied(Platform.LINUX_X64, configuration, sandbox, project, file), "denied").
+					withContext(file, "file").isTrue();
+			}
+			requireThat(isDenied(Platform.LINUX_X64, configuration, sandbox, project, response), "responseDenied").
+				isFalse();
+		}
+	}
+
+	/**
+	 * Writes a session's configuration as a runner does before it computes the session's sandbox.
+	 *
+	 * @param configuration the configuration to write
+	 * @param project       the session's project
+	 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
+	 * @param platform      the session's platform
+	 * @param policy        the session's policy
+	 * @throws IOException if the configuration cannot be written
+	 */
+	private static void configure(Path configuration, Path project, SessionRequestAccess requestAccess,
+		Platform platform, ChildPolicy policy) throws IOException
+	{
+		Files.createDirectories(configuration.getParent());
+		CodexConnectionConfiguration.copy(project.resolveSibling("missing.toml"), configuration, project,
+			HarnessDependencyCaches.NONE, project.resolveSibling("home/tmp"), 0, requestAccess, platform,
+			CodexParentMultiAgentState.NONE, policy);
+	}
+
+	/**
+	 * Verifies that a session that Codex runs in its {@code elevated} implementation on Windows, which CAT denies
+	 * the folder of requested sessions entry by entry, is refused when that folder, which lies behind a symbolic link,
+	 * cannot be listed.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -379,7 +535,7 @@ public final class CodexNestedFolderSandboxTest
 			Path folder = nestedSession.directory();
 			Path project = Files.createDirectories(folder.resolve("project"));
 			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession,
-				userHome.resolve("artifact"), 0, Platform.LINUX_X64, SessionRequestAccess.Shell.POSIX).orElseThrow();
+				userHome.resolve("artifact"), 0, Platform.WINDOWS_X64, SessionRequestAccess.Shell.POSIX).orElseThrow();
 			Path configuration = folder.resolve("home/config.toml");
 			Files.createDirectories(configuration.getParent());
 			CodexConnectionConfiguration.copy(folder.resolve("missing.toml"), configuration, project);
@@ -394,9 +550,9 @@ public final class CodexNestedFolderSandboxTest
 				if (Files.isReadable(nested))
 					throw new SkipException("The test runs with a privilege that lists " + nested + " whatever it permits");
 				CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
-					CatDenials.NONE, List.of(), Platform.LINUX_X64, environment(userHome, userHome.resolve("programs")),
+					CatDenials.NONE, List.of(), Platform.WINDOWS_X64, environment(userHome, userHome.resolve("programs")),
 					requestAccess,
-					CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
+					CodexRunner.appServerCommand("codex", false), policy, ReadDenials.BESIDE_THE_CHAIN, null);
 			}
 			finally
 			{
@@ -493,7 +649,7 @@ public final class CodexNestedFolderSandboxTest
 	 * Indicates whether a session's commands cannot read a file: the thread's profile denies it, or a mount of the
 	 * bubblewrap around the app-server hides it. A profile entry and a mount act on the file that their path reaches
 	 * through symbolic links. The Linux sandbox of Codex also hides a read-only path inside a folder that the profile
-	 * denies, as {@code CodexRunner} relies on when it lists a denied folder entry by entry.
+	 * denies, unless the read-only path lies inside a folder below the denial that the profile lets the commands write.
 	 *
 	 * @param platform      the session's platform
 	 * @param configuration the configuration that holds the profiles
@@ -509,7 +665,7 @@ public final class CodexNestedFolderSandboxTest
 		String access = access(configuration, sandbox.profile(), project, file);
 		if (access.equals("deny"))
 			return true;
-		if (platform.isLinux() && access.equals("read") && isInsideDenial(configuration, sandbox.profile(), file))
+		if (platform.isLinux() && access.equals("read") && isHiddenByDenial(configuration, sandbox.profile(), file))
 			return true;
 		// A later mount shows again what an earlier empty folder hid
 		Optional<Path> hiding = Optional.empty();
@@ -535,30 +691,66 @@ public final class CodexNestedFolderSandboxTest
 	}
 
 	/**
-	 * Indicates whether a profile, or a profile that it extends, denies a file or a folder that holds it.
+	 * Indicates whether the mounts of the bubblewrap around the app-server keep a session's commands from writing a
+	 * path: the last mount that holds it is an empty folder or a read-only one.
+	 *
+	 * @param sandbox the session's sandbox
+	 * @param path    a real path
+	 * @return {@code true} if the mounts keep the path read-only
+	 * @throws IOException if a mounted path cannot be read
+	 */
+	private static boolean isReadOnlyByMounts(SessionSandbox sandbox, Path path) throws IOException
+	{
+		boolean readOnly = false;
+		List<String> command = sandbox.command();
+		for (int i = 0; i < command.size(); ++i)
+		{
+			// The number of arguments from a mount option to the folder that it mounts on
+			int destination = switch (command.get(i))
+			{
+				case "--tmpfs" -> 1;
+				case "--bind", "--ro-bind" -> 2;
+				default -> 0;
+			};
+			if (destination > 0 && path.startsWith(reached(command.get(i + destination))))
+				readOnly = !command.get(i).equals("--bind");
+		}
+		return readOnly;
+	}
+
+	/**
+	 * Indicates whether the Linux sandbox of Codex hides a read-only file: a profile, or a profile that it extends,
+	 * denies a folder that holds it, and no folder between the two is one that the profile lets the commands write.
 	 *
 	 * @param configuration the configuration that holds the profiles
 	 * @param profile       the profile's name
 	 * @param file          a real path
-	 * @return {@code true} if a {@code deny} entry holds the file
+	 * @return {@code true} if the file is hidden
 	 * @throws IOException if the configuration cannot be read
 	 */
-	private static boolean isInsideDenial(Path configuration, String profile, Path file) throws IOException
+	private static boolean isHiddenByDenial(Path configuration, String profile, Path file) throws IOException
 	{
 		JsonNode permissions = TomlMapper.builder().build().readTree(Files.readString(configuration)).
 			path("permissions");
+		List<Path> denials = new ArrayList<>();
+		List<Path> writes = new ArrayList<>();
 		for (String name = profile; permissions.has(name);
 			name = permissions.path(name).path("extends").stringValue(""))
 		{
 			JsonNode filesystem = permissions.path(name).path("filesystem");
 			for (String path : filesystem.propertyNames())
 			{
-				boolean denies = !path.startsWith(":") && filesystem.get(path).stringValue().equals("deny");
-				if (denies && file.startsWith(reached(path)))
-					return true;
+				if (path.startsWith(":") || !file.startsWith(reached(path)))
+					continue;
+				String entry = filesystem.get(path).stringValue();
+				if (entry.equals("deny"))
+					denials.add(reached(path));
+				if (entry.equals("write"))
+					writes.add(reached(path));
 			}
 		}
-		return false;
+		return denials.stream().anyMatch(denial ->
+			writes.stream().noneMatch(write -> !write.equals(denial) && write.startsWith(denial)));
 	}
 
 	/**

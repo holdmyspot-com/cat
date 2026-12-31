@@ -56,7 +56,8 @@ public final class ClaudeSessionCommandLimitsTest extends SessionCommandLimitsCo
 				fixture.nestedSession().directory().resolve("project"));
 			JsonNode filesystem = scope.json().readTree(Files.readString(settings)).path("sandbox").path("filesystem");
 			return new Limits(processEnvironment, paths(filesystem.path("denyRead")),
-				paths(filesystem.path("allowWrite")), paths(filesystem.path("allowRead")));
+				paths(filesystem.path("allowWrite")), paths(filesystem.path("allowRead")),
+				paths(filesystem.path("denyWrite")));
 		}
 	}
 

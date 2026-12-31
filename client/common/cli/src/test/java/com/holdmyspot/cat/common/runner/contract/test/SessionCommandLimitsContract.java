@@ -91,9 +91,11 @@ public abstract class SessionCommandLimitsContract
 	 *                           may write
 	 * @param readable           the files and directories that the sandbox lets the session's commands read, without
 	 *                           writing them, even inside a denied directory
+	 * @param readOnly           the files and directories that the sandbox keeps the session's commands from writing,
+	 *                           even inside a writable directory
 	 */
 	public record Limits(Map<String, String> commandEnvironment, List<Path> deniedReads, List<Path> writable,
-		List<Path> readable)
+		List<Path> readable, List<Path> readOnly)
 	{
 		/**
 		 * Creates the limits.
@@ -104,6 +106,8 @@ public abstract class SessionCommandLimitsContract
 		 *                           commands may write
 		 * @param readable           the files and directories that the sandbox lets the session's commands read,
 		 *                           without writing them, even inside a denied directory
+		 * @param readOnly           the files and directories that the sandbox keeps the session's commands from
+		 *                           writing, even inside a writable directory
 		 */
 		public Limits
 		{
@@ -111,6 +115,7 @@ public abstract class SessionCommandLimitsContract
 			deniedReads = List.copyOf(deniedReads);
 			writable = List.copyOf(writable);
 			readable = List.copyOf(readable);
+			readOnly = List.copyOf(readOnly);
 		}
 	}
 
@@ -360,7 +365,7 @@ public abstract class SessionCommandLimitsContract
 			Fixture fixture = fixture(cleanup);
 			Limits limits = limits(fixture, 2);
 			Path requests = fixture.nestedSession().directory().resolve("requests");
-			Path responses = fixture.nestedSession().directory().resolve("responses");
+			Path responses = SessionRequestAccess.responsesDirectory(fixture.nestedSession());
 			String launcher = "request-session";
 			if (Platform.current().isWindows())
 				launcher += ".cmd";
@@ -373,11 +378,7 @@ public abstract class SessionCommandLimitsContract
 				isEqualTo(fixture.artifact().resolve("bin").resolve(launcher).toString());
 			Set<Path> writable = realPaths(limits.writable());
 			requireThat(writable, "writable").contains(requests.toRealPath());
-			for (Path path : writable)
-			{
-				requireThat(responses.toRealPath().startsWith(path), "responsesWritable").withContext(path, "writable").
-					isFalse();
-			}
+			requireThat(writable(limits, responses), "responsesWritable").isFalse();
 			requireThat(readable(limits, requests), "requestsReadable").isTrue();
 			requireThat(readable(limits, responses), "responsesReadable").isTrue();
 			// The session folders of requested sessions hold their logins while they run
@@ -503,7 +504,7 @@ public abstract class SessionCommandLimitsContract
 			Fixture fixture = fixture(cleanup);
 			Limits limits = limits(fixture, 0);
 			Path requests = fixture.nestedSession().directory().resolve("requests");
-			Path responses = fixture.nestedSession().directory().resolve("responses");
+			Path responses = SessionRequestAccess.responsesDirectory(fixture.nestedSession());
 
 			requireThat(requests, "requests").isDirectory();
 			requireThat(responses, "responses").isDirectory();
@@ -547,6 +548,34 @@ public abstract class SessionCommandLimitsContract
 				return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Indicates whether the session's commands may write a file or directory: a writable path covers it, and no path
+	 * that the sandbox keeps read-only covers it as deeply.
+	 *
+	 * @param limits the limits of the session's commands
+	 * @param path   an existing file or directory
+	 * @return {@code true} if the commands may write it
+	 * @throws IOException if a real path cannot be read
+	 */
+	private static boolean writable(Limits limits, Path path) throws IOException
+	{
+		Path real = path.toRealPath();
+		int deepestGrant = -1;
+		for (Path grant : realPaths(limits.writable()))
+		{
+			if (real.startsWith(grant))
+				deepestGrant = Math.max(deepestGrant, grant.getNameCount());
+		}
+		if (deepestGrant < 0)
+			return false;
+		for (Path kept : realPaths(limits.readOnly()))
+		{
+			if (real.startsWith(kept) && kept.getNameCount() >= deepestGrant)
+				return false;
+		}
+		return true;
 	}
 
 	/**

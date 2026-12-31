@@ -138,7 +138,7 @@ public final class SessionRequestBrokerTest
 	 * The files that every launch of a session records again, relative to the session folder.
 	 */
 	private static final List<String> RUNNER_FILES = List.of(".claude/launch.json",
-		"responses/limits.json", "artifacts/codex-features-list-disable-plugins.stdout");
+		"response-area/responses/limits.json", "artifacts/codex-features-list-disable-plugins.stdout");
 	/**
 	 * The harness session that an interrupted requested nested session records.
 	 */
@@ -462,6 +462,9 @@ public final class SessionRequestBrokerTest
 				cases.add(new Object[]{folder, folder, LinkedAt.CHILD_RUNS, dangling});
 				cases.add(new Object[]{folder, folder, LinkedAt.BROKER_STOPS, dangling});
 			}
+			// The folder that holds the responses folder, which the requesting session can write
+			cases.add(new Object[]{"..", "..", LinkedAt.CHILD_RUNS, dangling});
+			cases.add(new Object[]{"..", "..", LinkedAt.BROKER_STOPS, dangling});
 			cases.add(new Object[]{"first/results-copy", "first/results-copy", LinkedAt.CHILD_RUNS, dangling});
 		}
 		// A results folder that the requesting session made, which holds a link that the copy would write through
@@ -499,7 +502,7 @@ public final class SessionRequestBrokerTest
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
 				fixture.options, (_, options, _) ->
 				{
-					Runnable plant = () -> replaceWithLink(fixture.responses.resolve(replaced), target,
+					Runnable plant = () -> replaceWithLink(fixture.responses.resolve(replaced).normalize(), target,
 						fixture.root.resolve("aside"));
 					if (moment == LinkedAt.CHILD_RUNS)
 						return completingRunner(fixture, fileLocks, options, plant);
@@ -526,7 +529,7 @@ public final class SessionRequestBrokerTest
 				status = "stopped";
 			requireThat(response.path("status").asString(), "status").withContext(response, "response").isEqualTo(status);
 			requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
-				contains(fixture.responses.resolve(named).toString());
+				contains(fixture.responses.resolve(named).normalize().toString());
 			requireThat(response.path("session_id").asString(), "sessionId").isEmpty();
 			requireThat(response.has("results_copy"), "namesResultsCopy").isFalse();
 		}
@@ -588,20 +591,23 @@ public final class SessionRequestBrokerTest
 	/**
 	 * Supplies the links that a requesting session can plant before the server takes its request.
 	 *
-	 * @return whether the request is a sandbox status request instead of a session request, whether the link replaces
-	 *   the whole responses folder instead of the request's response folder, and whether it leads to nothing
+	 * @return whether the request is a sandbox status request instead of a session request, the folder that the link
+	 *   replaces, relative to the request's response folder, and whether it leads to nothing
 	 */
 	@DataProvider
 	public Object[][] linksBeforeScan()
 	{
 		return new Object[][]
 		{
-			{false, false, false},
-			{false, false, true},
-			{false, true, false},
-			{false, true, true},
-			{true, false, false},
-			{true, true, false}
+			{false, ".", false},
+			{false, ".", true},
+			{false, "..", false},
+			{false, "..", true},
+			{false, "../..", false},
+			{false, "../..", true},
+			{true, ".", false},
+			{true, "..", false},
+			{true, "../..", false}
 		};
 	}
 
@@ -609,13 +615,13 @@ public final class SessionRequestBrokerTest
 	 * Verifies that a request whose response folder is a link when the server takes it is refused, and that the server
 	 * writes nothing through the link.
 	 *
-	 * @param sandboxStatus  indicates whether the request is a sandbox status request
-	 * @param wholeResponses indicates whether the link replaces the whole responses folder
-	 * @param dangling       indicates whether the link leads to nothing
+	 * @param sandboxStatus indicates whether the request is a sandbox status request
+	 * @param replaced      the folder that the link replaces, relative to the request's response folder
+	 * @param dangling      indicates whether the link leads to nothing
 	 * @throws IOException if fixture or broker I/O fails
 	 */
 	@Test(dataProvider = "linksBeforeScan", timeOut = 30_000)
-	public void refusesLinkPlantedBeforeScan(boolean sandboxStatus, boolean wholeResponses, boolean dangling)
+	public void refusesLinkPlantedBeforeScan(boolean sandboxStatus, String replaced, boolean dangling)
 		throws IOException
 	{
 		try (Fixture fixture = new Fixture();
@@ -636,9 +642,7 @@ public final class SessionRequestBrokerTest
 				id = SandboxStatusRequest.publish(fixture.json, fixture.requests);
 			else
 				fixture.request(id);
-			Path link = fixture.responses.resolve(id);
-			if (wholeResponses)
-				link = fixture.responses;
+			Path link = fixture.responses.resolve(id).resolve(replaced).normalize();
 			replaceWithLink(link, target, fixture.root.resolve("aside"));
 
 			broker.scan();
@@ -1409,25 +1413,54 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
-	 * Supplies whether a link leads to nothing.
+	 * Verifies that a server that ends writes nothing through a link that lies in place of the folder that holds the
+	 * responses folder.
 	 *
-	 * @return whether the link leads to nothing
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	// Requirement: R-I323
+	@Test(timeOut = 30_000)
+	public void endingWritesThroughNoLinkedArea() throws IOException
+	{
+		try (Fixture fixture = new Fixture();
+		     SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+			     fixture.options, (_, _, _) ->
+			     {
+				     throw new AssertionError("No session was requested");
+			     }))
+		{
+			Path elsewhere = writeOtherFolder(fixture);
+			Files.createDirectories(elsewhere.resolve("responses/first"));
+			Map<String, String> otherContents = treeContents(elsewhere);
+			replaceWithLink(fixture.responses.getParent(), elsewhere, fixture.root.resolve("aside"));
+
+			broker.endUnanswered();
+
+			requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
+		}
+	}
+
+	/**
+	 * Supplies where a link lies when the server states a nested session's limits.
+	 *
+	 * @return the folder that the link replaces, relative to the responses folder, and whether the link leads to nothing
 	 */
 	@DataProvider
-	public Object[][] danglingLinks()
+	public Object[][] linksBeforeLimits()
 	{
-		return new Object[][]{{false}, {true}};
+		return new Object[][]{{".", false}, {".", true}, {"..", false}, {"..", true}};
 	}
 
 	/**
 	 * Verifies that the server states a nested session's limits in a responses folder of its own when a link lies in
-	 * place of that folder, as a session that resumes can have left one.
+	 * place of that folder or of the folder that holds it, as a session that resumes can have left one.
 	 *
+	 * @param replaced the folder that the link replaces, relative to the responses folder
 	 * @param dangling indicates whether the link leads to nothing
 	 * @throws IOException if fixture or broker I/O fails
 	 */
-	@Test(dataProvider = "danglingLinks", timeOut = 30_000)
-	public void statesLimitsThroughNoLink(boolean dangling) throws IOException
+	@Test(dataProvider = "linksBeforeLimits", timeOut = 30_000)
+	public void statesLimitsThroughNoLink(String replaced, boolean dangling) throws IOException
 	{
 		try (Fixture fixture = new Fixture())
 		{
@@ -1437,7 +1470,8 @@ public final class SessionRequestBrokerTest
 			Path target = elsewhere;
 			if (dangling)
 				target = absent;
-			replaceWithLink(fixture.responses, target, fixture.root.resolve("aside"));
+			Path link = fixture.responses.resolve(replaced).normalize();
+			replaceWithLink(link, target, fixture.root.resolve("aside"));
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
 				fixture.options, (_, _, _) ->
 				{
@@ -1451,7 +1485,7 @@ public final class SessionRequestBrokerTest
 
 			requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
 			requireThat(Files.exists(absent, LinkOption.NOFOLLOW_LINKS), "absentCreated").isFalse();
-			requireThat(Files.isSymbolicLink(fixture.responses), "linked").isFalse();
+			requireThat(Files.isSymbolicLink(link), "linked").isFalse();
 			requireThat(fixture.responses.resolve(SessionRequestAccess.LIMITS_FILE), "limits").isRegularFile();
 		}
 	}
@@ -6548,12 +6582,12 @@ public final class SessionRequestBrokerTest
 			ObjectNode firstReceiptDocument = (ObjectNode) fixture.json.readTree(firstReceiptPath.toFile());
 			ObjectNode secondReceiptDocument = (ObjectNode) fixture.json.readTree(secondReceiptPath.toFile());
 			requireThat(firstReceiptDocument.path("requested_sessions").get(0).path("response").asString(),
-				"firstRequestedResponse").isEqualTo("responses/nested/response.json");
+				"firstRequestedResponse").isEqualTo("response-area/responses/nested/response.json");
 			requireThat(secondReceiptDocument.path("requested_sessions").get(0).path("response").asString(),
-				"secondRequestedResponse").isEqualTo("responses/nested/response.json");
-			requireThat(fixture.json.readTree(firstSession.resolve("responses/nested/response.json").toFile()).
+				"secondRequestedResponse").isEqualTo("response-area/responses/nested/response.json");
+			requireThat(fixture.json.readTree(firstSession.resolve("response-area/responses/nested/response.json").toFile()).
 				path("id").asString(), "firstRequestedResponseId").isEqualTo("first");
-			requireThat(fixture.json.readTree(secondSession.resolve("responses/nested/response.json").toFile()).
+			requireThat(fixture.json.readTree(secondSession.resolve("response-area/responses/nested/response.json").toFile()).
 				path("id").asString(), "secondRequestedResponseId").isEqualTo("second");
 		}
 	}
@@ -8154,7 +8188,7 @@ public final class SessionRequestBrokerTest
 				Files.writeString(project.resolve("marker"), "original");
 				Files.writeString(project.resolve("prompt"), "test the plugin");
 				requests = Files.createDirectory(SessionRequestAccess.requestsDirectory(nestedSession));
-				responses = Files.createDirectory(SessionRequestAccess.responsesDirectory(nestedSession));
+				responses = Files.createDirectories(SessionRequestAccess.responsesDirectory(nestedSession));
 				List<String> arguments = new ArrayList<>(List.of("--artifact", root.toString(), "--project",
 					project.toString(), "--model", "model-a", "--effort", "effort-a", "--deny-read",
 					denied.toString()));

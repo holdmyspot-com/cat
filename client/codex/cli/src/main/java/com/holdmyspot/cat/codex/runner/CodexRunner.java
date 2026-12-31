@@ -1624,15 +1624,13 @@ public final class CodexRunner
 	 * When the caller's {@code PATH} has bubblewrap, that command runs the app-server under bubblewrap, as
 	 * {@link #withHiddenDirectories(List, Path, List, List, List)} describes, which hides from the app-server each
 	 * directory that {@link #hiddenDirectories(NestedSessionManager, List, List, Platform, Map)} returns, and reopens
-	 * inside it the session's project and home and its requests directory, if any, for writing and the session's
-	 * read-only evidence for reading only. The profile does not enumerate files beside the evidence, so its size
-	 * does not grow with the number of runs or unrelated files. Otherwise, and when it hides nothing, the command
-	 * is the app-server command itself.
+	 * inside it the session's project and home and its requests directory and response area, if any, for writing and
+	 * the session's responses and read-only evidence for reading only. The profile does not enumerate files beside the
+	 * evidence, so its size does not grow with the number of runs or unrelated files. Otherwise, and when it hides
+	 * nothing, the command is the app-server command itself.
 	 * <p>
 	 * A Linux session whose {@code readOnlyEvidence} lies inside a directory that it is denied, such as the results
-	 * folder, cannot start without that bubblewrap, so the method refuses it before it changes the configuration. It
-	 * refuses likewise a Linux session that may request sessions and whose folder lies below the folder of requested
-	 * sessions: without bubblewrap, that session could read what other sessions create there later.
+	 * folder, cannot start without that bubblewrap, so the method refuses it before it changes the configuration.
 	 *
 	 * @param configuration    the session's isolated Codex configuration, which holds the CAT runner profile
 	 * @param manager          the nested-session manager
@@ -1798,7 +1796,6 @@ public final class CodexRunner
 				findPrivatePaths(nestedSession, platform, environment, requestAccess, harnessHome));
 		}
 		requireBubblewrapForEvidence(manager, evidence, launchDenials, platform, environment);
-		requireBubblewrapForRequests(nestedSession, requestAccess, platform, environment);
 		List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, catDenials, hiddenFiles,
 			platform, environment, requestAccess, bound, harnessHome);
 		List<Path> writableTargets = writableLinkTargets(linkTargets, policy);
@@ -1825,7 +1822,11 @@ public final class CodexRunner
 		}
 		List<Path> writable = new ArrayList<>(List.of(project, nestedSession.directory().resolve("home")));
 		if (requestAccess != null)
+		{
 			writable.add(requestAccess.requests());
+			// Codex starts no command when a folder that the thread's profile lets commands write is read-only around it
+			writable.add(requestAccess.responseArea());
+		}
 		writable.addAll(writableTargets);
 		OuterSandbox outer = outerSandbox(appServer, bubblewrap.get(),
 			hiddenDirectories(manager, reached, launchDenials, platform, environment), writable, readOnly);
@@ -1878,36 +1879,6 @@ public final class CodexRunner
 			return;
 		throw new IOException("On Linux, a Codex session that reads evidence needs bubblewrap (bwrap) to let it read " +
 			readOnlyEvidence + " while it hides the rest of " + holding + ", but " + missingBubblewrap(environment));
-	}
-
-	/**
-	 * Refuses a Linux session that may request sessions, and whose folder lies below the folder of requested sessions,
-	 * when the caller's {@code PATH} has no bubblewrap. The session reads the responses to its requests inside that
-	 * folder, which the Linux sandbox of Codex hides when the folder is denied as a whole. Without bubblewrap, only the
-	 * entries that are there when the session starts can be denied, so it could read what another requester creates
-	 * there later, such as a key file.
-	 *
-	 * @param nestedSession the session's nested session
-	 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
-	 * @param platform      the platform that the session runs on
-	 * @param environment   the caller's environment, whose {@code PATH} names bubblewrap
-	 * @throws IOException if the session must be refused, or a symbolic link in a path cannot be read
-	 */
-	private static void requireBubblewrapForRequests(NestedSession nestedSession, SessionRequestAccess requestAccess,
-		Platform platform, Map<String, String> environment) throws IOException
-	{
-		requireThat(nestedSession, "nestedSession").isNotNull();
-		requireThat(platform, "platform").isNotNull();
-		requireThat(environment, "environment").isNotNull();
-		boolean mayRequestSessions = requestAccess != null && requestAccess.allowsRequests();
-		if (!platform.isLinux() || !mayRequestSessions || bubblewrap(environment).isPresent())
-			return;
-		List<Path> nestedRoots = nestedRootsAbove(nestedSession);
-		if (nestedRoots.isEmpty())
-			return;
-		throw new IOException("On Linux, a Codex session that may request sessions needs bubblewrap (bwrap) to keep it " +
-			"from reading what other sessions create later in " + nestedRoots + " while it reads the responses to its " +
-			"requests, but " + missingBubblewrap(environment));
 	}
 
 	/**
@@ -2132,12 +2103,12 @@ public final class CodexRunner
 	 * platform's sandbox still lets the session read and write its project and home inside a denied directory, such as
 	 * the project that holds the results folder, but the Linux sandbox would also hide read-only evidence there. The
 	 * result therefore omits each directory that {@link #hiddenDirectories(NestedSessionManager, List, List, Platform,
-	 * Map)} returns, which the app-server's bubblewrap hides instead, and the paths under it. Where the caller's {@code
-	 * PATH} has no bubblewrap, a Linux session is instead denied each other file and directory under a denied directory
-	 * that holds any of {@code readOnlyEvidence} by its own path. The runner starts no such session with the caller's
-	 * evidence, as {@link #sessionSandbox(Path, NestedSessionManager, NestedSession, List, List, Platform, Map,
-	 * SessionRequestAccess, List)} describes, so this listing covers only the nested session's own responses directory,
-	 * which lies inside the results folder.
+	 * Map)} returns, which the app-server's bubblewrap hides instead, and the paths under it. A Linux session is instead
+	 * denied each other file and directory under a denied directory that holds any of {@code readOnlyEvidence} by its own
+	 * path. The runner starts no such session without bubblewrap, as {@link #sessionSandbox(Path, NestedSessionManager,
+	 * NestedSession, List, List, Platform, Map, SessionRequestAccess, List)} describes. The responses of a session that
+	 * may request sessions need no such listing: they lie below its response area, which the session may write, so
+	 * Codex's sandbox shows them although the result names a whole directory that holds them.
 	 * <p>
 	 * A symbolic link can give one folder two names, such as a home folder that is reached through a link, or
 	 * {@code ~/.cat/nested} as a link to another folder. The method therefore compares the denied directories with the
@@ -2165,10 +2136,9 @@ public final class CodexRunner
 	/**
 	 * Returns the files and directories that a session of a nested session must not read, as
 	 * {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map)} does, except that a
-	 * Linux session that is denied each path under a directory by its own path also keeps the nested session's requests
-	 * directory when it may request sessions. The nested session's responses directory is
-	 * among {@code readOnlyEvidence}, as {@link #sessionReadOnly(NestedSession, List, SessionRequestAccess)} returns
-	 * them.
+	 * session that may request sessions also keeps the nested session's requests directory and response area where the
+	 * result names the entries under a directory. The nested session's responses directory is among
+	 * {@code readOnlyEvidence}, as {@link #sessionReadOnly(NestedSession, List, SessionRequestAccess)} returns them.
 	 *
 	 * @param manager the nested-session manager
 	 * @param nestedSession the session's nested session
@@ -2258,9 +2228,12 @@ public final class CodexRunner
 		named.add(nestedSession.directory().resolve("project"));
 		named.add(home);
 		if (requestAccess != null)
+		{
 			named.add(requestAccess.requests());
+			named.add(requestAccess.responseArea());
+		}
 		List<Path> accessible = realPaths(named);
-		List<Path> evidence = realPaths(readOnlyEvidence);
+		List<Path> evidence = evidenceThatDenialsHide(readOnlyEvidence, requestAccess);
 		Set<Path> result = new LinkedHashSet<>();
 		List<Path> hidden = hiddenDirectories(manager, readOnlyEvidence, deniedReads, platform, environment);
 		List<Path> nestedRoots = realPaths(nestedRootsAbove(nestedSession));
@@ -2304,6 +2277,28 @@ public final class CodexRunner
 			Files.createDirectories(sessionCodexFolder(nestedSession, null).resolve("sessions"));
 		result.addAll(findPrivatePaths(nestedSession, platform, environment, requestAccess, harnessHome));
 		return List.copyOf(result);
+	}
+
+	/**
+	 * Returns the read-only evidence that a denial of a whole directory that holds it would hide from the session. What
+	 * lies below the response area of a session that may request sessions, such as the responses to its requests, is not
+	 * such evidence: Codex's Linux sandbox shows it, because the session may write the response area.
+	 *
+	 * @param readOnlyEvidence the directories and files that the session reads
+	 * @param requestAccess    the session's access to requested sessions, or {@code null} if it may request none
+	 * @return the real paths of that evidence
+	 * @throws NullPointerException if {@code readOnlyEvidence} or any of its elements are null
+	 * @throws IOException          if a symbolic link in a path cannot be read
+	 */
+	private static List<Path> evidenceThatDenialsHide(List<Path> readOnlyEvidence, SessionRequestAccess requestAccess)
+		throws IOException
+	{
+		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
+		List<Path> evidence = realPaths(readOnlyEvidence);
+		if (requestAccess == null)
+			return evidence;
+		Path responseArea = RealPaths.resolve(requestAccess.responseArea().toAbsolutePath());
+		return evidence.stream().filter(path -> !path.startsWith(responseArea)).toList();
 	}
 
 	/**

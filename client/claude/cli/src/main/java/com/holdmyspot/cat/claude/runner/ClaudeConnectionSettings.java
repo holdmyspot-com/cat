@@ -931,6 +931,13 @@ public final class ClaudeConnectionSettings
 		}
 		for (Path directory : deniedWrites)
 			unwritable.add(RealPaths.resolve(directory.toAbsolutePath().normalize()));
+		// A write that the launch asks for can hold the responses, which only CAT may write
+		if (requestAccess != null)
+		{
+			Path responses = RealPaths.resolve(requestAccess.responses());
+			if (policy.writeRoots().stream().anyMatch(responses::startsWith))
+				unwritable.add(responses);
+		}
 		List<Path> unwritableInSandbox = new ArrayList<>(unwritable);
 		unwritableInSandbox.addAll(readOnlyTargets);
 		if (confined)

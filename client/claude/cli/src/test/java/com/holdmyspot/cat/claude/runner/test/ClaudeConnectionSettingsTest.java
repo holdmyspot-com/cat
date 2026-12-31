@@ -122,6 +122,42 @@ public final class ClaudeConnectionSettingsTest
 	}
 
 	/**
+	 * Verifies that a write that the launch asks for, which holds the responses to the session's requests, lets neither
+	 * the session's commands nor its file tools write the responses.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void deniesResponsesInsideNamedWrite() throws IOException
+	{
+		// Requirement: R-I9
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-response-write-")).toRealPath();
+			Path sessionFolder = Files.createDirectories(root.resolve("session"));
+			Path responses = Files.createDirectories(sessionFolder.resolve("response-area/responses"));
+			Path destination = root.resolve("isolated/settings.json");
+			SessionRequestAccess access = new SessionRequestAccess(sessionFolder.resolve("requests"), responses,
+				root.resolve("requested-results"), root.resolve("artifact/bin/request-session"),
+				SessionRequestAccess.Shell.POSIX);
+			ChildPolicy bound = new ChildPolicy(List.of(sessionFolder), List.of(), List.of(), List.of(),
+				Set.of("api.example"), false);
+			ExtraPermissions extra = new ExtraPermissions(List.of(responses.getParent()), Set.of());
+
+			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
+				sessionFolder.resolve("claude"), sessionFolder.resolve("home"), List.of(), sessionFolder, List.of(), "",
+				access, null, sessionFolder, bound, extra, "api.example");
+
+			JsonNode settings = scope.json().readTree(Files.readString(destination));
+			requireThat(strings(settings.path("sandbox").path("filesystem").path("denyWrite")), "denyWrite").
+				contains(responses.toString());
+			requireThat(strings(settings.path("permissions").path("deny")), "denials").
+				contains("Edit(/" + ClaudeConnectionSettings.rulePath(responses) + "/**)");
+		}
+	}
+
+	/**
 	 * Lets the session read and write the real files and directories that its project's links lead to outside it, as it
 	 * writes the project: the file tools' allow rules and the sandbox's write paths name each target, no rule or write
 	 * denial names one, and the commands still cannot leave the sandbox.
@@ -1373,7 +1409,7 @@ public final class ClaudeConnectionSettingsTest
 			Path home = Files.createDirectories(sessionFolder.resolve("home"));
 			Path project = Files.createDirectories(sessionFolder.resolve("project/.git"));
 			Path requests = Files.createDirectories(sessionFolder.resolve("requests"));
-			Path responses = Files.createDirectories(sessionFolder.resolve("responses"));
+			Path responses = Files.createDirectories(sessionFolder.resolve("response-area/responses"));
 			Path records = Files.writeString(sessionFolder.resolve("session.json"), "{}");
 			Path cache = Files.createDirectories(root.resolve("cache"));
 			Path destination = root.resolve("isolated/settings.json");

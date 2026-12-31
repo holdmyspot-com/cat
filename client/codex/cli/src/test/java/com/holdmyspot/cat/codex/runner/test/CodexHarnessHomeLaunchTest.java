@@ -1878,14 +1878,14 @@ public final class CodexHarnessHomeLaunchTest
 
 	/**
 	 * Verifies that on Linux without bubblewrap a sandboxed session that may request sessions, and whose folder lies
-	 * below the folder of requested sessions, neither starts nor is continued, and that with bubblewrap it does both.
+	 * below the folder of requested sessions, starts and is continued.
 	 *
 	 * @throws IOException if a fixture cannot be created or a launch fails
 	 */
 	@Test(timeOut = 60_000)
-	public void requestingSessionNeedsBubblewrap() throws IOException
+	public void requestingSessionStartsWithoutBubblewrap() throws IOException
 	{
-		// Requirement: R-I261
+		// Requirement: R-I323
 		try (Launch launch = new Launch();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1894,14 +1894,7 @@ public final class CodexHarnessHomeLaunchTest
 			launch.results = launch.root.resolve(".cat/nested/codex/requester/slots");
 			Path outside = cleanup.add(Files.createTempDirectory(launch.jvm.temporaryDirectory(), "cat-codex-outside-")).
 				toRealPath();
-			useToolsFolder(launch, outside, true);
-			Path programs = launch.programs;
-
-			launch.programs = null;
-			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
-			requireRefusedWithoutBubblewrap(launch);
-
-			launch.programs = programs;
+			useToolsFolder(launch, outside, false);
 			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			Path sessionDirectory;
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
@@ -1912,36 +1905,11 @@ public final class CodexHarnessHomeLaunchTest
 			Launch.endOwner(sessionDirectory);
 			launch.resumedSession = THREAD;
 
-			launch.programs = null;
-			requireRefusedWithoutBubblewrap(launch);
-			// The runner of the refused launch has ended
-			Launch.endOwner(sessionDirectory);
-
-			// The refusal keeps the nested session, so a later runner continues it
-			launch.programs = programs;
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
 			{
 				requireThat(session.nestedSession().directory(), "directory").isEqualTo(sessionDirectory);
 			}
 		}
-	}
-
-	/**
-	 * Requires that a launch is refused because the caller's command search path has no bubblewrap.
-	 *
-	 * @param launch the fixture, set to start or continue a session that may request sessions
-	 */
-	private static void requireRefusedWithoutBubblewrap(Launch launch)
-	{
-		IOException refusal = expectThrows(IOException.class, () ->
-		{
-			try (LiveNestedSession _ = launch.start(launch.fakeCodex(true)))
-			{
-				// The launch must be refused before this point
-			}
-		});
-		requireThat(refusal.getMessage(), "message").contains("a Codex session that may request sessions needs " +
-			"bubblewrap").contains("Install your distribution's bubblewrap package");
 	}
 
 	/**
