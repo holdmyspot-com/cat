@@ -549,6 +549,39 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
+	 * Verifies that a forwarded launch that asks for a receipt of a transcript that {@code --output /dev/null} discards
+	 * publishes no request, so that no session starts, and fails with a reason that names both options.
+	 *
+	 * @param conversation {@code true} if the launch holds a conversation
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "forwardedConversations", timeOut = 10_000)
+	public void forwardsNoReceiptOfDiscardedOutput(boolean conversation) throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no /dev/null");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			List<String> args = new ArrayList<>(List.of(outputArguments(fixture, Path.of("/dev/null"), conversation)));
+			args.addAll(List.of("--receipt", fixture.root.resolve("receipt.json").toString()));
+
+			InvalidArgumentsException failure = expectThrows(InvalidArgumentsException.class, () -> fixture.forward(
+				"harness-a", args.toArray(String[]::new), new StringReader(RECORDS), new ByteArrayOutputStream(),
+				"completed"));
+
+			requireThat(failure.getMessage(), "message").isEqualTo("--receipt cannot be used with --output /dev/null, " +
+				"which discards the transcript that a receipt retains. Name a file with --output, or leave out --receipt.");
+			try (Stream<Path> published = Files.list(fixture.requests))
+			{
+				requireThat(published.toList(), "published").isEmpty();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a forwarded launch that found no capacity can be run again with the same {@code --output}.
 	 *
 	 * @throws IOException if fixture I/O fails

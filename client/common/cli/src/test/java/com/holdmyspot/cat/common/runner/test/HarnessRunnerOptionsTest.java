@@ -5,6 +5,7 @@ import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_B;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.test.SessionRecords;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
@@ -83,6 +85,22 @@ public final class HarnessRunnerOptionsTest
 		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 		requireThat(errors.toString(), "errors").isEqualTo("--receipt requires --output" +
 			System.lineSeparator());
+	}
+
+	/**
+	 * Verifies that a launch that asks for a receipt of a transcript that {@code --output /dev/null} discards is
+	 * refused with a reason that names both options.
+	 */
+	@Test
+	public void refusesReceiptOfDiscardedOutput()
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no /dev/null");
+		InvalidArgumentsException failure = expectThrows(InvalidArgumentsException.class, () ->
+			HarnessRunnerOptions.parse(launch("--output", "/dev/null", "--receipt", absolute("receipt")), "claude",
+				SESSION));
+		requireThat(failure.getMessage(), "message").isEqualTo("--receipt cannot be used with --output /dev/null, " +
+			"which discards the transcript that a receipt retains. Name a file with --output, or leave out --receipt.");
 	}
 
 	/**

@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -78,6 +79,32 @@ final class OutputTranscript
 			found = "neither a regular file nor a folder";
 		throw new IOException("A transcript replaces only a regular file, and " + path + " is " + found +
 			". Remove it, or name another path.");
+	}
+
+	/**
+	 * Requires that the transcript of a launch that names a receipt is kept: the launch's receipt retains its transcript,
+	 * which the null device would discard.
+	 *
+	 * @param path    the file that {@code --output} names, or null when the launch names none
+	 * @param receipt the file that {@code --receipt} names, or null when the launch names none
+	 * @throws InvalidArgumentsException if {@code receipt} is not null, and {@code path} is {@code /dev/null} and that
+	 *                                   entry is a device
+	 * @throws UncheckedIOException      if the entry at {@code path} cannot be read
+	 */
+	static void requireKeptForReceipt(Path path, Path receipt)
+	{
+		try
+		{
+			if (receipt != null && path != null && isNullDevice(path))
+			{
+				throw new InvalidArgumentsException("--receipt cannot be used with --output " + path + ", which " +
+					"discards the transcript that a receipt retains. Name a file with --output, or leave out --receipt.");
+			}
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/**

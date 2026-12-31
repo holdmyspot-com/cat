@@ -51,7 +51,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   file that lies there, which keeps its content under its other names, writes to {@code /dev/null} when that entry is
  *   a device, and fails where a link, a folder or another entry that is neither a regular file nor that device lies. A
  *   runner with a {@code slotId}, which a request server started, fails where anything lies.
- * @param receipt                   the optional retained-evidence receipt destination
+ * @param receipt                   the optional retained-evidence receipt destination. {@link #parse} refuses a command
+ *   line that names one with an {@code --output} of {@code /dev/null}, which discards the transcript that a receipt
+ *   retains.
  * @param sessionTranscripts        indicates whether the harness writes its native session transcripts, which the
  *   nested session copies into its artifacts. A nested session leaves no harness transcript on disk otherwise.
  * @param installCat                indicates whether CAT is installed in the isolated harness home
@@ -332,10 +334,11 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param harness the harness that the bridge runs, such as {@code claude} or {@code codex}
 	 * @param temporaryRoot where the nested sessions are kept when the command line names no {@code --results}
 	 * @return parsed runner options
-	 * @throws IllegalArgumentException if arguments are unsupported, incomplete or invalid, if they name no
-	 *   {@code --model} or no {@code --effort}, or if they name no {@code --results} outside a harness session
-	 * @throws UncheckedIOException if a symbolic link in the path of a results folder that this command chooses cannot be
-	 *   read
+	 * @throws IllegalArgumentException if arguments are unsupported, incomplete or invalid, if they name
+	 *   {@code --receipt} with {@code --output /dev/null}, if they name no {@code --model} or no {@code --effort}, or if
+	 *   they name no {@code --results} outside a harness session
+	 * @throws UncheckedIOException if a symbolic link in the path of a results folder that this command chooses, or the
+	 *   null device that {@code --output} names, cannot be read
 	 */
 	public static HarnessRunnerOptions parse(String[] args, String harness, HarnessTemporaryRoot temporaryRoot)
 	{
@@ -573,6 +576,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			throw new InvalidArgumentsException("Missing --artifact");
 		if (options.receipt != null && options.output == null)
 			throw new InvalidArgumentsException("--receipt requires --output");
+		OutputTranscript.requireKeptForReceipt(options.output, options.receipt);
 		if (options.requestDepth > 0 && options.sessionRequests == 0)
 			throw new InvalidArgumentsException("--request-depth requires --session-requests");
 		if (options.input != null && options.conversation != null)

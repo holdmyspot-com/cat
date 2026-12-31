@@ -74,6 +74,9 @@ with `--input <file>`. For an existing prompt, have code read its source and ser
 `waiting` records, which it repeats every 30 seconds while a turn writes nothing else. When a turn's prompt depends on
 the reply to the turn before it, hold a conversation instead, as "Conversations" describes.
 
+A receipt retains the launch's transcript, so a runner launcher refuses `--receipt` with `--output /dev/null`, which
+discards the transcript, before it starts a session.
+
 Every launch and every session request takes `--model <model>` and `--effort <effort>`, and the launcher refuses a
 launch or request without them. Always pass them yourself; never ask the user for them and never hold back the launch
 for want of them. Pass the model and the effort that your task or instructions name. When they name no model or no

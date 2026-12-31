@@ -228,7 +228,8 @@ public final class SessionRequestForwarder
 	 *                                  {@code defaultResultsFolder} is null outside a nested session
 	 * @throws IllegalArgumentException if an option is unknown, incomplete, repeated or, inside a nested session,
 	 *                                  chosen by the parent runner, if {@code --input} and {@code --conversation} are
-	 *                                  both given, or if the launch names no {@code --model} or no {@code --effort}
+	 *                                  both given, if {@code --receipt} is given with {@code --output /dev/null}, or if
+	 *                                  the launch names no {@code --model} or no {@code --effort}
 	 * @throws IOException              if the records are invalid, a file or directory that the launch names cannot be
 	 *                                  read, {@code --output} names a link, a folder or another entry that is neither a
 	 *                                  regular file nor the null device, the transcript, request or response cannot be
@@ -268,7 +269,8 @@ public final class SessionRequestForwarder
 	 *                                  {@code defaultResultsFolder} is null outside a nested session
 	 * @throws IllegalArgumentException if an option is unknown, incomplete, repeated or, inside a nested session,
 	 *                                  chosen by the parent runner, if {@code --input} and {@code --conversation} are
-	 *                                  both given, or if the launch names no {@code --model} or no {@code --effort}
+	 *                                  both given, if {@code --receipt} is given with {@code --output /dev/null}, or if
+	 *                                  the launch names no {@code --model} or no {@code --effort}
 	 * @throws IOException              if the records are invalid, a file or directory that the launch names cannot be
 	 *                                  read, {@code --output} names a link, a folder or another entry that is neither a
 	 *                                  regular file nor the null device, the transcript, request or response cannot be
@@ -887,7 +889,8 @@ public final class SessionRequestForwarder
 	 * @return the launch
 	 * @throws IllegalArgumentException if an option is unknown, incomplete, repeated or, inside a nested session,
 	 *                                  chosen by the parent runner, if {@code --input} and {@code --conversation} are
-	 *                                  both given, or if the launch names no {@code --model} or no {@code --effort}
+	 *                                  both given, if {@code --receipt} is given with {@code --output /dev/null}, or if
+	 *                                  the launch names no {@code --model} or no {@code --effort}
 	 * @throws IOException              if the file of {@code --extra-permissions} cannot be read
 	 */
 	private static Launch parse(JsonMapper json, Route route, String harness, String[] args) throws IOException
@@ -1049,6 +1052,7 @@ public final class SessionRequestForwarder
 		}
 		if (conversation != null && records != null)
 			throw new InvalidArgumentsException(Conversation.OPTION + " and --input cannot be used together");
+		OutputTranscript.requireKeptForReceipt(transcript, receipt);
 		if (request.has(RequestArchive.RESUME))
 		{
 			List<String> fixed = NestedSessionLaunch.fixedArguments(args);
