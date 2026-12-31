@@ -13479,7 +13479,8 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Step 5, documents:** the Linux paragraph in `docs/security-model.md`, "CAT applies these rules to a new session whose own folder lies under `~/.cat/nested`", and "Limits of a child" in `design.md`.
 - **Dependencies:** WI-472, which changes the same Codex permission code.
 - **Exit:** the tests of step 2 failed before the change and pass after it; step 1 repeated on the built runner gives the wanted result; step 4 is recorded; `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli,claude/cli -am verify` passes; `security-*` and `requirements-*` reviews approve.
-- **Status:** in progress (2026-12-31).
+- **Results (2026-12-31), Codex 0.180.0, bubblewrap 0.9.0, WSL2.** Step 1, control: with the nested root denied as a whole, a `read` path inside it was not readable, so the whole denial needs more than a `read` grant. Probes 2 and 3 with a folder beside `~/.cat/nested` failed: a command in a nested user namespace listed its parent and read another session's later response. The built design instead keeps the responses in `response-area/responses` in the session's own folder, with a write grant on `response-area` (D396); neither step 3 choice was built. Step 1 on the built runner and step 4 are recorded in `docs/security-model.md`, "CAT applies these rules to a new session": neither a Codex session nor a Claude Code 2.1.358 session could read folders created after its start. macOS and Windows were not observed live.
+- **Status:** DONE (2026-12-31). The full build and the Linux script tests passed, and the security and requirements reviews approved.
 
 ### WI-474 — The refusals of Windows shares are tested where no test was found, and on mapped drives (R-I319, D395)
 
