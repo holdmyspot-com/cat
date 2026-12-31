@@ -921,6 +921,14 @@ public final class ClaudeConnectionSettings
 		leftReadable.addAll(policy.writeRoots());
 		ChildPolicy sandboxPolicy = policy.leavingReadable(leftReadable);
 		List<Path> unwritable = new ArrayList<>(ClaudeRunner.evidenceDirectories(evidence));
+		// The launch adds each folder as the caller names the evidence, which is another folder where the evidence is a
+		// link, or where ".." follows a link and a program removes it with the link's name instead of following the link
+		for (Path directory : ClaudeRunner.evidenceDirectories(readOnlyEvidence.stream().map(Path::toAbsolutePath).
+			toList()))
+		{
+			unwritable.add(RealPaths.resolve(directory));
+			unwritable.add(RealPaths.resolve(directory.normalize()));
+		}
 		for (Path directory : deniedWrites)
 			unwritable.add(RealPaths.resolve(directory.toAbsolutePath().normalize()));
 		List<Path> unwritableInSandbox = new ArrayList<>(unwritable);
