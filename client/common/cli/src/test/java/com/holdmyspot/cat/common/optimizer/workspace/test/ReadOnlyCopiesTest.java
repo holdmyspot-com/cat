@@ -320,6 +320,36 @@ public final class ReadOnlyCopiesTest
 	}
 
 	/**
+	 * A workspace file at the path of a file that a trial receives only through a linked rules directory cannot replace
+	 * the read-only copy there, so the launch fails.
+	 *
+	 * @param harness the harness whose run receives the copy
+	 * @throws IOException if the fixture cannot be created, or because the launch refuses the write
+	 */
+	@Test(dataProvider = "harnesses", expectedExceptions = AccessDeniedException.class,
+		expectedExceptionsMessageRegExp = ".*The workspace cannot write this outside link target")
+	public void workspaceCannotReplaceLinkedFile(String harness) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path fixture = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "read-only-copies-"));
+			Path base = linkedRules(fixture);
+			writeFile(base.resolve("shared-rules/CLAUDE.md"), "instructions", READ_WRITE);
+			ForkTree tree = recordLinkedRules(fixture, Set.of());
+			Path staged = new StagedSources(tree, fixture.resolve("staged")).stage(Overlay.of(tree.inventory()), Set.of(),
+				new SourceSelection(Set.of(Path.of("prompt.md"), Path.of("rules")), Set.of("CLAUDE.md"), List.of()));
+			NestedSessionManager manager = manager(jvm, fixture);
+			NestedSession session = manager.create(harness);
+			manager.copyProject(staged, session);
+			Path workspace = Files.createDirectory(fixture.resolve("workspace"));
+			writeFile(workspace.resolve("shared-rules/a.md"), "workspace rule", READ_WRITE);
+
+			manager.copyWorkspace(workspace, session);
+		}
+	}
+
+	/**
 	 * A linked rules directory that the trial's selection does not hold gives the trial read-only copies of the files
 	 * behind each directory link of its target: a link to a directory of the project, a link inside that directory, and
 	 * a link to a directory outside the project.

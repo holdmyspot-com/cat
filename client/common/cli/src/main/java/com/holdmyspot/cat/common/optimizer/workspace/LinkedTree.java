@@ -170,6 +170,33 @@ final class LinkedTree
 	}
 
 	/**
+	 * Finds the paths of the project at which the tree of an inventory holds a file or a symbolic link.
+	 *
+	 * @param inventory the candidate's inventory, whose links can all be dereferenced
+	 * @param allowed   accepts each path, relative to the project, that the tree may hold
+	 * @param kept      accepts the path, relative to the project, of each file that the tree holds whether or not a link
+	 *                  leads to it; it accepts only paths that {@code allowed} accepts
+	 * @param readOnly  the project files that the session receives as read-only copies
+	 * @return immutable set of the paths, relative to the project
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a link cannot be resolved
+	 */
+	static Set<Path> findHeldPaths(FileInventory inventory, Predicate<Path> allowed, Predicate<Path> kept,
+		Set<Path> readOnly) throws IOException
+	{
+		// The tree is computed without touching the file system, so these paths only say where each file would go
+		Path project = Path.of(PROJECT);
+		LinkedTree tree = of(inventory, project, Path.of("copies"), allowed, kept, readOnly);
+		Set<Path> held = new HashSet<>(tree.projectFiles.keySet());
+		for (Path link : tree.links.keySet())
+		{
+			if (link.startsWith(project))
+				held.add(project.relativize(link));
+		}
+		return Set.copyOf(held);
+	}
+
+	/**
 	 * Adds the entry at a key and what it leads to.
 	 *
 	 * @param key a key of the inventory

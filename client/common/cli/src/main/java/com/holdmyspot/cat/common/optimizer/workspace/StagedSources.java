@@ -63,6 +63,14 @@ public final class StagedSources
 				Dereferenced.of(inventory).requireResolvable();
 				return LinkedTree.findLinkedCopies(inventory, kept, readOnly);
 			}
+
+			@Override
+			public Set<Path> findHeldPaths(FileInventory inventory, Predicate<Path> allowed, Predicate<Path> kept,
+				Set<Path> readOnly) throws IOException
+			{
+				Dereferenced.of(inventory).requireResolvable();
+				return LinkedTree.findHeldPaths(inventory, allowed, kept, readOnly);
+			}
 		});
 	}
 

@@ -14,8 +14,8 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * Exposes what {@link StagedSources} determines from a recorded inventory: the candidate file placements, and the files
- * that a staged source copies for symbolic links.
+ * Exposes what {@link StagedSources} determines from a recorded inventory: the candidate file placements, the files
+ * that a staged source copies for symbolic links, and the paths that it holds.
  */
 public interface StagedSourcesAccess
 {
@@ -67,4 +67,23 @@ public interface StagedSourcesAccess
 	 */
 	Map<Path, Path> findLinkedCopies(FileInventory inventory, Predicate<Path> kept, Set<Path> readOnly)
 		throws IOException;
+
+	/**
+	 * Finds the paths of the project at which a staged source holds a file or a symbolic link. Besides the files that
+	 * {@code kept} accepts, these include the files and links that the source holds at their own paths because a
+	 * recorded link leads to them, such as each other file of a directory that holds a kept file and that a kept link
+	 * leads to.
+	 *
+	 * @param inventory the recorded candidate inventory
+	 * @param allowed   accepts each path, relative to the project, that the staged source may hold
+	 * @param kept      accepts the path, relative to the project, of each file that the staged source holds whether or
+	 *                  not a link leads to it; it accepts only paths that {@code allowed} accepts
+	 * @param readOnly  the project files that the staged source receives as read-only copies
+	 * @return immutable set of the paths, relative to the project
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          a {@link WorkspaceException} if a symbolic link forms a cycle or leads to a missing
+	 *                              target
+	 */
+	Set<Path> findHeldPaths(FileInventory inventory, Predicate<Path> allowed, Predicate<Path> kept,
+		Set<Path> readOnly) throws IOException;
 }

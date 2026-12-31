@@ -4308,15 +4308,21 @@ public final class OptimizerCore implements Core
 
 	/**
 	 * Returns the workspace files of a contract's prompt tests that would replace a file of the fork that every trial
-	 * receives, or that need a directory where every trial receives a file.
+	 * receives, or that need a directory where every trial receives a file. Besides the files of the selection, a trial
+	 * receives at their own paths the files and symbolic links that a link among them leads to.
 	 *
 	 * @param inventory the files of the fork
-	 * @param contract the contract
+	 * @param contract  the contract
 	 * @param selection the files of the candidate that every trial receives
 	 * @return the colliding paths of every test case, relative to the workspace root
+	 * @throws IOException if a link of the fork cannot be resolved
 	 */
 	private static Set<String> collisionsOf(FileInventory inventory, Contract contract, SourceSelection selection)
+		throws IOException
 	{
+		Set<Path> heldPaths = StagedSourcesSecrets.getStagedSourcesAccess().findHeldPaths(inventory,
+			file -> PromptTestLocations.rootOf(file).isEmpty(), file -> isReceivedAtItsPath(file, selection),
+			selection.copies());
 		Set<String> collisions = new TreeSet<>();
 		for (PromptTest test : contract.tests())
 		{
@@ -4325,9 +4331,9 @@ public final class OptimizerCore implements Core
 				for (String target : test.workspaceTargets(testCase).keySet())
 				{
 					Path path = Path.of(target);
-					boolean collides = selection.selects(path) && inventory.holds(path);
+					boolean collides = heldPaths.contains(path) || (selection.selects(path) && inventory.holds(path));
 					for (Path parent = path.getParent(); parent != null && !collides; parent = parent.getParent())
-						collides = selection.selects(parent) && inventory.entry(parent).isPresent();
+						collides = heldPaths.contains(parent) || (selection.selects(parent) && inventory.entry(parent).isPresent());
 					if (collides)
 						collisions.add(target);
 				}

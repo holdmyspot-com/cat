@@ -2415,6 +2415,10 @@ public final class OptimizerCoreTest
 		 */
 		private volatile Duration sessionDuration = Duration.ZERO;
 		/**
+		 * Whether each completed session returns its project without symbolic links.
+		 */
+		private volatile boolean returnsNoLinks;
+		/**
 		 * The token usage of each role's sessions, by start position among the role's sessions and cycling; a role
 		 * without an entry reports the usage that the script chooses.
 		 */
@@ -2481,6 +2485,15 @@ public final class OptimizerCoreTest
 		}
 
 		/**
+		 * Makes each session that completes afterwards return its project without the project's symbolic links, as the
+		 * results copy of a session that a request server ran does.
+		 */
+		void returnProjectsWithoutLinks()
+		{
+			returnsNoLinks = true;
+		}
+
+		/**
 		 * Returns the port whose sessions follow the script.
 		 *
 		 * @return the port
@@ -2529,7 +2542,28 @@ public final class OptimizerCoreTest
 					completed.model(), completed.reasoning(), tokens.get(index % tokens.size()), completed.windows(),
 					completed.promptSources(), completed.toolCalls());
 			}
+			if (returnsNoLinks && response instanceof SessionResult.Completed completed)
+				deleteLinks(completed.effects());
 			return response;
+		}
+
+		/**
+		 * Deletes the symbolic links of a directory tree.
+		 *
+		 * @param root the root of the tree
+		 * @throws UncheckedIOException if the tree cannot be read or a link cannot be deleted
+		 */
+		private static void deleteLinks(Path root)
+		{
+			try (Stream<Path> paths = Files.walk(root))
+			{
+				for (Path link : paths.filter(Files::isSymbolicLink).toList())
+					Files.delete(link);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
 		}
 
 		/**
@@ -13323,6 +13357,76 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} has a file where every trial
+	 * receives a link of {@code docs/rules/} only because the rules directory {@code .claude/rules} is a link to it: at a
+	 * file link, or below a directory link. The user removes both links from the project while the contract author
+	 * session runs, and the session returns its project without links, so only the campaign's copy of the project still
+	 * holds them. A workspace file at a free path of that directory is not named.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException for the expected confirmation refusal
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(expectedExceptions = CommandRefusedException.class)
+	public void confirmRefusesFileAtLinkedRulesFile() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			AtomicReference<Path> linkedRules = new AtomicReference<>();
+			Repository repository = repository(scope, _ ->
+			{
+				try
+				{
+					Files.deleteIfExists(linkedRules.get().resolve("alias.md"));
+					Files.deleteIfExists(linkedRules.get().resolve("shared"));
+				}
+				catch (IOException e)
+				{
+					throw new UncheckedIOException(e);
+				}
+				return derivation(output ->
+				{
+					citeRecordedScenario(output);
+					// Without a tool, start's check of the assertion stages the trial project and fails on these files before
+					// the confirmation
+					ObjectNode assertion = (ObjectNode) output.get("tests").get(0).get("assertions").get(0);
+					assertion.put("tool", "pattern turn=1 \"answer(?! without)\"");
+				});
+			}, Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"), Path.of("docs/rules/CLAUDE.md"),
+				Path.of("docs/rules/alias.md"), Path.of("docs/rules/shared"), Path.of("docs/shared/tone.md")));
+			// Otherwise start reads the links in the returned project and refuses these files before the confirmation
+			repository.sessions().returnProjectsWithoutLinks();
+			Path rules = Files.createDirectories(repository.root().resolve("docs/rules"));
+			linkedRules.set(rules);
+			// The trial holds this file by its name, so the rules link keeps leading to docs/rules/ itself
+			Files.writeString(rules.resolve("CLAUDE.md"), "Follow the style rules.\n");
+			Files.createSymbolicLink(rules.resolve("alias.md"), Path.of("CLAUDE.md"));
+			Path shared = Files.createDirectory(repository.root().resolve("docs/shared"));
+			Files.writeString(shared.resolve("tone.md"), "Be calm.\n");
+			Files.createSymbolicLink(rules.resolve("shared"), Path.of("../shared"));
+			Files.createDirectory(repository.root().resolve(".claude"));
+			Files.createSymbolicLink(repository.root().resolve(".claude/rules"), Path.of("../docs/rules"));
+			Path workspace = writeCitedScenario(repository).resolve("workspace/docs/rules");
+			Files.createDirectories(workspace.resolve("shared"));
+			for (String file : List.of("alias.md", "new.md", "shared/new.md"))
+				Files.writeString(workspace.resolve(file), "Ship on Fridays.\n");
+
+			try
+			{
+				startAndConfirm(repository);
+			}
+			catch (CommandRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains("could not receive them: docs/rules/alias.md, " +
+					"docs/rules/shared/new.md. Run");
+				throw e;
+			}
+			throw new AssertionError("Confirmation accepted workspace files where every trial receives links");
+		}
+	}
+
+	/**
 	 * Creates a repository whose contract author cites the recorded scenario
 	 * {@code .cat/tests/CLAUDE/formatting/scenario.md} in its one prompt test.
 	 *
@@ -13334,8 +13438,19 @@ public final class OptimizerCoreTest
 	private static Repository repositoryCitingScenario(TemporaryDirectories scope, Set<Path> tracked)
 		throws IOException
 	{
-		return repository(scope, _ -> derivation(output -> ((ObjectNode) output.get("tests").get(0)).
-			putArray("regression_scenarios").add(".cat/tests/CLAUDE/formatting/scenario.md")), tracked);
+		return repository(scope, _ -> derivation(OptimizerCoreTest::citeRecordedScenario), tracked);
+	}
+
+	/**
+	 * Makes the first prompt test of the contract author's output cite the recorded scenario
+	 * {@code .cat/tests/CLAUDE/formatting/scenario.md}.
+	 *
+	 * @param proposal the contract author's output
+	 */
+	private static void citeRecordedScenario(ObjectNode proposal)
+	{
+		((ObjectNode) proposal.get("tests").get(0)).putArray("regression_scenarios").
+			add(".cat/tests/CLAUDE/formatting/scenario.md");
 	}
 
 	/**
@@ -13350,6 +13465,35 @@ public final class OptimizerCoreTest
 	 */
 	private static void confirmWithWorkspaceLink(Repository repository, String source)
 		throws IOException, CommandRefusedException, InterruptedException
+	{
+		Path workspace = Files.createDirectories(writeCitedScenario(repository).resolve("workspace/docs"));
+		Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../..").resolve(source));
+		startAndConfirm(repository);
+	}
+
+	/**
+	 * Starts and confirms the campaign of {@code CLAUDE.md}.
+	 *
+	 * @param repository the repository
+	 * @throws IOException if a file of the project cannot be read or written
+	 * @throws CommandRefusedException if the project cannot start or confirm a campaign
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	private static void startAndConfirm(Repository repository)
+		throws IOException, CommandRefusedException, InterruptedException
+	{
+		String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+		repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+	}
+
+	/**
+	 * Writes the scenario that {@link #repositoryCitingScenario} cites.
+	 *
+	 * @param repository the repository
+	 * @return the scenario's directory, whose {@code workspace/} holds the scenario's workspace files
+	 * @throws IOException if the scenario cannot be written
+	 */
+	private static Path writeCitedScenario(Repository repository) throws IOException
 	{
 		Path test = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE/formatting"));
 		Files.writeString(test.resolve("scenario.md"), """
@@ -13370,11 +13514,7 @@ public final class OptimizerCoreTest
 			- **kind**: effect
 			- **description**: The summary keeps the {{tone}} tone.
 			""");
-		Path workspace = Files.createDirectories(test.resolve("workspace/docs"));
-		Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../..").resolve(source));
-
-		String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-		repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+		return test;
 	}
 
 	/**
