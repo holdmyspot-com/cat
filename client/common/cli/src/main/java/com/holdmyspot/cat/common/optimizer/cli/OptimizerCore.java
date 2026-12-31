@@ -3579,7 +3579,7 @@ public final class OptimizerCore implements Core
 		PromptCertificationScope promptCertificationScope = campaign.contract().profiles().scope();
 		if (!proposal.isConfirmable(promptCertificationScope))
 			throw new CommandRefusedException(proposal.confirmationRefusal(promptCertificationScope));
-		requireParticipantsHeld(root, fork, revised, trialSelection(root, campaign, revised));
+		requireParticipantsHeld(root, campaign.header().id(), fork, revised, trialSelection(root, campaign, revised));
 		// The stored proposal changes only once nothing blocks confirming it, so it stays the confirmed contract's
 		new ProposalFile(heldOutDirectory(campaign.header().id()), scope.json(), scope.fileReplacer()).write(revised,
 			profiles, harnesses);
@@ -4133,7 +4133,7 @@ public final class OptimizerCore implements Core
 		if (!proposal.isConfirmable(promptCertificationScope))
 			throw new CommandRefusedException(proposal.confirmationRefusal(promptCertificationScope));
 		SourceSelection selection = trialSelection(root, loaded, derived);
-		requireParticipantsHeld(root, measured, derived, selection);
+		requireParticipantsHeld(root, loaded.header().id(), measured, derived, selection);
 		requireFreshPilot(loaded, measured, derived, selection, plugin, pilots);
 		List<CampaignEvent> events = new ArrayList<>(moveOnto(loaded, measured));
 		events.addAll(confirmation(proposal, promptCertificationScope, reports(loaded), loaded, measured.workspace(),
@@ -4181,6 +4181,7 @@ public final class OptimizerCore implements Core
 	 * the proposal recorded, so that trials never read a live file.
 	 *
 	 * @param root      the project root
+	 * @param campaign  the campaign's identifier
 	 * @param fork      the fork that the confirmed contract runs on
 	 * @param derived   the proposal that the user confirms
 	 * @param selection the files of the candidate that every trial receives at their own paths
@@ -4190,7 +4191,7 @@ public final class OptimizerCore implements Core
 	 * @throws IOException             if the file that a workspace file's source leads to cannot be determined, or a link
 	 *                                 of the fork cannot be resolved
 	 */
-	private static void requireParticipantsHeld(Path root, ForkView fork, DerivedProposal derived,
+	private static void requireParticipantsHeld(Path root, String campaign, ForkView fork, DerivedProposal derived,
 		SourceSelection selection) throws IOException, CommandRefusedException
 	{
 		Set<String> promptCopies = promptFileCopies(root, fork.inventory(), derived.contract(), selection);
@@ -4201,19 +4202,35 @@ public final class OptimizerCore implements Core
 				"candidate's version: " + String.join("; ", promptCopies) + ". Run `request-changes` with feedback that " +
 				"removes these links from the tests' " + PromptTestFiles.WORKSPACE + "/ directories.");
 		}
-		Set<String> collisions = collisionsOf(fork.inventory(), derived.contract(), selection);
-		if (!collisions.isEmpty())
-		{
-			throw new CommandRefusedException("These workspace files of the proposal's prompt tests collide with " +
-				"project files, so the trials could not receive them: " + String.join(", ", collisions) + ". Run " +
-				"`request-changes` with feedback that asks for other paths.");
-		}
+		requireFreeWorkspacePaths(campaign, fork.inventory(), derived.contract(), selection);
 		String unheld = unheld(fork, participants(root, derived));
 		if (unheld.isEmpty())
 			return;
 		throw new CommandRefusedException("These files appeared after CAT presented the proposal, so its guard pilot " +
 			"did not see them: " + unheld + ". Run `start` for the same target again so that CAT presents the " +
 			"proposal with them.");
+	}
+
+	/**
+	 * Refuses a contract whose prompt tests have a workspace file that would replace a file of the fork that every trial
+	 * receives, or that needs a directory where every trial receives a file.
+	 *
+	 * @param campaign  the campaign's identifier
+	 * @param inventory the files of the fork
+	 * @param contract  the contract
+	 * @param selection the files of the candidate that every trial receives
+	 * @throws CommandRefusedException if a workspace file collides
+	 * @throws IOException             if a link of the fork cannot be resolved
+	 */
+	private static void requireFreeWorkspacePaths(String campaign, FileInventory inventory, Contract contract,
+		SourceSelection selection) throws IOException, CommandRefusedException
+	{
+		Set<String> collisions = collisionsOf(inventory, contract, selection);
+		if (collisions.isEmpty())
+			return;
+		throw new CommandRefusedException("These workspace files of the proposal's prompt tests collide with project " +
+			"files, so the trials could not receive them: " + String.join(", ", collisions) + ". Run `request-changes` " +
+			"on campaign " + campaign + " with feedback that asks for other paths.");
 	}
 
 	/**
@@ -4493,8 +4510,10 @@ public final class OptimizerCore implements Core
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
 	 * @return the result
 	 * @throws CommandRefusedException if the campaign cannot be revised, or every session would be refused because no
-	 *   request server serves the host session. The campaign is unchanged: a revision request that the contract
-	 *   author never answered would leave it waiting for a revised contract that does not exist.
+	 *   request server serves the host session; the campaign is then unchanged, because a revision request that the
+	 *   contract author never answered would leave it waiting for a revised contract that does not exist. Also if a
+	 *   workspace file of a prompt test of the proposal to present collides with a file that every trial receives; the
+	 *   campaign then keeps that proposal without presenting it
 	 * @throws IOException if the store, the workspace or the session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for the session
 	 */
@@ -5053,7 +5072,9 @@ public final class OptimizerCore implements Core
 	 * @param feedback the user's feedback, or {@code null} for the first derivation
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
 	 * @return the result. If the contract author fails, the result carries the reason instead of a proposal.
-	 * @throws CommandRefusedException if the campaign no longer exists
+	 * @throws CommandRefusedException if the campaign no longer exists, or a workspace file of the new proposal's prompt
+	 *   tests collides with a file that every trial receives, in which case the campaign stores that proposal without
+	 *   presenting it
 	 * @throws IOException if the store, the workspace or the session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for the session
 	 */
@@ -5102,7 +5123,9 @@ public final class OptimizerCore implements Core
 	 * @param feedback the feedback
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
 	 * @return the result, which presents the proposal or reports the decision that the campaign waits for
-	 * @throws CommandRefusedException if the campaign no longer exists
+	 * @throws CommandRefusedException if the campaign no longer exists, or a workspace file of the new proposal's prompt
+	 *   tests collides with a file that every trial receives, in which case the campaign stores that proposal without
+	 *   presenting it
 	 * @throws IOException if the store, the workspace or the session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for the session
 	 */
@@ -5154,12 +5177,14 @@ public final class OptimizerCore implements Core
 	 * @return the result, which presents the proposal, or reports a lint pause that kept the contract author's result
 	 *   and stored no proposal
 	 * @throws DerivationFailed if the contract author produced no valid proposal
+	 * @throws CommandRefusedException if a workspace file of the new proposal's prompt tests collides with a file that
+	 *   every trial receives; the campaign then stores that proposal without presenting it
 	 * @throws IOException if the store, the workspace or the session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for the session
 	 */
 	private CommandResult deriveOrFail(Path root, CampaignStore store, Campaign campaign, ForkView fork,
 		DerivedProposal previous, String feedback, Instant sliceStart)
-		throws DerivationFailed, IOException, InterruptedException
+		throws DerivationFailed, CommandRefusedException, IOException, InterruptedException
 	{
 		Path directory = campaignDirectory(campaign.header().id());
 		Overlay incumbent = new FileCandidateOverlays(directory, fork.inventory(), fork::version, scope.json(),
@@ -5577,13 +5602,15 @@ public final class OptimizerCore implements Core
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
 	 * @return the result, which presents no proposal and is {@code running} if the command's slice ended before its
 	 *   pilot did
+	 * @throws CommandRefusedException if a workspace file of a prompt test collides with a file of the fork that every
+	 *   trial receives
 	 * @throws IOException if the stored pilot or the workspace cannot be read, or the pilot or the
 	 *   campaign cannot be stored
 	 * @throws InterruptedException if the thread is interrupted while it waits for a pilot session
 	 */
 	private CommandResult present(Path root, CampaignStore store, Campaign campaign, ForkView fork,
 		DerivedProposal derived, Instant sliceStart)
-		throws IOException, InterruptedException
+		throws CommandRefusedException, IOException, InterruptedException
 	{
 		Set<Path> participants = participants(root, derived);
 		if (campaign.isConfirmed())
@@ -5599,6 +5626,10 @@ public final class OptimizerCore implements Core
 				campaign = rebind(store, campaign, selected.inventory());
 			fork = selected;
 		}
+		// A derived source that Git ignores joins the fork only here, so neither the contract author nor the checks of
+		// its draft saw a workspace file that lands on it
+		requireFreeWorkspacePaths(campaign.header().id(), fork.inventory(), derived.contract(),
+			trialSelection(root, campaign, derived));
 
 		PluginCheck plugin = pluginCheck(root, campaign, fork);
 		if (campaign.pending() instanceof PendingDecision.LintPaused)

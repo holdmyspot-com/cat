@@ -67,7 +67,9 @@ public interface Core
 	 * @throws NullPointerException if {@code target} is null
 	 * @throws CommandRefusedException if no request server serves the host session, the current harness cannot deny
 	 *   its sessions reads of held-out content, the other harness started the target's campaign, another process runs
-	 *   the target's campaign, the target is not in the project, or the base worktree has uncommitted changes
+	 *   the target's campaign, the target is not in the project, the base worktree has uncommitted changes, or a
+	 *   workspace file of a prompt test of the proposal to present collides with a file that every trial receives, in
+	 *   which case the campaign stores that proposal without presenting it
 	 * @throws IOException if the store, the workspace or a session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session
 	 */
@@ -86,7 +88,9 @@ public interface Core
 	 * @throws IllegalArgumentException if {@code ceiling} is outside [1, {@value Campaign#MAXIMUM_CEILING}]
 	 * @throws CommandRefusedException if no request server serves the host session, the current harness cannot deny
 	 *   its sessions reads of held-out content, the other harness started the target's campaign, another process runs
-	 *   the target's campaign, the target is not in the project, or the base worktree has uncommitted changes
+	 *   the target's campaign, the target is not in the project, the base worktree has uncommitted changes, or a
+	 *   workspace file of a prompt test of the proposal to present collides with a file that every trial receives, in
+	 *   which case the campaign stores that proposal without presenting it
 	 * @throws IOException if the store, the workspace or a session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session
 	 */
@@ -138,8 +142,9 @@ public interface Core
 	 * @throws CommandRefusedException if no request server serves the host session, the current harness cannot deny
 	 *   its sessions reads of held-out content, the other harness started the target's campaign, another process runs
 	 *   the target's campaign, the target is not in the project, the base worktree has uncommitted changes, the file of
-	 *   extra permissions is missing or invalid, or the resumed campaign's goal or extra permissions differ from the
-	 *   ones named
+	 *   extra permissions is missing or invalid, the resumed campaign's goal or extra permissions differ from the
+	 *   ones named, or a workspace file of a prompt test of the proposal to present collides with a file that every
+	 *   trial receives, in which case the campaign stores that proposal without presenting it
 	 * @throws IOException if the store, the workspace or a session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session
 	 */
@@ -177,8 +182,8 @@ public interface Core
 	 *
 	 * @param campaign the campaign's identifier
 	 * @return the result, which reports the campaign as busy without changing it if another process runs it
-	 * @throws CommandRefusedException if no request server serves the host session, the campaign does not exist or
-	 *   the other harness started it
+	 * @throws CommandRefusedException if no request server serves the host session, the campaign does not exist, the
+	 *   other harness started it, or {@link #start(Path)} would refuse the proposal to present for its workspace files
 	 * @throws IOException if the store, the workspace or a session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits
 	 */
@@ -227,7 +232,8 @@ public interface Core
 	 * @return the result, which presents the regenerated proposal
 	 * @throws CommandRefusedException if the campaign does not exist, the other harness started it, another process
 	 *   runs it, its state does not permit a revision, or no request server serves the host session, in which case
-	 *   the campaign is unchanged
+	 *   the campaign is unchanged. Also if {@link #start(Path)} would refuse the regenerated proposal for its
+	 *   workspace files
 	 * @throws IOException if the store, the workspace or a session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session
 	 */
@@ -244,7 +250,8 @@ public interface Core
 	 * @param reviewPoint the review point that {@link Choice#MORE_EVIDENCE} names, otherwise 0
 	 * @return the result
 	 * @throws CommandRefusedException if the campaign does not exist, the other harness started it, another process
-	 *   runs it, or the choice is not one that the campaign offers now
+	 *   runs it, the choice is not one that the campaign offers now, or {@link #start(Path)} would refuse the proposal
+	 *   that the choice presents for its workspace files
 	 * @throws IOException if the store, the workspace or the delivery fails
 	 * @throws InterruptedException if the thread is interrupted while the delivery waits for the campaign's sessions
 	 */
@@ -261,7 +268,8 @@ public interface Core
 	 * @return the next conflict's status, or the revised proposal
 	 * @throws CommandRefusedException if another process runs the campaign, the campaign does not offer this
 	 *   resolution now, or the resolution is the final one and no request server serves the host session, in which
-	 *   case the campaign is unchanged
+	 *   case the campaign is unchanged. Also if the resolution is the final one and {@link #start(Path)} would refuse
+	 *   the regenerated proposal for its workspace files
 	 * @throws IOException if the store, workspace or session fails
 	 * @throws InterruptedException if derivation is interrupted
 	 */

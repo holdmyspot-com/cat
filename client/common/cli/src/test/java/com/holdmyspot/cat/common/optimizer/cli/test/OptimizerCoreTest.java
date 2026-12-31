@@ -13782,28 +13782,46 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code approve} refuses to confirm a proposal whose workspace file lands on a derived source that
-	 * Git ignores. {@code start} presents that proposal, because the campaign's copy of the project receives the source
-	 * only when the proposal is presented.
+	 * Verifies that {@code start} refuses a proposal whose workspace file lands on a derived source that Git ignores,
+	 * before any trial runs, and that the refusal names the campaign, whose revised proposal that moves the file
+	 * {@code request-changes} then presents.
 	 *
 	 * @throws IOException if the project cannot be read or written
-	 * @throws CommandRefusedException when {@code approve} is refused
+	 * @throws CommandRefusedException if {@code request-changes} is refused
 	 * @throws InterruptedException if the session wait is interrupted
 	 */
-	@Test(expectedExceptions = CommandRefusedException.class, expectedExceptionsMessageRegExp =
-		".*collide with project files, so the trials could not receive them: extra\\.local\\.md\\. Run .*")
-	public void confirmRefusesFileAtIgnoredSource() throws IOException, CommandRefusedException, InterruptedException
+	@Test
+	public void startRefusesFileAtIgnoredSource() throws IOException, CommandRefusedException, InterruptedException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivationWithWorkspaceFile("extra.local.md"));
+			Repository repository = repository(scope, count ->
+			{
+				if (count == 0)
+					return derivationWithWorkspaceFile("extra.local.md");
+				// The scripted author keeps the files of the refused draft, so it moves the file by writing its test under
+				// another ID, which gives the test another directory
+				return derivationWithWorkspaceFile("new.md").replace("\"formatting\"", "\"moved_formatting\"");
+			});
 			repository.sessions().addDerivedSources(List.of(new DerivedSource("extra.local.md",
 				"The harness loads the file by convention.")));
-			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
-			requireThat(started.message(), "startMessage").isNull();
-			String id = started.status().campaignId();
 
-			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+			String refusal = "";
+			try
+			{
+				repository.core().start(Path.of("CLAUDE.md"));
+			}
+			catch (CommandRefusedException e)
+			{
+				refusal = e.getMessage();
+			}
+
+			requireThat(refusal, "refusal").contains("collide with project files, so the trials could not receive them: " +
+				"extra.local.md. Run `request-changes` on campaign ");
+			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trials").isEmpty();
+			String id = refusal.split("on campaign ", 2)[1].split(" ", 2)[0];
+			CommandResult revised = repository.core().requestChanges(id, "move the workspace file");
+			requireThat(proposalText(revised), "proposal").contains("moved_formatting");
 		}
 	}
 
