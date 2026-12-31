@@ -42,8 +42,8 @@ When the request relates to the current terminal goal, treat it as steering for 
 immediately. An explicit request to stop, cancel, replace, or do work instead of the current goal is related steering
 that changes the terminal goal; apply it immediately and retain or discard queued goals only as the user directs. When
 the request is unrelated, append it to the queued goals after every request already queued; process queued goals
-first-come-first-served after the current terminal goal completes, or as soon as the current goal can only wait for an
-answer to a question to the user (see the question paragraph below).
+first-come-first-served after the current terminal goal completes, and also while a question to the user is unanswered,
+as the question paragraph below directs.
 
 When the user asks a question while work is running, answer it briefly in a progress update (text between tool calls)
 as soon as you can, then resume the work. Do not end the turn only to answer it. Repeat the answer in the reply that
