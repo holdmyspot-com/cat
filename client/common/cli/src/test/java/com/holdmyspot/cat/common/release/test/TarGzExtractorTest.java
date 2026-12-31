@@ -9,8 +9,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
@@ -179,18 +182,9 @@ public final class TarGzExtractorTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path target = target(cleanup, "tar-declared-size-");
-			TarArchiveEntry huge = new TarArchiveEntry(TOP + "/huge");
-			huge.setSize((1L << 30) + 1);
-			byte[] header = new byte[512];
-			huge.writeEntryHeader(header);
-			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-			try (GZIPOutputStream out = new GZIPOutputStream(bytes))
-			{
-				out.write(header);
-			}
+			byte[] archive = gzip(header(TOP + "/huge", TarConstants.LF_NORMAL, (1L << 30) + 1));
 
-			IOException failure = refusal(() -> TarGzExtractor.extract(new ByteArrayInputStream(bytes.toByteArray()),
-				target, TOP));
+			IOException failure = refusal(() -> TarGzExtractor.extract(new ByteArrayInputStream(archive), target, TOP));
 
 			requireThat(failure.getMessage(), "message").contains(TOP + "/huge").contains("1073741824");
 			requireNothingLeft(target);
@@ -345,6 +339,297 @@ public final class TarGzExtractorTest
 		requireRefused("tar-forty-one-links-",
 			"The symbolic link " + TOP + "/e passes through more than 40 symbolic links", link(TOP + "/a", "."),
 			link(TOP + "/b", "a/".repeat(18) + "a"), link(TOP + "/e", "b/b/a"));
+	}
+
+	/**
+	 * Verifies that an archive is refused when checking all of its links together takes more than 40 lookup steps for
+	 * each entry of the limit, where a lookup takes one step for each folder level it is made at, although no link
+	 * passes through another one: each of 10 targets looks up 30 names, 2 to 31 levels deep, so together they take
+	 * 4,950 of the 4,000 steps that a limit of 100 entries allows.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void linkChecksTotalRefused() throws IOException
+	{
+		String deep = "d/".repeat(29) + "d";
+		List<TarArchiveEntry> entries = new ArrayList<>(List.of(directory(TOP), directory(TOP + "/" + deep)));
+		for (int i = 0; i < 10; ++i)
+			entries.add(link(TOP + "/l" + i, deep));
+
+		requireRefusedWithLimits(archive(entries.toArray(TarArchiveEntry[]::new)), 1000, 100, "4000 steps");
+	}
+
+	/**
+	 * Verifies that the folders that an entry's name implies count against the entry limit: the archive has two
+	 * entries and implies five more folders.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void impliedFoldersCountAsEntries() throws IOException
+	{
+		byte[] archive = archive(directory(TOP), file(TOP + "/a/b/c/d/e/f.txt", 1));
+
+		requireRefusedWithLimits(archive, 1000, 5, "more than 5 entries");
+	}
+
+	/**
+	 * Verifies that an archive whose entries and implied folders are exactly as many as the limit extracts: the
+	 * top-level directory's entry, the file and the two folders that the file's name implies.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void impliedFoldersAtLimitExtract() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = target(cleanup, "tar-implied-");
+			byte[] archive = archive(directory(TOP), file(TOP + "/a/b/f.txt", 1));
+
+			TarGzExtractor.extract(new ByteArrayInputStream(archive), target, TOP, 1000, 4);
+
+			requireThat(Files.readString(target.resolve(TOP + "/a/b/f.txt")), "content").isEqualTo("x");
+		}
+	}
+
+	/**
+	 * Returns entries whose name, or whose link target, has 4,096 bytes or more in UTF-8.
+	 *
+	 * @return each entry
+	 */
+	@DataProvider
+	public static Object[][] longNames()
+	{
+		return new Object[][]
+		{
+			// 4,096 bytes in 4,095 characters
+			{file(TOP + "/" + "./".repeat(2032) + "x\u00E9", 1)},
+			{link(TOP + "/link", "./".repeat(2048) + "x")}
+		};
+	}
+
+	/**
+	 * Verifies that an entry whose name or link target is longer than 4,095 bytes in UTF-8 is refused.
+	 *
+	 * @param entry the entry
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "longNames")
+	public void longNameRefused(TarArchiveEntry entry) throws IOException
+	{
+		requireRefused("tar-long-name-", "4095 bytes", entry);
+	}
+
+	/**
+	 * Verifies that an entry whose name has exactly 4,095 bytes in UTF-8 extracts.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void nameAtByteLimitExtracts() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = target(cleanup, "tar-name-limit-");
+			String name = TOP + "/" + "./".repeat(2032) + "xx";
+
+			extract(archive(directory(TOP), file(name, 1)), target);
+
+			requireThat(Files.readString(target.resolve(TOP + "/xx")), "content").isEqualTo("x");
+		}
+	}
+
+	/**
+	 * Verifies that an extraction that fails with an {@link Error}, such as a full heap, leaves the target empty. The
+	 * stream that supplies the archive throws the error after the archive's first file.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void errorLeavesTargetEmpty() throws IOException
+	{
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		byte[] start;
+		// Flushing makes what precedes it readable without the rest of the compressed stream
+		try (GZIPOutputStream out = new GZIPOutputStream(bytes, true))
+		{
+			out.write(header(TOP + "/ok.txt", TarConstants.LF_NORMAL, 512));
+			out.write(new byte[512]);
+			out.flush();
+			start = bytes.toByteArray();
+		}
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			InputStream archive = new SequenceInputStream(new ByteArrayInputStream(start), fullHeap()))
+		{
+			Path target = target(cleanup, "tar-error-");
+			try
+			{
+				TarGzExtractor.extract(archive, target, TOP);
+				throw new AssertionError("The extraction succeeded");
+			}
+			catch (OutOfMemoryError e)
+			{
+				requireThat(e.getMessage(), "message").isEqualTo("simulated");
+			}
+			requireNothingLeft(target);
+		}
+	}
+
+	/**
+	 * Returns a stream whose reads fail as an exhausted heap does.
+	 *
+	 * @return the stream
+	 */
+	private static InputStream fullHeap()
+	{
+		return new InputStream()
+		{
+			@Override
+			public int read()
+			{
+				throw new OutOfMemoryError("simulated");
+			}
+		};
+	}
+
+	/**
+	 * Returns the types of the entries whose content the extractor skips: a PAX global header, a directory and a
+	 * symbolic link.
+	 *
+	 * @return each type flag
+	 */
+	@DataProvider
+	public static Object[][] skippedContentTypes()
+	{
+		return new Object[][]
+		{
+			{TarConstants.LF_PAX_GLOBAL_EXTENDED_HEADER},
+			{TarConstants.LF_DIR},
+			{TarConstants.LF_SYMLINK}
+		};
+	}
+
+	/**
+	 * Verifies that, with the default limits, a header that declares 4 GiB of content that the extractor would skip is
+	 * refused for that size: the archive ends right after the header, so the refusal shows that the declared size was
+	 * checked before decompressing.
+	 *
+	 * @param type the entry's type flag
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(dataProvider = "skippedContentTypes")
+	public void skippedContentRefused(byte type) throws IOException
+	{
+		byte[] archive = gzip(header(TOP + "/skipped", type, 1L << 32));
+
+		requireRefusedWithLimits(archive, 1L << 30, 100_000, "1278541824 bytes once decompressed");
+	}
+
+	/**
+	 * Verifies that headers that are not entries count against the limit of the decompressed bytes: 10 empty PAX global
+	 * headers take 5,120 bytes, and the limits of 1,000 bytes of files and 2 entries allow 5,096.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void headersOverByteLimitRefused() throws IOException
+	{
+		byte[][] headers = new byte[11][];
+		for (int i = 0; i < 10; ++i)
+			headers[i] = header("global", TarConstants.LF_PAX_GLOBAL_EXTENDED_HEADER, 0);
+		headers[10] = new byte[1024];
+
+		requireRefusedWithLimits(gzip(headers), 1000, 2, "5096 bytes once decompressed");
+	}
+
+	/**
+	 * Verifies that a link whose target cannot be looked up is refused rather than taken for an ordinary file: its
+	 * target is a name longer than a filesystem stores.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void uncheckableLinkRefused() throws IOException
+	{
+		requireRefused("tar-uncheckable-", TOP + "/long", link(TOP + "/long", "a".repeat(300)));
+	}
+
+	/**
+	 * Verifies that a PAX record whose declared length overflows when it is added to the record's position is refused
+	 * as malformed.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void oversizedPaxRecordRefused() throws IOException
+	{
+		byte[] records = "6 a=b\n2147483647 a=b\n".getBytes(UTF_8);
+		byte[] archive = gzip(header("pax", TarConstants.LF_PAX_EXTENDED_HEADER_LC, records.length),
+			Arrays.copyOf(records, 512));
+
+		requireRefusedWithLimits(archive, 1000, 2, "Malformed PAX extended header");
+	}
+
+	/**
+	 * Extracts an archive with limits of the test's choice, and requires the extraction to be refused, leaving the
+	 * target empty.
+	 *
+	 * @param archive        the compressed archive
+	 * @param maximumBytes   the most bytes that the archive's regular files may hold in total
+	 * @param maximumEntries the most entries that the archive may hold
+	 * @param refusal        the text that the refusal's message must contain
+	 * @throws IOException if the fixture cannot be written
+	 */
+	private static void requireRefusedWithLimits(byte[] archive, long maximumBytes, int maximumEntries,
+		String refusal) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = target(cleanup, "tar-limit-");
+
+			IOException failure = refusal(() -> TarGzExtractor.extract(new ByteArrayInputStream(archive), target, TOP,
+				maximumBytes, maximumEntries));
+
+			requireThat(failure.getMessage(), "message").contains(refusal);
+			requireNothingLeft(target);
+		}
+	}
+
+	/**
+	 * Returns the header block of an entry, without the content that it declares.
+	 *
+	 * @param name the entry's name, of at most 100 bytes
+	 * @param type the entry's type flag
+	 * @param size the size that the header declares
+	 * @return the header
+	 */
+	private static byte[] header(String name, byte type, long size)
+	{
+		TarArchiveEntry entry = new TarArchiveEntry(name, type);
+		entry.setSize(size);
+		byte[] header = new byte[512];
+		entry.writeEntryHeader(header);
+		return header;
+	}
+
+	/**
+	 * Returns blocks compressed with gzip.
+	 *
+	 * @param blocks the blocks, in order
+	 * @return the compressed bytes
+	 * @throws IOException if the blocks cannot be compressed
+	 */
+	private static byte[] gzip(byte[]... blocks) throws IOException
+	{
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (GZIPOutputStream out = new GZIPOutputStream(bytes))
+		{
+			for (byte[] block : blocks)
+				out.write(block);
+		}
+		return bytes.toByteArray();
 	}
 
 	/**

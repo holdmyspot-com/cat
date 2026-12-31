@@ -10,11 +10,17 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,16 +46,30 @@ import java.util.zip.GZIPInputStream;
  *   {@value #MAXIMUM_LINKS} symbolic links in total to resolve, those that the targets of the followed links pass
  *   through included;</li>
  *   <li>is a hard link, which could share a file outside the target directory;</li>
+ *   <li>is a symbolic link whose target cannot be checked for where it leads, such as one that looks up a name longer
+ *   than the filesystem stores;</li>
+ *   <li>has a name, or a symbolic link's target, of more than {@value #MAXIMUM_PATH_BYTES} bytes in UTF-8;</li>
  *   <li>is a character or block device, a FIFO, a contiguous file, a GNU long-name header or any other type than a
  *   directory, a regular file, a symbolic link or a PAX header;</li>
  *   <li>is a regular file or directory whose mode holds the setuid, setgid or sticky bit;</li>
  *   <li>declares a size that would take the total of the regular files' bytes past the byte limit, which it checks
  *   before writing the file's content;</li>
- *   <li>would take the number of entries past the entry limit. PAX headers do not count as entries.</li>
+ *   <li>would take the count of entries and folders past the entry limit. Each entry counts once, and so does each
+ *   folder that the extractor creates because the name of an entry lies in it. PAX headers do not count.</li>
+ * </ul>
+ * It also bounds the work of the archive as a whole, refusing it when:
+ * <ul>
+ *   <li>the headers, contents and padding of all it holds, PAX headers and skipped content included, would take more
+ *   decompressed bytes than the byte limit plus 2,048 bytes for each entry of the entry limit, which it checks before
+ *   reading or skipping any content;</li>
+ *   <li>checking where all of its symbolic links lead would take more than {@value #MAXIMUM_LINKS} lookup steps for
+ *   each entry of the entry limit. Each segment of a target that is followed takes one step for each folder level,
+ *   below the target directory, at which it is looked up.</li>
  * </ul>
  * It also refuses an archive that is not gzip-compressed, has a damaged header or a malformed number or PAX header, or
- * ends early. Every refusal and every other failure deletes whatever the extraction wrote, so the target directory is
- * empty again, and nothing is ever written outside the top-level directory.
+ * ends early. Every refusal and every other failure, an {@link Error} such as an exhausted heap included, deletes
+ * whatever the extraction wrote, so the target directory is empty again, and nothing is ever written outside the
+ * top-level directory.
  * <p>
  * This class is not thread-safe with respect to its target directory: no other process or thread may change the
  * target directory while it is extracted into.
@@ -77,6 +97,16 @@ public final class TarGzExtractor
 	 */
 	private static final int MAXIMUM_LINKS = 40;
 	/**
+	 * The most bytes that an entry's name or a symbolic link's target may have in UTF-8: the longest path that Linux
+	 * accepts, whose limit of 4,096 bytes counts the closing NUL byte.
+	 */
+	private static final int MAXIMUM_PATH_BYTES = 4095;
+	/**
+	 * The decompressed bytes that the limit of an archive allows each entry beyond the files' own bytes: a header, the
+	 * padding of its content, and a PAX header with one block of records for a name that the header cannot hold.
+	 */
+	private static final long OVERHEAD_BYTES_PER_ENTRY = 4L * BLOCK;
+	/**
 	 * The setuid, setgid and sticky bits of a POSIX mode.
 	 */
 	private static final int SPECIAL_MODE_BITS = 07000;
@@ -98,8 +128,8 @@ public final class TarGzExtractor
 	}
 
 	/**
-	 * Extracts an archive into an empty directory, refusing an archive whose regular files hold more than 1 GiB in
-	 * total or that holds more than 100,000 entries. The class description lists every refusal.
+	 * Extracts an archive into an empty directory with a byte limit of 1 GiB and an entry limit of 100,000. The class
+	 * description lists every refusal.
 	 *
 	 * @param archive  the compressed archive
 	 * @param target   the empty directory that receives the top-level directory
@@ -120,8 +150,11 @@ public final class TarGzExtractor
 	 * @param archive        the compressed archive
 	 * @param target         the empty directory that receives the top-level directory
 	 * @param topLevel       the name of the top-level directory that holds every entry
-	 * @param maximumBytes   the most bytes that the archive's regular files may hold in total
-	 * @param maximumEntries the most entries that the archive may hold, not counting PAX headers
+	 * @param maximumBytes   the byte limit: the most bytes that the archive's regular files may hold in total, which
+	 *                       also sets the limit of the decompressed bytes
+	 * @param maximumEntries the entry limit: the most entries and implied folders that the archive may hold, not
+	 *                       counting PAX headers, which also sets the limits of the decompressed bytes and of the
+	 *                       lookup steps
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code target} is not an empty directory, {@code topLevel} is blank, or
 	 *                                  {@code maximumBytes} or {@code maximumEntries} is not positive
@@ -139,22 +172,10 @@ public final class TarGzExtractor
 		requireThat(children(target), "children(target)").isEmpty();
 
 		Path root = target.toAbsolutePath().normalize();
-		try
+		try (Rollback rollback = new Rollback(root))
 		{
 			extractEntries(new GZIPInputStream(archive), root, root.resolve(topLevel), maximumBytes, maximumEntries);
-		}
-		catch (IOException | RuntimeException e)
-		{
-			try
-			{
-				for (Path child : children(root))
-					TemporaryDirectories.deleteRecursively(child);
-			}
-			catch (IOException cleanupFailure)
-			{
-				e.addSuppressed(cleanupFailure);
-			}
-			throw e;
+			rollback.keep();
 		}
 	}
 
@@ -179,8 +200,8 @@ public final class TarGzExtractor
 	 * @param in             the uncompressed archive
 	 * @param root           the extraction directory
 	 * @param top            the top-level directory
-	 * @param maximumBytes   the most bytes that the archive's regular files may hold in total
-	 * @param maximumEntries the most entries that the archive may hold, not counting PAX headers
+	 * @param maximumBytes   the byte limit
+	 * @param maximumEntries the entry limit
 	 * @throws IOException if the archive is refused or malformed, or a file cannot be read or written
 	 */
 	private static void extractEntries(InputStream in, Path root, Path top, long maximumBytes, int maximumEntries)
@@ -189,8 +210,10 @@ public final class TarGzExtractor
 		byte[] header = new byte[BLOCK];
 		Map<String, String> extended = Map.of();
 		Map<Path, String> links = new LinkedHashMap<>();
+		Entries entries = new Entries(root, maximumEntries);
+		long maximumDecompressedBytes = maximumDecompressedBytes(maximumBytes, maximumEntries);
+		long remainingDecompressedBytes = maximumDecompressedBytes;
 		long remainingBytes = maximumBytes;
-		int entries = 0;
 		while (true)
 		{
 			readFully(in, header);
@@ -199,6 +222,14 @@ public final class TarGzExtractor
 			verifyChecksum(header);
 			char type = (char) header[156];
 			long size = number(header, 124, 12);
+			// Charged before the content is read or skipped, because skipping it decompresses it too
+			remainingDecompressedBytes -= BLOCK + size + padding(size);
+			if (remainingDecompressedBytes < 0)
+			{
+				throw new IOException("The archive holds more than " + maximumDecompressedBytes + " bytes once " +
+					"decompressed, the limit, counting its headers, contents and padding, at the header of " +
+					entryName(header));
+			}
 			if (type == 'x')
 			{
 				extended = paxRecords(in, size);
@@ -210,21 +241,21 @@ public final class TarGzExtractor
 				continue;
 			}
 			String name = extended.getOrDefault("path", entryName(header));
+			if (name.getBytes(UTF_8).length > MAXIMUM_PATH_BYTES)
+			{
+				throw new IOException("The archive entry's name has more than " + MAXIMUM_PATH_BYTES + " bytes in " +
+					"UTF-8, the limit: " + name.substring(0, 100) + "...");
+			}
 			String link = extended.getOrDefault("linkpath", text(header, 157, 100));
 			extended = Map.of();
-			entries += 1;
-			if (entries > maximumEntries)
-			{
-				throw new IOException("The archive holds more than " + maximumEntries + " entries, the limit, at " +
-					"the entry " + name);
-			}
 			Path path = resolveEntry(root, top, name);
+			entries.add(path, name);
 			switch (type)
 			{
 				case '5' ->
 				{
 					requireOrdinaryMode(header, name);
-					Files.createDirectories(path);
+					entries.createFolder(path, name);
 					skip(in, size);
 				}
 				case '0', '\0' ->
@@ -237,7 +268,6 @@ public final class TarGzExtractor
 							remainingBytes + " bytes remain");
 					}
 					remainingBytes -= size;
-					Files.createDirectories(path.getParent());
 					try (OutputStream out = Files.newOutputStream(path))
 					{
 						copy(in, out, size);
@@ -247,11 +277,7 @@ public final class TarGzExtractor
 				}
 				case '2' ->
 				{
-					Path resolved = path.getParent().resolve(link).normalize();
-					if (!resolved.startsWith(top) || Path.of(link).isAbsolute())
-						throw new IOException("The symbolic link " + name + " points outside the archive: " + link);
-					Files.createDirectories(path.getParent());
-					Files.createSymbolicLink(path, Path.of(link));
+					createLink(top, path, name, link);
 					links.put(path, name);
 					skip(in, size);
 				}
@@ -259,12 +285,66 @@ public final class TarGzExtractor
 				default -> throw new IOException("Unsupported archive entry type '" + type + "': " + name);
 			}
 		}
-		// A link's target can pass through links that later entries create, so only the finished tree shows where
-		// it leads
+		requireLinksInside(root, top, links, MAXIMUM_LINKS * (long) maximumEntries);
+	}
+
+	/**
+	 * Returns the most bytes that an archive may hold once decompressed, its headers, contents and padding included.
+	 *
+	 * @param maximumBytes   the byte limit
+	 * @param maximumEntries the entry limit
+	 * @return the limit, or {@link Long#MAX_VALUE} if it is larger than that
+	 */
+	private static long maximumDecompressedBytes(long maximumBytes, int maximumEntries)
+	{
+		long overhead = OVERHEAD_BYTES_PER_ENTRY * maximumEntries;
+		if (maximumBytes > Long.MAX_VALUE - overhead)
+			return Long.MAX_VALUE;
+		return maximumBytes + overhead;
+	}
+
+	/**
+	 * Creates an entry's symbolic link after checking that its target is not too long and does not point outside the
+	 * archive as written.
+	 *
+	 * @param top    the top-level directory
+	 * @param path   the link, in an existing folder
+	 * @param name   the entry's name
+	 * @param target the link's target
+	 * @throws IOException if the target is refused or the link cannot be created
+	 */
+	private static void createLink(Path top, Path path, String name, String target) throws IOException
+	{
+		if (target.getBytes(UTF_8).length > MAXIMUM_PATH_BYTES)
+		{
+			throw new IOException("The symbolic link " + name + " has a target of more than " + MAXIMUM_PATH_BYTES +
+				" bytes in UTF-8, the limit");
+		}
+		Path resolved = path.getParent().resolve(target).normalize();
+		if (!resolved.startsWith(top) || Path.of(target).isAbsolute())
+			throw new IOException("The symbolic link " + name + " points outside the archive: " + target);
+		Files.createSymbolicLink(path, Path.of(target));
+	}
+
+	/**
+	 * Refuses a link that leads outside the top-level directory. A link's target can pass through links that later
+	 * entries create, so only the finished tree shows where it leads.
+	 *
+	 * @param root         the extraction directory
+	 * @param top          the top-level directory
+	 * @param links        each link's entry name by its path, in the order of the entries
+	 * @param maximumSteps the most lookup steps that checking all of the links may take
+	 * @throws IOException if a link is refused or cannot be checked
+	 */
+	private static void requireLinksInside(Path root, Path top, Map<Path, String> links, long maximumSteps)
+		throws IOException
+	{
+		LookupSteps steps = new LookupSteps(root, maximumSteps);
 		for (Map.Entry<Path, String> entry : links.entrySet())
 		{
 			Path linkPath = entry.getKey();
-			follow(top, linkPath.getParent(), Files.readSymbolicLink(linkPath), entry.getValue(), new LinkCount());
+			follow(top, linkPath.getParent(), Files.readSymbolicLink(linkPath), entry.getValue(), new LinkCount(),
+				steps);
 		}
 	}
 
@@ -295,17 +375,20 @@ public final class TarGzExtractor
 	 * @param name      the archive entry of the link being checked
 	 * @param linkCount counts the links that the resolution follows, shared by every call that resolves the target of
 	 *                  the link being checked
+	 * @param steps     counts the lookup steps, shared by every link of the archive
 	 * @return the path that the target leads to
 	 * @throws IOException if the target leads outside {@code top}, the resolution follows more than
-	 *                     {@value #MAXIMUM_LINKS} links in total, or a link cannot be read
+	 *                     {@value #MAXIMUM_LINKS} links in total or takes the archive past its lookup steps, or a name
+	 *                     or link cannot be looked up
 	 */
-	private static Path follow(Path top, Path directory, Path target, String name, LinkCount linkCount)
-		throws IOException
+	private static Path follow(Path top, Path directory, Path target, String name, LinkCount linkCount,
+		LookupSteps steps) throws IOException
 	{
 		Path current = directory;
 		for (Path segment : target)
 		{
 			String text = segment.toString();
+			steps.add(current, name);
 			if (text.equals("."))
 				continue;
 			if (text.equals(".."))
@@ -313,10 +396,10 @@ public final class TarGzExtractor
 			else
 			{
 				Path next = current.resolve(text);
-				if (Files.isSymbolicLink(next))
+				if (isLink(next, name))
 				{
 					linkCount.add(name);
-					current = follow(top, current, Files.readSymbolicLink(next), name, linkCount);
+					current = follow(top, current, Files.readSymbolicLink(next), name, linkCount, steps);
 				}
 				else
 					current = next;
@@ -328,14 +411,38 @@ public final class TarGzExtractor
 	}
 
 	/**
-	 * Returns an entry's local path after checking that it lies in the top-level directory.
+	 * Indicates whether a path that a link's target passes through is a symbolic link. A check that fails does not show
+	 * that it is none, so only a path that names nothing counts as no link.
+	 *
+	 * @param path the path
+	 * @param name the archive entry of the link being checked
+	 * @return {@code true} if the path is a symbolic link
+	 * @throws IOException if the path cannot be checked
+	 */
+	private static boolean isLink(Path path, String name) throws IOException
+	{
+		try
+		{
+			return Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS).isSymbolicLink();
+		}
+		catch (NoSuchFileException _)
+		{
+			return false;
+		}
+		catch (IOException e)
+		{
+			throw new IOException("Cannot check where the symbolic link " + name + " leads", e);
+		}
+	}
+
+	/**
+	 * Returns an entry's local path after checking that its name lies in the top-level directory.
 	 *
 	 * @param root the extraction directory
 	 * @param top  the top-level directory
 	 * @param name the entry's name
 	 * @return the path
-	 * @throws IOException if the name is absolute, lies outside {@code top} or below a symbolic link, or names an
-	 *                     existing file or link
+	 * @throws IOException if the name is absolute or lies outside {@code top}
 	 */
 	private static Path resolveEntry(Path root, Path top, String name) throws IOException
 	{
@@ -353,14 +460,6 @@ public final class TarGzExtractor
 		Path path = root.resolve(relative).normalize();
 		if (!path.startsWith(top))
 			throw new IOException("The archive entry lies outside the archive's directory: " + name);
-		// Creating the entry's directories or file would follow a link anywhere above it, not only its parent
-		for (Path ancestor = path.getParent(); ancestor.startsWith(top); ancestor = ancestor.getParent())
-		{
-			if (Files.isSymbolicLink(ancestor))
-				throw new IOException("The archive entry lies below a symbolic link: " + name);
-		}
-		if (Files.exists(path, NOFOLLOW_LINKS) && !Files.isDirectory(path, NOFOLLOW_LINKS))
-			throw new IOException("The archive holds the entry twice: " + name);
 		return path;
 	}
 
@@ -410,7 +509,7 @@ public final class TarGzExtractor
 			{
 				throw new IOException("Malformed PAX extended header", e);
 			}
-			if (length <= space - offset || offset + length > content.length || content[offset + length - 1] != '\n')
+			if (length <= space - offset || length > content.length - offset || content[offset + length - 1] != '\n')
 				throw new IOException("Malformed PAX extended header");
 			String record = new String(content, space + 1, offset + length - space - 2, UTF_8);
 			int equals = record.indexOf('=');
@@ -579,6 +678,164 @@ public final class TarGzExtractor
 	private static void skip(InputStream in, long count) throws IOException
 	{
 		in.skipNBytes(count);
+	}
+
+	/**
+	 * Empties the extraction directory when it closes, unless the extraction was kept, so that no failure, an
+	 * {@link Error} included, leaves an extracted file.
+	 */
+	private static final class Rollback implements AutoCloseable
+	{
+		private final Path root;
+		private boolean kept;
+
+		/**
+		 * Creates a rollback of an extraction.
+		 *
+		 * @param root the extraction directory, empty before the extraction
+		 */
+		Rollback(Path root)
+		{
+			this.root = root;
+		}
+
+		/**
+		 * Keeps what was extracted.
+		 */
+		void keep()
+		{
+			kept = true;
+		}
+
+		@Override
+		public void close() throws IOException
+		{
+			if (!kept)
+				TemporaryDirectories.deleteContents(root);
+		}
+	}
+
+	/**
+	 * The entries of an archive and the folders that their names imply, counted against the entry limit. It creates
+	 * every folder of the extraction, so that no folder is created below a symbolic link.
+	 */
+	private static final class Entries
+	{
+		private final int maximum;
+		/**
+		 * The extraction directory and the folders in it that exist and are no symbolic links. It holds the parent of
+		 * each of them but the extraction directory.
+		 */
+		private final Set<Path> folders = new HashSet<>();
+		/**
+		 * The entries and implied folders counted so far.
+		 */
+		private long count;
+
+		/**
+		 * Creates the count of one extraction.
+		 *
+		 * @param root    the extraction directory
+		 * @param maximum the entry limit
+		 */
+		Entries(Path root, int maximum)
+		{
+			this.maximum = maximum;
+			folders.add(root);
+		}
+
+		/**
+		 * Counts an entry and the folders above it that do not exist, and creates those folders.
+		 *
+		 * @param path the entry's path, in the extraction directory
+		 * @param name the entry's name
+		 * @throws IOException if the count passes the entry limit, the entry lies below a symbolic link or names an
+		 *                     existing file or link, or a folder cannot be created
+		 */
+		void add(Path path, String name) throws IOException
+		{
+			Deque<Path> missing = new ArrayDeque<>();
+			for (Path folder = path.getParent(); !folders.contains(folder); folder = folder.getParent())
+				missing.push(folder);
+			count += 1 + missing.size();
+			if (count > maximum)
+			{
+				throw new IOException("The archive holds more than " + maximum + " entries, the limit, counting the " +
+					"folders that entry names imply, at the entry " + name);
+			}
+			while (!missing.isEmpty())
+				createFolder(missing.pop(), name);
+			if (Files.exists(path, NOFOLLOW_LINKS) && !Files.isDirectory(path, NOFOLLOW_LINKS))
+				throw new IOException("The archive holds the entry twice: " + name);
+		}
+
+		/**
+		 * Creates a folder whose parent this object holds, or accepts the directory that is already there, such as one
+		 * whose name differs only in letter case on a filesystem that ignores case.
+		 *
+		 * @param folder the folder
+		 * @param name   the name of the entry that needs the folder
+		 * @throws IOException if a symbolic link or a file is there, or the folder cannot be created
+		 */
+		void createFolder(Path folder, String name) throws IOException
+		{
+			try
+			{
+				Files.createDirectory(folder);
+			}
+			catch (FileAlreadyExistsException e)
+			{
+				// Creating anything below a symbolic link would write where the link points
+				if (Files.isSymbolicLink(folder))
+					throw new IOException("The archive entry lies below a symbolic link: " + name, e);
+				if (!Files.isDirectory(folder, NOFOLLOW_LINKS))
+					throw e;
+			}
+			folders.add(folder);
+		}
+	}
+
+	/**
+	 * The lookup steps that checking the archive's symbolic links has taken, which may not pass their limit. A lookup
+	 * costs the operating system time in proportion to the depth of the path, so each takes one step per folder level.
+	 */
+	private static final class LookupSteps
+	{
+		private final int rootNames;
+		private final long maximum;
+		/**
+		 * The steps taken so far by every link.
+		 */
+		private long taken;
+
+		/**
+		 * Creates the count of one extraction.
+		 *
+		 * @param root    the extraction directory, below which folder levels count
+		 * @param maximum the most steps that checking all of the links may take
+		 */
+		LookupSteps(Path root, long maximum)
+		{
+			this.rootNames = root.getNameCount();
+			this.maximum = maximum;
+		}
+
+		/**
+		 * Counts the lookup of one segment of a target.
+		 *
+		 * @param directory the directory that the segment is looked up in, below the extraction directory
+		 * @param name      the archive entry of the link being checked
+		 * @throws IOException if the steps would pass the limit
+		 */
+		void add(Path directory, String name) throws IOException
+		{
+			taken += directory.getNameCount() - rootNames + 1;
+			if (taken > maximum)
+			{
+				throw new IOException("Checking where the archive's symbolic links lead takes more than " + maximum +
+					" steps, the limit, at the link " + name);
+			}
+		}
 	}
 
 	/**
