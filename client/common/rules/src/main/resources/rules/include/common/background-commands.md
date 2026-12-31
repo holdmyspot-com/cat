@@ -27,8 +27,20 @@ sends you its output lines as they arrive.
 
 Give a command that may take longer than the tool's default time limit, such as a full build or a complete test suite,
 the longest time limit that the tool allows, so that it ends in the foreground. When it may take longer than that
-limit, use a background operation whose completion you can observe through a notice or a wait on its handle. If the
-harness offers neither, keep the command attached and wait on the original tool session. Use only a terminal result.
+limit, start it with your tool's own background operation, one whose completion you can observe. Do not detach it
+yourself, such as with `nohup` or a trailing `&`: a process that you detach can end with the call that started it, and
+running the command again can repeat its effects. If the harness offers no background operation, keep the command
+attached and wait on the original tool session. Use only a terminal result.
+
+When your reply needs a command's result, starting the command in the background does not finish that step: your turn
+goes on until the command has ended. Do not end your turn while it runs, whether you started it in the background or the
+harness moved it there: not to wait for its completion notice, even when the tool that started it says that you will be
+notified and tells you not to poll, and not because it takes longer than the time limit of your shell tool. A session
+that runs a single prompt ends when your turn ends, and you cannot tell from inside whether yours does, so the result
+would reach no one. Instead, once no work is left that does not depend on the result, wait for the command in the
+foreground, one call after another, until it has ended. To wait is to make a tool call that returns only when the
+command has ended or the call's time limit has passed: a message that says you are waiting, with no such call running,
+ends your turn. A command that the request asks you to start in the background, such as a server, stays there.
 
 When the harness moves a running command into the background, that command is still yours. Before you start the same
 command again, wait for the moved one to end or stop it by its process ID; never leave the first one running.
@@ -49,17 +61,9 @@ running when you hand back or reply, even when you started it and need no more s
 of the other agents.
 
 Block on a background command's process with the longest limit that the wait operation allows, and wait on it again
-when that limit passes, as the external waits rule describes. Do not end your turn while a command whose result your
-reply needs is still running: not to wait for its completion notice, even when the tool that started it says that you
-will be notified and tells you not to poll, and not because it takes longer than the time limit of your shell tool. A
-session that runs a single prompt ends when your turn ends, and you cannot tell from inside whether yours does, so the
-result would reach no one. Start a command whose result your reply needs and that may take longer than the longest
-limit your shell tool allows with the shell tool's own background operation, then wait on it in the foreground, one
-call after another, until it has ended. A command that the request asks you to start in the background, such as a
-server, stays there. Do not detach it yourself, such as with `nohup` or a trailing `&`: a process that you detach can
-end with the call that started it, and running the command again can repeat its effects. When the tool's limit moves a
-waiting call into the background, stop that call, not the command, and wait again, as often as it takes. A hand-back or
-a final reply is your report: it is never a way to pause.
+when that limit passes, as the external waits rule describes. When the tool's limit moves a waiting call into the
+background, stop that call, not the command, and wait again, as often as it takes. A hand-back or a final reply is your
+report: it is never a way to pause.
 
 A wait follows the external waits rule instead, which decides whether it runs in the foreground or the background.
 While your reply needs its result, do not end your turn for it either.
