@@ -292,14 +292,15 @@ public final class ResultsCopy
 	/**
 	 * Replaces a nested session's project, initial project and native session transcripts with those of another nested
 	 * session, which the requester reads while the other nested session's harness session is still working. Other
-	 * artifacts remain untouched.
+	 * artifacts remain untouched. A link in place of one of the replaced folders is removed, as
+	 * {@link #deleteTurnCopies(Path)} removes it.
 	 *
 	 * @param source the nested session whose turn evidence is copied
 	 * @param target the nested session that receives it, which need not exist
 	 * @return the immutable list of relative project paths the copier skipped because its sandbox refused the writes
 	 * @throws NullPointerException if {@code source} or {@code target} are null
-	 * @throws IOException          if a link lies in place of the target or of a folder of it that holds a turn's
-	 *                              evidence, the target's earlier copy cannot be removed, or a file cannot be copied
+	 * @throws IOException          if a link lies in place of the target or of its artifacts folder, the target's
+	 *                              earlier copy cannot be removed, or a file cannot be copied
 	 */
 	public static List<String> copyTurn(Path source, Path target) throws IOException
 	{
@@ -332,40 +333,68 @@ public final class ResultsCopy
 	}
 
 	/**
-	 * Removes the project, initial project and session transcript copies from a nested session's copy, so that a copy of
-	 * the whole nested session can follow. It removes nothing while a link, one to nothing included, lies in place of
-	 * the nested session's copy or of a folder of it that holds a turn's evidence: whoever can write the copy could
-	 * otherwise lead the removal, or the copy that follows it, outside it.
+	 * Removes the project, initial project, session transcript and project link declaration copies from a nested
+	 * session's copy, so that a copy of the whole nested session can follow. A link that lies in place of one of them is
+	 * removed itself, and what it leads to is left as it is. It removes nothing while a link, one to nothing included,
+	 * lies in place of the nested session's copy or of its artifacts folder: whoever can write the copy could otherwise
+	 * lead the removal, or the copy that follows it, outside it.
 	 *
 	 * @param sessionFolder the nested session's copy
 	 * @throws NullPointerException    if {@code sessionFolder} is null
-	 * @throws SessionRefusedException if a link lies in place of the nested session's copy or of such a folder of it
+	 * @throws SessionRefusedException if a link lies in place of the nested session's copy or of its artifacts folder
 	 * @throws IOException             if a file cannot be removed or inspected
 	 */
 	public static void deleteTurnCopies(Path sessionFolder) throws IOException
 	{
 		requireThat(sessionFolder, "sessionFolder").isNotNull();
-		requireNoLinkedTurnFolder(sessionFolder);
-		for (String name : TURN_COPIES)
-			TemporaryDirectories.deleteRecursively(sessionFolder.resolve(name));
-		TemporaryDirectories.deleteRecursively(sessionFolder.resolve(SESSION_ARTIFACTS).resolve(SESSION_TRANSCRIPTS));
-		TemporaryDirectories.deleteRecursively(sessionFolder.resolve(ResultProjectLinks.DIRECTORY));
+		requireNoLinks(List.of(sessionFolder, sessionFolder.resolve(SESSION_ARTIFACTS)));
+		for (Path folder : replacedTurnFolders(sessionFolder))
+		{
+			// A recursive deletion goes into the folder that a Windows junction leads to
+			if (RealPaths.isLink(folder))
+				Files.delete(folder);
+			else
+				TemporaryDirectories.deleteRecursively(folder);
+		}
 	}
 
 	/**
-	 * Refuses a turn copy whose folders a link takes the place of.
+	 * Refuses a turn copy in which a link takes the place of the copy or of any folder of it that holds a turn's
+	 * evidence, including a folder whose link {@link #deleteTurnCopies(Path)} would remove.
 	 *
 	 * @param sessionFolder the nested session's copy
-	 * @throws SessionRefusedException if a link lies in place of the copy or of a folder of it that holds a turn's
-	 *                                 evidence
+	 * @throws SessionRefusedException if a link lies in place of the copy or of such a folder of it
 	 * @throws IOException             if a folder cannot be inspected
 	 */
-	private static void requireNoLinkedTurnFolder(Path sessionFolder) throws IOException
+	static void requireNoLinkedTurnFolder(Path sessionFolder) throws IOException
 	{
-		Path artifacts = sessionFolder.resolve(SESSION_ARTIFACTS);
-		List<Path> folders = List.of(sessionFolder, sessionFolder.resolve(SESSION_PROJECT),
-			sessionFolder.resolve(SESSION_INITIAL_PROJECT), sessionFolder.resolve(ResultProjectLinks.DIRECTORY), artifacts,
-			artifacts.resolve(SESSION_TRANSCRIPTS));
+		List<Path> folders = new ArrayList<>(List.of(sessionFolder, sessionFolder.resolve(SESSION_ARTIFACTS)));
+		folders.addAll(replacedTurnFolders(sessionFolder));
+		requireNoLinks(folders);
+	}
+
+	/**
+	 * Lists the folders of a nested session's copy that a copy of a turn replaces.
+	 *
+	 * @param sessionFolder the nested session's copy
+	 * @return the folders
+	 */
+	private static List<Path> replacedTurnFolders(Path sessionFolder)
+	{
+		return List.of(sessionFolder.resolve(SESSION_PROJECT), sessionFolder.resolve(SESSION_INITIAL_PROJECT),
+			sessionFolder.resolve(SESSION_ARTIFACTS).resolve(SESSION_TRANSCRIPTS),
+			sessionFolder.resolve(ResultProjectLinks.DIRECTORY));
+	}
+
+	/**
+	 * Refuses links in place of folders of a turn copy.
+	 *
+	 * @param folders the folders, each after the folders of the list that hold it
+	 * @throws SessionRefusedException if a link lies in place of one of them
+	 * @throws IOException             if a folder cannot be inspected
+	 */
+	private static void requireNoLinks(List<Path> folders) throws IOException
+	{
 		for (Path folder : folders)
 		{
 			if (RealPaths.isLink(folder))

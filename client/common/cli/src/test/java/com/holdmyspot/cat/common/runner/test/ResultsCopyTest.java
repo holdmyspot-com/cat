@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.runner.CopyProgress;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.ResultsCopy;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -284,6 +285,143 @@ public final class ResultsCopyTest
 				requireThat(Files.readString(target.resolve("artifacts/result.jsonl")), "finalArtifact").
 					isEqualTo("result\n");
 			}
+		}
+	}
+
+	/**
+	 * Supplies the folders of a turn copy that the next copy of a turn replaces.
+	 *
+	 * @return each folder relative to the turn copy
+	 */
+	@DataProvider
+	public Object[][] replacedTurnFolders()
+	{
+		return new Object[][]
+		{
+			{"project"},
+			{"initial-project"},
+			{"artifacts/session-transcripts"},
+			{"project-link-declarations"}
+		};
+	}
+
+	/**
+	 * Verifies that a requester's copy of a turn removes a link that lies in place of a folder that it replaces, leaves
+	 * what the link leads to as it is, and copies into a folder of its own.
+	 *
+	 * @param linked the replaced folder, relative to the requester's copy
+	 * @throws IOException if fixture files cannot be created or copied
+	 */
+	@Test(dataProvider = "replacedTurnFolders")
+	public void copiesTurnOverLinkedFolder(String linked) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("linked-turn-folder-"));
+			Path source = Files.createDirectory(root.resolve("source"));
+			Files.writeString(Files.createDirectories(source.resolve(linked)).resolve("marker"), "turn");
+			Path other = Files.createDirectory(root.resolve("other"));
+			Files.writeString(other.resolve("kept"), "kept");
+			Path target = Files.createDirectory(root.resolve("target"));
+			Path link = target.resolve(linked);
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, other);
+
+			List<String> skipped = ResultsCopy.copyTurn(source, target);
+
+			requireThat(skipped, "skipped").isEmpty();
+			requireThat(Files.isSymbolicLink(link), "isLink").isFalse();
+			requireThat(Files.readString(link.resolve("marker")), "marker").isEqualTo("turn");
+			requireThat(regularFiles(other), "otherFiles").isEqualTo(List.of("kept"));
+		}
+	}
+
+	/**
+	 * Verifies that the removal of a requester's turn copies removes a link that lies in place of one of them and leaves
+	 * what the link leads to as it is.
+	 *
+	 * @param linked the replaced folder, relative to the requester's copy
+	 * @throws IOException if fixture files cannot be created or removed
+	 */
+	@Test(dataProvider = "replacedTurnFolders")
+	public void deletesLinkInPlaceOfTurnCopy(String linked) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("linked-turn-delete-"));
+			Path other = Files.createDirectory(root.resolve("other"));
+			Files.writeString(other.resolve("kept"), "kept");
+			Path target = Files.createDirectory(root.resolve("target"));
+			Path link = target.resolve(linked);
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, other);
+
+			ResultsCopy.deleteTurnCopies(target);
+
+			requireThat(Files.exists(link, LinkOption.NOFOLLOW_LINKS), "linkExists").isFalse();
+			requireThat(regularFiles(other), "otherFiles").isEqualTo(List.of("kept"));
+		}
+	}
+
+	/**
+	 * Supplies the folders of a turn copy that a copy of a turn writes into without replacing them.
+	 *
+	 * @return each folder relative to the turn copy, empty for the turn copy itself
+	 */
+	@DataProvider
+	public Object[][] turnCopyParents()
+	{
+		return new Object[][]{{""}, {"artifacts"}};
+	}
+
+	/**
+	 * Verifies that neither a requester's copy of a turn nor the removal of its turn copies goes through a link in place
+	 * of the requester's copy or of a folder that holds a copy of a turn, and that both fail naming the link.
+	 *
+	 * @param linked the linked folder, relative to the requester's copy
+	 * @throws IOException if fixture files cannot be created or read
+	 */
+	@Test(dataProvider = "turnCopyParents")
+	public void refusesLinkedTurnCopyParent(String linked) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("linked-turn-parent-"));
+			Path source = Files.createDirectory(root.resolve("source"));
+			Files.writeString(Files.createDirectories(source.resolve("project")).resolve("marker"), "turn");
+			Path other = Files.createDirectory(root.resolve("other"));
+			Files.writeString(Files.createDirectory(other.resolve("project")).resolve("kept"), "kept");
+			Files.writeString(Files.createDirectory(other.resolve("session-transcripts")).resolve("kept"), "kept");
+			Path link = root.resolve("target").resolve(linked);
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, other);
+			Path target = root.resolve("target");
+
+			SessionRefusedException copy = expectThrows(SessionRefusedException.class,
+				() -> ResultsCopy.copyTurn(source, target));
+			SessionRefusedException removal = expectThrows(SessionRefusedException.class,
+				() -> ResultsCopy.deleteTurnCopies(target));
+
+			requireThat(copy.getMessage(), "copy").contains(link.toString());
+			requireThat(removal.getMessage(), "removal").contains(link.toString());
+			requireThat(regularFiles(other), "otherFiles").
+				isEqualTo(List.of("project/kept", "session-transcripts/kept"));
+		}
+	}
+
+	/**
+	 * Lists the regular files below a folder.
+	 *
+	 * @param folder the folder
+	 * @return each file's path relative to the folder, separated by {@code /}, in order
+	 * @throws IOException if the folder cannot be read
+	 */
+	private static List<String> regularFiles(Path folder) throws IOException
+	{
+		try (Stream<Path> paths = Files.walk(folder))
+		{
+			return paths.filter(Files::isRegularFile).
+				map(path -> folder.relativize(path).toString().replace('\\', '/')).sorted().toList();
 		}
 	}
 

@@ -332,6 +332,9 @@ public final class HarnessRunnerBridge
 														recoverableEvidence = false;
 													}
 												}
+											// A requester replaces a link in a copy of its own, while this copy lies in a
+											// folder that the requesting session can write, so a link there is reported
+											ResultsCopy.requireNoLinkedTurnFolder(options.turnCopy());
 											if (options.resultProjectLinks() == null ||
 												!evidence.equals(session.nestedSession().directory()))
 													ResultsCopy.copyTurn(evidence, options.turnCopy());
