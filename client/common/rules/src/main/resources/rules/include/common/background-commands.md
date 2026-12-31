@@ -27,10 +27,13 @@ sends you its output lines as they arrive.
 
 Give a command that may take longer than the tool's default time limit, such as a full build or a complete test suite,
 the longest time limit that the tool allows, so that it ends in the foreground. When it may take longer than that
-limit, start it with your tool's own background operation, one whose completion you can observe. Do not detach it
-yourself, such as with `nohup` or a trailing `&`: a process that you detach can end with the call that started it, and
-running the command again can repeat its effects. If the harness offers no background operation, keep the command
-attached and wait on the original tool session. Use only a terminal result.
+limit, start it with your tool's own background operation, one whose completion you can observe through a notice or a
+wait on its handle. If the harness offers no such background operation, keep the command attached and wait on the
+original tool session. Use only a terminal result.
+
+Do not detach any command that you start in the background yourself, such as with `nohup` or a trailing `&`, including
+one that the request asks for, such as a server: a process that you detach can end with the call that started it, and
+running the command again can repeat its effects.
 
 When your reply needs a command's result, starting the command in the background does not finish that step: your turn
 goes on until the command has ended. Do not end your turn while it runs, whether you started it in the background or the
