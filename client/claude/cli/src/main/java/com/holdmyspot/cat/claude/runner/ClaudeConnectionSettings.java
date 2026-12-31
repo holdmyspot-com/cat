@@ -697,9 +697,9 @@ public final class ClaudeConnectionSettings
 	 * grants, and a later launch grants only those.
 	 * <p>
 	 * Evidence that is, or lies inside, a file or directory that the launch hides gets no permission and stays denied:
-	 * a path of {@code launchDeniedReads} that neither {@code deniedReads} nor {@code sessionRoots} holds, a key file
-	 * that the helper of {@code authentication} names by a relative path, or the folder of the sessions that the
-	 * instance requests.
+	 * a path of {@code launchDeniedReads} that {@code sessionRoots} does not hold, also one that {@code deniedReads}
+	 * holds as well, a key file that the helper of {@code authentication} names by a relative path, or the folder of the
+	 * sessions that the instance requests.
 	 * <p>
 	 * With {@code inHarnessHome}, {@code destination} is the file that holds only the settings that the runner adds. The
 	 * sandbox denies the instance's commands writing that file, which stands in for the plugins folder that an isolated
@@ -904,11 +904,10 @@ public final class ClaudeConnectionSettings
 		// write roots: the evidence, the link targets and the responses to the requests that they make. The rest of the
 		// session's folder, such as the runner's records, stays denied. The Read rules below deny what appears in a denied
 		// folder later, which Claude Code applies to the commands as well.
-		// Evidence below what the launch hides stays denied, unless the hidden folder only keeps sessions apart. The launch
-		// denials above decide what the caller's denied reads leave of the evidence
+		// Evidence below what the launch hides stays denied, unless the hidden folder only keeps sessions apart, whoever
+		// else denies it reading. The launch denials above decide what the caller's denied reads leave of the evidence
 		List<Path> concealed = new ArrayList<>(hidden);
 		concealed.removeAll(sessionRoots);
-		concealed.removeAll(deniedReads);
 		List<Path> readable = new ArrayList<>(RealPaths.findOutside(launchDenials.uncovered(readOnlyEvidence), concealed));
 		readable.addAll(grantedTargets);
 		if (sandboxed && requestAccess != null)

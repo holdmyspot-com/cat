@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -117,13 +118,15 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 
 	/**
 	 * Verifies that evidence inside a folder that the launch hides from a session, here Claude Code's folder of
-	 * configuration copies, stays denied to its file tools and commands, while evidence outside it stays readable, also
-	 * evidence in the results folder.
+	 * configuration copies, stays denied to its file tools and commands, also where {@code --cat-deny-read} names that
+	 * folder too, while evidence outside it stays readable, also evidence in the results folder and in a folder that only
+	 * {@code --cat-deny-read} names.
 	 *
+	 * @param catDeniesHidden whether {@code --cat-deny-read} names the hidden folder as well
 	 * @throws IOException if a fixture cannot be created or read
 	 */
-	@Test
-	public void grantsNoEvidenceInHiddenFolder() throws IOException
+	@Test(dataProvider = "whetherCatDeniesHiddenFolder")
+	public void grantsNoEvidenceInHiddenFolder(boolean catDeniesHidden) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			HarnessRunnerScope scope = new TestHarnessRunnerScope();
@@ -133,38 +136,108 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
 			NestedSessionManager manager = new NestedSessionManager(scope.fileLocks(), root, Clock.systemUTC(),
 				Yielding.fileReplacer());
-			NestedSession nestedSession = manager.create("claude");
-			manager.snapshotProject(nestedSession);
-			Path directory = nestedSession.directory();
-			Files.createDirectories(directory.resolve("project"));
 			Path claudeFolder = cleanup.add(Files.createTempDirectory(temporary, "cat-claude-")).toRealPath();
-			Path backup = Files.writeString(Files.createDirectory(claudeFolder.resolve("backups")).resolve("claude.json"),
-				"{}");
+			Path backups = Files.createDirectory(claudeFolder.resolve("backups"));
+			Path backup = Files.writeString(backups.resolve("claude.json"), "{}");
 			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
 			Path report = Files.writeString(held.resolve("report.md"), "report");
 			Path earlierResult = Files.createDirectories(root.resolve("claude/earlier/artifacts"));
-			Path destination = held.resolve("settings.json");
+			Path catDenied = cleanup.add(Files.createTempDirectory(temporary, "cat-denied-")).toRealPath();
+			Path ownRecord = Files.writeString(catDenied.resolve("record.md"), "record");
+			List<Path> catReads = new ArrayList<>(List.of(catDenied));
+			if (catDeniesHidden)
+				catReads.add(backups);
 
-			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(),
-				Map.of("CLAUDE_CONFIG_DIR", claudeFolder.toString()));
-			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope, held.resolve("missing.json"),
-				destination, directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(),
-				CatDenials.NONE, launchDeniedReads, NestedSessionManager.findSessionRoots(manager.root()), List.of(),
-				List.of(backup, report, earlierResult), "", null,
-				directory.resolve("project"), directory, null, ExtraPermissions.NONE, "api.anthropic.com", "", true,
-				List.of(), null, false, false);
+			Launch launch = launch(scope, manager, claudeFolder, held, catReads, new CatDenials(catReads, List.of()),
+				List.of(backup, report, earlierResult, ownRecord));
 
-			List<String> denials = strings(scope.json().readTree(Files.readString(destination)).path("permissions").
-				path("deny"));
-			requireThat(ReadRules.denies(denials, backup), "backupDenied").isTrue();
-			requireThat(policy.readDenials().stream().anyMatch(backup::startsWith), "commandsDeniedBackup").isTrue();
-			for (Path path : List.of(report, earlierResult))
-			{
-				requireThat(ReadRules.denies(denials, path), "denied").withContext(path, "path").isFalse();
-				requireThat(policy.readDenials().stream().anyMatch(path::startsWith), "commandsDenied").
-					withContext(path, "path").isFalse();
-			}
+			requireDenied(launch, backup);
+			for (Path path : List.of(report, earlierResult, ownRecord))
+				requireReadable(launch, path);
 		}
+	}
+
+	/**
+	 * Returns whether {@code --cat-deny-read} names a folder that the launch hides anyway.
+	 *
+	 * @return one row per case
+	 */
+	@DataProvider
+	public Object[][] whetherCatDeniesHiddenFolder()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Writes the settings of a new nested session of a sandboxed launch.
+	 *
+	 * @param scope        the runner's scope
+	 * @param manager      the nested-session manager of the launch's results folder
+	 * @param claudeFolder the caller's Claude Code configuration folder
+	 * @param folder       the folder to write the settings in
+	 * @param deniedReads  the paths that the launch's options deny reading
+	 * @param catDenials   the paths of {@code deniedReads} that only CAT denies
+	 * @param evidence     the launch's read-only evidence
+	 * @return what the settings and the session's policy deny
+	 * @throws IOException if the settings cannot be written or read
+	 */
+	private static Launch launch(HarnessRunnerScope scope, NestedSessionManager manager, Path claudeFolder, Path folder,
+		List<Path> deniedReads, CatDenials catDenials, List<Path> evidence) throws IOException
+	{
+		NestedSession nestedSession = manager.create("claude");
+		manager.snapshotProject(nestedSession);
+		Path directory = nestedSession.directory();
+		Files.createDirectories(directory.resolve("project"));
+		Path destination = folder.resolve("settings.json");
+		// The runner passes what the launch itself hides, and the caller's denied reads separately
+		List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(),
+			Map.of("CLAUDE_CONFIG_DIR", claudeFolder.toString()));
+		ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope, folder.resolve("missing.json"),
+			destination, directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads,
+			catDenials, launchDeniedReads, NestedSessionManager.findSessionRoots(manager.root()), List.of(), evidence, "",
+			null, directory.resolve("project"), directory, null, ExtraPermissions.NONE, "api.anthropic.com", "", true,
+			List.of(), null, false, false);
+		List<String> rules = strings(scope.json().readTree(Files.readString(destination)).path("permissions").
+			path("deny"));
+		return new Launch(rules, policy);
+	}
+
+	/**
+	 * Requires that neither a session's file tools nor its commands read a file.
+	 *
+	 * @param launch the session's launch
+	 * @param path   the file
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	private static void requireDenied(Launch launch, Path path) throws IOException
+	{
+		requireThat(ReadRules.denies(launch.rules(), path), "toolsDenied").withContext(path, "path").isTrue();
+		requireThat(launch.policy().readDenials().stream().anyMatch(path::startsWith), "commandsDenied").
+			withContext(path, "path").isTrue();
+	}
+
+	/**
+	 * Requires that a session's file tools and commands read a path.
+	 *
+	 * @param launch the session's launch
+	 * @param path   the file or folder
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	private static void requireReadable(Launch launch, Path path) throws IOException
+	{
+		requireThat(ReadRules.denies(launch.rules(), path), "toolsDenied").withContext(path, "path").isFalse();
+		requireThat(launch.policy().readDenials().stream().anyMatch(path::startsWith), "commandsDenied").
+			withContext(path, "path").isFalse();
+	}
+
+	/**
+	 * What a session's launch denies it reading.
+	 *
+	 * @param rules  the deny rules of its settings, which confine its file tools
+	 * @param policy the policy that confines its commands
+	 */
+	private record Launch(List<String> rules, ChildPolicy policy)
+	{
 	}
 
 	/**
@@ -278,11 +351,11 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 		List<String> denials(HarnessRunnerScope scope, boolean sandboxed, List<String> tools) throws IOException
 		{
 			Path destination = root.resolve("settings.json");
-			// The runner passes the paths that the session must not read, which leave its evidence and nested session out.
-			// The optimizer denies the host project as a folder that CAT hides, and the request server denies the responses
-			// directory, which it chose itself, so that the evidence under it stays readable
+			// The optimizer denies the host project as a read that CAT adds to the caller's, and the request server denies
+			// the responses directory, which it chose itself, so that the evidence under it stays readable
 			List<Path> deniedReads = List.of(hostProject, responses);
-			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, deniedReads, Map.of());
+			// The runner passes what the launch itself hides, and the caller's denied reads separately
+			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				nestedSession.directory().resolve("claude"), nestedSession.directory().resolve("home"), List.of(),
 				nestedSession.directory(), deniedReads, new CatDenials(deniedReads, List.of(responses)),

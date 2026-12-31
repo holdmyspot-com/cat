@@ -1217,10 +1217,12 @@ public final class ClaudeRunnerTest
 
 			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(userProject),
 				Map.of());
-			// The user's project is denied as a folder that CAT hides, so the evidence inside it stays readable
+			// CAT adds the denial of the user's project to the caller's denied reads, so the evidence inside it stays
+			// readable. Beside those, the runner passes what the launch itself hides
+			List<Path> hiddenReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, userProject.resolve("missing.json"), settingsFile,
 				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(userProject),
-				new CatDenials(List.of(userProject), List.of()), deniedReads, NestedSessionManager.findSessionRoots(root),
+				new CatDenials(List.of(userProject), List.of()), hiddenReads, NestedSessionManager.findSessionRoots(root),
 				List.of(), List.of(evidenceArtifacts), "", null, project, directory, null,
 				ExtraPermissions.NONE, "api.example", "", true, List.of(), null, false, false);
 

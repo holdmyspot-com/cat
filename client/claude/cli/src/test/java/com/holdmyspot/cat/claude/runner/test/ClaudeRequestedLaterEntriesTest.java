@@ -106,9 +106,9 @@ public final class ClaudeRequestedLaterEntriesTest
 
 		SessionRequestBroker.ResultsAccess access = SessionRequestBroker.resultsAccess(results, plugin, "claude",
 			platform, Map.of("PATH", ""));
-		List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(nestedManager, nested, access.deniedReads(),
-			Map.of());
-		// The request server passes the results folders as folders that CAT hides
+		// The runner passes what the launch itself hides, and the caller's denied reads separately
+		List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(nestedManager, nested, List.of(), Map.of());
+		// The request server passes the results folders as denied reads that CAT adds to the caller's
 		ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), nestedSettings,
 			nested.directory().resolve("claude"), nested.directory().resolve("home"), List.of(cache), nested.directory(),
 			access.deniedReads(), new CatDenials(access.deniedReads(), access.deniedReads()), launchDeniedReads,
