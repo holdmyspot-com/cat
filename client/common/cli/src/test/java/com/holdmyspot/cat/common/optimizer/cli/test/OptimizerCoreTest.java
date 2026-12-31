@@ -2419,6 +2419,10 @@ public final class OptimizerCoreTest
 		 */
 		private volatile boolean returnsNoLinks;
 		/**
+		 * The files, relative to the project, that each completed session's returned project lacks.
+		 */
+		private volatile List<Path> deletedFiles = List.of();
+		/**
 		 * The token usage of each role's sessions, by start position among the role's sessions and cycling; a role
 		 * without an entry reports the usage that the script chooses.
 		 */
@@ -2494,6 +2498,17 @@ public final class OptimizerCoreTest
 		}
 
 		/**
+		 * Makes each session that completes afterwards return its project without a file, as a session that deleted the
+		 * file does.
+		 *
+		 * @param file the file, relative to the project
+		 */
+		void returnProjectsWithout(Path file)
+		{
+			deletedFiles = List.of(file);
+		}
+
+		/**
 		 * Returns the port whose sessions follow the script.
 		 *
 		 * @return the port
@@ -2542,9 +2557,32 @@ public final class OptimizerCoreTest
 					completed.model(), completed.reasoning(), tokens.get(index % tokens.size()), completed.windows(),
 					completed.promptSources(), completed.toolCalls());
 			}
-			if (returnsNoLinks && response instanceof SessionResult.Completed completed)
-				deleteLinks(completed.effects());
+			if (response instanceof SessionResult.Completed completed)
+			{
+				if (returnsNoLinks)
+					deleteLinks(completed.effects());
+				for (Path file : deletedFiles)
+					deleteFile(completed.effects().resolve(file));
+			}
 			return response;
+		}
+
+		/**
+		 * Deletes a file if it exists.
+		 *
+		 * @param file the file
+		 * @throws UncheckedIOException if the file cannot be deleted
+		 */
+		private static void deleteFile(Path file)
+		{
+			try
+			{
+				Files.deleteIfExists(file);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
 		}
 
 		/**
@@ -13243,6 +13281,45 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} links to
+	 * {@code docs/rules/style.md}, which every trial receives only through the rules directory {@code .claude/rules}, a
+	 * link to {@code docs/rules/}, and that the refusal names that link. Trials receive another file of
+	 * {@code docs/rules/}, {@code CLAUDE.md}, by its name, so {@code .claude/rules} stays a link to that directory and
+	 * {@code style.md} is a link to a read-only copy.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException for the expected confirmation refusal
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(expectedExceptions = CommandRefusedException.class)
+	public void confirmRefusesPartlySelectedDirTarget() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryCitingScenario(scope, Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"),
+				Path.of("docs/rules/CLAUDE.md"), Path.of("docs/rules/style.md")));
+			Path rules = Files.createDirectories(repository.root().resolve("docs/rules"));
+			Files.writeString(rules.resolve("CLAUDE.md"), "Follow the style rules.\n");
+			Files.writeString(rules.resolve("style.md"), "Keep summaries short.\n");
+			Files.createDirectory(repository.root().resolve(".claude"));
+			Files.createSymbolicLink(repository.root().resolve(".claude/rules"), Path.of("../docs/rules"));
+
+			try
+			{
+				confirmWithWorkspaceLink(repository, "docs/rules/style.md");
+			}
+			catch (CommandRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains("`formatting` copies `docs/rules/style.md`, which every " +
+					"trial receives through the link `.claude/rules`, to `docs/guide.md`");
+				throw e;
+			}
+			throw new AssertionError("Confirmation accepted a copy of a file of the partly selected directory");
+		}
+	}
+
+	/**
+	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} links to
 	 * {@code docs/claude.md}, which every trial receives because the instruction file {@code packages/CLAUDE.md} is a
 	 * link to it, and that the refusal names that link.
 	 * <p>
@@ -13358,10 +13435,12 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that confirmation is refused when a recorded prompt test's {@code workspace/} has a file where every trial
-	 * receives a link of {@code docs/rules/} only because the rules directory {@code .claude/rules} is a link to it: at a
-	 * file link, or below a directory link. The user removes both links from the project while the contract author
-	 * session runs, and the session returns its project without links, so only the campaign's copy of the project still
-	 * holds them. A workspace file at a free path of that directory is not named.
+	 * receives a link or a linked file only because the rules directory {@code .claude/rules} is a link to
+	 * {@code docs/rules/}: at a file link of {@code docs/rules/}, below a directory link there, and at
+	 * {@code docs/shared/tone.md}, a regular file of the directory that the directory link leads to. The user removes
+	 * both links from the project while the contract author session runs, and the session returns its project without
+	 * links and without {@code docs/shared/tone.md}, as a session that deleted that file does, so only the campaign's
+	 * copy of the project still holds them. A workspace file at a free path of {@code docs/rules/} is not named.
 	 *
 	 * @throws IOException if the project cannot be written
 	 * @throws CommandRefusedException for the expected confirmation refusal
@@ -13394,15 +13473,21 @@ public final class OptimizerCoreTest
 					assertion.put("tool", "pattern turn=1 \"answer(?! without)\"");
 				});
 			}, Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"), Path.of("docs/rules/CLAUDE.md"),
-				Path.of("docs/rules/alias.md"), Path.of("docs/rules/shared"), Path.of("docs/shared/tone.md")));
-			// Otherwise start reads the links in the returned project and refuses these files before the confirmation
+				Path.of("docs/rules/alias.md"), Path.of("docs/rules/shared"), Path.of("docs/shared/CLAUDE.md"),
+				Path.of("docs/shared/tone.md")));
+			// Otherwise start reads the links and tone.md in the returned project and refuses these files before the
+			// confirmation
 			repository.sessions().returnProjectsWithoutLinks();
+			repository.sessions().returnProjectsWithout(Path.of("docs/shared/tone.md"));
 			Path rules = Files.createDirectories(repository.root().resolve("docs/rules"));
 			linkedRules.set(rules);
 			// The trial holds this file by its name, so the rules link keeps leading to docs/rules/ itself
 			Files.writeString(rules.resolve("CLAUDE.md"), "Follow the style rules.\n");
 			Files.createSymbolicLink(rules.resolve("alias.md"), Path.of("CLAUDE.md"));
 			Path shared = Files.createDirectory(repository.root().resolve("docs/shared"));
+			// The trial holds this file by its name, so the shared link keeps leading to docs/shared/, where the trial
+			// receives tone.md at its own path
+			Files.writeString(shared.resolve("CLAUDE.md"), "Follow the shared rules.\n");
 			Files.writeString(shared.resolve("tone.md"), "Be calm.\n");
 			Files.createSymbolicLink(rules.resolve("shared"), Path.of("../shared"));
 			Files.createDirectory(repository.root().resolve(".claude"));
@@ -13411,6 +13496,8 @@ public final class OptimizerCoreTest
 			Files.createDirectories(workspace.resolve("shared"));
 			for (String file : List.of("alias.md", "new.md", "shared/new.md"))
 				Files.writeString(workspace.resolve(file), "Ship on Fridays.\n");
+			Files.createDirectory(workspace.resolveSibling("shared"));
+			Files.writeString(workspace.resolveSibling("shared/tone.md"), "Ship on Fridays.\n");
 
 			try
 			{
@@ -13419,7 +13506,7 @@ public final class OptimizerCoreTest
 			catch (CommandRefusedException e)
 			{
 				requireThat(e.getMessage(), "message").contains("could not receive them: docs/rules/alias.md, " +
-					"docs/rules/shared/new.md. Run");
+					"docs/rules/shared/new.md, docs/shared/tone.md. Run");
 				throw e;
 			}
 			throw new AssertionError("Confirmation accepted workspace files where every trial receives links");
