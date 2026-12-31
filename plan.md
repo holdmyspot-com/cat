@@ -14136,7 +14136,7 @@ that time, because the ids drafted earlier may collide with other items.
 - **Scope:** `PromptTestLocations`, `ProposalCheck`.
 - **Tests first:** reproduce the user-visible effect before changing anything.
 - **Exit:** each place has a test that fails before its fix, or a recorded reason that it needs none.
-- **Status:** not started.
+- **Status:** done 2026-12-31; each of the three lookups had a visible effect, fixed with a test that failed first.
 
 ### WI-488 — A real Claude Code session opens the evidence folder that the runner checked
 
@@ -14148,4 +14148,15 @@ that time, because the ids drafted earlier may collide with other items.
 - **Tests first:** a live probe on the user's own login that shows which folder the session can read. State the session
   count, models and effort before starting it.
 - **Exit:** the probe shows that the session opens the checked folder, or a test fails before a fix and passes after it.
+- **Status:** not started.
+
+### WI-489 — An untracked recorded test's linked targets stay visible to the assertion evaluator
+
+- **Problem (reproduced by test 2026-12-31 with the test fake, not a real request server):** a recorded test that Git
+  does not track is missing from the staged project. An assertion evaluator session can then read a shared file that the
+  test's `workspace/` link reaches, and a refused partial proposal reports a false workspace-file collision.
+- **Scope:** `ProposalCheck`, `PromptTestLocations`. A candidate, untried, is to read recorded tests' linked targets
+  from the user's own project.
+- **Tests first:** both effects with untracked recorded tests.
+- **Exit:** both tests fail before the fix and pass after it.
 - **Status:** not started.
