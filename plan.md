@@ -14117,3 +14117,14 @@ that time, because the ids drafted earlier may collide with other items.
   holds the pack.
 - **Exit:** the test fails before the change and passes after it; a security review approves.
 - **Status:** not started.
+
+### WI-486 — The harness home and the results folder are compared as the operating system follows their paths
+
+- **Problem (found 2026-12-31 by reading code, not reproduced):** the check that `--harness-home` and the results folder
+  do not contain each other removes `..` as text before following links (`HarnessRunnerOptions`), so a `link/..` path
+  could pass it, and the runner removes the content of the results folder. The optimizer's `RunnerSessions` normalizes
+  evidence paths the same way before passing them to the runner.
+- **Scope:** `HarnessRunnerOptions`, `RunnerSessions`.
+- **Tests first:** a `link/..` path that makes one of the two folders contain the other is accepted today.
+- **Exit:** the test fails before the change and passes after it.
+- **Status:** not started.
