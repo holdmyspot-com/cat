@@ -13537,7 +13537,9 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** a project that holds a nested repository with no commit fails to start a session today.
 - **Exit:** the test fails before the change and passes after it; `client/mvnw -q -f client/pom.xml -pl common/cli -am
   verify` passes.
-- **Status:** not started.
+- **Status:** done 2026-12-31. Accepted limit: a session's Git reports no change in a nested repository that has no
+  commit, not its removal and no commit made there later, unlike one with a commit; the changed files are still
+  returned. Creating a commit in the copy was rejected because the source has none. Windows unrun.
 
 ### WI-480 — A session that starts a script loads the background-command rule
 
