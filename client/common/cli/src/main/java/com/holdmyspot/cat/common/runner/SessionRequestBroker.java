@@ -2176,11 +2176,22 @@ public final class SessionRequestBroker implements Closeable
 	private void verifySuspension(SessionSlots.Slot slot, Path directory, int expected) throws IOException
 	{
 		Path transcript = directory.resolve("transcript.jsonl");
-		if (!SessionSlots.isRetained(slot) || !Files.isRegularFile(transcript, LinkOption.NOFOLLOW_LINKS))
-			throw new IOException("Requested runner did not retain its suspended session");
+		String notRetained = "Requested runner did not retain its suspended session";
+		if (!SessionSlots.isRetained(slot) || !Files.isRegularFile(transcript))
+			throw new IOException(notRetained);
+		// A link at the transcript's path would have the broker read another file as the runner's acknowledgement. The
+		// check above follows links, so only an opening that follows none refuses one
+		InputStream content;
+		try
+		{
+			content = Files.newInputStream(transcript, LinkOption.NOFOLLOW_LINKS);
+		}
+		catch (IOException e)
+		{
+			throw new IOException(notRetained, e);
+		}
 		String last;
-		// The check above does not hold when the file is opened, so the opening follows no link either
-		try (InputStream content = Files.newInputStream(transcript, LinkOption.NOFOLLOW_LINKS);
+		try (content;
 			BufferedReader lines = new BufferedReader(new InputStreamReader(content, StandardCharsets.UTF_8.newDecoder())))
 		{
 			last = lines.readLine();
