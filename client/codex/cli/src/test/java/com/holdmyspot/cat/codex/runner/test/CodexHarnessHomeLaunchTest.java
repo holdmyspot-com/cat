@@ -1460,25 +1460,62 @@ public final class CodexHarnessHomeLaunchTest
 		try (Launch launch = new Launch())
 		{
 			launch.sandboxed = true;
-			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			launch.deniedReads = List.of(Files.createDirectories(launch.root.resolve("host")));
-			Path sessionDirectory;
-			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
-			{
-				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
-				sessionDirectory = session.nestedSession().directory();
-			}
-			Launch.endOwner(sessionDirectory);
-			Path harnessFolder = sessionDirectory.getParent();
-			Path stored = Files.move(harnessFolder, launch.root.resolve("stored"));
-			Files.createSymbolicLink(harnessFolder, stored);
-			launch.resumedSession = THREAD;
 
-			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> launch.start(launch.fakeCodex(true)));
-
-			requireThat(refusal.getMessage(), "message").contains(sessionDirectory.toString());
+			requireMovedFolderNotResumed(launch);
 		}
+	}
+
+	/**
+	 * Verifies that a launch whose own command line denies nothing, asked for by a session whose sandbox denies reading,
+	 * does not resume a session whose harness folder was moved and replaced with a link since the session started.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesMovedFolderForDeniedCaller() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			// The command line denies each of these files of the harness home that exists, which would refuse the resume
+			// whatever the asking session may read
+			Files.delete(launch.home.resolve("auth.json"));
+			Files.delete(launch.home.resolve("config.toml"));
+			launch.policyDenials = List.of(Files.createDirectories(launch.root.resolve("host")));
+
+			requireMovedFolderNotResumed(launch);
+
+			requireThat(launch.commandLineDenials, "commandLineDenials").isEmpty();
+		}
+	}
+
+	/**
+	 * Starts a session in a slot, moves its harness folder and leaves a link in the folder's place, and requires that
+	 * the launch refuses to resume the session.
+	 *
+	 * @param launch the fixture, set to deny reading
+	 * @throws IOException if a fixture cannot be created or the first launch fails
+	 */
+	private static void requireMovedFolderNotResumed(Launch launch) throws IOException
+	{
+		launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+		Path sessionDirectory;
+		try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+		{
+			launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+			sessionDirectory = session.nestedSession().directory();
+		}
+		Launch.endOwner(sessionDirectory);
+		Path harnessFolder = sessionDirectory.getParent();
+		Path stored = Files.move(harnessFolder, launch.root.resolve("stored"));
+		Files.createSymbolicLink(harnessFolder, stored);
+		launch.resumedSession = THREAD;
+
+		SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+			() -> launch.start(launch.fakeCodex(true)));
+
+		requireThat(refusal.getMessage(), "message").contains(sessionDirectory.toString());
 	}
 
 	/**
@@ -3046,6 +3083,11 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private List<Path> deniedReads = List.of();
 		/**
+		 * The files and folders that the command line of the session that started or was refused last denied reading:
+		 * {@link #deniedReads} and the files that its authentication names.
+		 */
+		private List<Path> commandLineDenials = List.of();
+		/**
 		 * The files and folders that the sandbox of the session that asks for the sessions that start denies reading.
 		 */
 		private List<Path> policyDenials = List.of();
@@ -3197,6 +3239,7 @@ public final class CodexHarnessHomeLaunchTest
 			// The command line also denies every launch's session the files that its authentication names
 			HarnessRunnerOptions options = authentication.withDeniedReads(CodexRunnerCli.options(
 				commandLine.toArray(String[]::new), HarnessTemporaryRoot.withoutSession("no session")));
+			commandLineDenials = options.deniedReads();
 			login = authentication.open(environment);
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), policyDenials, List.of(), login.modelHosts(),
 				false).withParentWrites(parentWrites);

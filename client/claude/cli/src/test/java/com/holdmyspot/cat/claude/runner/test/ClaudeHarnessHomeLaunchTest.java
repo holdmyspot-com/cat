@@ -1570,25 +1570,58 @@ public final class ClaudeHarnessHomeLaunchTest
 	{
 		try (Launch launch = new Launch())
 		{
-			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			launch.deniedReads = List.of(Files.createDirectories(launch.root.resolve("host")));
-			Path sessionDirectory;
-			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
-			{
-				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
-				sessionDirectory = session.nestedSession().directory();
-			}
-			Launch.endOwner(sessionDirectory);
-			Path harnessFolder = sessionDirectory.getParent();
-			Path stored = Files.move(harnessFolder, launch.root.resolve("stored"));
-			Files.createSymbolicLink(harnessFolder, stored);
-			launch.resumedSession = HARNESS_SESSION;
 
-			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> launch.start(launch.fakeClaude()));
-
-			requireThat(refusal.getMessage(), "message").contains(sessionDirectory.toString());
+			requireMovedFolderNotResumed(launch);
 		}
+	}
+
+	/**
+	 * Verifies that a launch whose own command line denies nothing, asked for by a session whose sandbox denies reading,
+	 * does not resume a session whose harness folder was moved and replaced with a link since the session started.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void refusesMovedFolderForDeniedCaller() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.sandboxBound = launch.boundDenying(List.of(Files.createDirectories(launch.root.resolve("host"))));
+
+			requireMovedFolderNotResumed(launch);
+		}
+	}
+
+	/**
+	 * Starts a session in a slot, moves its harness folder and leaves a link in the folder's place, and requires that
+	 * the launch refuses to resume the session.
+	 *
+	 * @param launch the fixture, set to deny reading
+	 * @throws IOException          if a fixture cannot be created or the first launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static void requireMovedFolderNotResumed(Launch launch) throws IOException, InterruptedException
+	{
+		launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+		Path sessionDirectory;
+		try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+		{
+			launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+			sessionDirectory = session.nestedSession().directory();
+		}
+		Launch.endOwner(sessionDirectory);
+		Path harnessFolder = sessionDirectory.getParent();
+		Path stored = Files.move(harnessFolder, launch.root.resolve("stored"));
+		Files.createSymbolicLink(harnessFolder, stored);
+		launch.resumedSession = HARNESS_SESSION;
+
+		SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+			() -> launch.start(launch.fakeClaude()));
+
+		requireThat(refusal.getMessage(), "message").contains(sessionDirectory.toString());
 	}
 
 	/**
