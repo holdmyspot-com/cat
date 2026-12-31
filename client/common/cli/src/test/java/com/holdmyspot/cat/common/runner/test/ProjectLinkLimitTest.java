@@ -271,12 +271,38 @@ public final class ProjectLinkLimitTest
 		expectedExceptionsMessageRegExp = ".*more than 160000000 lookup steps.*")
 	public void refusesDraftOverLookupLimit() throws IOException
 	{
-		String deep = "m/" + "a/".repeat(2045) + "a";
-		Map<String, String> links = new LinkedHashMap<>();
-		for (int i = 0; i < 81; ++i)
-			links.put("y" + i, deep);
+		createLinks(Links.DECLARED, linksOverLookupLimit());
+	}
 
-		createLinks(Links.DECLARED, links);
+	/**
+	 * Verifies that a request is refused when the targets resolved for its workspace's links take more than
+	 * 160,000,000 lookup steps, and that the refusal leaves nothing unpacked. A workspace's link may point to a missing
+	 * file, so the receiver looks up every name of the 81 targets.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesArchiveOverLookupLimit() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+		     TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "link-limit-")).toRealPath();
+
+			try
+			{
+				unpackRequest(root, "workspace", linksOverLookupLimit());
+				throw new AssertionError("Links over the lookup step limit were accepted");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").contains("more than 160000000 lookup steps");
+			}
+			try (Stream<Path> unpacked = Files.list(root.resolve("session")))
+			{
+				requireThat(unpacked.toList(), "unpacked").isEmpty();
+			}
+		}
 	}
 
 	/**
@@ -380,6 +406,21 @@ public final class ProjectLinkLimitTest
 	}
 
 	/**
+	 * Returns 81 links whose targets each have 2,047 names that lead to nothing: looking up all of those names takes
+	 * more than 160,000,000 lookup steps.
+	 *
+	 * @return the target of each link, by the link's name
+	 */
+	private static Map<String, String> linksOverLookupLimit()
+	{
+		String deep = "m/" + "a/".repeat(2045) + "a";
+		Map<String, String> links = new LinkedHashMap<>();
+		for (int i = 0; i < 81; ++i)
+			links.put("y" + i, deep);
+		return links;
+	}
+
+	/**
 	 * Creates links beside an empty directory named {@code d} through the operation that accepts links of that kind.
 	 *
 	 * @param place where the links are
@@ -395,7 +436,7 @@ public final class ProjectLinkLimitTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "link-limit-")).toRealPath();
 			Path created = switch (place)
 			{
-				case ON_DISK -> unpackProject(root, links);
+				case ON_DISK -> unpackRequest(root, "project", links);
 				case DECLARED -> restoreDraft(root, links);
 			};
 			for (Entry<String, String> link : links.entrySet())
@@ -407,14 +448,16 @@ public final class ProjectLinkLimitTest
 	}
 
 	/**
-	 * Unpacks a request whose project holds the links.
+	 * Unpacks a request that holds a project, with an empty directory named {@code d}, and a workspace, one of which
+	 * holds the links.
 	 *
-	 * @param root  the directory that receives the request and the session
-	 * @param links the target of each link, by the link's name
-	 * @return the unpacked project
+	 * @param root   the directory that receives the request and the session, which is its {@code session} directory
+	 * @param folder the request's directory that holds the links: {@code project} or {@code workspace}
+	 * @param links  the target of each link, by the link's name
+	 * @return the unpacked directory that holds the links
 	 * @throws IOException if the request cannot be written, or is refused
 	 */
-	private static Path unpackProject(Path root, Map<String, String> links) throws IOException
+	private static Path unpackRequest(Path root, String folder, Map<String, String> links) throws IOException
 	{
 		Path source = root.resolve("request.tar");
 		try (OutputStream bytes = Files.newOutputStream(source);
@@ -422,12 +465,14 @@ public final class ProjectLinkLimitTest
 		{
 			archive.putArchiveEntry(new TarArchiveEntry("project/d/"));
 			archive.closeArchiveEntry();
+			archive.putArchiveEntry(new TarArchiveEntry("workspace/"));
+			archive.closeArchiveEntry();
 			for (Entry<String, String> link : links.entrySet())
-				putLink(archive, "project/" + link.getKey(), link.getValue());
+				putLink(archive, folder + "/" + link.getKey(), link.getValue());
 		}
 		Path session = Files.createDirectory(root.resolve("session"));
 		RequestArchive.unpack(source, session, RequestLimits.UNBOUNDED);
-		return session.resolve("project");
+		return session.resolve(folder);
 	}
 
 	/**
