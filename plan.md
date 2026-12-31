@@ -13574,13 +13574,10 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `AssertionCheckRun` and proposal derivation.
 - **Tests first:** one failing test for (a); reproduce (b) before changing anything for it.
 - **Exit:** the tests fail before the change and pass after it.
-- **Status:** (a) done 2026-12-31: `start` refuses the colliding workspace file. Remaining:
-  - (b) reproduced 2026-12-31: `start` refuses a recorded test whose workspace link goes through a linked file or
-    folder ("the link's target X does not exist"), because the link-free project that the request server returns is
-    passed to the check. Likely fix: resolve the link against the staged project.
-  - (c) `start` presents a proposal that `approve` then refuses when a workspace file collides with a derived prompt
-    source that Git ignores, because the campaign's copy of the project gets that source only when the proposal is
-    presented.
+- **Status:** done 2026-12-31. (a) `start` refuses the colliding workspace file. (b) `start` accepts a workspace link
+  that goes through a linked project file or folder. (c) `start` refuses the collision with a derived source that Git
+  ignores and presents no proposal; no public command sequence reaches the `approve` refusal for a new proposal, so it
+  has no test.
 
 ### WI-483 — The Windows tests of linked response folders pass
 
@@ -14127,4 +14124,14 @@ that time, because the ids drafted earlier may collide with other items.
 - **Scope:** `HarnessRunnerOptions`, `RunnerSessions`.
 - **Tests first:** a `link/..` path that makes one of the two folders contain the other is accepted today.
 - **Exit:** the test fails before the change and passes after it.
+- **Status:** not started.
+
+### WI-487 — Recorded tests' linked targets are looked up in a project that has no links
+
+- **Problem (seen in code 2026-12-31, not tested):** `PromptTestLocations.excludedForTests`,
+  `ProposalCheck.excludeRecordedTests` and the "the project already holds" check for a new test directory in
+  `ProposalCheck` read the project that the request server returns, which has no symbolic links.
+- **Scope:** `PromptTestLocations`, `ProposalCheck`.
+- **Tests first:** reproduce the user-visible effect before changing anything.
+- **Exit:** each place has a test that fails before its fix, or a recorded reason that it needs none.
 - **Status:** not started.
