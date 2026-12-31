@@ -10,16 +10,21 @@ import com.holdmyspot.cat.common.runner.RequestArchive;
 import com.holdmyspot.cat.common.runner.RequestLimits;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarConstants;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * Tests the links that a receiver accepts when it unpacks a request archive.
+ * Tests the links that a receiver accepts when it unpacks a request archive, and what checking the entries against
+ * them costs.
  */
 public final class RequestArchiveUnpackTest
 {
@@ -76,6 +81,66 @@ public final class RequestArchiveUnpackTest
 				requireThat(e.getMessage(), "message").contains(refusal);
 			}
 		}
+	}
+
+	/**
+	 * Verifies that checking that no entry passes through a link costs about one step for each entry and directory,
+	 * not one for each level above each entry: unpacking 1,000 directories, 1,001 levels below the project, takes less
+	 * than a second of the unpacking thread's user-mode CPU time, which about 1,000,000 climbing steps exceed. That time
+	 * leaves out the kernel's work of creating the directories and the time that the thread waits, so that neither a slow
+	 * file system nor other load on the machine counts against the limit.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void unpacksManyDeepEntries() throws IOException
+	{
+		if (!Platform.current().isLinux())
+			throw new SkipException("This platform may not store a path of 2,000 bytes");
+		try (TestJvmScope jvm = new TestJvmScope();
+		     TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "unpack-")).toRealPath();
+			Path source = root.resolve("request.tar");
+			String deep = "project/" + "a/".repeat(1000);
+			try (OutputStream bytes = Files.newOutputStream(source);
+			     TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes, UTF_8.name()))
+			{
+				for (int i = 0; i < 1000; ++i)
+					writeLongNamedDirectory(archive, deep + "d" + i + "/");
+				writeLink(archive, "project/link", "a");
+			}
+			Path session = Files.createDirectory(root.resolve("session"));
+			ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+			Duration userTimeBefore = Duration.ofNanos(threads.getCurrentThreadUserTime());
+
+			RequestArchive.unpack(source, session, RequestLimits.UNBOUNDED);
+
+			Duration userTime = Duration.ofNanos(threads.getCurrentThreadUserTime()).minus(userTimeBefore);
+			requireThat(userTime, "userTime").isLessThan(Duration.ofSeconds(1));
+			requireThat(session.resolve(deep + "d999"), "lastDirectory").isDirectory();
+		}
+	}
+
+	/**
+	 * Writes a directory entry whose name of 100 bytes or more is in a GNU long-name entry, which the archive writer
+	 * itself would write only after work that grows with the square of the name's length.
+	 *
+	 * @param archive the archive that receives the entries
+	 * @param name    the directory's name, ending with {@code /}
+	 * @throws IOException if the entries cannot be written
+	 */
+	private static void writeLongNamedDirectory(TarArchiveOutputStream archive, String name) throws IOException
+	{
+		byte[] content = (name + "\0").getBytes(UTF_8);
+		TarArchiveEntry longName = new TarArchiveEntry("././@LongLink", TarConstants.LF_GNUTYPE_LONGNAME);
+		longName.setSize(content.length);
+		archive.putArchiveEntry(longName);
+		archive.write(content);
+		archive.closeArchiveEntry();
+		// A reader takes the name from the long-name entry instead
+		archive.putArchiveEntry(new TarArchiveEntry("x/"));
+		archive.closeArchiveEntry();
 	}
 
 	/**

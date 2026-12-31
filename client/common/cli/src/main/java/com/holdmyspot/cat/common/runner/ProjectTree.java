@@ -56,6 +56,14 @@ final class ProjectTree
 	 * thousands of them with long targets that pass through one another cost billions of file-status calls.
 	 */
 	static final int MAXIMUM_TARGET_NAMES = 4_000_000;
+	/**
+	 * The most lookup steps that the resolutions of one call of {@link #createLinks} or of
+	 * {@link #validateDeclaredLinks} may take, where looking up a name takes one step for each folder level below the
+	 * directory that the call confines the targets to. A lookup costs time in proportion to the depth of its path, so
+	 * the number of names alone does not bound it. The value lets all {@value #MAXIMUM_TARGET_NAMES} names be looked up
+	 * {@value #MAXIMUM_LINKS} levels deep, far deeper than a project's folders.
+	 */
+	static final long MAXIMUM_LOOKUP_STEPS = (long) MAXIMUM_TARGET_NAMES * MAXIMUM_LINKS;
 
 	/**
 	 * Passes each entry of a project to a writer: each directory before its contents, each file, and each link, which
@@ -241,7 +249,7 @@ final class ProjectTree
 	{
 		try
 		{
-			return resolveInside(root, directory, target, new LinkCount(), Map.of(), new NameCount()).isPresent();
+			return resolveInside(root, directory, target, new LinkCount(), Map.of(), new ResolutionCost()).isPresent();
 		}
 		catch (NoSuchFileException _)
 		{
@@ -267,7 +275,7 @@ final class ProjectTree
 	 */
 	private static Optional<Path> resolveInside(Path root, Path directory, Path target) throws IOException
 	{
-		return resolveInside(root, directory, target, new LinkCount(), null, new NameCount());
+		return resolveInside(root, directory, target, new LinkCount(), null, new ResolutionCost());
 	}
 
 	/**
@@ -281,11 +289,13 @@ final class ProjectTree
 	 * @throws IOException if resolving any link would leave the draft, reach {@code ..} after a name that leads to no
 	 *                     existing directory, follow more than {@value #MAXIMUM_LINKS} links in total or encounter an
 	 *                     invalid link, or if the resolved targets hold more than {@value #MAXIMUM_TARGET_NAMES} names in
-	 *                     total, counting a target each time that it is resolved
+	 *                     total, counting a target each time that it is resolved, or their lookups take more than
+	 *                     {@value #MAXIMUM_LOOKUP_STEPS} steps in total, one for each folder level below {@code root}
+	 *                     that a name is looked up at
 	 */
 	static void validateDeclaredLinks(Path root, Map<Path, Path> declarations) throws IOException
 	{
-		NameCount nameCount = new NameCount();
+		ResolutionCost cost = new ResolutionCost();
 		for (Entry<Path, Path> declaration : declarations.entrySet())
 		{
 			Path link = declaration.getKey();
@@ -293,7 +303,7 @@ final class ProjectTree
 			try
 			{
 				target = resolveInside(root, link.getParent(), declaration.getValue(), new LinkCount(), declarations,
-					nameCount);
+					cost);
 			}
 			catch (NoSuchFileException e)
 			{
@@ -314,20 +324,22 @@ final class ProjectTree
 	 * @param target       the link's target
 	 * @param linkCount    counts the links that the resolution follows, shared by every call that resolves one target
 	 * @param declarations prospective links, or null to require targets already present on disk
-	 * @param nameCount    counts the names of the resolved targets, shared by every resolution of one operation
+	 * @param cost         counts the names and lookup steps of the resolutions, shared by every resolution of one
+	 *                     operation
 	 * @return the path that the target leads to, reached through no link, or empty if the target is absolute or leaves
 	 *   {@code root} as text or at any name
 	 * @throws IOException if {@code ..} follows a name that leads to no existing directory, a name that must already be
 	 *                     on disk is missing, the resolution follows more than {@value #MAXIMUM_LINKS} links in total,
 	 *                     the targets that the operation resolves hold more than {@value #MAXIMUM_TARGET_NAMES} names in
-	 *                     total, or a link cannot be read
+	 *                     total or their lookups take more than {@value #MAXIMUM_LOOKUP_STEPS} steps, or a link cannot be
+	 *                     read
 	 */
 	private static Optional<Path> resolveInside(Path root, Path directory, Path target, LinkCount linkCount,
-		Map<Path, Path> declarations, NameCount nameCount)
+		Map<Path, Path> declarations, ResolutionCost cost)
 		throws IOException
 	{
 		// Before normalize(), whose time can grow with the square of the number of names
-		nameCount.add(target.getNameCount());
+		cost.addTargetNames(target.getNameCount());
 		if (target.getRoot() != null || !directory.resolve(target).normalize().startsWith(root))
 			return Optional.empty();
 		Path current = directory;
@@ -342,6 +354,7 @@ final class ProjectTree
 				{
 					if (current.equals(root))
 						return Optional.empty();
+					cost.addLookup(current.getNameCount() - root.getNameCount());
 					if (!Files.isDirectory(current, NOFOLLOW_LINKS))
 						throw new NoSuchFileException(current.toString());
 					current = current.getParent();
@@ -349,6 +362,7 @@ final class ProjectTree
 				default ->
 				{
 					Path next = current.resolve(name);
+					cost.addLookup(next.getNameCount() - root.getNameCount());
 					Path link = null;
 					if (declarations != null)
 						link = declarations.get(next);
@@ -357,7 +371,7 @@ final class ProjectTree
 						linkCount.add(next);
 						if (link == null)
 							link = Files.readSymbolicLink(next);
-						Optional<Path> resolved = resolveInside(root, current, link, linkCount, declarations, nameCount);
+						Optional<Path> resolved = resolveInside(root, current, link, linkCount, declarations, cost);
 						if (resolved.isEmpty())
 							return resolved;
 						next = resolved.get();
@@ -388,21 +402,17 @@ final class ProjectTree
 	 *                     {@code ..} in it follows a name that leads to no existing directory, if resolving a link's
 	 *                     target follows more than {@value #MAXIMUM_LINKS} links in total, if the targets resolved
 	 *                     over all links and attempts hold more than {@value #MAXIMUM_TARGET_NAMES} names in total,
-	 *                     counting a target each time that it is resolved, or if a link cannot be created
+	 *                     counting a target each time that it is resolved, if the lookups of those resolutions take more
+	 *                     than {@value #MAXIMUM_LOOKUP_STEPS} steps in total, one for each folder level below
+	 *                     {@code project} that a name is looked up at, or if a link cannot be created
 	 */
 	static void createLinks(Path project, String owner, Map<Path, Path> links, boolean lenient)
 		throws IOException
 	{
 		for (Entry<Path, Path> link : links.entrySet())
-		{
-			if (link.getValue().toString().getBytes(UTF_8).length > MAXIMUM_TARGET_BYTES)
-			{
-				throw new IOException("The " + owner + "'s symbolic link " + project.relativize(link.getKey()) +
-					" has a target longer than " + MAXIMUM_TARGET_BYTES + " bytes in UTF-8");
-			}
-		}
+			requireTargetWithinLimit(owner, project.relativize(link.getKey()), link.getValue().toString());
 
-		NameCount nameCount = new NameCount();
+		ResolutionCost cost = new ResolutionCost();
 		List<Entry<Path, Path>> pending = new ArrayList<>(links.entrySet());
 		while (!pending.isEmpty())
 		{
@@ -413,7 +423,7 @@ final class ProjectTree
 				try
 				{
 					target = resolveInside(project, link.getKey().getParent(), link.getValue(), new LinkCount(), null,
-						nameCount);
+						cost);
 				}
 				catch (NoSuchFileException _)
 				{
@@ -432,7 +442,7 @@ final class ProjectTree
 			{
 				if (lenient)
 				{
-					createMissingTargetLinks(project, owner, links, waiting, nameCount);
+					createMissingTargetLinks(project, owner, links, waiting, cost);
 					return;
 				}
 				Entry<Path, Path> link = waiting.getFirst();
@@ -440,6 +450,24 @@ final class ProjectTree
 					link.getValue() + ", which does not exist or leads back to the link");
 			}
 			pending = waiting;
+		}
+	}
+
+	/**
+	 * Refuses the target of a link that is supplied to be created if it takes more than
+	 * {@value #MAXIMUM_TARGET_BYTES} bytes in UTF-8.
+	 *
+	 * @param owner    what the link's directory is, such as {@code project} or {@code workspace}, which the refusal names
+	 * @param relative the link's path relative to that directory
+	 * @param target   the link's target
+	 * @throws IOException if the target is longer than that
+	 */
+	static void requireTargetWithinLimit(String owner, Path relative, String target) throws IOException
+	{
+		if (target.getBytes(UTF_8).length > MAXIMUM_TARGET_BYTES)
+		{
+			throw new IOException("The " + owner + "'s symbolic link " + relative + " has a target longer than " +
+				MAXIMUM_TARGET_BYTES + " bytes in UTF-8");
 		}
 	}
 
@@ -453,14 +481,15 @@ final class ProjectTree
 	 * @param owner     what the directory is, which a refusal names
 	 * @param links     the target of each link of the directory, by the link's absolute, normalized path
 	 * @param pending   the links to create
-	 * @param nameCount counts the names of the targets resolved to create the directory's links
+	 * @param cost      counts the names and lookup steps of the resolutions that create the directory's links
 	 * @throws IOException if a link's target leaves the directory, as text or through another link, reaches {@code ..}
 	 *                     after a name that leads to no existing directory or follows more than
 	 *                     {@value #MAXIMUM_LINKS} links in total, if the resolved targets hold more than
-	 *                     {@value #MAXIMUM_TARGET_NAMES} names in total, or a link cannot be created
+	 *                     {@value #MAXIMUM_TARGET_NAMES} names in total or their lookups take more than
+	 *                     {@value #MAXIMUM_LOOKUP_STEPS} steps, or a link cannot be created
 	 */
 	private static void createMissingTargetLinks(Path project, String owner, Map<Path, Path> links,
-		List<Entry<Path, Path>> pending, NameCount nameCount) throws IOException
+		List<Entry<Path, Path>> pending, ResolutionCost cost) throws IOException
 	{
 		for (Entry<Path, Path> link : pending)
 		{
@@ -468,7 +497,7 @@ final class ProjectTree
 			try
 			{
 				target = resolveInside(project, link.getKey().getParent(), link.getValue(), new LinkCount(), links,
-					nameCount);
+					cost);
 			}
 			catch (NoSuchFileException e)
 			{
@@ -512,32 +541,53 @@ final class ProjectTree
 	}
 
 	/**
-	 * The number of names in the targets that one operation has resolved, counting a target each time that it is
-	 * resolved, which may not pass {@value #MAXIMUM_TARGET_NAMES}.
+	 * What the resolutions of one operation have cost: the names in the targets that it has resolved, counting a target
+	 * each time that it is resolved, which may not pass {@value #MAXIMUM_TARGET_NAMES}, and the lookup steps that it has
+	 * taken, which may not pass {@value #MAXIMUM_LOOKUP_STEPS}.
 	 */
-	private static final class NameCount
+	private static final class ResolutionCost
 	{
 		/**
 		 * The names counted so far.
 		 */
-		private int counted;
+		private int names;
+		/**
+		 * The lookup steps counted so far.
+		 */
+		private long steps;
 
 		/**
 		 * Counts the names of one more target that is to be resolved.
 		 *
-		 * @param names the number of names in the target
+		 * @param added the number of names in the target
 		 * @throws IOException if the count would pass {@value #MAXIMUM_TARGET_NAMES}
 		 */
-		void add(int names) throws IOException
+		void addTargetNames(int added) throws IOException
 		{
 			// Not a NoSuchFileException, which makes createLinks try the link again
-			int remaining = MAXIMUM_TARGET_NAMES - counted;
-			if (names > remaining)
+			int remaining = MAXIMUM_TARGET_NAMES - names;
+			if (added > remaining)
 			{
 				throw new IOException("The targets of the symbolic links hold more than " + MAXIMUM_TARGET_NAMES +
 					" names in total, counting a target each time that it is resolved");
 			}
-			counted += names;
+			names += added;
+		}
+
+		/**
+		 * Counts the steps of one more lookup of a name.
+		 *
+		 * @param depth the folder levels below the confining directory at which the name is looked up
+		 * @throws IOException if the steps pass {@value #MAXIMUM_LOOKUP_STEPS}
+		 */
+		void addLookup(int depth) throws IOException
+		{
+			steps += depth;
+			if (steps > MAXIMUM_LOOKUP_STEPS)
+			{
+				throw new IOException("Resolving the targets of the symbolic links takes more than " +
+					MAXIMUM_LOOKUP_STEPS + " lookup steps, one for each folder level that a name is looked up at");
+			}
 		}
 	}
 

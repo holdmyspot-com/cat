@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.StubDirectory;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import java.io.IOException;
 import java.io.InputStream;
@@ -849,6 +850,8 @@ public final class RequestArchive
 	 * could read that target, because a sender can write any target into an archive, so it is returned for the
 	 * receiver to check. A link of the workspace may have a target that does not exist, as a draft's link to a file
 	 * that the project supplies, provided that {@code ..} in it follows only names that lead to existing directories.
+	 * <p>
+	 * A refused or failed extraction deletes everything in {@code target} and keeps {@code target} itself.
 	 *
 	 * @param source the private archive
 	 * @param target the private empty destination
@@ -859,7 +862,10 @@ public final class RequestArchive
 	 *                     and the workspace, a link of the project has a relative target that leaves the project or
 	 *                     does not exist, a link of the workspace has a target that leaves the workspace or holds
 	 *                     {@code ..} after a name that does not lead to an existing directory, a link leads back to
-	 *                     itself, or an entry's path passes through a link
+	 *                     itself, a link has a target longer than {@value ProjectTree#MAXIMUM_TARGET_BYTES} bytes in
+	 *                     UTF-8, the targets resolved to check the links hold more than
+	 *                     {@value ProjectTree#MAXIMUM_TARGET_NAMES} names in total or their lookups take more than
+	 *                     {@value ProjectTree#MAXIMUM_LOOKUP_STEPS} steps, or an entry's path passes through a link
 	 */
 	public static List<Path> unpack(Path source, Path target, RequestLimits limits) throws IOException
 	{
@@ -884,6 +890,27 @@ public final class RequestArchive
 		requireThat(target, "target").isNotNull();
 		requireThat(limits, "limits").isNotNull();
 		requireThat(omitted, "omitted").isNotNull();
+		try (Rollback rollback = new Rollback(target))
+		{
+			List<Path> outsideTargets = extract(source, target, limits, omitted);
+			rollback.keep();
+			return outsideTargets;
+		}
+	}
+
+	/**
+	 * Extracts the entries of an archive into an empty directory, and leaves what it created there if it fails.
+	 *
+	 * @param source  the broker-owned archive copy
+	 * @param target  an empty private directory
+	 * @param limits  the bounds that the archive must stay within
+	 * @param omitted a test of an entry's path relative to {@code target}, which holds for an entry to leave out
+	 * @return the absolute target of each link of the project that leads outside it, in archive order
+	 * @throws IOException if {@link #unpack(Path, Path, RequestLimits)} would fail
+	 */
+	private static List<Path> extract(Path source, Path target, RequestLimits limits, Predicate<Path> omitted)
+		throws IOException
+	{
 		Budget budget = new Budget(limits);
 		Set<Path> seen = new HashSet<>();
 		Map<Path, Path> links = new LinkedHashMap<>();
@@ -948,17 +975,7 @@ public final class RequestArchive
 				PortableFiles.setMode(path, mode);
 			}
 		}
-		for (Path path : seen)
-		{
-			for (Path ancestor = path.getParent(); !ancestor.equals(directory); ancestor = ancestor.getParent())
-			{
-				if (links.containsKey(ancestor) || outsideLinks.containsKey(ancestor))
-				{
-					throw new IOException("Request archive entry " + directory.relativize(path) + " passes through the " +
-						"symbolic link " + directory.relativize(ancestor));
-				}
-			}
-		}
+		requireNoEntryBelowLink(directory, seen, links, outsideLinks);
 		Path workspace = directory.resolve(WORKSPACE);
 		Map<Path, Path> projectLinks = new LinkedHashMap<>();
 		Map<Path, Path> workspaceLinks = new LinkedHashMap<>();
@@ -975,6 +992,35 @@ public final class RequestArchive
 		for (Entry<Path, Path> link : outsideLinks.entrySet())
 			Files.createSymbolicLink(link.getKey(), link.getValue());
 		return List.copyOf(outsideLinks.values());
+	}
+
+	/**
+	 * Requires that no entry's path passes through a symbolic link of the archive.
+	 *
+	 * @param directory    the extraction directory
+	 * @param entries      the path of each entry, below {@code directory}
+	 * @param links        the links with a relative target, by their paths
+	 * @param outsideLinks the links with an absolute target, by their paths
+	 * @throws IOException if an entry lies below a link
+	 */
+	private static void requireNoEntryBelowLink(Path directory, Set<Path> entries, Map<Path, Path> links,
+		Map<Path, Path> outsideLinks) throws IOException
+	{
+		// A folder in this set and every folder above it are no links, so that each folder is checked once, however many
+		// entries lie below it
+		Set<Path> checked = new HashSet<>();
+		for (Path path : entries)
+		{
+			for (Path ancestor = path.getParent(); !ancestor.equals(directory) && checked.add(ancestor);
+				ancestor = ancestor.getParent())
+			{
+				if (links.containsKey(ancestor) || outsideLinks.containsKey(ancestor))
+				{
+					throw new IOException("Request archive entry " + directory.relativize(path) + " passes through the " +
+						"symbolic link " + directory.relativize(ancestor));
+				}
+			}
+		}
 	}
 
 	/**
@@ -1051,8 +1097,9 @@ public final class RequestArchive
 	 * @param entry  the link entry
 	 * @return the link's target, which is absolute only for a link of the project to a target outside it
 	 * @throws IOException if the link lies outside the project and the workspace, has content, names a target that is
-	 *                     platform-specific or invalid, or is a link of the workspace to an absolute target or a link
-	 *                     of the project to an absolute target that is not normalized
+	 *                     platform-specific, invalid or longer than {@value ProjectTree#MAXIMUM_TARGET_BYTES} bytes in
+	 *                     UTF-8, or is a link of the workspace to an absolute target or a link of the project to an
+	 *                     absolute target that is not normalized
 	 */
 	private static Path linkTarget(Path target, Path path, TarArchiveEntry entry) throws IOException
 	{
@@ -1069,6 +1116,11 @@ public final class RequestArchive
 		if (entry.getSize() != 0)
 			throw new IOException("Request archive symbolic link has content: " + entry.getName());
 		String link = entry.getLinkName();
+		// Before the target is kept until every entry is read, so that each kept target is short
+		if (inProject)
+			ProjectTree.requireTargetWithinLimit("project", project.relativize(path), link);
+		else
+			ProjectTree.requireTargetWithinLimit(WORKSPACE, workspace.relativize(path), link);
 		ArchiveLinkTarget.Kind kind = ArchiveLinkTarget.classify(link, Platform.current());
 		if (kind == ArchiveLinkTarget.Kind.REFUSED)
 		{
@@ -1270,6 +1322,40 @@ public final class RequestArchive
 			if (entries > limits.entries() || size < 0 || size > maximum || size > limits.totalBytes() - bytes)
 				throw new IOException("Request exceeds entry count, per-entry or total size bounds: " + size + " bytes");
 			bytes += size;
+		}
+	}
+
+	/**
+	 * Deletes what an extraction created, unless the extraction is kept.
+	 */
+	private static final class Rollback implements AutoCloseable
+	{
+		private final Path target;
+		private boolean kept;
+
+		/**
+		 * Creates a rollback of an extraction.
+		 *
+		 * @param target the extraction directory, empty before the extraction
+		 */
+		private Rollback(Path target)
+		{
+			this.target = target;
+		}
+
+		/**
+		 * Keeps what was extracted.
+		 */
+		private void keep()
+		{
+			kept = true;
+		}
+
+		@Override
+		public void close() throws IOException
+		{
+			if (!kept)
+				TemporaryDirectories.deleteContents(target);
 		}
 	}
 

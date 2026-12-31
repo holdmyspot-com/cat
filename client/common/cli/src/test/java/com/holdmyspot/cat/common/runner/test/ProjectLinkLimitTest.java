@@ -12,11 +12,13 @@ import com.holdmyspot.cat.common.runner.ResultProjectLinks;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.FileSystemException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarConstants;
@@ -27,7 +29,8 @@ import org.testng.annotations.Test;
 /**
  * Tests the bounds on resolving the targets of supplied links: how many symbolic links one resolution of a target may
  * follow, counting those that the targets of the followed links pass through, how many names the targets that one
- * operation resolves may hold in total, and how long a target may be.
+ * operation resolves may hold in total, how many folder levels their lookups may pass through in total, and how long a
+ * target may be.
  */
 public final class ProjectLinkLimitTest
 {
@@ -254,6 +257,90 @@ public final class ProjectLinkLimitTest
 		links.put("out", "../".repeat(299) + "..");
 
 		createLinks(Links.ON_DISK, links);
+	}
+
+	/**
+	 * Verifies that a draft's links are refused when the targets resolved to check them are looked up at more than
+	 * 160,000,000 folder levels in total, although they stay within the limit of names: 81 targets each have 2,047
+	 * names, looked up 1 to 2,047 levels deep, so each takes about 2,100,000 lookup steps, and together they hold only
+	 * 165,807 names.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".*more than 160000000 lookup steps.*")
+	public void refusesDraftOverLookupLimit() throws IOException
+	{
+		String deep = "m/" + "a/".repeat(2045) + "a";
+		Map<String, String> links = new LinkedHashMap<>();
+		for (int i = 0; i < 81; ++i)
+			links.put("y" + i, deep);
+
+		createLinks(Links.DECLARED, links);
+	}
+
+	/**
+	 * Supplies targets of 4,096 bytes or more: a relative one and an absolute one, which leads out of the project.
+	 *
+	 * @return the targets
+	 */
+	@DataProvider
+	public Object[][] longArchiveTargets()
+	{
+		String root = FileSystems.getDefault().getRootDirectories().iterator().next().toString().replace('\\', '/');
+		return new Object[][]
+			{
+				{"./".repeat(2047) + "dd"},
+				{root + "a/".repeat(2047) + "aa"}
+			};
+	}
+
+	/**
+	 * Verifies that a link whose target is over the byte limit is refused as soon as it is read, before the entries
+	 * after it, and that the refusal leaves nothing unpacked. The entry after the link is one that is refused too.
+	 *
+	 * @param target the link's target
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "longArchiveTargets")
+	public void refusesLongTargetWhenRead(String target) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+		     TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "link-limit-")).toRealPath();
+			Path source = root.resolve("request.tar");
+			try (OutputStream bytes = Files.newOutputStream(source);
+			     TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes, UTF_8.name()))
+			{
+				archive.putArchiveEntry(new TarArchiveEntry("project/d/"));
+				archive.closeArchiveEntry();
+				TarArchiveEntry file = new TarArchiveEntry("project/file.txt");
+				file.setSize(1);
+				archive.putArchiveEntry(file);
+				archive.write('x');
+				archive.closeArchiveEntry();
+				putLink(archive, "project/long", target);
+				archive.putArchiveEntry(new TarArchiveEntry("project/../outside"));
+				archive.closeArchiveEntry();
+			}
+			Path session = Files.createDirectory(root.resolve("session"));
+
+			try
+			{
+				RequestArchive.unpack(source, session, RequestLimits.UNBOUNDED);
+				throw new AssertionError("A target longer than the limit was accepted");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").
+					contains("symbolic link long has a target longer than 4095 bytes in UTF-8");
+			}
+			try (Stream<Path> unpacked = Files.list(session))
+			{
+				requireThat(unpacked.toList(), "unpacked").isEmpty();
+			}
+		}
 	}
 
 	/**
