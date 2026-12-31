@@ -1065,6 +1065,11 @@ not resume it below a `claude` or `codex` folder of the results folder that has 
 link. This check covers only the start of the session: a requesting session that can write such a folder may replace
 it with a link after the check, and whether the sandbox then follows that link is untested.
 
+CAT keeps a requested session's files in a slot, a folder that the asking session can write. The runner that CAT starts
+there refuses a symbolic link in place of the slot's `claude` or `codex` folder, with or without launch read denials,
+because the asking session could plant one in an emptied slot and have the requested session write outside what the
+asking session may write.
+
 A sandboxed session writes its own session requests, so nothing in a request loosens a launch read denial. A path that a
 requested launch names with `--deny-read`, such as a folder of held-out files, is a launch read denial of the requested
 session.

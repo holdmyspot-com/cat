@@ -53,6 +53,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.LongFunction;
 import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
@@ -3580,6 +3581,98 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a runner that was started with a startup permit creates no session through a link that lies in place
+	 * of its slot's harness folder.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesPlantedHarnessLinkOnPermitCreate() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path slot = Files.createDirectories(root.resolve("slots/d1"));
+			Path outside = Files.createDirectories(root.resolve("outside"));
+			Path link = Files.createSymbolicLink(slot.resolve("claude"), outside);
+			NestedSessionManager manager = openPermitted(jvm, slot, "s-1");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> manager.create("claude"));
+
+			requireThat(refusal.getMessage(), "message").contains(link.toString());
+			try (Stream<Path> written = Files.list(outside))
+			{
+				requireThat(written.toList(), "written").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a runner that was started with a startup permit resumes no session through a link that lies in place
+	 * of its slot's harness folder.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesPlantedHarnessLinkOnPermitResume() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path slot = Files.createDirectories(root.resolve("slots/d1"));
+			Path other = Files.createDirectories(root.resolve("slots/d2"));
+			NestedSessionManager first = manager(jvm, other, Clock.systemUTC()).withFixedSlotId("s-1");
+			NestedSession interrupted = first.create("claude");
+			first.recordHarnessSession(interrupted, "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90");
+			// The interrupted runner has ended, so no process has its identifier
+			recordOwner(interrupted, Long.MAX_VALUE, "0f1e2d3c4b5a69788796a5b4c3d2e1f0t5125");
+			Path link = Files.createSymbolicLink(slot.resolve("claude"), other.resolve("claude"));
+			Path manifest = NestedSessionManager.manifestFile(interrupted.directory());
+			String before = Files.readString(manifest);
+			NestedSessionManager manager = openPermitted(jvm, slot, "s-1");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> manager.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", false));
+
+			requireThat(refusal.getMessage(), "message").contains(link.toString());
+			requireThat(Files.readString(manifest), "manifest").isEqualTo(before);
+			manager.closeStartupLease();
+		}
+	}
+
+	/**
+	 * Verifies that a runner that was started with a startup permit neither locks, prunes nor deletes a session through
+	 * a link that replaced its slot's harness folder after it created the session.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesPlantedHarnessLinkOnPermitCleanup() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path slot = Files.createDirectories(root.resolve("slots/d1"));
+			NestedSessionManager manager = openPermitted(jvm, slot, "s-1");
+			NestedSession nestedSession = manager.create("claude");
+			manager.fail(nestedSession, "failed");
+			Path outside = Files.move(slot.resolve("claude"), root.resolve("outside"));
+			Files.createSymbolicLink(slot.resolve("claude"), outside);
+
+			expectThrows(SessionRefusedException.class, () -> manager.pruneTerminalRuntimes("claude"));
+			expectThrows(SessionRefusedException.class, () -> manager.pruneRuntime(nestedSession));
+			expectThrows(SessionRefusedException.class, () -> manager.acquireLock(nestedSession));
+			expectThrows(SessionRefusedException.class, () -> manager.deleteSession(nestedSession));
+
+			requireThat(outside.resolve("s-1/home"), "home").isDirectory();
+		}
+	}
+
+	/**
 	 * Verifies that a nested session does not reopen while its runner lives, while its harness launch state is unknown,
 	 * before its harness reported its session, or once it has ended.
 	 *
@@ -3713,6 +3806,28 @@ public final class NestedSessionManagerTest
 			handles);
 		return NestedSessionManagerSecrets.getNestedSessionManagerAccess().newNestedSessionManager(jvm.fileLocks(), root,
 			clock, Yielding.fileReplacer(), liveness);
+	}
+
+	/**
+	 * Opens a slot as a request server's runner does, with a startup permit that names this test's process as the server.
+	 *
+	 * @param jvm    the test's JVM scope, which supplies the lock coordinator
+	 * @param slot   the slot's results folder
+	 * @param slotId the identifier of the slot's nested session
+	 * @return the manager of the slot's nested session
+	 * @throws IOException if the permit cannot be written or claimed
+	 */
+	private static NestedSessionManager openPermitted(TestJvmScope jvm, Path slot, String slotId) throws IOException
+	{
+		long server = ProcessHandle.current().pid();
+		String start = HarnessProcesses.system().find(server).flatMap(ProcessDescription::start).orElseThrow();
+		String generation = UUID.randomUUID().toString();
+		Files.writeString(slot.resolve("startup-permit.json"), jvm.json().createObjectNode().
+			put("format_version", 1).put("generation", generation).put("state", "pending").put("manual_resume", false).
+			put("broker_pid", server).put("broker_started_at", start).put("runner_pid", 0).
+			putNull("runner_started_at").toString());
+		return NestedSessionManager.openResultsFolder(jvm.fileLocks(), slot, Clock.systemUTC(), Yielding.fileReplacer(),
+			slotId, generation).withFixedSlotId(slotId);
 	}
 
 	/**
