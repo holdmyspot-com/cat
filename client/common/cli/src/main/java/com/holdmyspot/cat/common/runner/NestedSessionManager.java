@@ -1110,16 +1110,16 @@ public final class NestedSessionManager
 		requireThat(project, "project").isNotNull();
 		requireThat(namedReads, "namedReads").isNotNull();
 
-		List<SourceFolder> folders = new ArrayList<>(List.of(findSourceFolder(project)));
+		var aliasesPerSource = new ArrayList<>(List.of(findAliases(project)));
 		if (workspace != null)
-			folders.add(findSourceFolder(workspace));
+			aliasesPerSource.add(findAliases(workspace));
 		for (Path denied : namedReads)
 		{
 			for (Path form : List.of(denied.toAbsolutePath().normalize(), RealPaths.resolve(denied)))
 			{
-				for (int i = 0; i < folders.size(); ++i)
+				for (int i = 0; i < aliasesPerSource.size(); ++i)
 				{
-					for (Path alias : folders.get(i).aliases())
+					for (Path alias : aliasesPerSource.get(i))
 					{
 						if (!alias.startsWith(form))
 							continue;
@@ -1141,9 +1141,10 @@ public final class NestedSessionManager
 	 * {@link #copyProject(Path, NestedSession, CopyDenials)} describes.
 	 * <p>
 	 * A denied path lies inside a source folder if it does so as it is written or by the real path that its links lead
-	 * to, below the source folder or the folder that the source folder is a copy of. A denial of the {@code .git} folder
-	 * or of a session state folder of a source folder is ignored, because no copy takes them from the source. The links
-	 * are followed now, so a later change to a link does not change what the copies leave out.
+	 * to, below the source folder or the folder that the source folder is a copy of. A denial of a path that the copy
+	 * of a source folder never takes from it is ignored for that folder: the folder's {@code .git} folder and, for the
+	 * project's source, its session state folders and a results folder inside it. The links are followed now, so a
+	 * later change to a link does not change what the copies leave out.
 	 *
 	 * @param nestedSession the nested session that the copies are made for
 	 * @param project       the folder that its project is copied from
@@ -1152,8 +1153,11 @@ public final class NestedSessionManager
 	 * @param environment   the runner's process environment, for Git
 	 * @param executables   the runner's executable-file services, for Git
 	 * @return what the copies leave out
-	 * @throws NullPointerException if any of the arguments other than {@code workspace} is null
-	 * @throws IOException          if a symbolic link in a path cannot be followed, or a source folder cannot be searched
+	 * @throws NullPointerException    if any of the arguments other than {@code workspace} is null
+	 * @throws SessionRefusedException if the launch denies a path inside a source folder, and a file that names Git
+	 *                                 folders or folders of Git objects is larger than 1,048,576 bytes
+	 * @throws IOException             if a symbolic link in a path cannot be followed, or a source folder cannot be
+	 *                                 searched
 	 */
 	public CopyDenials findCopyDenials(NestedSession nestedSession, Path project, Path workspace,
 		Collection<Path> deniedReads, Map<String, String> environment, ExecutableFiles executables) throws IOException
@@ -1164,10 +1168,9 @@ public final class NestedSessionManager
 		requireThat(environment, "environment").isNotNull();
 		requireThat(executables, "executables").isNotNull();
 
-		List<SourceFolder> folders = new ArrayList<>(List.of(findSourceFolder(project)));
+		List<SourceFolder> folders = new ArrayList<>(List.of(findProjectSource(project)));
 		if (workspace != null)
-			folders.add(findSourceFolder(workspace));
-		Set<Path> neverCopied = findNeverCopied(folders.stream().map(SourceFolder::real).toList());
+			folders.add(findWorkspaceSource(workspace));
 		Set<Path> denied = new HashSet<>();
 		Set<Path> deniedRelative = new HashSet<>();
 		for (Path path : deniedReads)
@@ -1180,7 +1183,7 @@ public final class NestedSessionManager
 					if (relative.isEmpty())
 						continue;
 					Path inside = folder.real().resolve(relative.get());
-					if (neverCopied.stream().anyMatch(inside::startsWith))
+					if (folder.isNeverCopied(inside))
 						continue;
 					denied.add(inside);
 					deniedRelative.add(relative.get());
@@ -1192,47 +1195,75 @@ public final class NestedSessionManager
 		Git git = HarnessProjectRepository.git(nestedSession.directory(), nestedSession.directory(), environment,
 			executables);
 		return new CopyDenials(denied,
-			NestedGitData.find(folders, deniedRelative, neverCopied, config -> isSelfContained(git, config)));
+			NestedGitData.find(folders, deniedRelative, config -> isSelfContained(git, config)));
 	}
 
 	/**
-	 * Returns a folder that a session's project is copied from, with the paths that lead to it.
+	 * Returns the folder that a session's project is copied from, with what its copy never takes from it.
 	 *
-	 * @param source the folder
+	 * @param project the folder
+	 * @return the folder
+	 * @throws IOException if a symbolic link in a path cannot be followed, or the results folder cannot be searched
+	 */
+	private SourceFolder findProjectSource(Path project) throws IOException
+	{
+		Path real = RealPaths.resolve(project);
+		Set<Path> neverCopied = listGitAndStateFolders(real);
+		// A results folder that is the project, or holds it, leaves the project's files to be copied
+		for (Path results : findSessionRoots(root.toRealPath()))
+		{
+			if (results.startsWith(real) && !results.equals(real))
+				neverCopied.add(results);
+		}
+		return new SourceFolder(real, findAliases(project), neverCopied);
+	}
+
+	/**
+	 * Returns the folder that a session's workspace is copied from, with what its copy never takes from it.
+	 *
+	 * @param workspace the folder
 	 * @return the folder
 	 * @throws IOException if a symbolic link in a path cannot be followed
 	 */
-	private SourceFolder findSourceFolder(Path source) throws IOException
+	private SourceFolder findWorkspaceSource(Path workspace) throws IOException
 	{
-		Path real = RealPaths.resolve(source);
-		List<Path> aliases = new ArrayList<>(List.of(source.toAbsolutePath().normalize(), real));
+		Path real = RealPaths.resolve(workspace);
+		// The workspace is copied whole, except that a workspace that holds a .git entry is refused
+		return new SourceFolder(real, findAliases(workspace), Set.of(real.resolve(".git")));
+	}
+
+	/**
+	 * Returns the absolute paths that name a folder that a session's copy is made from: the folder as written and its
+	 * real path, and both forms of the folder that it is a copy of, as {@link #withFolderOrigins(Map)} names it.
+	 *
+	 * @param source the folder
+	 * @return the paths
+	 * @throws IOException if a symbolic link in a path cannot be followed
+	 */
+	private List<Path> findAliases(Path source) throws IOException
+	{
+		List<Path> aliases = new ArrayList<>(List.of(source.toAbsolutePath().normalize(), RealPaths.resolve(source)));
 		Path original = folderOrigins.get(source);
 		if (original != null)
 		{
 			aliases.add(original.toAbsolutePath().normalize());
 			aliases.add(RealPaths.resolve(original));
 		}
-		return new SourceFolder(real, aliases);
+		return aliases;
 	}
 
 	/**
-	 * Returns the folders that no copy takes from a source folder: the folders of nested sessions, and each source
-	 * folder's Git folder and session state folders.
+	 * Returns a project's Git folder and session state folders, which the copy of the project never takes from it.
 	 *
-	 * @param sources the real paths of the source folders
-	 * @return the folders
-	 * @throws IOException if the results folder cannot be searched
+	 * @param project the project's real path
+	 * @return the folders, in a set that the caller may add to
 	 */
-	private Set<Path> findNeverCopied(List<Path> sources) throws IOException
+	private static Set<Path> listGitAndStateFolders(Path project)
 	{
-		Set<Path> neverCopied = new HashSet<>(findSessionRoots(root.toRealPath()));
-		for (Path source : sources)
-		{
-			neverCopied.add(source.resolve(".git"));
-			for (Path state : SESSION_STATE_FOLDERS)
-				neverCopied.add(source.resolve(state));
-		}
-		return neverCopied;
+		Set<Path> folders = new HashSet<>(Set.of(project.resolve(".git")));
+		for (Path state : SESSION_STATE_FOLDERS)
+			folders.add(project.resolve(state));
+		return folders;
 	}
 
 	/**
@@ -1264,8 +1295,9 @@ public final class NestedSessionManager
 	 * project and the copy that its file changes are compared with. A denied path counts when it lies inside a source
 	 * folder, as {@link #findCopyDenials} decides. The copies hold it if a file or folder is at its place in one of them,
 	 * or if they hold Git data that may record it: Git data that {@link #copyProject(Path, NestedSession, CopyDenials)}
-	 * would leave out, or a repository whose configuration mentions a working folder or an included file. No Git runs on
-	 * the copies.
+	 * would leave out, a repository whose configuration mentions a working folder or an included file, or a file or
+	 * folder at a place that Git data in a source folder that still exists names as holding repository data. No Git runs
+	 * on the copies.
 	 * <p>
 	 * A path that the session's start left out does not count, whatever the session has since made at its place. Content
 	 * that the session holds at another path, such as a renamed copy or a file that the session added to its own
@@ -1291,11 +1323,12 @@ public final class NestedSessionManager
 			filter(copy -> Files.isDirectory(copy, NOFOLLOW_LINKS)).toList();
 		Map<Path, Path> newlyDenied = new LinkedHashMap<>();
 		Path control = folder.resolve(CONTROL_DIRECTORY);
-		addNewlyDenied(newlyDenied, findSourceFolder(project), control.resolve(LEFT_OUT_PROJECT_FILE), deniedReads);
+		List<SourceFolder> sources = new ArrayList<>(List.of(findProjectSource(project)));
+		addNewlyDenied(newlyDenied, sources.getFirst(), control.resolve(LEFT_OUT_PROJECT_FILE), deniedReads);
 		if (workspace != null)
 		{
-			addNewlyDenied(newlyDenied, findSourceFolder(workspace), control.resolve(LEFT_OUT_WORKSPACE_FILE),
-				deniedReads);
+			sources.add(findWorkspaceSource(workspace));
+			addNewlyDenied(newlyDenied, sources.getLast(), control.resolve(LEFT_OUT_WORKSPACE_FILE), deniedReads);
 		}
 		if (newlyDenied.isEmpty())
 			return;
@@ -1308,6 +1341,7 @@ public final class NestedSessionManager
 			}
 		}
 		requireNoGitData(copies, newlyDenied);
+		requireNoNamedData(sources, copies, newlyDenied);
 	}
 
 	/**
@@ -1323,7 +1357,6 @@ public final class NestedSessionManager
 		Collection<Path> deniedReads) throws IOException
 	{
 		List<Path> leftOut = readPathRecord(record, "left-out paths").stream().map(Path::of).toList();
-		Set<Path> neverCopied = findNeverCopied(List.of(source.real()));
 		for (Path denied : deniedReads)
 		{
 			for (Path form : List.of(denied.toAbsolutePath().normalize(), RealPaths.resolve(denied)))
@@ -1331,7 +1364,7 @@ public final class NestedSessionManager
 				Optional<Path> relative = source.findRelative(form);
 				if (relative.isEmpty())
 					continue;
-				boolean isNeverCopied = neverCopied.stream().anyMatch(source.real().resolve(relative.get())::startsWith);
+				boolean isNeverCopied = source.isNeverCopied(source.real().resolve(relative.get()));
 				boolean isLeftOutByStart = leftOut.stream().anyMatch(relative.get()::startsWith);
 				if (!isNeverCopied && !isLeftOutByStart)
 					newlyDenied.putIfAbsent(relative.get(), denied);
@@ -1353,14 +1386,13 @@ public final class NestedSessionManager
 		try
 		{
 			List<SourceFolder> folders = new ArrayList<>();
-			Set<Path> ownRepositories = new HashSet<>();
 			for (Path copy : copies)
 			{
+				// The copy's own repository is the session's, which CAT created empty
 				Path real = copy.toRealPath();
-				folders.add(new SourceFolder(real, List.of(real)));
-				ownRepositories.add(real.resolve(".git"));
+				folders.add(new SourceFolder(real, List.of(real), Set.of(real.resolve(".git"))));
 			}
-			gitData = NestedGitData.find(folders, newlyDenied.keySet(), ownRepositories, config ->
+			gitData = NestedGitData.find(folders, newlyDenied.keySet(), config ->
 			{
 				String content = new String(Files.readAllBytes(config), ISO_8859_1).toLowerCase(Locale.ROOT);
 				return !content.contains("worktree") && !content.contains("include");
@@ -1373,6 +1405,47 @@ public final class NestedSessionManager
 		}
 		if (!gitData.isEmpty())
 			throw refuseHeld(denied, "holds Git data at " + new TreeSet<>(gitData).first() + ", which may record it");
+	}
+
+	/**
+	 * Refuses a resume whose copies hold a file or folder at a place that Git data in a source folder names as holding
+	 * repository data, which may record a newly denied path. A source folder that no longer exists is not searched.
+	 *
+	 * @param sources     the folders that the session's copies were made from
+	 * @param copies      the session's copies
+	 * @param newlyDenied each newly denied path, relative to a copy, with the denial as the launch names it
+	 * @throws SessionRefusedException if the copies hold such a file or folder, or a source folder cannot be searched
+	 */
+	private static void requireNoNamedData(List<SourceFolder> sources, List<Path> copies, Map<Path, Path> newlyDenied)
+		throws IOException
+	{
+		Path denied = newlyDenied.values().iterator().next();
+		List<SourceFolder> existing = sources.stream().filter(source -> Files.isDirectory(source.real())).toList();
+		Set<Path> named;
+		try
+		{
+			named = NestedGitData.findNamed(existing, newlyDenied.keySet());
+		}
+		catch (IOException e)
+		{
+			throw new SessionRefusedException("Cannot tell whether the session already holds " + denied +
+				", which the resume denies it reading. Start a new session instead of resuming this one.", e);
+		}
+		for (Path path : new TreeSet<>(named))
+		{
+			for (SourceFolder source : existing)
+			{
+				if (!path.startsWith(source.real()) || source.isNeverCopied(path))
+					continue;
+				Path relative = source.real().relativize(path);
+				for (Path copy : copies)
+				{
+					Path held = copy.resolve(relative);
+					if (Files.exists(held, NOFOLLOW_LINKS))
+						throw refuseHeld(denied, "holds Git data at " + held + ", which may record it");
+				}
+			}
+		}
 	}
 
 	/**
@@ -1990,9 +2063,12 @@ public final class NestedSessionManager
 	 * these hold: its {@code .git} is a real folder; that folder has no {@code objects/info/alternates},
 	 * {@code commondir} or {@code worktrees} entry; its configuration has no {@code core.worktree}, {@code include} or
 	 * {@code includeIf}; it holds no link; and the repository's working folder neither holds nor lies below a denied
-	 * path, comparing names ignoring case. All other Git data is left out: {@code .git} files and links with the Git
-	 * folders that they name, and bare repositories, which are folders that hold {@code HEAD}, {@code objects} and
-	 * {@code refs}. A hard link to a denied file is copied, as nothing tells it apart from another file.
+	 * path, comparing names ignoring case. All other Git data is left out: {@code .git} files and links, and bare
+	 * repositories, which are folders that hold {@code HEAD}, {@code objects} and {@code refs}. So is each folder
+	 * inside a source folder that holds data of a repository that is left out, or of a source folder's own repository:
+	 * a Git folder that a {@code .git} file or link or a {@code commondir} file names, and a folder of Git objects that
+	 * an {@code objects/info/alternates} file or a link names, however many of those files lead to it. A hard link to a
+	 * denied file is copied, as nothing tells it apart from another file.
 	 *
 	 * @param source        the source project directory
 	 * @param nestedSession the owned nested session
@@ -2025,11 +2101,9 @@ public final class NestedSessionManager
 			throw new IOException("Project source is not a real directory");
 		Path destination = nestedSession.directory().resolve(PROJECT_DIRECTORY);
 		Path realProject = normalized.toRealPath();
-		Path gitMetadata = realProject.resolve(".git");
 		List<Path> sessionRoots = findSessionRoots(root.toRealPath());
-		Set<Path> leftOut = new HashSet<>(sessionRoots);
-		for (Path folder : SESSION_STATE_FOLDERS)
-			leftOut.add(realProject.resolve(folder));
+		Set<Path> leftOut = listGitAndStateFolders(realProject);
+		leftOut.addAll(sessionRoots);
 		List<Path> denied = denials.findDeniedBelow(realProject);
 		leftOut.addAll(denied);
 		leftOut.addAll(denials.gitData());
@@ -2039,7 +2113,7 @@ public final class NestedSessionManager
 		Map<Path, Path> links = new LinkedHashMap<>();
 		Map<Path, Path> outsideLinks = new LinkedHashMap<>();
 		ProjectTree.copy(normalized, nullDevice,
-			path -> path.equals(gitMetadata) || leftOut.contains(path),
+			leftOut::contains,
 			new ProjectTree.Writer()
 			{
 				@Override

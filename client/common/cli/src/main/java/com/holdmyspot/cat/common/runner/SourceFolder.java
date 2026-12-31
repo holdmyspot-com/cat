@@ -5,26 +5,35 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * A folder that a session's copies are made from, with the paths that name it.
  *
- * @param real    the folder's real path
- * @param aliases the absolute paths that name the folder or, for a copy that a requested session is made from, the
+ * @param real        the folder's real path
+ * @param aliases     the absolute paths that name the folder or, for a copy that a requested session is made from, the
  *   folder that it is a copy of
+ * @param neverCopied the files and folders below {@code real} that the copy of this folder never takes from it, so a
+ *   denial of one of them needs nothing left out of that copy
  */
-record SourceFolder(Path real, List<Path> aliases)
+record SourceFolder(Path real, List<Path> aliases, Set<Path> neverCopied)
 {
 	/**
 	 * Creates the folder.
 	 *
-	 * @throws NullPointerException if {@code real} or {@code aliases} are null, or {@code aliases} contains null
+	 * @param real        the folder's real path
+	 * @param aliases     the absolute paths that name the folder or, for a copy that a requested session is made from,
+	 *                    the folder that it is a copy of
+	 * @param neverCopied the files and folders below {@code real} that the copy of this folder never takes from it
+	 * @throws NullPointerException if any argument is null, or {@code aliases} or {@code neverCopied} contain null
 	 */
 	SourceFolder
 	{
 		requireThat(real, "real").isNotNull();
 		requireThat(aliases, "aliases").isNotNull();
+		requireThat(neverCopied, "neverCopied").isNotNull();
 		aliases = List.copyOf(aliases);
+		neverCopied = Set.copyOf(neverCopied);
 	}
 
 	/**
@@ -44,5 +53,18 @@ record SourceFolder(Path real, List<Path> aliases)
 				return Optional.of(alias.relativize(path));
 		}
 		return Optional.empty();
+	}
+
+	/**
+	 * Indicates whether the copy of this folder never takes a path from it.
+	 *
+	 * @param path a path below the folder's real path
+	 * @return {@code true} if the path is, or lies below, one of {@link #neverCopied()}
+	 * @throws NullPointerException if {@code path} is null
+	 */
+	boolean isNeverCopied(Path path)
+	{
+		requireThat(path, "path").isNotNull();
+		return neverCopied.stream().anyMatch(path::startsWith);
 	}
 }
