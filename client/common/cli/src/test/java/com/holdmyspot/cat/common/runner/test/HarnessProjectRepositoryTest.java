@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
 import com.holdmyspot.cat.common.runner.HarnessProjectRepository.Identity;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.ResultsCopy;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
@@ -34,8 +35,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
@@ -530,6 +533,75 @@ public final class HarnessProjectRepositoryTest
 	}
 
 	/**
+	 * Verifies what Git in the session and the session's requester learn about a nested repository with no commit,
+	 * compared with one that has a commit, after a file in it is edited, after a commit is made inside it and after its
+	 * folder is removed. Plain {@code git status} reports the repository with a commit after each of those, and never
+	 * the one without, while the project that the requester receives holds those changes of both.
+	 *
+	 * @throws IOException          if the fixture cannot be created, copied or initialized
+	 * @throws InterruptedException if the test is interrupted while Git runs
+	 */
+	@Test
+	public void statusReportsCommittedNestedOnly() throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-status-"));
+			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
+			Path committed = GitWorkTrees.create(sourceProject.resolve("committed"));
+			Files.writeString(committed.resolve("file.txt"), "original", UTF_8);
+			GitWorkTrees.recordFiles(committed);
+			Path commitless = GitWorkTrees.create(sourceProject.resolve("commitless"));
+			Files.writeString(commitless.resolve("file.txt"), "original", UTF_8);
+			new Git(commitless).run("add", "file.txt");
+			NestedSession nestedSession = startSession(jvm, root, sourceProject);
+			Path project = nestedSession.directory().resolve("project");
+			Map<String, String> environment = parentEnvironment(root, root.resolve("host.gitconfig"));
+			requireThat(runPlainGit(project, environment, "status", "--porcelain"), "initialStatus").isEmpty();
+			List<String> folders = List.of("committed", "commitless");
+
+			for (String folder : folders)
+				Files.writeString(project.resolve(folder).resolve("file.txt"), "edited", UTF_8);
+
+			requireThat(runPlainGit(project, environment, "status", "--porcelain"), "statusAfterEdit").
+				isEqualTo(" M committed\n");
+			Path afterEdit = root.resolve("after-edit");
+			requireThat(returnedChanges(nestedSession, afterEdit), "changesAfterEdit").
+				isEqualTo(Set.of("committed/file.txt", "commitless/file.txt"));
+			requireThat(Files.readString(afterEdit.resolve("project/commitless/file.txt")), "edited").isEqualTo("edited");
+
+			for (String folder : folders)
+			{
+				Path nested = project.resolve(folder);
+				Files.writeString(nested.resolve("added.txt"), "added", UTF_8);
+				runPlainGit(nested, environment, "add", "added.txt");
+				runPlainGit(nested, environment, "commit", "--quiet", "--all", "--message", "Changes");
+			}
+
+			requireThat(runPlainGit(project, environment, "status", "--porcelain"), "statusAfterCommit").
+				isEqualTo(" M committed\n");
+			Path afterCommit = root.resolve("after-commit");
+			requireThat(returnedChanges(nestedSession, afterCommit), "changesAfterCommit").isEqualTo(Set.of(
+				"committed/file.txt", "committed/added.txt", "commitless/file.txt", "commitless/added.txt"));
+			requireThat(Files.readString(afterCommit.resolve("project/commitless/file.txt")), "committedEdit").
+				isEqualTo("edited");
+			requireThat(Files.readString(afterCommit.resolve("project/commitless/added.txt")), "committedFile").
+				isEqualTo("added");
+
+			for (String folder : folders)
+				Files.move(project.resolve(folder), root.resolve("removed-" + folder));
+
+			requireThat(runPlainGit(project, environment, "status", "--porcelain"), "statusAfterRemoval").
+				isEqualTo(" D committed\n");
+			Path afterRemoval = root.resolve("after-removal");
+			requireThat(returnedChanges(nestedSession, afterRemoval), "changesAfterRemoval").
+				isEqualTo(Set.of("committed/file.txt", "commitless/file.txt"));
+			requireThat(Files.exists(afterRemoval.resolve("project/commitless")), "removedFolderReturned").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that the baseline commit of a project with a stub directory leaves out that directory's files, which
 	 * Git does not list as untracked either, although the files stay in the project. A directory whose name only starts
 	 * with the stub directory's, and a directory of the same path further down, are committed. The names hold a
@@ -805,10 +877,11 @@ public final class HarnessProjectRepositoryTest
 	 * @param directory   the directory to run in
 	 * @param environment the variables to add to this process's environment
 	 * @param arguments   the words after the program's name
+	 * @return what Git wrote to stdout and stderr
 	 * @throws IOException          if Git cannot run
 	 * @throws InterruptedException if the test is interrupted while Git runs
 	 */
-	private static void runPlainGit(Path directory, Map<String, String> environment, String... arguments)
+	private static String runPlainGit(Path directory, Map<String, String> environment, String... arguments)
 		throws IOException, InterruptedException
 	{
 		List<String> command = new ArrayList<>(List.of(Git.program()));
@@ -819,7 +892,29 @@ public final class HarnessProjectRepositoryTest
 		{
 			String output = new String(process.getInputStream().readAllBytes(), UTF_8);
 			requireThat(process.waitFor(), "exitCode").withContext(output, "output").isEqualTo(0);
+			return output;
 		}
+	}
+
+	/**
+	 * Copies a session folder as it is returned to the session's requester, requires that the copy left nothing out for
+	 * a failure, and compares the returned project with the one that the session started with. The files of a nested
+	 * repository's {@code .git} directory are not reported.
+	 *
+	 * @param nestedSession the session
+	 * @param target        the folder that receives the copy
+	 * @return the paths of the files that differ, relative to the project
+	 * @throws IOException if the session folder cannot be copied or read
+	 */
+	private static Set<String> returnedChanges(NestedSession nestedSession, Path target) throws IOException
+	{
+		requireThat(ResultsCopy.copy(nestedSession.directory(), target), "result").
+			isEqualTo(new ResultsCopy.Result(Optional.empty(), List.of()));
+		TrialRecord trial = RecordedTrial.of(List.of(), new SessionEvidence(List.of()),
+			target.resolve("initial-project"), target.resolve("project"));
+		return trial.changedPaths().stream().
+			filter(path -> !path.contains("/.git/")).
+			collect(Collectors.toSet());
 	}
 
 	/**
