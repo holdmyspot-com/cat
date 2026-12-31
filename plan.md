@@ -13524,7 +13524,10 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Change:** both runners' copies leave out each denied path inside the project or workspace. For a requested session, match the path against the real folders that `--original-project` and `--original-workspace` name. Start from `NestedSessionManager.removeProjectCopies` and `findProjectCopies`, which already map a source file to its copies.
 - **Tests first:** one failing test for Claude and one for Codex: with a denied file and a denied folder inside the project, and again inside the workspace, no file below the child's session folder holds their content, the snapshot of the project included, and the child's Git repository holds no object with it. Also, for both harnesses, a requested session whose denial names a path in the original project, and a resume. A file that is not denied is still copied.
 - **Exit:** the tests failed before the change and pass after it; `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli,claude/cli -am verify` passes; `security-*` and `requirements-*` reviews approve.
-- **Status:** in progress: a first change is not merged, and the findings of its reviews are being fixed. Known limits: a second hard link to a denied file is copied, and the original repository's history of a denied file stays readable where the sandbox allows reading it.
+- **Status:** done; requirements and security reviews approved. The Windows junction refusals and their tests have not
+  run on Windows (see WI-483). Known limits: a second hard link to a denied file is copied, the original repository's
+  history of a denied file stays readable where the sandbox allows reading it, and stored Git objects under other file
+  names, a Git bundle or an archive are copied.
 
 ### WI-479 — A project that holds a nested Git repository without a commit can start a session
 
@@ -13577,6 +13580,11 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   `SessionRequestBrokerTest` and `HarnessRunnerOptionsTest.defaultsResultsFolderToSessionTemp`. Inferred from the log:
   the 8.3 name `RUNNER~1` and its long name are read as a link that moved the folder. `windows-arm64` was cancelled.
 - **Scope:** the link check of response folders.
+- **Junction refusals (security review, from reading JDK 27 sources; not run):** a walk passes a junction to
+  `visitFile`, not to the directory visit, so the refusal check in `ProjectTree`, `NestedSessionManager` and
+  `RequestArchive` never sees one and a launch fails with a plain `IOException`. Expected to fail:
+  `refusesJunctionWhileReadingIsDenied` and `refusesToPackJunctionWhileReadingDenied`. Call the check in the three
+  `visitFile` methods after the left-out test, and correct the comments that say a walk enters a junction.
 - **Steps:** reproduce in a `debug/` session with every job check run, fix, run the same checks there, then push.
 - **Exit:** hosted Build passes on both Windows platforms.
 - **Status:** not started.
@@ -14091,3 +14099,13 @@ that time, because the ids drafted earlier may collide with other items.
   also match the `.git::$INDEX_ALLOCATION` form, which it does not today.
 - **Gate:** failing tests first; a full build.
 
+### WI-485 — A Git pack outside a folder named `pack` is left out of a session's copies
+
+- **Problem (security review 2026-12-31, from reading):** when a launch denies reading, a file such as
+  `backup/pack-<40 hex>.pack` is copied unless followed Git data or a link leads to its folder, so the objects it holds
+  reach the child session.
+- **Scope:** `NestedGitData` object store detection and the limits in `docs/security-model.md`.
+- **Tests first:** a denied launch over a folder not named `pack` that holds `pack-` plus 40 or 64 hex digits; no copy
+  holds the pack.
+- **Exit:** the test fails before the change and passes after it; a security review approves.
+- **Status:** not started.
