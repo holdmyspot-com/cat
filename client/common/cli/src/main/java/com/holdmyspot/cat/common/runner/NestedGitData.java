@@ -7,6 +7,7 @@ import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.util.regex.Pattern.CASE_INSENSITIVE;
+import static java.util.regex.Pattern.DOTALL;
 
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -48,9 +49,12 @@ import java.util.stream.Stream;
  * {@code objects} folder of a nested repository that is safe to copy stays, unless Git data names it. A Windows
  * junction counts as a link.
  * <p>
- * Outside a {@code pack} folder, each file or link that is named as Git names a repository's pack or pack index after
- * the pack's ID is also left out, such as {@code backup/pack-0123456789012345678901234567890123456789.pack}. Git's
- * maintenance starts the name of a pack of loose objects with {@code loose-} instead of {@code pack-}.
+ * Outside those folders, single files and links are left out as well: each file that starts with the header of a pack,
+ * under whatever name, and each link that leads to such a file; and each file or link with the name of a pack or pack
+ * index that ends in the pack's ID, such as {@code backup/old-pack-0123456789012345678901234567890123456789.pack}, of
+ * a temporary loose object, such as {@code tmp_obj_Ab12Cd}, or of a loose object. The packs and pack indexes in the
+ * {@code objects/pack} folder of a nested repository that is safe to copy stay, unless Git data names its
+ * {@code objects} folder.
  */
 final class NestedGitData
 {
@@ -95,12 +99,25 @@ final class NestedGitData
 		"pack/" + PACK_NAME_PREFIX + ".*" + PACK_EXTENSION + "|[0-9a-f]{2}/(?:[0-9a-f]{38}|[0-9a-f]{62})",
 		CASE_INSENSITIVE);
 	/**
-	 * The name that Git gives a pack or pack index of a repository: {@code pack-} or {@code loose-}, the pack's ID of 40
-	 * (SHA-1) or 64 (SHA-256) hexadecimal digits, and {@code .pack} or {@code .idx}. A file or link with this name is
-	 * left out also outside a {@code pack} folder. Case is ignored, as for {@link #OBJECT_FILE}.
+	 * The names that show Git objects in any folder, so that a file or link with one is left out wherever it lies: a pack
+	 * or pack index, whose name has any start, then a hyphen, the pack's ID of 40 (SHA-1) or 64 (SHA-256) hexadecimal
+	 * digits, and {@code .pack} or {@code .idx}; the temporary file in which Git writes a loose object, {@code tmp_obj_}
+	 * and 6 characters; and a loose object, named with the 38 or 62 digits of its ID that follow the two that name its
+	 * folder. Case is ignored, as for {@link #OBJECT_FILE}.
 	 */
-	private static final Pattern HASH_NAMED_PACK_FILE = Pattern.compile(
-		PACK_NAME_PREFIX + "(?:[0-9a-f]{40}|[0-9a-f]{64})" + PACK_EXTENSION, CASE_INSENSITIVE);
+	private static final Pattern ANY_FOLDER_OBJECT_FILE = Pattern.compile(
+		".*-(?:[0-9a-f]{40}|[0-9a-f]{64})" + PACK_EXTENSION + "|tmp_obj_.{6}|[0-9a-f]{38}|[0-9a-f]{62}",
+		CASE_INSENSITIVE | DOTALL);
+	/**
+	 * The number of bytes of a pack's header that show that a file is a pack: its signature and its format version.
+	 */
+	private static final int PACK_HEADER_BYTES = 8;
+	/**
+	 * The starts of the files that Git reads as packs, each byte as the ISO-8859-1 character of its value: {@code PACK},
+	 * then the format version, 2 or 3, as a 4-byte big-endian number. A file that starts with one is left out whatever
+	 * its name is, so that a renamed pack is not copied.
+	 */
+	private static final Set<String> PACK_HEADERS = Set.of("PACK\0\0\0\2", "PACK\0\0\0\3");
 	private final List<SourceFolder> folders;
 	private final Set<Path> deniedRelative;
 	private final ConfigCheck configCheck;
@@ -305,23 +322,53 @@ final class NestedGitData
 		}
 		Optional<Path> objects = findObjectFolder(entry);
 		if (objects.isPresent())
+		{
 			leaveOutStore(root, objects.get(), entry);
-		else if (HASH_NAMED_PACK_FILE.matcher(entry.getFileName().toString()).matches())
-			leaveOutPackFile(entry);
-	}
-
-	/**
-	 * Leaves out a file or link that has a pack file's name and lies outside a {@code pack} folder, together with what
-	 * such a link leads to.
-	 *
-	 * @param entry the file or link
-	 * @throws IOException if a link in the path that the entry leads to cannot be followed
-	 */
-	private void leaveOutPackFile(Path entry) throws IOException
-	{
+			return;
+		}
+		boolean holdsObjects = !isPackOfSafeRepository(entry) &&
+			(ANY_FOLDER_OBJECT_FILE.matcher(entry.getFileName().toString()).matches() || startsAsPack(entry));
+		if (!holdsObjects)
+			return;
 		metData.add(entry);
 		if (RealPaths.isLink(entry))
 			leaveOutNamed(entry.getParent(), entry.getFileName().toString());
+	}
+
+	/**
+	 * Indicates whether a file is a pack or pack index of a nested repository that is safe to copy, which keeps its
+	 * history.
+	 *
+	 * @param file the file
+	 * @return {@code true} if it lies in the {@code objects/pack} folder of such a repository's {@code .git} folder, and
+	 *   its name ends in {@code .pack} or {@code .idx}, as Git requires of the packs that it reads there
+	 */
+	private boolean isPackOfSafeRepository(Path file)
+	{
+		Path folder = file.getParent();
+		String name = file.getFileName().toString();
+		return folder.endsWith("objects/pack") && safeGitFolders.contains(folder.getParent().getParent()) &&
+			(name.endsWith(".pack") || name.endsWith(".idx"));
+	}
+
+	/**
+	 * Indicates whether a file starts with the header of a pack, reading no more of it than the header.
+	 *
+	 * @param file the file, or a link to it
+	 * @return {@code true} if it is a regular file that CAT can read and that starts with such a header
+	 * @throws IOException if the file cannot be read
+	 */
+	private static boolean startsAsPack(Path file) throws IOException
+	{
+		// No copy can hold the content of a file that CAT cannot read: copying the file fails, and a copied link to it
+		// holds none of its content. Opening it here would fail the launches that leave it out or copy only such a link.
+		boolean canBeRead = Files.isRegularFile(file) && Files.isReadable(file);
+		if (!canBeRead)
+			return false;
+		try (InputStream in = Files.newInputStream(file))
+		{
+			return PACK_HEADERS.contains(new String(in.readNBytes(PACK_HEADER_BYTES), ISO_8859_1));
+		}
 	}
 
 	/**

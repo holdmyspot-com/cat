@@ -1158,20 +1158,31 @@ session.
 	hexadecimal digits. When the project or workspace is itself such a folder, the copies leave out that `pack` folder and
 	those two-digit folders. The one exception is the `objects` folder of a nested repository whose `.git` the copies
 	take, as long as none of the names above leads to it: that repository keeps its history.
-- A pack or pack index holds Git objects in whatever folder it lies, so the copies of such a launch also leave out,
-	outside a `pack` folder, each file whose name is `pack-` or `loose-`, then 40 or 64 hexadecimal digits, then `.pack`
-	or `.idx`, such as a pack that you copied to `backup/pack-0123456789012345678901234567890123456789.pack`. Git's
-	maintenance starts the name of a pack of loose objects with `loose-`. Case is ignored. When a link has such a name,
-	the copies also leave out what it leads to inside the project and workspace.
+- A single file can hold Git objects in any folder, so the copies of such a launch also leave out, wherever it lies:
+	- each file whose first 8 bytes are a Git pack header (`PACK`, then version 2 or 3 as a 4-byte big-endian number),
+		whatever its name, such as a pack that you renamed to `backup/old.pack`, and each link that leads to such a file;
+	- each file whose name ends in a hyphen, 40 or 64 hexadecimal digits, then `.pack` or `.idx`, such as
+		`backup/old-pack-0123456789012345678901234567890123456789.pack`;
+	- each file named `tmp_obj_` plus 6 characters, the temporary file in which Git writes a loose object;
+	- each file named with exactly 38 or 62 hexadecimal digits, as Git names a loose object.
+
+	CAT ignores case in these names. When a link has such a name, the copies also leave out what it leads to inside the
+	project and workspace. The `.pack` and `.idx` files in the `objects/pack` folder of a nested repository that keeps its
+	history stay.
 - CAT treats a Windows junction as a link. A copy that walked through a junction could reach a denied path, so when a
 	launch denies reading a path, inside the project and workspace or not, CAT refuses the launch at a junction below a
 	folder that it copies, and names the junction, unless the copies already leave the junction out. CAT refuses in the
 	same way while it packs the folders of a session request that names a path with `--deny-read`.
 - The copies still hold a hard link to a denied file, under its other name, and the history of the original repository
-	outside the session stays readable where the sandbox allows the session to read it. CAT looks for Git objects by
-	their file names and does not look inside files, so a copy can also hold the content of a denied file in another
-	form, such as a Git bundle, an archive, or a pack or object file under another name. For example, outside a `pack`
-	folder the copies keep a renamed pack such as `backup/old.pack`.
+	outside the session stays readable where the sandbox allows the session to read it. CAT recognizes Git objects by
+	their file names and, for a pack, by its first 8 bytes, and reads no further into a file. A copy can therefore hold
+	the content of a denied file in another form, such as a Git bundle, an archive, or a loose object that was renamed,
+	for example to `backup/object.bin`.
+- A nested repository that the copies take with its history can hold a denied file in that history, for example after
+	someone committed a copy of the file to that repository.
+- When every denied path lies outside the project and the workspace, CAT filters no Git data. A copy of an enclosing
+	repository's objects that is kept inside the project, such as a backup of its `.git` folder, can then carry denied
+	content into the copies.
 - A resume keeps the copies that the session's start made. CAT therefore refuses, before the session changes, a resume
 	that denies a path that those copies may hold: a file, folder or link at that place in the session's project or in the
 	copy of the project as the session received it, or Git data in either of them that the rule above would have left out,
