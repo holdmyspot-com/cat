@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner.test;
 
 import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.FileLocks;
+import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
@@ -1253,15 +1254,35 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
-	 * Verifies that a resume of a retained trial is refused, without a copy of the session's turns, when a link lies in
-	 * place of a folder of the retained session or of the response folder.
+	 * Supplies the links that can lie in place of a folder when a retained trial resumes, each with the server step that
+	 * reaches it.
 	 *
-	 * @param inResponse indicates whether the link replaces the request's response folder
+	 * @return where the link lies and what finds it
+	 */
+	@DataProvider
+	public Object[][] resumeLinks()
+	{
+		return new Object[][]
+		{
+			{ResumeLink.IN_RETAINED_SESSION},
+			{ResumeLink.FOUND_BY_LAUNCH},
+			{ResumeLink.FOUND_BY_SCAN},
+			{ResumeLink.BEFORE_FAILED_STEP},
+			{ResumeLink.BEFORE_FAILED_LAUNCH}
+		};
+	}
+
+	/**
+	 * Verifies that a resume of a retained trial is refused, without a copy of the session's turns and without a runner,
+	 * when a link lies in place of a folder of the retained session or of the response folder, whichever step of the
+	 * server reaches the link.
+	 *
+	 * @param link where the link lies and what finds it
 	 * @throws IOException          if the fixture, the request or its response cannot be read or written
 	 * @throws InterruptedException if the retained slot cannot be reserved
 	 */
-	@Test(dataProvider = "linksBeforeTurnCopy", timeOut = 30_000)
-	public void refusesLinkBeforeResumedCopy(boolean inResponse) throws IOException, InterruptedException
+	@Test(dataProvider = "resumeLinks", timeOut = 30_000)
+	public void refusesLinkBeforeResumedCopy(ResumeLink link) throws IOException, InterruptedException
 	{
 		FileLocks fileLocks = new FileLocks();
 		try (Fixture fixture = new Fixture())
@@ -1274,10 +1295,22 @@ public final class SessionRequestBrokerTest
 			Map<String, String> otherContents = treeContents(otherSlots);
 			Path elsewhere = Files.createDirectory(fixture.root.resolve("elsewhere"));
 			AtomicReference<BooleanSupplier> plant = new AtomicReference<>();
+			AtomicBoolean plantedResponseLink = new AtomicBoolean();
 			AtomicInteger launches = new AtomicInteger();
+			HarnessProcessLiveness liveness = endedProcesses(plant);
+			if (link == ResumeLink.BEFORE_FAILED_STEP)
+				liveness = unreadableProcesses(plant);
+			// The launch that fails plants the link itself, so no step before it does
+			if (link == ResumeLink.BEFORE_FAILED_LAUNCH)
+				liveness = endedProcesses(new AtomicReference<>());
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
 				fixture.options, (_, _, _) ->
 				{
+					if (link == ResumeLink.BEFORE_FAILED_LAUNCH)
+					{
+						requireThat(plant.getAndSet(null).getAsBoolean(), "linked").isTrue();
+						throw new IOException("The runner cannot start");
+					}
 					// A runner that ends at once, so that a server that starts it still answers and the test ends
 					launches.incrementAndGet();
 					FakeHarnessCli process = new FakeHarnessCli(_ ->
@@ -1285,21 +1318,48 @@ public final class SessionRequestBrokerTest
 					});
 					process.exit();
 					return process;
-				}, RequestLimits.IN_NESTED_SESSION, endedProcesses(plant)))
+				}, RequestLimits.IN_NESTED_SESSION, liveness))
 			{
 				RetainedTrialClaim claim = retainedClaim(fixture, broker, original);
-				if (inResponse)
-					plant.set(linkNewResponse(fixture, elsewhere, name -> !name.startsWith(RetainedTrialRequest.PREFIX)));
+				Path named = fixture.responses;
+				if (link == ResumeLink.IN_RETAINED_SESSION)
+				{
+					named = slot.root().resolve("claude").resolve(slot.slotId()).resolve("artifacts/session-transcripts");
+					replaceWithLink(named, otherSession.sessionTranscripts(), fixture.root.resolve("aside"));
+				}
 				else
 				{
-					replaceWithLink(slot.root().resolve("claude").resolve(slot.slotId()).
-						resolve("artifacts/session-transcripts"), otherSession.sessionTranscripts(),
-						fixture.root.resolve("aside"));
+					BooleanSupplier linkResponse = linkNewResponse(fixture, elsewhere,
+						name -> !name.startsWith(RetainedTrialRequest.PREFIX));
+					plant.set(() ->
+					{
+						// The launch's thread plants the link here. Holding the monitor keeps every other thread's scan out until
+						// the link is planted and, where a scan is to find it, found
+						synchronized (broker)
+						{
+							if (!linkResponse.getAsBoolean())
+								return false;
+							plantedResponseLink.set(true);
+							if (link == ResumeLink.FOUND_BY_SCAN)
+								scanUnchecked(broker);
+							return true;
+						}
+					});
 				}
+				Pause pause = () ->
+				{
+					synchronized (broker)
+					{
+						// No later scan reaches a planted link, so the other cases leave it to the launch's thread
+						if (!plantedResponseLink.get())
+							broker.scan();
+					}
+					Thread.yield();
+				};
 
 				LaunchRefusedException refusal = expectThrows(LaunchRefusedException.class,
-					() -> resumeRetainedTrial(fixture, broker, claim));
-				requireThat(refusal.getMessage(), "refusal").contains("CAT follows no link");
+					() -> resumeRetainedTrial(fixture, claim, pause));
+				requireThat(refusal.getMessage(), "refusal").contains("CAT follows no link").contains(named.toString());
 			}
 
 			requireThat(launches.get(), "launches").isEqualTo(0);
@@ -1586,6 +1646,55 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Creates a liveness that runs an action as {@link #endedProcesses(AtomicReference)} does, except that the call in
+	 * which the action acts fails, as one does that cannot establish when a recorded process started.
+	 *
+	 * @param action the action to run, which returns {@code true} once it has acted and is not run again
+	 * @return the liveness
+	 */
+	private static HarnessProcessLiveness unreadableProcesses(AtomicReference<BooleanSupplier> action)
+	{
+		return new HarnessProcessLiveness()
+		{
+			@Override
+			public boolean isAlive(long pid, String start) throws IOException
+			{
+				BooleanSupplier pending = action.getAndSet(null);
+				if (pending == null)
+					return false;
+				if (pending.getAsBoolean())
+					throw new IOException("The process cannot be read");
+				action.set(pending);
+				return false;
+			}
+
+			@Override
+			public boolean terminate(long pid, String start)
+			{
+				return false;
+			}
+		};
+	}
+
+	/**
+	 * Scans for requests where no checked exception can be thrown.
+	 *
+	 * @param broker the broker
+	 * @throws UncheckedIOException if the scan fails
+	 */
+	private static void scanUnchecked(SessionRequestBroker broker)
+	{
+		try
+		{
+			broker.scan();
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
 	 * Creates an action that replaces the response folder of the next matching request with a link.
 	 *
 	 * @param fixture   the requesting nested session
@@ -1637,26 +1746,22 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
-	 * Resumes a retained trial for one turn, as the launcher of its requesting session does.
+	 * Resumes a retained trial with one turn, as the launcher of its requesting session does. The launcher never says
+	 * that no turn follows, so each scan that serves the request looks for another turn.
 	 *
 	 * @param fixture the requesting session
-	 * @param broker  the broker that serves the request
 	 * @param claim   the claim of the retained checkpoint
+	 * @param pause   waits for the server between two looks for the response
 	 * @throws IOException if the resume cannot be forwarded or is refused
 	 */
-	private static void resumeRetainedTrial(Fixture fixture, SessionRequestBroker broker, RetainedTrialClaim claim)
-		throws IOException
+	private static void resumeRetainedTrial(Fixture fixture, RetainedTrialClaim claim, Pause pause) throws IOException
 	{
 		SessionRequestForwarder.serveRetainedTrial(SessionRequestForwarder.Route.RUN, claim, "test command", "claude",
 			fixture.root, fixture.project,
 			List.of("--resume", RESUMED_SESSION, "--results", fixture.root.resolve("resumed-results").toString(),
 				"--model", "haiku", "--effort", "low", "--session-transcripts"),
-			new StringReader("{\"type\":\"turn\",\"prompt\":\"correct\"}\n{\"type\":\"complete\"}\n"),
-			new StringWriter(), fixture.requests, () ->
-			{
-				broker.scan();
-				Thread.yield();
-			});
+			new StringReader("{\"type\":\"turn\",\"prompt\":\"correct\"}\n"), new StringWriter(), fixture.requests,
+			pause);
 	}
 
 	/**
@@ -7586,6 +7691,33 @@ public final class SessionRequestBrokerTest
 		 * As the runner starts, which runs until the server stops it.
 		 */
 		BROKER_STOPS
+	}
+
+	/**
+	 * Where a link lies when a retained trial resumes, and which step of the server reaches it.
+	 */
+	private enum ResumeLink
+	{
+		/**
+		 * In place of a folder of the retained session, before the resume is requested.
+		 */
+		IN_RETAINED_SESSION,
+		/**
+		 * In place of the response folder, found by the thread that launches the resume.
+		 */
+		FOUND_BY_LAUNCH,
+		/**
+		 * In place of the response folder, found by a scan for requests before the launching thread reaches it.
+		 */
+		FOUND_BY_SCAN,
+		/**
+		 * In place of the response folder when a step before the runner's start fails for another reason.
+		 */
+		BEFORE_FAILED_STEP,
+		/**
+		 * In place of the response folder when the runner fails to start.
+		 */
+		BEFORE_FAILED_LAUNCH
 	}
 
 	/**

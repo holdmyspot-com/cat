@@ -1530,7 +1530,8 @@ public final class SessionRequestBroker implements Closeable
 			if (processes.containsKey(id))
 				HarnessProcessTermination.stopRunner(processes.get(id));
 			stream.records.add(Optional.empty());
-			respondStopped(id, "stopped", stop, stream.directory);
+			boolean mayHaveStarted = starting.containsKey(id) || processes.containsKey(id);
+			respondStopped(id, failureStatus("stopped", mayHaveStarted, stream.directory), stop, stream.directory);
 		}
 		for (Iterator<Map.Entry<String, Path>> entries = held.entrySet().iterator(); entries.hasNext();)
 		{
@@ -1868,7 +1869,14 @@ public final class SessionRequestBroker implements Closeable
 				RetainedTrialClaim claim = request.retainedTrialClaim().get();
 				slot = site.slots().acquireRetained(claim.requestId(), claim.identity(), claim.completedTurns()).
 					orElseThrow(() -> new SessionRefusedException("The retained trial checkpoint changed"));
-				ResponseFolder.requireNoLink(directory);
+				synchronized (this)
+				{
+					// A scan that answered the request has replaced any link with a folder, so nothing is copied for a
+					// request that was cancelled or stopped
+					if (stopped || cancelled.contains(id))
+						return;
+					ResponseFolder.requireNoLink(directory);
+				}
 				slot.sessionFolder(request.harness()).copy(nestedSession ->
 					RetainedTrialPrefix.publish(nestedSession, directory, claim.completedTurns()));
 			}
@@ -1902,15 +1910,17 @@ public final class SessionRequestBroker implements Closeable
 			{
 				if (stopped || cancelled.contains(id))
 					return;
+				// The runner writes its results into the response directory. Checking it in the same step that commits the
+				// request to a runner keeps a scan from replacing a link with a folder in between, which would start a
+				// runner for a request that the scan has answered
+				ResponseFolder.requireNoLink(directory);
+				// The runner empties this folder before it copies each turn into it, so it starts only with a folder that the
+				// server made
+				if (request.turnCopy())
+					ResponseFolder.createFolder(directory.resolve(TURN_COPY));
 				slots.put(id, slot);
 				starting.put(id, new LinkedHashSet<>());
 			}
-			// The runner writes its results into the response directory
-			ResponseFolder.requireNoLink(directory);
-			// The runner empties this folder before it copies each turn into it, so it starts only with a folder that the
-			// server made
-			if (request.turnCopy())
-				ResponseFolder.createFolder(directory.resolve(TURN_COPY));
 			process = launch.run(options, directory);
 			Set<StopListener> listeners;
 			boolean stoppedDuringStart;
@@ -2508,7 +2518,7 @@ public final class SessionRequestBroker implements Closeable
 	 *
 	 * @param id the request id
 	 * @param harness the requested harness
-	 * @param status the terminal classification
+	 * @param status the terminal classification, unless a link refuses the request
 	 * @param reason the diagnostic
 	 * @param directory the private response directory
 	 */
@@ -2522,13 +2532,33 @@ public final class SessionRequestBroker implements Closeable
 				return;
 			try
 			{
-				respond(id, harness, status, reason, "", directory);
+				// A launch that threw started no runner, so only a request with a process has run one
+				boolean hasStarted = processes.containsKey(id);
+				respond(id, harness, failureStatus(status, hasStarted, directory), reason, "", directory);
 			}
 			catch (IOException e)
 			{
 				recordFailure(e);
 			}
 		}
+	}
+
+	/**
+	 * Chooses the status that answers a request that ends without success. A link in place of the responses folder or of
+	 * the response directory refuses a request whose runner has not started, whichever step of the server reaches the
+	 * link or fails first. Call it before the response is written, which replaces the link.
+	 *
+	 * @param status         the status that answers the request without such a link
+	 * @param mayHaveStarted indicates whether the request's runner may have started
+	 * @param directory      the private response directory
+	 * @return {@code refused} if such a link lies there and the runner cannot have started, otherwise {@code status}
+	 * @throws IOException if the attributes of either folder cannot be read
+	 */
+	private static String failureStatus(String status, boolean mayHaveStarted, Path directory) throws IOException
+	{
+		if (!mayHaveStarted && ResponseFolder.findLink(directory).isPresent())
+			return "refused";
+		return status;
 	}
 
 	/**
