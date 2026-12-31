@@ -4362,12 +4362,12 @@ public final class RequestServerTest
 	/**
 	 * Supplies how a comparison whose response folder is replaced with a link ends.
 	 *
-	 * @return whether the comparison itself fails
+	 * @return whether the comparison itself fails and the status of the response
 	 */
 	@DataProvider
 	public Object[][] linkedComparisonEnds()
 	{
-		return new Object[][]{{false}, {true}};
+		return new Object[][]{{false, "refused"}, {true, "failed"}};
 	}
 
 	/**
@@ -4376,11 +4376,13 @@ public final class RequestServerTest
 	 * one.
 	 *
 	 * @param comparisonFails indicates whether the comparison itself fails
+	 * @param status          the status of the response
 	 * @throws IOException          if the fixture cannot be prepared or the response cannot be read
 	 * @throws InterruptedException if the server is interrupted
 	 */
 	@Test(dataProvider = "linkedComparisonEnds", timeOut = 60_000)
-	public void answersComparisonThroughNoLink(boolean comparisonFails) throws IOException, InterruptedException
+	public void answersComparisonThroughNoLink(boolean comparisonFails, String status)
+		throws IOException, InterruptedException
 	{
 		try (Fixture fixture = new Fixture())
 		{
@@ -4402,12 +4404,15 @@ public final class RequestServerTest
 			};
 			try (Fixture.Running server = fixture.start(Optional.of(comparison)))
 			{
-				IOException failure = expectThrows(IOException.class, () -> server.compare(request));
+				IOException failure = expectThrows(IOException.class, () -> server.compareKeepingResponse(request));
 
 				requireThat(failure.getMessage(), "failure").contains("CAT follows no link").
 					contains(link.get().toString());
 				if (comparisonFails)
 					requireThat(failure.getMessage(), "failure").contains("the comparison ended early");
+				JsonNode response = fixture.json.readTree(link.get().resolve("response.json").toFile());
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo(status);
 			}
 
 			requireThat(kept, "kept").isRegularFile();
@@ -4965,21 +4970,28 @@ public final class RequestServerTest
 	/**
 	 * The channel of a client to a server that runs on a thread of the test.
 	 *
-	 * @param requests the server's requests directory
-	 * @param exit     the server's exit status
+	 * @param requests         the server's requests directory
+	 * @param exit             the server's exit status
+	 * @param removesResponses indicates whether the client removes a response directory once it has read the answer
 	 */
-	private record ServerChannel(Path requests, Future<Integer> exit) implements WorktreeRequestClient.Channel
+	private record ServerChannel(Path requests, Future<Integer> exit, boolean removesResponses)
+		implements WorktreeRequestClient.Channel
 	{
+		/**
+		 * Creates a channel whose client removes a response directory once it has read the answer.
+		 *
+		 * @param requests the server's requests directory
+		 * @param exit     the server's exit status
+		 */
+		private ServerChannel(Path requests, Future<Integer> exit)
+		{
+			this(requests, exit, true);
+		}
+
 		@Override
 		public boolean isServed()
 		{
 			return !exit.isDone();
-		}
-
-		@Override
-		public boolean removesResponses()
-		{
-			return true;
 		}
 
 		@Override
@@ -5922,6 +5934,21 @@ public final class RequestServerTest
 			private HookComparisonResult compare(HookComparisonRequest request) throws IOException
 			{
 				try (ServerChannel channel = new ServerChannel(requests, exit))
+				{
+					return request.compare(JsonMapper.builder().build(), channel, Thread::yield);
+				}
+			}
+
+			/**
+			 * Sends a comparison through this fixture's owner channel and leaves its response directory in place.
+			 *
+			 * @param request the comparison to send
+			 * @return the observed result
+			 * @throws IOException if the broker does not return a result
+			 */
+			private HookComparisonResult compareKeepingResponse(HookComparisonRequest request) throws IOException
+			{
+				try (ServerChannel channel = new ServerChannel(requests, exit, false))
 				{
 					return request.compare(JsonMapper.builder().build(), channel, Thread::yield);
 				}
