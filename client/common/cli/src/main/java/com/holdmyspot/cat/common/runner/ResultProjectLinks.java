@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner;
 
 import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardOpenOption.CREATE_NEW;
 
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.secrets.ResultProjectLinksSecrets;
@@ -14,10 +15,12 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 
 /**
  * Carries the symbolic-link declarations of a selected project directory as regular files in a session result.
@@ -71,6 +74,7 @@ public final class ResultProjectLinks
 			throw new IOException("The selected result link directory is missing or is not a directory: " + source);
 		Path directory = Files.createDirectory(result.resolve(DIRECTORY));
 		Path destination = Files.createDirectory(directory.resolve(name));
+		Set<Path> created = new HashSet<>();
 		Files.walkFileTree(source, new SimpleFileVisitor<>()
 		{
 			@Override
@@ -79,8 +83,8 @@ public final class ResultProjectLinks
 				if (attributes.isSymbolicLink())
 				{
 					Path declaration = destination.resolve(source.relativize(file));
-					Files.createDirectories(declaration.getParent());
-					Files.writeString(declaration, Files.readSymbolicLink(file).toString());
+					ResultsCopy.createNewFolders(destination, declaration.getParent(), created);
+					Files.writeString(declaration, Files.readSymbolicLink(file).toString(), CREATE_NEW);
 				}
 				return CONTINUE;
 			}

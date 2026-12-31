@@ -7,6 +7,8 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -20,6 +22,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -130,6 +133,11 @@ public final class ResultsCopy
 	 * such file costs the requester neither the nested session's project nor its other evidence. The failure is reported,
 	 * not thrown, so that it does not hide the session's outcome. Only a session folder whose own folder cannot be read,
 	 * or a copy whose own folder cannot be created, ends the copy at once.
+	 * <p>
+	 * The session that the copy is for can write the folder that receives it, so the copy creates each folder below
+	 * {@code target} itself and writes no file where something already lies: a file, folder or link that lies where the
+	 * copy would create a folder or file is left as it is and reported like any other failure. A link in place of
+	 * {@code target} ends the copy at once.
 	 *
 	 * @param source the session folder
 	 * @param target the copy, which need not exist
@@ -155,7 +163,7 @@ public final class ResultsCopy
 		requireThat(source, "source").isNotNull();
 		requireThat(target, "target").isNotNull();
 		requireThat(progress, "progress").isNotNull();
-		return transfer(source, target, _ -> true, -1, Optional.empty(), progress);
+		return transfer(source, target, _ -> true, true, -1, Optional.empty(), progress);
 	}
 
 	/**
@@ -166,8 +174,9 @@ public final class ResultsCopy
 	 * directories are created in {@code target}, and each of their files and directories is renamed on its own. A rename
 	 * that fails, such as one between two file systems, leaves its file or directory where it was, and the move copies
 	 * it instead, counting each copied file in a progress, as {@link #copy(Path, Path)} does, so that what the move
-	 * renamed and what it copied together hold the whole copy. The caller makes sure that no process changes the session
-	 * folder while the move runs.
+	 * renamed and what it copied together hold the whole copy. As {@link #copy(Path, Path)} does, the move creates each
+	 * folder below {@code target} itself and replaces nothing that already lies there. The caller makes sure that no
+	 * process changes the session folder while the move runs.
 	 *
 	 * @param source   the session folder
 	 * @param target   the place of its contents, which need not exist
@@ -182,7 +191,7 @@ public final class ResultsCopy
 		requireThat(target, "target").isNotNull();
 		requireThat(mover, "mover").isNotNull();
 		requireThat(progress, "progress").isNotNull();
-		return transfer(source, target, _ -> true, -1, Optional.of(mover), progress);
+		return transfer(source, target, _ -> true, true, -1, Optional.of(mover), progress);
 	}
 
 	/**
@@ -274,7 +283,8 @@ public final class ResultsCopy
 		requireThat(target, "target").isNotNull();
 		requireThat(id, "id").isNotNull();
 		requireThat(project, "project").isNotNull();
-		Result result = transfer(source, target, relative -> !relative.equals(MANIFEST), previousTurns, mover, progress);
+		Result result = transfer(source, target, relative -> !relative.equals(MANIFEST), false, previousTurns, mover,
+			progress);
 		NestedSessionManager.copyManifest(source, target, id, project);
 		return result;
 	}
@@ -288,7 +298,8 @@ public final class ResultsCopy
 	 * @param target the nested session that receives it, which need not exist
 	 * @return the immutable list of relative project paths the copier skipped because its sandbox refused the writes
 	 * @throws NullPointerException if {@code source} or {@code target} are null
-	 * @throws IOException          if the target's earlier copy cannot be removed, or a file cannot be copied
+	 * @throws IOException          if a link lies in place of the target or of a folder of it that holds a turn's
+	 *                              evidence, the target's earlier copy cannot be removed, or a file cannot be copied
 	 */
 	public static List<String> copyTurn(Path source, Path target) throws IOException
 	{
@@ -296,7 +307,7 @@ public final class ResultsCopy
 		requireThat(target, "target").isNotNull();
 		deleteTurnCopies(target);
 		ResultsCopier copier = new ResultsCopier(source, target, ResultsCopy::includesTurnPath,
-			ResultsCopy::isRequiredTurnPath, false, -1, Optional.empty(), CopyProgress.silent());
+			ResultsCopy::isRequiredTurnPath, false, false, new HashSet<>(), -1, Optional.empty(), CopyProgress.silent());
 		Files.walkFileTree(source, copier);
 		return List.copyOf(copier.skipped);
 	}
@@ -322,19 +333,47 @@ public final class ResultsCopy
 
 	/**
 	 * Removes the project, initial project and session transcript copies from a nested session's copy, so that a copy of
-	 * the whole nested session can follow.
+	 * the whole nested session can follow. It removes nothing while a link, one to nothing included, lies in place of
+	 * the nested session's copy or of a folder of it that holds a turn's evidence: whoever can write the copy could
+	 * otherwise lead the removal, or the copy that follows it, outside it.
 	 *
 	 * @param sessionFolder the nested session's copy
-	 * @throws NullPointerException if {@code sessionFolder} is null
-	 * @throws IOException          if a file cannot be removed
+	 * @throws NullPointerException    if {@code sessionFolder} is null
+	 * @throws SessionRefusedException if a link lies in place of the nested session's copy or of such a folder of it
+	 * @throws IOException             if a file cannot be removed or inspected
 	 */
 	public static void deleteTurnCopies(Path sessionFolder) throws IOException
 	{
 		requireThat(sessionFolder, "sessionFolder").isNotNull();
+		requireNoLinkedTurnFolder(sessionFolder);
 		for (String name : TURN_COPIES)
 			TemporaryDirectories.deleteRecursively(sessionFolder.resolve(name));
 		TemporaryDirectories.deleteRecursively(sessionFolder.resolve(SESSION_ARTIFACTS).resolve(SESSION_TRANSCRIPTS));
 		TemporaryDirectories.deleteRecursively(sessionFolder.resolve(ResultProjectLinks.DIRECTORY));
+	}
+
+	/**
+	 * Refuses a turn copy whose folders a link takes the place of.
+	 *
+	 * @param sessionFolder the nested session's copy
+	 * @throws SessionRefusedException if a link lies in place of the copy or of a folder of it that holds a turn's
+	 *                                 evidence
+	 * @throws IOException             if a folder cannot be inspected
+	 */
+	private static void requireNoLinkedTurnFolder(Path sessionFolder) throws IOException
+	{
+		Path artifacts = sessionFolder.resolve(SESSION_ARTIFACTS);
+		List<Path> folders = List.of(sessionFolder, sessionFolder.resolve(SESSION_PROJECT),
+			sessionFolder.resolve(SESSION_INITIAL_PROJECT), sessionFolder.resolve(ResultProjectLinks.DIRECTORY), artifacts,
+			artifacts.resolve(SESSION_TRANSCRIPTS));
+		for (Path folder : folders)
+		{
+			if (RealPaths.isLink(folder))
+			{
+				throw new SessionRefusedException("CAT follows no link in place of a folder of a turn copy, so it neither " +
+					"removes nor writes anything through this one: " + folder);
+			}
+		}
 	}
 
 	/**
@@ -373,16 +412,19 @@ public final class ResultsCopy
 	 * @param source        the session folder
 	 * @param target        the copy, which need not exist
 	 * @param included      accepts the name of each directory directly below the nested session that the copy includes
+	 * @param intoNewFolders indicates whether the copy creates each folder below {@code target} itself, rather than
+	 *                       accepting folders that exist already
 	 * @param previousTurns the turn count of a guarded resume, or -1 for an ordinary copy
 	 * @param mover         renames each file or directory that moves, or empty to copy them
 	 * @param progress      counts each file that the copy writes
 	 * @return how the copy ended
 	 */
-	private static Result transfer(Path source, Path target, Predicate<Path> included, int previousTurns,
-		Optional<Mover> mover, CopyProgress progress)
+	private static Result transfer(Path source, Path target, Predicate<Path> included, boolean intoNewFolders,
+		int previousTurns, Optional<Mover> mover, CopyProgress progress)
 	{
 		ResultsCopier copier = new ResultsCopier(source, target, included,
-			relative -> relative.startsWith(ResultProjectLinks.DIRECTORY), true, previousTurns, mover, progress);
+			relative -> relative.startsWith(ResultProjectLinks.DIRECTORY), true, intoNewFolders, new HashSet<>(),
+			previousTurns, mover, progress);
 		try
 		{
 			Files.walkFileTree(source, copier);
@@ -394,6 +436,34 @@ public final class ResultsCopy
 		if (copier.failures.isEmpty())
 			return new Result(Optional.empty(), copier.skipped);
 		return new Result(Optional.of(incompleteCopy(copier.failures, target)), copier.skipped);
+	}
+
+	/**
+	 * Creates a folder below the folder that receives results, with each folder between the two, and accepts none that
+	 * the caller did not create: the session that the results are for can write there, so a folder or link that already
+	 * lies there could lead a later write to a place that this session may not write.
+	 *
+	 * @param root    the folder that receives the results
+	 * @param folder  a folder below {@code root}
+	 * @param created the folders below {@code root} that the caller created so far, to which this method adds
+	 * @throws IOException if something that the caller did not create lies where a folder goes, or a folder cannot be
+	 *                     created
+	 */
+	static void createNewFolders(Path root, Path folder, Set<Path> created) throws IOException
+	{
+		if (folder.equals(root) || created.contains(folder))
+			return;
+		createNewFolders(root, folder.getParent(), created);
+		try
+		{
+			Files.createDirectory(folder);
+		}
+		catch (FileAlreadyExistsException e)
+		{
+			throw new IOException("CAT creates each folder of a results copy itself, and something already lies there: " +
+				folder, e);
+		}
+		created.add(folder);
 	}
 
 	/**
@@ -474,6 +544,15 @@ public final class ResultsCopy
 		 * {@link #required} accepts it.
 		 */
 		private final boolean goesOnPastFailures;
+		/**
+		 * Indicates whether the copier creates each folder below the copy's own folder itself, rather than accepting
+		 * folders that exist already.
+		 */
+		private final boolean intoNewFolders;
+		/**
+		 * The folders below the copy's own folder that the copier and the copiers that replace its renames created.
+		 */
+		private final Set<Path> createdFolders;
 		private final int previousTurns;
 		/**
 		 * Renames each file or directory that moves, or empty if the copier copies.
@@ -509,18 +588,24 @@ public final class ResultsCopy
 		 * @param required accepts the paths whose copy failures must be thrown
 		 * @param goesOnPastFailures indicates whether a file or folder that cannot be copied is left out, rather than
 		 *                           ending the copy, unless {@code required} accepts it
+		 * @param intoNewFolders indicates whether the copier creates each folder below {@code target} itself, rather than
+		 *                       accepting folders that exist already
+		 * @param createdFolders the folders below {@code target} that the copy created so far, to which the copier adds
 		 * @param previousTurns the turn count of a guarded resume, or -1 for an ordinary copy
 		 * @param mover renames each file or directory that moves, or empty to copy them
 		 * @param progress counts each file that the copy writes
 		 */
 		ResultsCopier(Path source, Path target, Predicate<Path> included, Predicate<Path> required,
-			boolean goesOnPastFailures, int previousTurns, Optional<Mover> mover, CopyProgress progress)
+			boolean goesOnPastFailures, boolean intoNewFolders, Set<Path> createdFolders, int previousTurns,
+			Optional<Mover> mover, CopyProgress progress)
 		{
 			this.source = source;
 			this.target = target;
 			this.included = included;
 			this.required = required;
 			this.goesOnPastFailures = goesOnPastFailures;
+			this.intoNewFolders = intoNewFolders;
+			this.createdFolders = createdFolders;
 			this.previousTurns = previousTurns;
 			this.mover = mover;
 			this.progress = progress;
@@ -624,9 +709,15 @@ public final class ResultsCopy
 			attempted = copyOf(directory);
 			try
 			{
-				Files.createDirectories(attempted);
-				if (previousTurns >= 0 && !Files.isDirectory(attempted, NOFOLLOW_LINKS))
-					throw new IOException("Results directory is a link: " + attempted);
+				if (intoNewFolders && !relative.toString().isEmpty())
+					createNewFolders(target, attempted, createdFolders);
+				else
+				{
+					// createDirectories accepts a link to a folder, through which the copy would write
+					Files.createDirectories(attempted);
+					if ((intoNewFolders || previousTurns >= 0) && !Files.isDirectory(attempted, NOFOLLOW_LINKS))
+						throw new IOException("Results directory is a link: " + attempted);
+				}
 			}
 			catch (IOException e)
 			{
@@ -719,7 +810,7 @@ public final class ResultsCopy
 				return;
 			}
 			ResultsCopier copier = new ResultsCopier(source, target, included, required, goesOnPastFailures,
-				previousTurns, Optional.empty(), progress);
+				intoNewFolders, createdFolders, previousTurns, Optional.empty(), progress);
 			try
 			{
 				Files.walkFileTree(entry.path(), copier);

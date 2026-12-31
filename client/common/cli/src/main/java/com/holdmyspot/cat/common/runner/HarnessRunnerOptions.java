@@ -47,7 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @param resultsFolder             the absolute owned-results folder
  * @param model                     the selected model
  * @param effort                    the selected reasoning effort, or {@value #NO_REASONING} for none
- * @param output                    the optional durable bridge-transcript destination
+ * @param output                    the optional durable bridge-transcript destination, where nothing may lie yet:
+ *   the runner creates the file and writes nothing where a file or a link already lies
  * @param receipt                   the optional retained-evidence receipt destination
  * @param sessionTranscripts        indicates whether the harness writes its native session transcripts, which the
  *   nested session copies into its artifacts. A nested session leaves no harness transcript on disk otherwise.

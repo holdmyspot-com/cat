@@ -4360,14 +4360,27 @@ public final class RequestServerTest
 	}
 
 	/**
-	 * Verifies that a comparison whose response folder is replaced with a link while it runs removes and writes nothing
-	 * through the link.
+	 * Supplies how a comparison whose response folder is replaced with a link ends.
 	 *
+	 * @return whether the comparison itself fails
+	 */
+	@DataProvider
+	public Object[][] linkedComparisonEnds()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a comparison whose response folder is replaced with a link while it runs removes and writes nothing
+	 * through the link, and is answered as a failure that names the link, with the comparison's own failure if it has
+	 * one.
+	 *
+	 * @param comparisonFails indicates whether the comparison itself fails
 	 * @throws IOException          if the fixture cannot be prepared or the response cannot be read
 	 * @throws InterruptedException if the server is interrupted
 	 */
-	@Test(timeOut = 60_000)
-	public void answersComparisonThroughNoLink() throws IOException, InterruptedException
+	@Test(dataProvider = "linkedComparisonEnds", timeOut = 60_000)
+	public void answersComparisonThroughNoLink(boolean comparisonFails) throws IOException, InterruptedException
 	{
 		try (Fixture fixture = new Fixture())
 		{
@@ -4378,15 +4391,23 @@ public final class RequestServerTest
 			Path kept = Files.writeString(Files.createDirectories(other.resolve("inputs")).resolve("kept"), "kept");
 			HookComparisonResult expected = new HookComparisonResult(new HookReport(1, List.of()), List.of(), List.of(),
 				List.of());
+			AtomicReference<Path> link = new AtomicReference<>();
 			RequestServer.ComparisonHost comparison = (_, _, _) -> (_, _, scratch) ->
 			{
 				Files.move(scratch, fixture.project.resolve("aside"));
-				Files.createSymbolicLink(scratch, other);
+				link.set(Files.createSymbolicLink(scratch, other));
+				if (comparisonFails)
+					throw new IOException("the comparison ended early");
 				return expected;
 			};
 			try (Fixture.Running server = fixture.start(Optional.of(comparison)))
 			{
-				requireThat(server.compare(request), "result").isEqualTo(expected);
+				IOException failure = expectThrows(IOException.class, () -> server.compare(request));
+
+				requireThat(failure.getMessage(), "failure").contains("CAT follows no link").
+					contains(link.get().toString());
+				if (comparisonFails)
+					requireThat(failure.getMessage(), "failure").contains("the comparison ended early");
 			}
 
 			requireThat(kept, "kept").isRegularFile();

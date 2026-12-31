@@ -86,6 +86,36 @@ public final class NestedSessionReceiptTest
 	}
 
 	/**
+	 * Verifies that a harness response outside the nested session that is a link is not copied into the nested session:
+	 * a session that can write the folder of that response could otherwise lead the runner to copy, into the results that
+	 * the session reads, a file that the session may not read itself.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void copiesNoResponseThroughLink() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "receipt-linked-"));
+			NestedSession nestedSession = new NestedSessionManager(fileLocks, root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer()).create("harness");
+			Path unreadable = Files.writeString(root.resolve("unreadable"), "another file's bytes");
+			Path response = Files.createSymbolicLink(root.resolve("output.jsonl"), unreadable);
+			Path receipt = root.resolve("receipt.json");
+
+			IOException failure = expectThrows(IOException.class, () -> NestedSessionReceipt.write(scope.json(),
+				Yielding.fileReplacer(), receipt, nestedSession, response, List.of()));
+
+			requireThat(failure.getMessage(), "failure").contains(response.toString());
+			requireThat(Files.exists(receipt), "receiptWritten").isFalse();
+			requireThat(Files.exists(nestedSession.directory().resolve("artifacts/bridge-transcript.jsonl")), "copied").
+				isFalse();
+		}
+	}
+
+	/**
 	 * Verifies receipt paths remain valid when an external output and its complete nested session are relocated.
 	 *
 	 * @throws IOException if fixture I/O fails

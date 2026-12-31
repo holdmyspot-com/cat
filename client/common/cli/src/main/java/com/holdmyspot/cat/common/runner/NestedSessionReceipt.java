@@ -5,9 +5,12 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -60,7 +63,8 @@ public final class NestedSessionReceipt
 	 * @param nestedSession the retained nested session
 	 * @param rawResult the harness response, retained in the nested session if it is outside the nested session
 	 * @param sessionTranscripts the copies of the harness's native session transcripts
-	 * @throws IOException if retained evidence cannot be verified, copied, or written
+	 * @throws IOException if retained evidence cannot be verified, copied, or written, or a harness response outside the
+	 *                     nested session is a link
 	 */
 	public static void write(JsonMapper json, FileReplacer replacer, Path destination, NestedSession nestedSession,
 		Path rawResult, List<Path> sessionTranscripts) throws IOException
@@ -82,9 +86,12 @@ public final class NestedSessionReceipt
 			Path parent = retained.getParent();
 			Files.createDirectories(parent);
 			Path temporary = Files.createTempFile(parent, ".bridge-transcript-", ".tmp");
-			try
+			// A session that can write the folder of the response could otherwise put a link there, and then read in its
+			// results a file that only this process may read
+			requireNoLink(response);
+			try (InputStream content = Files.newInputStream(response, LinkOption.NOFOLLOW_LINKS))
 			{
-				Files.copy(response, temporary, StandardCopyOption.REPLACE_EXISTING);
+				Files.copy(content, temporary, StandardCopyOption.REPLACE_EXISTING);
 				replacer.replace(temporary, retained);
 			}
 			catch (IOException e)
@@ -178,7 +185,7 @@ public final class NestedSessionReceipt
 	 * @param source the receipt path
 	 * @param retainedProjectRoot the copied or original {@code project} directory
 	 * @return the validated retained evidence result
-	 * @throws IOException if the receipt is malformed or names unavailable evidence
+	 * @throws IOException if the receipt is a link, is malformed or names unavailable evidence
 	 */
 	public static HarnessEvaluationResult read(JsonMapper json, Path source, Path retainedProjectRoot) throws IOException
 	{
@@ -187,7 +194,15 @@ public final class NestedSessionReceipt
 		requireThat(retainedProjectRoot, "retainedProjectRoot").isNotNull();
 		if (!Files.isRegularFile(source))
 			throw new IOException("Harness receipt is not a regular file: " + source);
-		return fromReceipt(json.readTree(source.toFile()), source, retainedProjectRoot);
+		// The request server reads a receipt from a folder that the requesting session can write, and an error about its
+		// content can repeat that content to the session
+		JsonNode receipt;
+		requireNoLink(source);
+		try (InputStream content = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS))
+		{
+			receipt = json.readTree(content);
+		}
+		return fromReceipt(receipt, source, retainedProjectRoot);
 	}
 
 	/**
@@ -262,6 +277,18 @@ public final class NestedSessionReceipt
 		}
 		Path rawResult = portablePath(receipt.path(RAW_RESULT), RAW_RESULT, base, source);
 		return HarnessEvaluationResult.retained(project, rawResult, sessionTranscripts);
+	}
+
+	/**
+	 * Refuses a file that is a link.
+	 *
+	 * @param file the file, which need not exist
+	 * @throws IOException if {@code file} is a link
+	 */
+	private static void requireNoLink(Path file) throws IOException
+	{
+		if (RealPaths.isLink(file))
+			throw new IOException("CAT reads no file through a link, and this one is a link: " + file);
 	}
 
 	/**

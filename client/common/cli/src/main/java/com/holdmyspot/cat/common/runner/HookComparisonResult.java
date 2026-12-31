@@ -200,7 +200,8 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 
 	/**
 	 * Publishes the completed comparison after its inputs are released. A link in place of the responses folder or of the
-	 * directory is replaced with a folder first, and what it leads to stays unchanged.
+	 * directory is replaced with a folder first, and what it leads to stays unchanged. The response published then
+	 * reports only that the request was refused, and why, and holds no comparison.
 	 *
 	 * @param json the response mapper
 	 * @param id the original request identity

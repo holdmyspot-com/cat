@@ -120,39 +120,69 @@ final class ResponseFolder
 
 	/**
 	 * Writes the response of a request into its response directory, atomically. A link in place of the responses folder
-	 * or of the directory is first replaced, as {@link #replaceLinks(Path)} does.
+	 * or of the directory is first replaced, as {@link #replaceLinks(Path)} does. What the request left in the folder
+	 * went with the folder that the link replaced, so the response written then states only that the request was not
+	 * carried out: its status is that of {@code response} if that reports a refusal or a failure and {@code refused}
+	 * otherwise, its reason adds {@link #refusal(Path)} to the reason of {@code response}, and it holds no other field of
+	 * {@code response} except {@code format_version} and {@code id}.
 	 *
 	 * @param json      the document mapper
 	 * @param directory the request's response directory
-	 * @param response  the response
+	 * @param response  the response, which holds {@code format_version}, {@code id} and {@code status}, and
+	 *                  {@code reason} unless it has none
 	 * @throws IOException if the response cannot be written
 	 */
 	static void write(JsonMapper json, Path directory, ObjectNode response) throws IOException
 	{
-		replaceLinks(directory);
-		SessionRequestCli.write(json, directory.resolve(WorktreeResponse.FILE_NAME), response);
+		Optional<Path> link = replaceLinks(directory);
+		ObjectNode written = response;
+		if (link.isPresent())
+			written = refuse(json, response, refusal(link.get()));
+		SessionRequestCli.write(json, directory.resolve(WorktreeResponse.FILE_NAME), written);
 	}
 
 	/**
-	 * Creates the results folder of a request, which must not exist yet. Nothing that already lies at its path is
-	 * followed or used.
+	 * Returns the response that reports that a request was not carried out in place of another response.
 	 *
-	 * @param results the results folder, directly inside the request's response directory
-	 * @throws SessionRefusedException if the responses folder or the response directory is a link, or something already
-	 *                                 lies at {@code results}
+	 * @param json     the document mapper
+	 * @param response the other response
+	 * @param refusal  why the other response cannot be given
+	 * @return the response
+	 */
+	private static ObjectNode refuse(JsonMapper json, ObjectNode response, String refusal)
+	{
+		String status = response.path("status").asString("");
+		if (!status.equals(WorktreeRequest.FAILED))
+			status = WorktreeRequest.REFUSED;
+		String reason = response.path("reason").asString("");
+		if (reason.isEmpty())
+			reason = refusal;
+		else if (!reason.contains(refusal))
+			reason = reason + "\n" + refusal;
+		return json.createObjectNode().put("format_version", response.path("format_version").asInt()).
+			put("id", response.path("id").asString("")).put("status", status).put("reason", reason);
+	}
+
+	/**
+	 * Creates a folder of a response, which must not exist yet. Nothing that already lies at its path is followed or
+	 * used.
+	 *
+	 * @param folder the folder, whose parent exists
+	 * @throws SessionRefusedException if the parent of {@code folder} or the folder that holds that parent is a link, or
+	 *                                 something already lies at {@code folder}
 	 * @throws IOException             if the folder cannot be created
 	 */
-	static void createResults(Path results) throws IOException
+	static void createFolder(Path folder) throws IOException
 	{
-		requireNoLink(results.getParent());
+		requireNoLink(folder.getParent());
 		try
 		{
-			Files.createDirectory(results);
+			Files.createDirectory(folder);
 		}
 		catch (FileAlreadyExistsException e)
 		{
-			throw new SessionRefusedException("CAT follows no link in place of the results folder, so it makes that " +
-				"folder itself, and something already lies there: " + results, e);
+			throw new SessionRefusedException("CAT follows no link in place of a folder of a response, so it makes that " +
+				"folder itself, and something already lies there: " + folder, e);
 		}
 	}
 }

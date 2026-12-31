@@ -8,8 +8,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -92,11 +94,12 @@ public final class HarnessRunnerBridge
 	 *
 	 * @param input the JSONL client input
 	 *
-	 * @param output the durable JSONL client-output destination
+	 * @param output the durable JSONL client-output destination, where nothing lies yet
 	 *
 	 * @return the nested session that completed the protocol
 	 *
-	 * @throws IOException if the bridge protocol, harness, or transcript I/O fails
+	 * @throws IOException if something already lies at {@code output}, or the bridge protocol, harness, or transcript
+	 *                     I/O fails
 	 */
 	public static NestedSession serve(NestedSessionStarter starter, Reader input, Path output) throws IOException
 	{
@@ -716,7 +719,8 @@ public final class HarnessRunnerBridge
 	}
 
 	/**
-	 * Starts one managed session and retains the complete JSONL bridge transcript at the requested path.
+	 * Starts one managed session and retains the complete JSONL bridge transcript at the requested path. The bridge
+	 * creates the transcript itself: it writes nothing where a file or a link already lies, a link to nothing included.
 	 *
 	 * @param starter starts the isolated persistent session
 	 *
@@ -724,12 +728,13 @@ public final class HarnessRunnerBridge
 	 *
 	 * @param input the JSONL client input
 	 *
-	 * @param output the durable JSONL client-output destination
+	 * @param output the durable JSONL client-output destination, where nothing lies yet
 	 *
 	 * @return the nested session that completed the protocol
 	 *
-	 * @throws IOException if the bridge protocol, harness, lifecycle, or transcript I/O fails,
-	 *                     or the session changed a read-only copy of the target of a project link outside it
+	 * @throws IOException if something already lies at {@code output}, if the bridge protocol, harness, lifecycle, or
+	 *                     transcript I/O fails, or the session changed a read-only copy of the target of a project link
+	 *                     outside it
 	 */
 	public static NestedSession serve(NestedSessionStarter starter, NestedSessionManager manager, Reader input,
 		Path output) throws IOException
@@ -739,7 +744,7 @@ public final class HarnessRunnerBridge
 		if (parent == null)
 			throw new IOException("Bridge transcript has no parent directory: " + output);
 		Files.createDirectories(parent);
-		try (Writer transcript = Files.newBufferedWriter(output, StandardCharsets.UTF_8))
+		try (Writer transcript = createTranscript(output))
 		{
 			return serve(starter, manager, input, transcript);
 		}
@@ -846,7 +851,7 @@ public final class HarnessRunnerBridge
 		ServedSession served;
 		Path parent = options.output().toAbsolutePath().getParent();
 		Files.createDirectories(parent);
-		try (Writer transcript = Files.newBufferedWriter(options.output(), StandardCharsets.UTF_8))
+		try (Writer transcript = createTranscript(options.output()))
 		{
 			served = serve(starter, manager, input, transcript, options, requestedStarter);
 		}
@@ -862,6 +867,26 @@ public final class HarnessRunnerBridge
 				manager.pruneRuntime(nestedSession);
 		}
 		return nestedSession;
+	}
+
+	/**
+	 * Creates a bridge transcript. The session that asked for a transcript can write the folder that holds it, so a
+	 * link left there would lead the runner to overwrite or create a file that this session may not write itself.
+	 *
+	 * @param path the transcript's path, where nothing lies yet
+	 * @return the writer of the new, empty transcript
+	 * @throws IOException if something already lies at {@code path}, or the file cannot be created
+	 */
+	private static Writer createTranscript(Path path) throws IOException
+	{
+		try
+		{
+			return Files.newBufferedWriter(path, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+		}
+		catch (FileAlreadyExistsException e)
+		{
+			throw new IOException("CAT creates the bridge transcript itself, and something already lies there: " + path, e);
+		}
 	}
 
 	/**

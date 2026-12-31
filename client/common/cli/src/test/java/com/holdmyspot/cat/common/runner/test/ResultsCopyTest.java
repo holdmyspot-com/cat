@@ -33,7 +33,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -273,7 +275,9 @@ public final class ResultsCopyTest
 				requireThat(Files.readString(target.resolve("artifacts/unrelated.json")), "unrelatedArtifact").
 				isEqualTo("unrelated");
 
-				ResultsCopy.Result result = ResultsCopy.copy(source, target);
+				// The full copy that follows in a requester's results folder keeps the session's ID and takes a folder that
+				// already exists
+				ResultsCopy.Result result = ResultsCopy.copy(source, target, "kept-1", root.resolve("requested"));
 				requireThat(result.incomplete(), "fullCopy").isEmpty();
 				requireThat(Files.readString(target.resolve("project/marker")), "finalProject").
 					isEqualTo("final-project");
@@ -501,6 +505,66 @@ public final class ResultsCopyTest
 				requireThat(Files.readString(target.resolve("artifacts/many/file-" + i)), "copiedArtifact").
 					isEqualTo("content " + i);
 				requireThat(Files.readString(many.resolve("file-" + i)), "artifactInSource").isEqualTo("content " + i);
+			}
+		}
+	}
+
+	/**
+	 * Supplies each way of putting results into a folder, with what can lie where one of its folders goes.
+	 *
+	 * @return {@code true} if the results are moved rather than copied, and {@code true} if a link to another folder
+	 *   lies there rather than a folder
+	 */
+	@DataProvider
+	public Object[][] plantedResultsFolders()
+	{
+		return new Object[][]
+		{
+			{false, false},
+			{false, true},
+			{true, false},
+			{true, true}
+		};
+	}
+
+	/**
+	 * Verifies that a copy or move into a new results folder writes nothing into a folder that it did not create: a link
+	 * or folder that already lies where it would create one stays empty and is named as not copied.
+	 *
+	 * @param moves  {@code true} if the results are moved, {@code false} if they are copied
+	 * @param linked {@code true} if a link to another folder lies there, {@code false} if a folder lies there
+	 * @throws IOException if fixture files cannot be created or read
+	 */
+	@Test(dataProvider = "plantedResultsFolders")
+	public void writesIntoNoPlantedFolder(boolean moves, boolean linked) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("planted-results-"));
+			Path source = Files.createDirectory(root.resolve("source"));
+			Files.writeString(Files.createDirectories(source.resolve("project/sub")).resolve("file"), "results");
+			Path target = Files.createDirectory(root.resolve("target"));
+			Path planted = target.resolve("project");
+			if (linked)
+				Files.createSymbolicLink(planted, Files.createDirectory(root.resolve("other")));
+			else
+				Files.createDirectory(planted);
+
+			CopyProgress progress = new CopyProgress(JsonMapper.builder().build(), CopyProgress.SERVER, tickingClock(),
+				_ ->
+				{
+				});
+
+			ResultsCopy.Result result;
+			if (moves)
+				result = ResultsCopy.move(source, target, ResultsCopy.Mover.rename(), progress);
+			else
+				result = ResultsCopy.copy(source, target, progress);
+
+			requireThat(result.incomplete().orElse(""), "incomplete").contains(planted.toString());
+			try (Stream<Path> written = Files.list(planted))
+			{
+				requireThat(written.toList(), "written").isEmpty();
 			}
 		}
 	}

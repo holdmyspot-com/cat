@@ -146,6 +146,11 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	static final String TURN_COPY = "turn-copy";
 	/**
+	 * The directory of a response directory that holds the copies of the requested session's native transcripts, which
+	 * the requester reads. The server makes it, and a response names no other.
+	 */
+	private static final String SESSION_TRANSCRIPTS = "session-transcripts";
+	/**
 	 * The status of a request whose harness could not continue the session that the request resumes. The session's nested
 	 * session stays retained.
 	 */
@@ -349,6 +354,12 @@ public final class SessionRequestBroker implements Closeable
 	 * response names no other results folder, because the requesting session can make one itself.
 	 */
 	private final Set<String> madeResults = new HashSet<>();
+	/**
+	 * The IDs of the requests for which this broker made the {@link #SESSION_TRANSCRIPTS} folder, guarded by this
+	 * instance's monitor. A response names no other folder of transcripts, because the requesting session can make one
+	 * itself, and the broker copies a request's transcripts once.
+	 */
+	private final Set<String> madeTranscripts = new HashSet<>();
 	/**
 	 * The requests that an ended broker of the session took, a request server's or an interrupted nested session's,
 	 * guarded by this instance's monitor. It may have left their results copies, session transcripts and turn copies half
@@ -963,9 +974,10 @@ public final class SessionRequestBroker implements Closeable
 			}
 			finally
 			{
-				// Through a link in place of the response directory, the inputs' path names a folder of the link's target
-				ResponseFolder.replaceLinks(directory);
-				TemporaryDirectories.deleteRecursively(inputs);
+				// Through a link in place of the response directory, the inputs' path names a folder of the link's target.
+				// The link stays for the response's writer, which replaces it and reports it
+				if (ResponseFolder.findLink(directory).isEmpty())
+					TemporaryDirectories.deleteRecursively(inputs);
 			}
 			result.write(json, id, directory);
 		}
@@ -1895,6 +1907,10 @@ public final class SessionRequestBroker implements Closeable
 			}
 			// The runner writes its results into the response directory
 			ResponseFolder.requireNoLink(directory);
+			// The runner empties this folder before it copies each turn into it, so it starts only with a folder that the
+			// server made
+			if (request.turnCopy())
+				ResponseFolder.createFolder(directory.resolve(TURN_COPY));
 			process = launch.run(options, directory);
 			Set<StopListener> listeners;
 			boolean stoppedDuringStart;
@@ -2311,7 +2327,7 @@ public final class SessionRequestBroker implements Closeable
 		Optional<Path> links = Optional.empty();
 		if (succeeded)
 			links = findResultProjectLinks(request, child);
-		ResponseFolder.createResults(results);
+		ResponseFolder.createFolder(results);
 		synchronized (this)
 		{
 			madeResults.add(directory.getFileName().toString());
@@ -2368,16 +2384,18 @@ public final class SessionRequestBroker implements Closeable
 
 	/**
 	 * Appends a record to a transcript on a line of its own, even if the transcript's last line has no line terminator.
+	 * The requesting session can write the folder that holds the transcript, so a link in place of the transcript is not
+	 * followed.
 	 *
 	 * @param transcript the transcript, which need not exist
 	 * @param record     the record, without its line terminator
-	 * @throws IOException if the transcript cannot be read or written
+	 * @throws IOException if the transcript cannot be read or written, or a link lies in place of it
 	 */
 	private static void appendRecord(Path transcript, String record) throws IOException
 	{
 		String line = record + "\n";
 		try (FileChannel file = FileChannel.open(transcript, StandardOpenOption.CREATE, StandardOpenOption.READ,
-			StandardOpenOption.WRITE))
+			StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS))
 		{
 			long size = file.size();
 			if (size > 0)
@@ -2429,7 +2447,8 @@ public final class SessionRequestBroker implements Closeable
 	 * @return the folder of the nested session, or empty if the request holds no slot, or capacity or startup prevented
 	 *         the creation of the folder
 	 * @throws SessionRefusedException if a link lies in place of the responses folder, of the response directory, of a
-	 *                                 folder of the nested session or of the folders that lead to it
+	 *                                 folder of the nested session or of the folders that lead to it, or if something
+	 *                                 already lies where a folder of the transcripts' copy belongs
 	 * @throws IOException             if retained evidence cannot be inspected or copied
 	 */
 	private Optional<Path> copyChildEvidence(String id, Path directory) throws IOException
@@ -2443,19 +2462,25 @@ public final class SessionRequestBroker implements Closeable
 			return session;
 
 		Path transcripts = session.get().resolve("artifacts/session-transcripts");
-		Path copies = directory.resolve("session-transcripts");
-		if (Files.isDirectory(transcripts) && !Files.exists(copies))
+		if (Files.isDirectory(transcripts) && !madeTranscripts.contains(id))
+		{
+			Path copies = directory.resolve(SESSION_TRANSCRIPTS);
+			ResponseFolder.createFolder(copies);
+			madeTranscripts.add(id);
 			copyTranscripts(transcripts, copies);
+		}
 		return session;
 	}
 
 	/**
 	 * Copies the transcripts of a requested session. The requesting session can write the slot that holds them, so a link
-	 * or special file among them is refused.
+	 * or special file among them is refused. It can also write the folder that receives the copy, so the copy makes each
+	 * folder itself and replaces no file that already lies there.
 	 *
 	 * @param source      the child's retained transcripts
-	 * @param destination the response's transcript copies
-	 * @throws IOException if copying fails or the child tree contains a link or special file
+	 * @param destination the response's transcript copies, an existing folder
+	 * @throws SessionRefusedException if something already lies where a folder of the copy belongs
+	 * @throws IOException             if copying fails or the child tree contains a link or special file
 	 */
 	private static void copyTranscripts(Path source, Path destination) throws IOException
 	{
@@ -2465,7 +2490,11 @@ public final class SessionRequestBroker implements Closeable
 			{
 				Path target = destination.resolve(source.relativize(path));
 				if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
-					Files.createDirectories(target);
+				{
+					// The walk visits the source folder first, whose copy the caller made
+					if (!path.equals(source))
+						ResponseFolder.createFolder(target);
+				}
 				else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
 					Files.copy(path, target, LinkOption.NOFOLLOW_LINKS);
 				else
@@ -2597,33 +2626,52 @@ public final class SessionRequestBroker implements Closeable
 		ObjectNode response = json.createObjectNode().put("format_version", 1).put("id", id).put("harness", harness).
 			put("status", outcome).put("reason", diagnostic).put(SESSION_ID, sessionId);
 		for (String name : List.of("transcript.jsonl", "receipt.json"))
-			if (Files.isRegularFile(directory.resolve(name)))
+			if (Files.isRegularFile(directory.resolve(name), LinkOption.NOFOLLOW_LINKS))
 				response.put(name.substring(0, name.indexOf('.')), directory.resolve(name).toString());
 		Optional<ObjectNode> authentication = authentication(directory.resolve("receipt.json"));
 		authentication.ifPresent(evidence -> response.set(AuthenticationEvidence.FIELD, evidence));
 		boolean isTakenByEndedBroker;
 		boolean isHandingOn;
 		boolean hasMadeResults;
+		boolean hasMadeTranscripts;
 		synchronized (this)
 		{
 			isTakenByEndedBroker = takenByEndedBroker.contains(id);
 			isHandingOn = handingOn.contains(id);
 			hasMadeResults = madeResults.contains(id);
+			hasMadeTranscripts = madeTranscripts.contains(id);
 		}
-		boolean hasTranscripts = Files.isDirectory(directory.resolve("session-transcripts"));
+		boolean hasTranscripts = Files.isDirectory(directory.resolve(SESSION_TRANSCRIPTS), LinkOption.NOFOLLOW_LINKS);
 		boolean hasResults = Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS);
-		boolean hasTurnCopy = Files.isDirectory(directory.resolve(TURN_COPY), LinkOption.NOFOLLOW_LINKS);
+		boolean hasTurnCopy = holdsEntries(directory.resolve(TURN_COPY));
 		if (isTakenByEndedBroker && (hasTranscripts || hasResults || hasTurnCopy))
 		{
 			response.put("reason", diagnostic + "\nPartial results remain in " + directory).
 				put(PARTIAL_RESULTS_FIELD, true);
 		}
-		if (!isTakenByEndedBroker && hasTranscripts)
-			response.put("session_transcripts", directory.resolve("session-transcripts").toString());
+		if (!isTakenByEndedBroker && hasMadeTranscripts && hasTranscripts)
+			response.put("session_transcripts", directory.resolve(SESSION_TRANSCRIPTS).toString());
 		if (!isTakenByEndedBroker && !isHandingOn && hasMadeResults && hasResults)
 			response.put(RESULTS_COPY_FIELD, directory.resolve(RESULTS_COPY).toString());
 		copyTime.ifPresent(summary -> response.set(RESULTS_COPY_PROGRESS_FIELD, summary.toJson(json)));
 		SessionRequestCli.write(json, directory.resolve("response.json"), response);
+	}
+
+	/**
+	 * Indicates whether a path is a folder, not a link, that holds at least one file or folder.
+	 *
+	 * @param folder the path
+	 * @return {@code true} if it is such a folder
+	 * @throws IOException if the folder cannot be listed
+	 */
+	private static boolean holdsEntries(Path folder) throws IOException
+	{
+		if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS))
+			return false;
+		try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder))
+		{
+			return entries.iterator().hasNext();
+		}
 	}
 
 	/**

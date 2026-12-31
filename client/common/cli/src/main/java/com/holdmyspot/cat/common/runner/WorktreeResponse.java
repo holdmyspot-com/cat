@@ -98,7 +98,8 @@ public record WorktreeResponse(String status, String reason, Optional<String> re
 
 	/**
 	 * Writes the response into a request's response directory, atomically. A link in place of the responses folder or of
-	 * the directory is replaced with a folder first, and what it leads to stays unchanged.
+	 * the directory is replaced with a folder first, and what it leads to stays unchanged. The response written then
+	 * reports only that the request was refused or failed, and why.
 	 *
 	 * @param json      the document mapper
 	 * @param id        the request's identifier

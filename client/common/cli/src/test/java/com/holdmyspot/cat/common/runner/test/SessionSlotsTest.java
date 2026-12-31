@@ -329,6 +329,214 @@ public final class SessionSlotsTest
 	}
 
 	/**
+	 * Verifies that releasing a slot that holds a link in place of a folder ends the processes that the slot's other
+	 * manifests record, and leaves the slot's contents and the link.
+	 *
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 30_000)
+	public void releaseEndsProcessesBesideALink() throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.endOnTerminate();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots.Slot slot = slots.acquire(false);
+			NestedSession nestedSession = runningSession(jvm, slot);
+			Path link = slot.root().resolve("harness-b");
+			Files.createSymbolicLink(link, cleanup.add(Files.createTempDirectory("outside-")));
+
+			slots.release(slot);
+
+			requireThat(liveness.terminations(), "terminations").isEqualTo(1);
+			requireThat(NestedSessionManager.manifestFile(nestedSession.directory()), "manifest").isRegularFile();
+			requireThat(Files.isSymbolicLink(link), "linked").isTrue();
+			requireThat(slots.acquire(false).number(), "nextSlot").isEqualTo(2);
+		}
+	}
+
+	/**
+	 * Verifies that the processes of a slot that holds a link in place of a folder are ended before its contents would be
+	 * handed on, and that its contents are not handed on.
+	 *
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 30_000)
+	public void endsProcessesBeforeRefusingHandOn() throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.endOnTerminate();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots.Slot slot = slots.acquire(false);
+			runningSession(jvm, slot);
+			Files.createSymbolicLink(slot.root().resolve("harness-b"),
+				cleanup.add(Files.createTempDirectory("outside-")));
+
+			boolean handedOn = slots.stopProcesses(slot);
+
+			requireThat(handedOn, "handedOn").isFalse();
+			requireThat(liveness.terminations(), "terminations").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Supplies whether the folder that a link in place of a slot's folder names exists.
+	 *
+	 * @return {@code true} for a link to a folder that does not exist
+	 */
+	@DataProvider
+	public Object[][] slotLinkTargets()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that no session takes a slot whose folder is a link, and that the link and what it names are left.
+	 *
+	 * @param dangling indicates whether the link names a folder that does not exist
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "slotLinkTargets", timeOut = 30_000)
+	public void givesNoSessionALinkedSlot(boolean dangling) throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("slots-"));
+			Path target = cleanup.add(Files.createTempDirectory("outside-")).resolve("target");
+			if (!dangling)
+			{
+				Files.createDirectory(target);
+				Files.writeString(target.resolve("kept"), "kept");
+			}
+			Path link = Files.createSymbolicLink(base.resolve("d1"), target);
+			SessionSlots slots = new SessionSlots(base, 1, new Liveness());
+
+			SessionSlots.Slot slot = slots.acquire(false);
+
+			requireThat(slot.number(), "number").isEqualTo(2);
+			requireThat(Files.isSymbolicLink(link), "linked").isTrue();
+			if (!dangling)
+				requireThat(target.resolve("kept"), "kept").isRegularFile();
+		}
+	}
+
+	/**
+	 * Supplies which folder of a slot's path a requesting session replaces with a link.
+	 *
+	 * @return {@code true} for the folder that holds the slots, {@code false} for the slot's own folder
+	 */
+	@DataProvider
+	public Object[][] folderAboveSlotContents()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that releasing a slot whose folder, or the folder that holds the slots, became a link leaves the link and
+	 * what it names, and asks no process behind the link to end.
+	 *
+	 * @param slotsFolder indicates whether the link replaces the folder that holds the slots, not the slot's folder
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "folderAboveSlotContents", timeOut = 30_000)
+	public void releaseFollowsNoLinkToTheSlot(boolean slotsFolder) throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.endOnTerminate();
+			Path base = cleanup.add(Files.createTempDirectory("project-")).resolve("slots");
+			SessionSlots slots = new SessionSlots(base, 1, liveness);
+			SessionSlots.Slot slot = slots.acquire(false);
+			NestedSession nestedSession = runningSession(jvm, slot);
+			Path manifest = NestedSessionManager.manifestFile(nestedSession.directory());
+			Path link;
+			if (slotsFolder)
+				link = base;
+			else
+				link = slot.root();
+			Path aside = cleanup.add(Files.createTempDirectory("moved-")).resolve("folder");
+			Path movedManifest = aside.resolve(link.relativize(manifest));
+			moveAndLink(link, aside);
+
+			slots.release(slot);
+
+			requireThat(Files.isSymbolicLink(link), "linked").isTrue();
+			requireThat(movedManifest, "movedManifest").isRegularFile();
+			requireThat(liveness.terminations(), "terminations").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Verifies that no slot is used while the folder that holds the slots is a link, and that nothing is made where the
+	 * link leads.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesLinkedSlotsFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path outside = cleanup.add(Files.createTempDirectory("outside-"));
+			Path base = cleanup.add(Files.createTempDirectory("project-")).resolve("slots");
+			Files.createSymbolicLink(base, outside);
+			SessionSlots slots = new SessionSlots(base, 1, new Liveness());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () -> slots.acquire(false));
+
+			requireThat(refusal.getMessage(), "refusal").contains("CAT follows no link").contains(base.toString());
+			try (Stream<Path> made = Files.list(outside))
+			{
+				requireThat(made.toList(), "made").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a retained slot whose folder became a link is neither resumed nor discarded, that the refusal names
+	 * the link, and that the next session takes another slot.
+	 *
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesRetainedSlotThatIsALink() throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.end();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots.Slot slot = slots.acquire(false);
+			interruptedSession(jvm, slot, SESSION_ID);
+			slots.retain(slot);
+			moveAndLink(slot.root(), cleanup.add(Files.createTempDirectory("moved-")).resolve("folder"));
+
+			SessionRefusedException resume = expectThrows(SessionRefusedException.class,
+				() -> slots.acquireRetained(SESSION_ID, "claude"));
+			requireThat(resume.getMessage(), "resume").contains("CAT follows no link").
+				contains(slot.root().toString());
+			SessionRefusedException discard = expectThrows(SessionRefusedException.class,
+				() -> slots.discard(SESSION_ID));
+			requireThat(discard.getMessage(), "discard").contains("CAT follows no link");
+			requireThat(slots.retains(SESSION_ID), "retains").isFalse();
+			requireThat(slots.acquire(false).number(), "nextSlot").isEqualTo(2);
+		}
+	}
+
+	/**
 	 * Moves a folder aside and links to it from where it lay, as a session that writes the folder's parent can.
 	 *
 	 * @param folder the folder
@@ -1586,6 +1794,24 @@ public final class SessionSlotsTest
 	}
 
 	/**
+	 * Creates a nested session in a slot that records a harness process, as a runner that is still at work does.
+	 *
+	 * @param jvm  the test's process scope
+	 * @param slot the slot
+	 * @return the nested session
+	 * @throws IOException if the nested session cannot be created
+	 */
+	private static NestedSession runningSession(TestJvmScope jvm, SessionSlots.Slot slot) throws IOException
+	{
+		NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), slot.root(), Clock.systemUTC(),
+			Yielding.fileReplacer()).withFixedSlotId(slot.slotId());
+		NestedSession nestedSession = manager.create("claude");
+		manager.markHarnessStarting(nestedSession);
+		manager.recordHarnessProcess(nestedSession, 4242, "0f1e2d3c4b5a69788796a5b4c3d2e1f0t5125");
+		return nestedSession;
+	}
+
+	/**
 	 * Starts a thread that takes a slot of the development part.
 	 *
 	 * @param slots  the slots
@@ -1656,6 +1882,7 @@ public final class SessionSlotsTest
 	{
 		private final AtomicInteger terminations = new AtomicInteger();
 		private volatile boolean alive = true;
+		private volatile boolean endsOnTerminate;
 
 		/**
 		 * Creates a liveness in which every recorded process lives.
@@ -1670,6 +1897,14 @@ public final class SessionSlotsTest
 		private void end()
 		{
 			alive = false;
+		}
+
+		/**
+		 * Makes every recorded process end once it is asked to.
+		 */
+		private void endOnTerminate()
+		{
+			endsOnTerminate = true;
 		}
 
 		/**
@@ -1692,6 +1927,8 @@ public final class SessionSlotsTest
 		public boolean terminate(long pid, String start)
 		{
 			terminations.incrementAndGet();
+			if (endsOnTerminate)
+				alive = false;
 			return false;
 		}
 	}

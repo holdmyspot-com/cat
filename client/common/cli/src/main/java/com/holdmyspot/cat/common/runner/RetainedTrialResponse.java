@@ -190,7 +190,9 @@ public record RetainedTrialResponse(UUID requestId, Status status, Optional<Iden
 
 	/**
 	 * Publishes the broker's answer atomically in the request envelope's response directory. A link in place of the
-	 * responses folder or of the directory is replaced with a folder first, and what it leads to stays unchanged.
+	 * responses folder or of the directory is replaced with a folder first, and what it leads to stays unchanged. The
+	 * response published then reports only that the request was refused, and why, and holds no answer, so
+	 * {@link #read(JsonMapper, Path, RetainedTrialRequest)} throws an {@code IOException} that states the reason.
 	 *
 	 * @param json      the document mapper
 	 * @param id        the envelope's identifier
