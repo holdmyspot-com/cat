@@ -14115,7 +14115,9 @@ that time, because the ids drafted earlier may collide with other items.
 - **Tests first:** a denied launch over a folder not named `pack` that holds `pack-` plus 40 or 64 hex digits; no copy
   holds the pack.
 - **Exit:** the test fails before the change and passes after it; a security review approves.
-- **Status:** not started.
+- **Status:** done 2026-12-31. A launch that denies reading also leaves out renamed packs and filters Git data when
+  only `.git` is denied. The requirements and security reviews approved. Not run on Windows, macOS or in a live launch,
+  and a link into a denied `.git` is untested. WI-490 and WI-491 hold the gaps the security review left open.
 
 ### WI-486 — The harness home and the results folder are compared as the operating system follows their paths
 
@@ -14161,4 +14163,27 @@ that time, because the ids drafted earlier may collide with other items.
   from the user's own project.
 - **Tests first:** both effects with untracked recorded tests.
 - **Exit:** both tests fail before the fix and pass after it.
+- **Status:** not started.
+
+### WI-490 — Nested repository history in a read-denied launch
+
+- **Problem (security review 2026-12-31, from reading):** a nested repository's history is copied into a session even
+  though it can hold the content of a file that the launch denies reading.
+- **Scope:** the Git data a read-denied launch copies, and the limits in `docs/security-model.md`.
+- **Tests first:** a denied file whose content a nested repository's history holds; no copy holds that content.
+- **Exit:** the test fails before the change and passes after it: the history is left out unless it is shown not to hold
+  the denied content; a security review approves.
+- **Status:** not started.
+
+### WI-491 — Filter Git data when every denied path lies outside the project and workspace
+
+- **Problem (security review 2026-12-31, from reading):** Git data is not filtered when every denied path lies outside
+  the project and workspace. This includes a linked worktree or submodule whose `.git` file or symbolic link names an
+  outside Git folder that is the only denied path.
+- **Scope:** the read-denied launch's Git filtering, `docs/security-model.md`, and the launcher help text in
+  `HarnessRunnerOptions` ("When the launch denies a path inside them"), which overstates filtering when only session
+  state or results folders are denied.
+- **Tests first:** a linked worktree whose outside Git folder is the only denied path; no copy holds its objects.
+- **Exit:** the test fails before the change and passes after it, the help text matches the behavior, and a security
+  review approves.
 - **Status:** not started.
