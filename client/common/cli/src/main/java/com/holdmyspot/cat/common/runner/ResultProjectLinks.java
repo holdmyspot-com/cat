@@ -108,7 +108,8 @@ public final class ResultProjectLinks
 	 * @throws IOException              if the declarations cannot be read or the links cannot safely be created, if a
 	 *                                  declared target is longer than {@value ProjectTree#MAXIMUM_TARGET_BYTES} bytes,
 	 *                                  or if the targets resolved to check the links hold more than
-	 *                                  {@value ProjectTree#MAXIMUM_TARGET_NAMES} names in total
+	 *                                  {@value ProjectTree#MAXIMUM_TARGET_NAMES} names in total, or their lookups take
+	 *                                  more than {@value ProjectTree#MAXIMUM_LOOKUP_STEPS} steps
 	 */
 	public static void restore(Path project, String name) throws IOException
 	{
