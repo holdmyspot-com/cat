@@ -1274,21 +1274,21 @@ session.
 	and workspace, and a resume for which CAT itself denies a login file or key file inside the project or workspace,
 	outside the folders that the rule above excepts.
 
-	A resume also keeps the history of the repository that CAT created for the session's project, and `git show` reads any
-	commit of it. CAT therefore refuses a resume for which CAT itself denies a login file or key file that a commit of that
-	repository holds at the file's place, unless the session's start left the file out of the copies or out of that
-	repository. For example, when your settings name the project's `later.key` only at the resume and the start committed
-	it, `git show HEAD:later.key` would print it. CAT searches every commit that `HEAD`, a branch or another ref, or a
-	reflog entry reaches, so deleting or changing the file in a later commit does not end the refusal. CAT also refuses the
-	resume when Git cannot read that whole history. For a path that only `--deny-read` names, CAT does not search the
-	history: the copy of the project as the session received it, which a sandboxed session's commands cannot change, holds
-	what that repository's first commit holds, so only what the session committed later goes unsearched.
+	A resume also keeps the repository that CAT created for the session's project, whose commits and indexes hold files
+	that `git show` prints. CAT therefore refuses a resume that denies a file that this repository holds at the file's
+	place, unless the session's start left the file out of the copies or out of that repository. The denial can be a
+	`--deny-read` of the file or of a folder above it, or CAT's own denial of a login file or key file. For example, when
+	your settings name the project's `later.key` only at the resume and the start committed it, `git show HEAD:later.key`
+	would print it. CAT searches every commit that `HEAD`, a branch or another ref, or a reflog entry reaches, so deleting
+	or changing the file in a later commit does not end the refusal. It also searches the index of the repository and of
+	each linked worktree that the repository records, so a file that the session's commands staged and never committed
+	refuses the resume too. CAT also refuses the resume when it cannot read that whole history and each of those indexes.
 
 	Each of these refusals names the denied path and says to start a new session. A resume goes ahead when the start left
 	out what the resume denies, also when the session has since made its own file at that place. It also goes ahead when
-	the copies do not hold the denied path and, for a login file or key file that CAT denies, no commit holds it. CAT looks
-	at the denied path's own place only, so it does not find content that the session holds under another name, such as a
-	renamed copy or a commit of the file at another path, or elsewhere, such as in its conversation.
+	the copies do not hold the denied path and no commit or index of that repository holds it. CAT looks at the denied
+	path's own place only, so it does not find content that the session holds under another name, such as a renamed copy
+	or a commit of the file at another path, or elsewhere, such as in its conversation.
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
 - Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a

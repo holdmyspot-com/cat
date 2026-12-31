@@ -19,6 +19,30 @@ import java.util.List;
 public final class GitWorkTrees
 {
 	/**
+	 * Where {@link GitWorkTrees#hold} leaves a file in a repository, each a place that the files of the current commit
+	 * do not show.
+	 */
+	public enum Holding
+	{
+		/**
+		 * Staged in the work tree's index.
+		 */
+		INDEX,
+		/**
+		 * In a commit before the current one.
+		 */
+		EARLIER_COMMIT,
+		/**
+		 * Staged in the index of a linked work tree beside the work tree.
+		 */
+		LINKED_INDEX,
+		/**
+		 * In a commit of such a linked work tree, which the repository no longer lists.
+		 */
+		UNLISTED_COMMIT
+	}
+
+	/**
 	 * Prevents instantiation.
 	 */
 	private GitWorkTrees()
@@ -101,6 +125,81 @@ public final class GitWorkTrees
 	{
 		new Git(workTree).run("worktree", "add", "--quiet", "--detach", linked.toString());
 		return linked;
+	}
+
+	/**
+	 * Records a file of a work tree in the work tree's repository, also when Git ignores the file, as a command of a
+	 * session can.
+	 *
+	 * @param workTree the work tree, which has at least one commit
+	 * @param file     the file, relative to the work tree
+	 * @param holding  where the repository then holds the file; {@link Holding#LINKED_INDEX} and
+	 *                 {@link Holding#UNLISTED_COMMIT} add a linked work tree named {@code linked} beside the work tree
+	 * @throws IOException if Git fails or the file cannot be copied
+	 */
+	public static void hold(Path workTree, String file, Holding holding) throws IOException
+	{
+		Git git = new Git(workTree);
+		switch (holding)
+		{
+			case INDEX -> git.run("add", "--force", "--", file);
+			case EARLIER_COMMIT -> commitAndRemove(git, file);
+			case LINKED_INDEX -> stageInLinkedWorkTree(workTree, file);
+			case UNLISTED_COMMIT ->
+			{
+				commitAndRemove(stageInLinkedWorkTree(workTree, file), file);
+				Files.delete(workTree.resolve(".git/worktrees/linked/gitdir"));
+			}
+		}
+	}
+
+	/**
+	 * Commits a file and then commits its removal from the index.
+	 *
+	 * @param git  the work tree that holds the file
+	 * @param file the file, relative to the work tree
+	 * @throws IOException if Git fails
+	 */
+	private static void commitAndRemove(Git git, String file) throws IOException
+	{
+		git.run("add", "--force", "--", file);
+		commit(git, "add");
+		git.run("rm", "--quiet", "--cached", "--", file);
+		commit(git, "remove");
+	}
+
+	/**
+	 * Commits a work tree's staged changes with a fixed identity.
+	 *
+	 * @param git     the work tree
+	 * @param message the commit's message
+	 * @throws IOException if Git fails
+	 */
+	private static void commit(Git git, String message) throws IOException
+	{
+		git.run("-c", "user.name=CAT Test", "-c", "user.email=cat-test@example.com", "-c", "commit.gpgsign=false",
+			"commit", "--quiet", "--no-verify", "--message", message);
+	}
+
+	/**
+	 * Adds a linked work tree named {@code linked} beside a work tree and stages in it a copy of a file of that work
+	 * tree.
+	 *
+	 * @param workTree the work tree
+	 * @param file     the file, relative to the work tree
+	 * @return the linked work tree
+	 * @throws IOException if Git fails or the file cannot be copied
+	 */
+	private static Git stageInLinkedWorkTree(Path workTree, String file) throws IOException
+	{
+		Path linked = workTree.resolveSibling("linked");
+		new Git(workTree).run("worktree", "add", "--quiet", "--detach", "--no-checkout", linked.toString());
+		Path copy = linked.resolve(file);
+		Files.createDirectories(copy.getParent());
+		Files.copy(workTree.resolve(file), copy);
+		Git git = new Git(linked);
+		git.run("add", "--force", "--", file);
+		return git;
 	}
 
 	/**

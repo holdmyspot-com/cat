@@ -517,7 +517,7 @@ public final class CodexRunner
 		boolean resumes = resumedSession != null;
 		if (resumes)
 		{
-			// The repository's history can hold any login file, also one that the resume's caller names
+			// The repository can hold any login file, also one that the resume's caller names
 			List<Path> loginDenials = new ArrayList<>(login.secretFiles());
 			loginDenials.addAll(login.folderLoginFiles());
 			loginDenials.addAll(catDenials.loginFiles());
@@ -525,7 +525,7 @@ public final class CodexRunner
 			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading, session ->
 			{
 				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, deniedLoginFiles);
-				manager.requireLoginFilesNotCommitted(session, project, workspace, loginDenials, environment,
+				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, environment,
 					ExecutableFiles.retrying(waiting));
 			});
 		}

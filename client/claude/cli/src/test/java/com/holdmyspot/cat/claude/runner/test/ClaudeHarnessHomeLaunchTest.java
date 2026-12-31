@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees.Holding;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
@@ -2383,26 +2384,34 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Returns the forms in which a key helper can name a key file in the project.
+	 * Returns the forms in which a key helper can name a key file in the project, each with the places where the
+	 * session's project repository can hold the session's own file.
 	 *
-	 * @return the forms
+	 * @return for each case, the form and the place, {@code index} or {@code commit}
 	 */
 	@DataProvider
 	public static Object[][] keyPathForms()
 	{
-		return new Object[][]{{"absolute"}, {"relative"}};
+		return new Object[][]
+			{
+				{"absolute", "commit"},
+				{"relative", "commit"},
+				{"absolute", "index"},
+				{"relative", "index"}
+			};
 	}
 
 	/**
 	 * Verifies that a resume goes ahead whose login names a key file that the start hid, also when the session has
-	 * since committed its own file at that place.
+	 * since staged or committed its own file at that place.
 	 *
-	 * @param form whether the key helper names the key file by its absolute or its relative path
+	 * @param form  whether the key helper names the key file by its absolute or its relative path
+	 * @param place whether the session stages the file or also commits it
 	 * @throws IOException          if a fixture cannot be created or a launch fails
 	 * @throws InterruptedException if the test is interrupted
 	 */
 	@Test(dataProvider = "keyPathForms", timeOut = 60_000)
-	public void resumeKeepsKeyHiddenAtStart(String form) throws IOException, InterruptedException
+	public void resumeKeepsKeyHiddenAtStart(String form, String place) throws IOException, InterruptedException
 	{
 		try (Launch launch = new Launch();
 			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
@@ -2425,11 +2434,12 @@ public final class ClaudeHarnessHomeLaunchTest
 			Files.writeString(own, "the session's own file");
 			Git git = new Git(project);
 			git.run("add", "--force", "--", "keys/hidden.key");
-			commit(git, "--message", "own file");
+			if (place.equals("commit"))
+				commit(git, "--message", "own file");
 
 			launch.start(launch.fakeClaude(), workspace).close();
 
-			requireThat(git.run("show", "HEAD:keys/hidden.key"), "committed").contains("the session's own file");
+			requireThat(git.run("show", ":keys/hidden.key"), "held").contains("the session's own file");
 		}
 	}
 
@@ -2461,25 +2471,36 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Returns the ways in which the history of a session's project repository can become unreadable.
+	 * Returns the ways in which a session's project repository can become unreadable.
 	 *
 	 * @return the ways
 	 */
 	@DataProvider
-	public static Object[][] unreadableHistories()
+	public static Object[][] unreadableRepositories()
 	{
-		return new Object[][]{{"missing_objects"}, {"unreadable_refs"}, {"unreadable_head_reflog"}};
+		return new Object[][]
+			{
+				{"missing_objects"},
+				{"unreadable_refs"},
+				{"unreadable_head_reflog"},
+				{"unreadable_reflog_behind_link"},
+				{"unreadable_index"},
+				{"unreadable_worktree_index"},
+				{"unreadable_worktree_reflog"}
+			};
 	}
 
 	/**
 	 * Verifies that a resume whose login first names a key file in the project is refused when CAT cannot read the
-	 * history of the session's project repository, also when Git reports the failure only as a message or not at all.
+	 * history and the indexes of the session's project repository, also when Git reports the failure only as a message
+	 * or not at all.
 	 *
-	 * @param damage what keeps the history from being read
-	 * @throws IOException if a fixture cannot be created or a launch fails
+	 * @param damage what keeps the repository from being read
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
 	 */
-	@Test(dataProvider = "unreadableHistories", timeOut = 60_000)
-	public void resumeRefusesUnreadableHistory(String damage) throws IOException
+	@Test(dataProvider = "unreadableRepositories", timeOut = 60_000)
+	public void resumeRefusesUnreadableRepository(String damage) throws IOException, InterruptedException
 	{
 		try (Launch launch = new Launch();
 			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
@@ -2493,11 +2514,22 @@ public final class ClaudeHarnessHomeLaunchTest
 				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
 			Path repository = startResumable(launch, workspace).resolve("project/.git");
 			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			Path project = repository.getParent();
+			if (damage.startsWith("unreadable_worktree_"))
+				new Git(project).run("worktree", "add", "--quiet", "--detach", "../linked");
+			if (damage.equals("unreadable_reflog_behind_link"))
+			{
+				Path moved = Files.move(repository.resolve("logs"), repository.resolve("moved-logs"));
+				Files.createSymbolicLink(repository.resolve("logs"), moved);
+			}
 			Path damaged = repository.resolve(switch (damage)
 			{
 				case "missing_objects" -> "objects";
 				case "unreadable_refs" -> "refs/heads";
-				case "unreadable_head_reflog" -> "logs/HEAD";
+				case "unreadable_head_reflog", "unreadable_reflog_behind_link" -> "logs/HEAD";
+				case "unreadable_index" -> "index";
+				case "unreadable_worktree_index" -> "worktrees/linked/index";
+				case "unreadable_worktree_reflog" -> "worktrees/linked/logs/HEAD";
 				default -> throw new AssertionError(damage);
 			});
 			Set<PosixFilePermission> originalMode = Files.getPosixFilePermissions(damaged);
@@ -2523,6 +2555,164 @@ public final class ClaudeHarnessHomeLaunchTest
 			{
 				Files.setPosixFilePermissions(damaged, originalMode);
 			}
+		}
+	}
+
+	/**
+	 * Returns the places of a key file and the ways in which the session's project repository can hold it that the
+	 * start's commit and the current branch do not show.
+	 *
+	 * @return for each case, the folder that holds the key file, {@code project} or {@code workspace}, what the
+	 *   session's commands do to the repository, and the words with which the refusal says where the file is
+	 */
+	@DataProvider
+	public static Object[][] sessionAddedKeys()
+	{
+		return new Object[][]
+			{
+				{"project", Holding.INDEX, "staged"},
+				{"workspace", Holding.INDEX, "staged"},
+				{"project", Holding.LINKED_INDEX, "staged"},
+				{"project", Holding.UNLISTED_COMMIT, "in a commit"}
+			};
+	}
+
+	/**
+	 * Verifies that a resume is refused whose login first names a key file that the session's commands have since added
+	 * to the project repository: staged in its index or in the index of a linked worktree, or committed in a linked
+	 * worktree that the repository no longer lists.
+	 *
+	 * @param folder  the folder that holds the key file
+	 * @param holding what the session's commands do to the repository
+	 * @param where   the words with which the refusal says where the file is
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "sessionAddedKeys", timeOut = 60_000)
+	public void resumeRefusesKeyTheSessionAdded(String folder, Holding holding, String where)
+		throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Files.writeString(launch.project.resolve(".gitignore"), "keys/\n");
+			Path key = SourceHomes.secret(launch.root.resolve(folder).resolve("keys/later.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home,
+				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			Path sessionDirectory = startResumable(launch, workspace);
+			GitWorkTrees.hold(sessionDirectory.resolve("project"), "keys/later.key", holding);
+
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains(where).
+				contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Returns what a resume can deny, a file or the folder that holds it, with the ways in which the session's project
+	 * repository can hold the file once no copy does.
+	 *
+	 * @return for each case, the denied path relative to the project, what the session's commands do to the repository,
+	 *   and the words with which the refusal says where the file is
+	 */
+	@DataProvider
+	public static Object[][] namedPathsInRepository()
+	{
+		return new Object[][]
+			{
+				{"notes/private.txt", Holding.EARLIER_COMMIT, "in a commit"},
+				{"notes/private.txt", Holding.INDEX, "staged"},
+				{"notes", Holding.EARLIER_COMMIT, "in a commit"},
+				{"notes", Holding.INDEX, "staged"},
+				{"notes", Holding.LINKED_INDEX, "staged"}
+			};
+	}
+
+	/**
+	 * Verifies that a resume is refused whose {@code --deny-read} names a file, or a folder of a file, that the
+	 * session's project repository holds in an earlier commit or in an index, although no copy of the session holds it.
+	 *
+	 * @param denied  the denied path, relative to the project
+	 * @param holding what the session's commands do to the repository
+	 * @param where   the words with which the refusal says where the file is
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "namedPathsInRepository", timeOut = 60_000)
+	public void resumeRefusesNamedPathInRepository(String denied, Holding holding, String where)
+		throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path sessionDirectory = startResumable(launch, workspace);
+			Path project = sessionDirectory.resolve("project");
+			Path own = project.resolve("notes/private.txt");
+			Files.createDirectories(own.getParent());
+			Files.writeString(own, "private");
+			GitWorkTrees.hold(project, "notes/private.txt", holding);
+			Files.delete(own);
+			Files.delete(own.getParent());
+			SourceHomes.secret(launch.project.resolve("notes/private.txt"));
+
+			launch.deniedReads = List.of(launch.project.resolve(denied));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(launch.project.resolve(denied).toString()).
+				contains(where).contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Returns what a resume can deny after a start that denied a file: the same file, or the folder that holds it.
+	 *
+	 * @return the denied paths, relative to the project
+	 */
+	@DataProvider
+	public static Object[][] pathsAroundHiddenFile()
+	{
+		return new Object[][]{{"notes/private.txt"}, {"notes"}};
+	}
+
+	/**
+	 * Verifies that a resume goes ahead whose {@code --deny-read} names a file that the start's {@code --deny-read} hid,
+	 * or the folder of that file, although the session has since committed and staged its own file at that place.
+	 *
+	 * @param denied the path that the resume denies, relative to the project
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "pathsAroundHiddenFile", timeOut = 60_000)
+	public void resumeKeepsNamedPathHiddenAtStart(String denied) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			launch.deniedReads = List.of(launch.project.resolve("notes/private.txt"));
+			Path sessionDirectory = startResumable(launch, workspace);
+			Path project = sessionDirectory.resolve("project");
+			Path own = project.resolve("notes/private.txt");
+			Files.createDirectories(own.getParent());
+			Files.writeString(own, "the session's own file");
+			GitWorkTrees.hold(project, "notes/private.txt", Holding.EARLIER_COMMIT);
+			GitWorkTrees.hold(project, "notes/private.txt", Holding.INDEX);
+			Files.delete(own);
+			Files.delete(own.getParent());
+
+			launch.deniedReads = List.of(launch.project.resolve(denied));
+			launch.start(launch.fakeClaude(), workspace).close();
+
+			requireThat(new Git(project).run("show", ":notes/private.txt"), "staged").
+				contains("the session's own file");
 		}
 	}
 

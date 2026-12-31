@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.FileVisitOption.FOLLOW_LINKS;
 import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
@@ -28,9 +29,11 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.StringJoiner;
 import java.util.TreeSet;
@@ -56,6 +59,12 @@ public final class HarnessProjectRepository
 	 */
 	private static final Pattern RAW_CHANGE_HEADER = Pattern.compile(
 		":[0-7]{6} (?<mode>[0-7]{6}) [0-9a-f]+ [0-9a-f]+ [A-Z]");
+	/**
+	 * What {@code git ls-files --stage -z} writes for each entry of an index: the mode, the object name, the merge stage
+	 * and the path. A mode that starts with {@code 100} says that the index holds a regular file at the path.
+	 */
+	private static final Pattern STAGED_ENTRY = Pattern.compile("(?<mode>[0-7]{6}) [0-9a-f]+ [0-3]\t(?<path>.*)",
+		Pattern.DOTALL);
 
 	static
 	{
@@ -177,82 +186,192 @@ public final class HarnessProjectRepository
 	}
 
 	/**
-	 * Finds a path that a commit of a session project's repository holds a file at. It searches every commit that
-	 * {@code HEAD}, a ref or a reflog entry reaches, without replacement objects, and runs no program that the repository
-	 * names, as {@link Git} describes. A symbolic link holds no file.
+	 * Finds the files that a session project's repository holds at or below some paths. It searches every commit that
+	 * {@code HEAD}, a ref or a reflog entry reaches, without replacement objects, and every index: the repository's own
+	 * and that of each linked worktree that the repository holds a folder for, also one whose worktree is gone. It runs
+	 * no program that the repository names, as {@link Git} describes. A symbolic link holds no file.
 	 *
 	 * @param project           the session's copied project, whose {@code .git} folder holds the repository
 	 * @param sessionFolder     the nested session's folder, in which the Git home is created if it is missing
 	 * @param parentEnvironment the environment resolved by the production entry point
 	 * @param executables       runs Git
-	 * @param paths             the paths to search for, relative to the project and written with {@code /}; a path also
-	 *                          matches the files below it
-	 * @return one of {@code paths} that a commit holds a file at, or an empty {@code Optional} if none does
-	 * @throws IOException if the project has no {@code .git} folder, or Git cannot read the whole history
+	 * @param paths             the paths to search, relative to the project and written with {@code /}
+	 * @return the files
+	 * @throws IOException if the project has no {@code .git} folder, or Git cannot read the whole history and every index
 	 */
-	static Optional<String> findCommitted(Path project, Path sessionFolder, Map<String, String> parentEnvironment,
+	static HeldFiles findHeldFiles(Path project, Path sessionFolder, Map<String, String> parentEnvironment,
 		ExecutableFiles executables, Collection<String> paths) throws IOException
 	{
+		Set<String> committed = new LinkedHashSet<>();
+		Set<String> staged = new LinkedHashSet<>();
+		HeldFiles held = new HeldFiles(committed, staged);
 		// Git lists every path when it is given none
 		if (paths.isEmpty())
-			return Optional.empty();
+			return held;
 		// A .git file or link would let the session choose which repository answers
 		Path repository = project.resolve(".git");
 		if (!Files.isDirectory(repository, NOFOLLOW_LINKS))
 			throw new IOException("The session's project holds no repository at " + repository);
 		// Git can leave a reflog that it cannot read out of a history without saying so, and still succeed
-		requireReadableReflogs(repository.resolve("logs"));
+		requireReadable(repository.resolve("logs"));
+		Path worktrees = repository.resolve("worktrees");
+		requireReadable(worktrees);
 
-		List<String> arguments = new ArrayList<>(List.of("-c", "log.follow=false", "--git-dir=.git", "--work-tree=.",
-			"--no-replace-objects", "log", "--all", "--reflog", "--full-history", "--root", "--diff-merges=separate",
-			"--no-renames", "--no-relative", "--no-show-signature", "--no-color", "--raw", "--no-abbrev", "--format=", "-z",
-			"--"));
-		for (String path : paths)
-			arguments.add(":(top,literal)" + path);
-		// Git's output is bounded, and lists only the changes of the searched paths
-		Git.Outcome log = git(project, sessionFolder, parentEnvironment, executables).
-			outcome(arguments.toArray(String[]::new));
-		if (log.status() != 0)
-			throw new IOException("Git exited with status " + log.status() + " while it read the history of " + repository);
-		if (log.output().isEmpty())
-			return Optional.empty();
-
-		String[] fields = log.output().split("\0");
-		Optional<String> committed = Optional.empty();
-		for (int i = 0; i < fields.length; i += 2)
+		List<String> gitDirectories = new ArrayList<>(List.of(".git"));
+		// A linked worktree's commits can be reached only through its own folder once its "gitdir" file is gone
+		if (!Files.notExists(worktrees))
 		{
-			Matcher header = RAW_CHANGE_HEADER.matcher(fields[i]);
-			Optional<String> matched = Optional.empty();
-			if ((i + 1) < fields.length)
+			try (Stream<Path> folders = Files.list(worktrees))
 			{
-				String changed = fields[i + 1];
-				matched = paths.stream().filter(path -> changed.equals(path) || changed.startsWith(path + "/")).findFirst();
+				folders.filter(Files::isDirectory).sorted().
+					forEach(linked -> gitDirectories.add(".git/worktrees/" + linked.getFileName()));
 			}
-			// Git's messages arrive with its listing, and one such as about a ref that it cannot read, after which it still
-			// succeeds, leaves commits unlisted
-			if (!header.matches() || matched.isEmpty())
-			{
-				throw new IOException("Git did not list the whole history of " + repository + ": it wrote \"" + fields[i] +
-					"\"");
-			}
-			boolean holdsRegularFile = header.group("mode").startsWith("100");
-			if (holdsRegularFile)
-				committed = matched;
 		}
-		return committed;
+		Git git = git(project, sessionFolder, parentEnvironment, executables);
+		for (String gitDirectory : gitDirectories)
+		{
+			addCommitted(committed, git, gitDirectory, paths);
+			addStaged(staged, git, gitDirectory, paths);
+		}
+		return held;
 	}
 
 	/**
-	 * Requires that every file and folder of a repository's reflogs be readable.
+	 * Indicates whether a path of a repository is a given path or lies below it.
 	 *
-	 * @param reflogs the repository's folder of reflogs, which need not exist
+	 * @param path   the path, relative to the repository's top-level directory and written with {@code /}
+	 * @param folder the given path, written in the same way
+	 * @return {@code true} if it is or does
+	 */
+	static boolean isAtOrBelow(String path, String folder)
+	{
+		return path.equals(folder) || path.startsWith(folder + "/");
+	}
+
+	/**
+	 * Adds the files at or below some paths that a commit holds, of those that {@code HEAD}, a ref or a reflog entry of
+	 * one Git directory reaches.
+	 *
+	 * @param committed    receives the files
+	 * @param git          the session project's repository
+	 * @param gitDirectory the Git directory, relative to the project
+	 * @param paths        the paths to search, relative to the project and written with {@code /}
+	 * @throws IOException if Git cannot read the whole history
+	 */
+	private static void addCommitted(Set<String> committed, Git git, String gitDirectory, Collection<String> paths)
+		throws IOException
+	{
+		List<String> arguments = new ArrayList<>(List.of("-c", "log.follow=false", "--git-dir=" + gitDirectory,
+			"--work-tree=.", "--no-replace-objects", "log", "--all", "--reflog", "--full-history", "--root",
+			"--diff-merges=separate", "--no-renames", "--no-relative", "--no-show-signature", "--no-color", "--raw",
+			"--no-abbrev", "--format=", "-z"));
+		String[] fields = list(git, arguments, gitDirectory, paths);
+		for (int i = 0; i < fields.length; i += 2)
+		{
+			Matcher header = RAW_CHANGE_HEADER.matcher(fields[i]);
+			// Git's messages arrive with its listing, and one such as about a ref that it cannot read, after which it still
+			// succeeds, leaves commits unlisted
+			if (!header.matches() || (i + 1) == fields.length)
+				throw unlisted(gitDirectory, fields[i]);
+			addRegularFile(committed, header.group("mode"), fields[i + 1], gitDirectory, paths);
+		}
+	}
+
+	/**
+	 * Adds the files at or below some paths that the index of one Git directory holds.
+	 *
+	 * @param staged       receives the files
+	 * @param git          the session project's repository
+	 * @param gitDirectory the Git directory, relative to the project
+	 * @param paths        the paths to search, relative to the project and written with {@code /}
+	 * @throws IOException if Git cannot read the whole index
+	 */
+	private static void addStaged(Set<String> staged, Git git, String gitDirectory, Collection<String> paths)
+		throws IOException
+	{
+		List<String> arguments = new ArrayList<>(List.of("--git-dir=" + gitDirectory, "--work-tree=.", "ls-files",
+			"--stage", "-z"));
+		for (String field : list(git, arguments, gitDirectory, paths))
+		{
+			Matcher entry = STAGED_ENTRY.matcher(field);
+			if (!entry.matches())
+				throw unlisted(gitDirectory, field);
+			addRegularFile(staged, entry.group("mode"), entry.group("path"), gitDirectory, paths);
+		}
+	}
+
+	/**
+	 * Runs a Git command that lists what a repository holds at or below some paths.
+	 *
+	 * @param git          the session project's repository
+	 * @param arguments    the command's arguments before the paths, ending with those that make it separate what it
+	 *                     writes with null characters; this method appends the paths
+	 * @param gitDirectory the Git directory that the command reads, relative to the project
+	 * @param paths        the paths, relative to the project and written with {@code /}
+	 * @return what the command wrote, split at the null characters
+	 * @throws IOException if Git fails
+	 */
+	private static String[] list(Git git, List<String> arguments, String gitDirectory, Collection<String> paths)
+		throws IOException
+	{
+		arguments.add("--");
+		for (String path : paths)
+			arguments.add(":(top,literal)" + path);
+		// Git's output is bounded, and lists only what lies at the searched paths
+		Git.Outcome outcome = git.outcome(arguments.toArray(String[]::new));
+		if (outcome.status() != 0)
+		{
+			throw new IOException("Git exited with status " + outcome.status() + " while it read " + gitDirectory +
+				" of the session's project");
+		}
+		if (outcome.output().isEmpty())
+			return new String[0];
+		return outcome.output().split("\0");
+	}
+
+	/**
+	 * Adds a path that Git listed to the files, if what Git lists there is a regular file.
+	 *
+	 * @param files        receives the path
+	 * @param mode         the mode that Git listed for the path
+	 * @param path         the path
+	 * @param gitDirectory the Git directory that Git read, relative to the project
+	 * @param paths        the searched paths
+	 * @throws IOException if the path is not at or below a searched one
+	 */
+	private static void addRegularFile(Set<String> files, String mode, String path, String gitDirectory,
+		Collection<String> paths) throws IOException
+	{
+		if (paths.stream().noneMatch(searched -> isAtOrBelow(path, searched)))
+			throw unlisted(gitDirectory, path);
+		if (mode.startsWith("100"))
+			files.add(path);
+	}
+
+	/**
+	 * Returns the failure of a listing that holds something other than the entries that Git was asked for.
+	 *
+	 * @param gitDirectory the Git directory that Git read, relative to the project
+	 * @param written      what Git wrote
+	 * @return the failure
+	 */
+	private static IOException unlisted(String gitDirectory, String written)
+	{
+		return new IOException("Git did not list everything that " + gitDirectory + " of the session's project holds: it " +
+			"wrote \"" + written + "\"");
+	}
+
+	/**
+	 * Requires that every file and folder of a folder of a repository be readable, following links.
+	 *
+	 * @param folder the folder, which need not exist
 	 * @throws IOException if one of them cannot be read
 	 */
-	private static void requireReadableReflogs(Path reflogs) throws IOException
+	private static void requireReadable(Path folder) throws IOException
 	{
-		if (Files.notExists(reflogs, NOFOLLOW_LINKS))
+		if (Files.notExists(folder, NOFOLLOW_LINKS))
 			return;
-		try (Stream<Path> entries = Files.walk(reflogs))
+		try (Stream<Path> entries = Files.walk(folder, FOLLOW_LINKS))
 		{
 			Optional<Path> unreadable = entries.filter(entry -> !Files.isReadable(entry)).findFirst();
 			if (unreadable.isPresent())
@@ -617,6 +736,17 @@ public final class HarnessProjectRepository
 		environment.put("GIT_AUTHOR_DATE", BASELINE_DATE);
 		environment.put("GIT_COMMITTER_DATE", BASELINE_DATE);
 		return environment;
+	}
+
+	/**
+	 * The files that a session project's repository holds, as {@link #findHeldFiles} finds them, each relative to the
+	 * project and written with {@code /}.
+	 *
+	 * @param committed the files that a commit holds
+	 * @param staged    the files that an index holds
+	 */
+	record HeldFiles(Set<String> committed, Set<String> staged)
+	{
 	}
 
 	/**

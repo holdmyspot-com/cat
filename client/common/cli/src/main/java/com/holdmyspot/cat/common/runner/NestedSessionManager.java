@@ -140,7 +140,7 @@ public final class NestedSessionManager
 	 * The file of a nested session's control folder that names the places of the files that the session's start withheld
 	 * from the repository of its project, as {@link #recordHiddenAtStart} finds them, in the form of
 	 * {@link #HIDDEN_FILES_FILE}, with each path relative to the session's project. A resume does not count what a commit
-	 * holds at such a place as a denied file.
+	 * or an index of that repository holds at such a place as a denied file.
 	 */
 	private static final String HIDDEN_AT_START_FILE = "hidden-at-start.json";
 	/**
@@ -1346,8 +1346,7 @@ public final class NestedSessionManager
 	 * <p>
 	 * A path that the session's start left out does not count, whatever the session has since made at its place. Content
 	 * that the session holds at another path, such as a renamed copy, is not found. Neither is content that only the
-	 * history of the session's repository holds, which {@link #requireLoginFilesNotCommitted} searches for login and key
-	 * files.
+	 * session's repository holds, in a commit or an index, which {@link #requireDeniedNotInRepository} searches.
 	 *
 	 * @param nestedSession the nested session, which no runner changes during this method
 	 * @param project       the folder that the nested session's project was copied from
@@ -1408,29 +1407,32 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Refuses to resume a nested session if a commit of its project's repository holds a login or key file that the
-	 * resume denies reading, so that the session's commands cannot read the file from the repository's history. It
-	 * searches every commit that {@code HEAD}, a ref or a reflog entry reaches, at the place that the file has in the
-	 * project, in the workspace or in the session's project itself. A file that the session's start withheld does not
-	 * count, whatever the session has since committed at its place, and neither does one that the copy of its folder
-	 * never takes. A file need not exist. Content that a commit holds at another path is not found.
+	 * Refuses to resume a nested session if the repository of its project holds a file that the resume denies reading,
+	 * so that the session's commands cannot read the file from that repository. It searches every commit that
+	 * {@code HEAD}, a ref or a reflog entry reaches, and every index, those of linked worktrees included, at the place
+	 * that the file has in the project, in the workspace or in the session's project itself. A denied folder covers the
+	 * files below it. A file that the session's start withheld does not count, whatever the session has since committed
+	 * or staged at its place, and neither does one that the copy of its folder never takes. A file need not exist.
+	 * Content that the repository holds at another path is not found.
 	 *
 	 * @param nestedSession     the nested session, which no runner changes during this method
 	 * @param project           the folder that the nested session's project was copied from
 	 * @param workspace         the folder that its workspace was copied from, or null if it has none
+	 * @param namedReads        the files and folders that the resume's caller names as unreadable
 	 * @param loginFiles        the login and key files that CAT denies the session reading
 	 * @param parentEnvironment the environment resolved by the production entry point
 	 * @param executables       runs Git
 	 * @throws NullPointerException    if any of the arguments other than {@code workspace} is null
-	 * @throws SessionRefusedException if a commit holds such a file, or the history cannot be read
+	 * @throws SessionRefusedException if the repository holds such a file, or cannot be read
 	 * @throws IOException             if a path or a record of what the start withheld cannot be read
 	 */
-	public void requireLoginFilesNotCommitted(NestedSession nestedSession, Path project, Path workspace,
-		Collection<Path> loginFiles, Map<String, String> parentEnvironment, ExecutableFiles executables)
-		throws IOException
+	public void requireDeniedNotInRepository(NestedSession nestedSession, Path project, Path workspace,
+		Collection<Path> namedReads, Collection<Path> loginFiles, Map<String, String> parentEnvironment,
+		ExecutableFiles executables) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(project, "project").isNotNull();
+		requireThat(namedReads, "namedReads").isNotNull();
 		requireThat(loginFiles, "loginFiles").isNotNull();
 		requireThat(parentEnvironment, "parentEnvironment").isNotNull();
 		requireThat(executables, "executables").isNotNull();
@@ -1440,37 +1442,76 @@ public final class NestedSessionManager
 		List<Path> hidden = readRecordedPaths(control.resolve(HIDDEN_AT_START_FILE), "files hidden at start");
 		List<Path> projectLeftOut = readRecordedPaths(control.resolve(LEFT_OUT_PROJECT_FILE), "left-out paths");
 		List<Path> workspaceLeftOut = readRecordedPaths(control.resolve(LEFT_OUT_WORKSPACE_FILE), "left-out paths");
+		List<Path> denied = Stream.concat(namedReads.stream(), loginFiles.stream()).toList();
 
-		Map<Path, Path> searched = new LinkedHashMap<>();
-		addNewlyDenied(searched, findProjectSource(project),
-			Stream.concat(hidden.stream(), projectLeftOut.stream()).toList(), loginFiles);
+		List<RepositoryPlace> places = new ArrayList<>(findRepositoryPlaces(findProjectSource(project),
+			Stream.concat(hidden.stream(), projectLeftOut.stream()).toList(), denied));
 		if (workspace != null)
 		{
-			addNewlyDenied(searched, findWorkspaceSource(workspace),
-				Stream.concat(hidden.stream(), workspaceLeftOut.stream()).toList(), loginFiles);
+			places.addAll(findRepositoryPlaces(findWorkspaceSource(workspace),
+				Stream.concat(hidden.stream(), workspaceLeftOut.stream()).toList(), denied));
 		}
-		// A login file can also be named by its path in the session's project, such as a key that only the session holds
+		// A file can also be named by its path in the session's project, such as a key that only the session holds
 		Path sessionProject = folder.resolve(PROJECT_DIRECTORY);
 		Path realProject = RealPaths.resolve(sessionProject);
 		SourceFolder ownProject = new SourceFolder(realProject,
 			List.of(sessionProject.toAbsolutePath().normalize(), realProject), Set.of());
-		addNewlyDenied(searched, ownProject,
-			Stream.of(hidden, projectLeftOut, workspaceLeftOut).flatMap(List::stream).toList(), loginFiles);
+		places.addAll(findRepositoryPlaces(ownProject,
+			Stream.of(hidden, projectLeftOut, workspaceLeftOut).flatMap(List::stream).toList(), denied));
 
-		Map<String, Path> denials = new LinkedHashMap<>();
-		searched.forEach((relative, denied) -> denials.put(PortablePaths.text(relative), denied));
-		Optional<String> committed;
+		HarnessProjectRepository.HeldFiles held;
 		try
 		{
-			committed = HarnessProjectRepository.findCommitted(sessionProject, folder, parentEnvironment, executables,
-				denials.keySet());
+			held = HarnessProjectRepository.findHeldFiles(sessionProject, folder, parentEnvironment, executables,
+				places.stream().map(RepositoryPlace::path).distinct().toList());
 		}
 		catch (IOException e)
 		{
-			throw refuseUnsearched(denials.values().iterator().next(), e);
+			throw refuseUnsearched(places.getFirst().denied(), e);
 		}
-		if (committed.isPresent())
-			throw refuseHeld(denials.get(committed.get()), "holds it in a commit of its project's repository");
+		requireNoneDenied(held.committed(), places, "holds it in a commit of its project's repository");
+		requireNoneDenied(held.staged(), places, "holds it staged in its project's repository");
+	}
+
+	/**
+	 * Returns the places of a session project's repository at which a file of one source folder is one that a resume
+	 * denies.
+	 *
+	 * @param source   the source folder
+	 * @param withheld the paths, relative to the source folder, that the session's start withheld
+	 * @param denied   the files and folders that the resume denies the session reading
+	 * @return the places
+	 * @throws IOException if a path cannot be resolved
+	 */
+	private static List<RepositoryPlace> findRepositoryPlaces(SourceFolder source, List<Path> withheld,
+		Collection<Path> denied) throws IOException
+	{
+		Map<Path, Path> newlyDenied = new LinkedHashMap<>();
+		addNewlyDenied(newlyDenied, source, withheld, denied);
+		List<String> withheldPlaces = withheld.stream().map(PortablePaths::text).toList();
+		return newlyDenied.entrySet().stream().map(entry ->
+			new RepositoryPlace(PortablePaths.text(entry.getKey()), entry.getValue(), withheldPlaces)).toList();
+	}
+
+	/**
+	 * Refuses a resume if a file that the session project's repository holds lies at a denied place.
+	 *
+	 * @param files  the files, each relative to the project and written with {@code /}
+	 * @param places the denied places
+	 * @param holds  how the session holds such a file, which completes "but the session "
+	 * @throws SessionRefusedException if one of the files lies at one of the places
+	 */
+	private static void requireNoneDenied(Set<String> files, List<RepositoryPlace> places, String holds)
+		throws SessionRefusedException
+	{
+		for (String file : files)
+		{
+			for (RepositoryPlace place : places)
+			{
+				if (place.covers(file))
+					throw refuseHeld(place.denied(), holds);
+			}
+		}
 	}
 
 	/**
@@ -2768,6 +2809,29 @@ public final class NestedSessionManager
 	}
 
 	/**
+	 * A place of a session project's repository at which a commit or an index holds a file that a resume denies, unless
+	 * the session's start withheld the file.
+	 *
+	 * @param path     the place, relative to the project and written with {@code /}; it covers what lies below it
+	 * @param denied   the denial, as the launch names it
+	 * @param withheld the places that the session's start withheld, written as {@code path} is
+	 */
+	private record RepositoryPlace(String path, Path denied, List<String> withheld)
+	{
+		/**
+		 * Indicates whether a file of the repository is one that the resume denies at this place.
+		 *
+		 * @param file the file, written as {@code path} is
+		 * @return {@code true} if it lies at this place and the start did not withhold it
+		 */
+		boolean covers(String file)
+		{
+			return HarnessProjectRepository.isAtOrBelow(file, path) &&
+				withheld.stream().noneMatch(start -> HarnessProjectRepository.isAtOrBelow(file, start));
+		}
+	}
+
+	/**
 	 * An overlay operation validated before any overlay entries are written.
 	 */
 	@FunctionalInterface
@@ -3152,8 +3216,8 @@ public final class NestedSessionManager
 
 	/**
 	 * Records the places of the files that the start of an owned nested session withheld from the repository of its
-	 * project, so that {@link #requireLoginFilesNotCommitted} does not take what the session has since committed at such
-	 * a place for a file that the session received. Call it when a session starts, and not when it resumes.
+	 * project, so that {@link #requireDeniedNotInRepository} does not take what the session has since committed or staged
+	 * at such a place for a file that the session received. Call it when a session starts, and not when it resumes.
 	 *
 	 * @param nestedSession  the owned nested session
 	 * @param sourceFolders  the folders that the session's project was copied from

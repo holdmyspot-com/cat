@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees.Holding;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
@@ -59,6 +60,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
@@ -916,27 +918,33 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Returns the ways in which the history of the session's project repository can hold a key file after the start
-	 * committed it.
+	 * Returns the ways in which the session's project repository can hold a key file at the resume.
 	 *
-	 * @return for each case, whether the session's commands delete the file in a new commit before the resume
+	 * @return for each case, what the session's commands do to the repository before the resume: nothing, delete the
+	 *   file in a new commit, or add a file that the start did not commit
 	 */
 	@DataProvider
-	public static Object[][] committedKeyHistories()
+	public static Object[][] heldKeys()
 	{
-		return new Object[][]{{false}, {true}};
+		return new Object[][]
+			{
+				{"committed_by_start"},
+				{"deleted_later"},
+				{"staged"},
+				{"staged_in_linked_worktree"}
+			};
 	}
 
 	/**
-	 * Verifies that a resume is refused whose token command first names a key file that a commit of the session's
-	 * project repository holds, whether the current commit holds it or only an earlier one.
+	 * Verifies that a resume is refused whose token command first names a key file that the session's project
+	 * repository holds: in its current commit, only in an earlier one, or only in an index.
 	 *
-	 * @param deletedLater {@code true} if the session deletes the file in a new commit before the resume
+	 * @param holding what the session's commands do to the repository before the resume
 	 * @throws IOException          if a fixture cannot be created or a launch fails
 	 * @throws InterruptedException if the test is interrupted
 	 */
-	@Test(dataProvider = "committedKeyHistories", timeOut = 60_000)
-	public void resumeRefusesCommittedKey(boolean deletedLater) throws IOException, InterruptedException
+	@Test(dataProvider = "heldKeys", timeOut = 60_000)
+	public void resumeRefusesKeyInRepository(String holding) throws IOException, InterruptedException
 	{
 		try (Launch launch = new Launch();
 			TemporaryDirectories cleanup = new TemporaryDirectories();
@@ -948,6 +956,8 @@ public final class CodexHarnessHomeLaunchTest
 			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
 			Path codexFolder = launch.sourceHome.resolve(".codex");
 			Path key = CodexSourceHomes.secret(launch.project.resolve("later.key"));
+			if (holding.startsWith("staged"))
+				Files.writeString(launch.project.resolve(".gitignore"), "later.key\n");
 			String configuration = """
 				model_provider = "gateway"
 				[model_providers.gateway]
@@ -965,12 +975,22 @@ public final class CodexHarnessHomeLaunchTest
 				sessionDirectory = session.nestedSession().directory();
 			}
 			Launch.endOwner(sessionDirectory);
-			if (deletedLater)
+			Path project = sessionDirectory.resolve("project");
+			switch (holding)
 			{
-				Git git = new Git(sessionDirectory.resolve("project"));
-				git.run("rm", "--quiet", "--", "later.key");
-				git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false",
-					"commit", "--quiet", "--message", "delete");
+				case "committed_by_start" ->
+				{
+				}
+				case "deleted_later" ->
+				{
+					Git git = new Git(project);
+					git.run("rm", "--quiet", "--", "later.key");
+					git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false",
+						"commit", "--quiet", "--message", "delete");
+				}
+				case "staged" -> GitWorkTrees.hold(project, "later.key", Holding.INDEX);
+				case "staged_in_linked_worktree" -> GitWorkTrees.hold(project, "later.key", Holding.LINKED_INDEX);
+				default -> throw new AssertionError(holding);
 			}
 			CodexSourceHomes.configuration(codexFolder, configuration.formatted(key));
 			launch.resumedSession = THREAD;
@@ -981,6 +1001,113 @@ public final class CodexHarnessHomeLaunchTest
 			launch.login.close();
 
 			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Returns what a resume can deny, a file or the folder that holds it, with the ways in which the session's project
+	 * repository can hold the file once no copy does.
+	 *
+	 * @return for each case, the denied path relative to the project, what the session's commands do to the repository,
+	 *   and the words with which the refusal says where the file is
+	 */
+	@DataProvider
+	public static Object[][] namedPathsInRepository()
+	{
+		return new Object[][]
+			{
+				{"notes/private.txt", Holding.EARLIER_COMMIT, "in a commit"},
+				{"notes/private.txt", Holding.INDEX, "staged"},
+				{"notes", Holding.EARLIER_COMMIT, "in a commit"},
+				{"notes", Holding.INDEX, "staged"}
+			};
+	}
+
+	/**
+	 * Verifies that a resume is refused whose {@code --deny-read} names a file, or a folder of a file, that the
+	 * session's project repository holds in an earlier commit or in its index, although no copy of the session holds it.
+	 *
+	 * @param denied  the denied path, relative to the project
+	 * @param holding what the session's commands do to the repository
+	 * @param where   the words with which the refusal says where the file is
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "namedPathsInRepository", timeOut = 60_000)
+	public void resumeRefusesNamedPathInRepository(String denied, Holding holding, String where) throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			Path project = sessionDirectory.resolve("project");
+			Path own = project.resolve("notes/private.txt");
+			Files.createDirectories(own.getParent());
+			Files.writeString(own, "private");
+			GitWorkTrees.hold(project, "notes/private.txt", holding);
+			Files.delete(own);
+			Files.delete(own.getParent());
+			Path notes = Files.createDirectories(launch.project.resolve("notes"));
+			CodexSourceHomes.secret(notes.resolve("private.txt"));
+			launch.resumedSession = THREAD;
+			launch.deniedReads = List.of(launch.project.resolve(denied));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(launch.project.resolve(denied).toString()).
+				contains(where).contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Verifies that a resume whose {@code --deny-read} names a file that no copy of the session holds is refused when
+	 * CAT cannot read the index of the session's project repository.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesUnreadableIndex() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			Path added = CodexSourceHomes.secret(launch.project.resolve("added.key"));
+			launch.resumedSession = THREAD;
+			launch.deniedReads = List.of(added);
+			Path index = sessionDirectory.resolve("project/.git/index");
+			Set<PosixFilePermission> originalMode = Files.getPosixFilePermissions(index);
+			Files.setPosixFilePermissions(index, Set.of());
+			if (Files.isReadable(index))
+			{
+				requireThat(Files.getPosixFilePermissions(index), "indexMode").isEmpty();
+				throw new SkipException("This user reads what a mode grants no read access to");
+			}
+			try
+			{
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> launch.start(launch.fakeCodex(true), workspace));
+
+				requireThat(refusal.getMessage(), "message").contains("Cannot tell").contains(added.toString());
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(index, originalMode);
+			}
 		}
 	}
 
