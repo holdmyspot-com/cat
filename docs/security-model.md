@@ -1582,5 +1582,6 @@ measurement as an observation, not a guarantee.
 The Codex runner gives each session an independent repository in its copied project. The session can stage, commit,
 create branches and child worktrees, and merge. Child worktrees go inside the copied project. The repository's
 `.git/config` and `.git/hooks` remain read-only, so per-command settings such as the commit identity go through Git's
-`-c` command options. A retained project is session-produced evidence: treat its Git refs, objects, `info/` and
-worktree metadata as untrusted when you run Git on it after the session ends.
+`-c` command options. A `--deny-read` that names the copied project also keeps the session from reading this `.git`
+folder. A retained project is session-produced evidence: treat its Git refs, objects, `info/` and worktree metadata as
+untrusted when you run Git on it after the session ends.

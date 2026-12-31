@@ -1951,6 +1951,57 @@ public final class CodexRunnerTest
 	}
 
 	/**
+	 * Verifies that a session that its caller denies reading its own project is denied the project's Git folder and Git
+	 * settings as well, while a session that its caller denies another folder writes its Git folder and reads its Git
+	 * settings.
+	 *
+	 * @param platform the session's platform
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "platformsThatHideOrDenyFolders")
+	public void deniesGitOfDeniedProject(Platform platform) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path project = nestedSession.directory().resolve("project");
+			Path git = Files.createDirectories(project.resolve(".git"));
+			Path gitConfiguration = Files.writeString(git.resolve("config"), "[core]");
+			Path gitHooks = Files.createDirectory(git.resolve("hooks"));
+			Path other = cleanup.add(Files.createTempDirectory(temporary, "cat-other-")).toRealPath();
+			Map<String, String> environment = Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString());
+			Path deniedProject = nestedSession.directory().resolve("home/denied-project.toml");
+			Path deniedOther = nestedSession.directory().resolve("home/denied-other.toml");
+			for (Path configuration : List.of(deniedProject, deniedOther))
+			{
+				CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+					project, HarnessDependencyCaches.NONE, nestedSession.directory().resolve("tmp"), 0, platform);
+			}
+
+			SessionSandbox withoutProject = CodexRunner.sessionSandbox(deniedProject, manager, nestedSession, List.of(),
+				List.of(project), platform, environment, null, CodexRunner.appServerCommand("codex", false));
+			SessionSandbox withoutOther = CodexRunner.sessionSandbox(deniedOther, manager, nestedSession, List.of(),
+				List.of(other), platform, environment, null, CodexRunner.appServerCommand("codex", false));
+
+			for (Path path : List.of(project, git, gitConfiguration, gitHooks))
+			{
+				requireThat(effectiveAccess(deniedProject, withoutProject, path), "access").withContext(path, "path").
+					isEqualTo("deny");
+			}
+			requireThat(effectiveAccess(deniedOther, withoutOther, git), "git").isEqualTo("write");
+			requireThat(effectiveAccess(deniedOther, withoutOther, gitConfiguration), "gitConfiguration").
+				isEqualTo("read");
+			requireThat(effectiveAccess(deniedOther, withoutOther, gitHooks), "gitHooks").isEqualTo("read");
+		}
+	}
+
+	/**
 	 * Verifies that a link of the session's project that leads to a folder that the caller denies the session reading,
 	 * or into such a folder, grants the session nothing, while a link to a folder outside them grants that folder.
 	 *

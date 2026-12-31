@@ -1191,7 +1191,7 @@ public final class CodexConnectionConfiguration
 		filesystem.put(TEMPORARY_DIRECTORY, "write");
 		for (Path directory : writable)
 			filesystem.put(toml(directory), "write");
-		// The entries that keep the session from writing a path, and the grant of the project's Git folder
+		// The entries that keep the session from writing a path, and the one that lets it write the project's Git folder
 		Map<Path, String> protections = new LinkedHashMap<>();
 		// A harness home is no folder that the runner may create files in, and the session may not write it anyway
 		if (ownsCodexFolder)
@@ -1304,7 +1304,7 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
-	 * Grants the copied project's Git metadata write access while protecting configuration and hooks.
+	 * Lets the session write the copied project's Git metadata while keeping it from writing configuration and hooks.
 	 *
 	 * @param protections the runner profile's entries that protect paths, which this adds to
 	 * @param project     the copied project that the isolated session runs in
@@ -1426,7 +1426,7 @@ public final class CodexConnectionConfiguration
 				filesystem.remove(key);
 		}
 		List<Path> grants = new ArrayList<>(reopenedPaths);
-		grants.addAll(profileGrants(permissions, RUNNER_PERMISSION_PROFILE));
+		grants.addAll(profileGrants(permissions, RUNNER_PERMISSION_PROFILE, List.of()));
 		for (Path denial : outermostExisting(policy.readDenials(), grants, repeatedDenials))
 			filesystem.put(denial.toString(), "deny");
 		StringBuilder additions = new StringBuilder();
@@ -1436,9 +1436,10 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
-	 * Adds the profile that denies a session reading files and directories. It also denies each path that the runner
-	 * profile, which it extends, names with a read entry inside a denied path, because that entry would let the session
-	 * read the path.
+	 * Adds the profile that denies a session reading files and directories. The runner profile, which it extends, has
+	 * entries that only decide whether the session may write a path: its read entries, and its write entry for the
+	 * {@code .git} folder of a working folder. The profile also denies each of those paths that lies inside a denied
+	 * path, because such an entry would let the session read it.
 	 *
 	 * @param destination    the isolated Codex configuration
 	 * @param parentProfile  the profile whose permissions the session otherwise has
@@ -1468,17 +1469,17 @@ public final class CodexConnectionConfiguration
 		// The built-in profile's write of the working folder is more specific than a denial of a folder around it, so a
 		// denial inside the working folder needs its own entry
 		List<Path> grants = new ArrayList<>(workingFolders);
-		grants.addAll(profileGrants(permissions, parentProfile));
+		grants.addAll(profileGrants(permissions, parentProfile, workingFolders));
 		// A TOML table may not name a key twice
 		Set<String> denied = new LinkedHashSet<>();
 		for (Path deniedRead : outermostExisting(deniedReads, grants))
 			denied.add(toml(deniedRead));
-		// A runner profile's read entry only keeps a path from being written, but Codex applies the most specific entry,
-		// so such an entry inside a denied path would let the session read it
-		for (Path protectedPath : writeProtectedPaths(permissions, parentProfile))
+		// Codex applies the most specific entry, so an entry that only decides writing would let the session read its path
+		// inside a denied path
+		for (Path writingEntryPath : writingEntryPaths(permissions, parentProfile, workingFolders))
 		{
-			if (isReadDenied(protectedPath, deniedReads, grants))
-				denied.add(toml(protectedPath));
+			if (isReadDenied(writingEntryPath, deniedReads, grants))
+				denied.add(toml(writingEntryPath));
 		}
 		for (String path : denied)
 			profile.append('"').append(path).append("\" = \"deny\"").append(System.lineSeparator());
@@ -1486,39 +1487,43 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
-	 * Returns the paths that a permission profile and the profiles that it extends let the session read or write. A
-	 * read entry of a runner profile grants nothing: it only keeps its path from being written, as
-	 * {@link #writeProtectedPaths(JsonNode, String)} returns it. The built-in profiles, whose names start with
-	 * {@code :}, and the special paths, whose names do the same, add none.
+	 * Returns the paths that the entries of a permission profile and of the profiles that it extends open to the
+	 * session, for reading or writing. An entry of a runner profile that only decides writing, as
+	 * {@link #writingEntryPaths(JsonNode, String, List)} returns it, opens nothing. The built-in profiles, whose names
+	 * start with {@code :}, and the special paths, whose names do the same, add none.
 	 *
-	 * @param permissions the configuration's {@code permissions} table
-	 * @param profile     the profile
+	 * @param permissions    the configuration's {@code permissions} table
+	 * @param profile        the profile
+	 * @param workingFolders the folders that the built-in base of the profile lets the session write
 	 * @return the paths, each resolved to the file that it reaches
 	 * @throws IOException if a symbolic link in a path cannot be read
 	 */
-	private static List<Path> profileGrants(JsonNode permissions, String profile) throws IOException
+	private static List<Path> profileGrants(JsonNode permissions, String profile, List<Path> workingFolders)
+		throws IOException
 	{
 		List<Path> grants = new ArrayList<>();
-		for (ProfileEntry entry : profileEntries(permissions, profile))
+		for (ProfileEntry entry : profileEntries(permissions, profile, workingFolders))
 		{
-			if (!entry.access().equals("deny") && !entry.protectsFromWriting())
+			if (!entry.access().equals("deny") && !entry.onlySetsWriting())
 				grants.add(RealPaths.resolve(entry.path()));
 		}
 		return grants;
 	}
 
 	/**
-	 * Returns the paths that the runner profiles in a permission profile's chain keep the session from writing: those
-	 * of their read entries.
+	 * Returns the paths of the entries that only decide writing in the runner profiles of a permission profile's chain:
+	 * the read entries, which keep the session from writing a path, and the write entry for the {@code .git} folder of a
+	 * working folder, which lets the session write what the built-in base keeps it from writing.
 	 *
-	 * @param permissions the configuration's {@code permissions} table
-	 * @param profile     the profile
+	 * @param permissions    the configuration's {@code permissions} table
+	 * @param profile        the profile
+	 * @param workingFolders the folders that the built-in base of the profile lets the session write
 	 * @return the paths, as the entries name them
 	 */
-	private static List<Path> writeProtectedPaths(JsonNode permissions, String profile)
+	private static List<Path> writingEntryPaths(JsonNode permissions, String profile, List<Path> workingFolders)
 	{
-		return profileEntries(permissions, profile).stream().
-			filter(ProfileEntry::protectsFromWriting).
+		return profileEntries(permissions, profile, workingFolders).stream().
+			filter(ProfileEntry::onlySetsWriting).
 			map(ProfileEntry::path).
 			toList();
 	}
@@ -1527,12 +1532,16 @@ public final class CodexConnectionConfiguration
 	 * Returns the filesystem entries of a permission profile and of the profiles that it extends that name an absolute
 	 * path.
 	 *
-	 * @param permissions the configuration's {@code permissions} table
-	 * @param profile     the profile
+	 * @param permissions    the configuration's {@code permissions} table
+	 * @param profile        the profile
+	 * @param workingFolders the folders that the built-in base of the profile lets the session write
 	 * @return the entries, those of {@code profile} first
 	 */
-	private static List<ProfileEntry> profileEntries(JsonNode permissions, String profile)
+	private static List<ProfileEntry> profileEntries(JsonNode permissions, String profile, List<Path> workingFolders)
 	{
+		Set<Path> workingGitFolders = new HashSet<>();
+		for (Path folder : workingFolders)
+			workingGitFolders.add(folder.toAbsolutePath().normalize().resolve(".git"));
 		List<ProfileEntry> result = new ArrayList<>();
 		Set<String> visited = new HashSet<>();
 		String name = profile;
@@ -1546,8 +1555,11 @@ public final class CodexConnectionConfiguration
 					continue;
 				Path path = Path.of(entry.getKey());
 				String access = entry.getValue().asString();
-				if (path.isAbsolute())
-					result.add(new ProfileEntry(path, access, runner && access.equals("read")));
+				if (!path.isAbsolute())
+					continue;
+				boolean keepsFromWriting = access.equals("read");
+				boolean opensWorkingGit = access.equals("write") && workingGitFolders.contains(path);
+				result.add(new ProfileEntry(path, access, runner && (keepsFromWriting || opensWorkingGit)));
 			}
 			name = permissions.path(name).path("extends").asString(":");
 		}
@@ -1846,12 +1858,13 @@ public final class CodexConnectionConfiguration
 	/**
 	 * A filesystem entry of a permission profile that names an absolute path.
 	 *
-	 * @param path                the path, as the entry names it
-	 * @param access              the entry's access, such as {@code read}, {@code write} or {@code deny}
-	 * @param protectsFromWriting indicates whether the entry is a runner profile's read entry, which keeps the path from
-	 *                            being written and grants nothing
+	 * @param path            the path, as the entry names it
+	 * @param access          the entry's access, such as {@code read}, {@code write} or {@code deny}
+	 * @param onlySetsWriting indicates whether the entry only decides whether the session may write its path, and so
+	 *                        opens no path that a denial covers: a runner profile's read entry, or its write entry for
+	 *                        the {@code .git} folder of a working folder
 	 */
-	private record ProfileEntry(Path path, String access, boolean protectsFromWriting)
+	private record ProfileEntry(Path path, String access, boolean onlySetsWriting)
 	{
 	}
 }
