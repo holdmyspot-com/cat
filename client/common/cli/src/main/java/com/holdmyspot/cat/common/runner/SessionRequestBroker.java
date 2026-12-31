@@ -373,6 +373,12 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private final Set<String> takenRequests = new HashSet<>();
 	/**
+	 * The IDs of the requests whose runner this broker started, each kept after its runner ends, guarded by this
+	 * instance's monitor. A link in place of the response folder does not turn the failure of a request here into a
+	 * refusal, because its session may have run.
+	 */
+	private final Set<String> startedRequests = new HashSet<>();
+	/**
 	 * The records of each accepted request whose records follow it, by request identifier, until its child ends.
 	 */
 	private final Map<String, Streamed> streams = new HashMap<>();
@@ -1530,8 +1536,7 @@ public final class SessionRequestBroker implements Closeable
 			if (processes.containsKey(id))
 				HarnessProcessTermination.stopRunner(processes.get(id));
 			stream.records.add(Optional.empty());
-			boolean mayHaveStarted = starting.containsKey(id) || processes.containsKey(id);
-			respondStopped(id, failureStatus("stopped", mayHaveStarted, stream.directory), stop, stream.directory);
+			respondStopped(id, "stopped", stop, stream.directory);
 		}
 		for (Iterator<Map.Entry<String, Path>> entries = held.entrySet().iterator(); entries.hasNext();)
 		{
@@ -1927,6 +1932,7 @@ public final class SessionRequestBroker implements Closeable
 			synchronized (this)
 			{
 				processes.put(id, process);
+				startedRequests.add(id);
 				listeners = starting.remove(id);
 				stoppedDuringStart = stopped || cancelled.contains(id);
 				if (stoppedDuringStart)
@@ -2518,7 +2524,7 @@ public final class SessionRequestBroker implements Closeable
 	 *
 	 * @param id the request id
 	 * @param harness the requested harness
-	 * @param status the terminal classification, unless a link refuses the request
+	 * @param status the terminal classification
 	 * @param reason the diagnostic
 	 * @param directory the private response directory
 	 */
@@ -2532,33 +2538,15 @@ public final class SessionRequestBroker implements Closeable
 				return;
 			try
 			{
-				// A launch that threw started no runner, so only a request with a process has run one
-				boolean hasStarted = processes.containsKey(id);
-				respond(id, harness, failureStatus(status, hasStarted, directory), reason, "", directory);
+				// A request that is still starting here failed because its runner did not start, so it has none
+				starting.remove(id);
+				respond(id, harness, status, reason, "", directory);
 			}
 			catch (IOException e)
 			{
 				recordFailure(e);
 			}
 		}
-	}
-
-	/**
-	 * Chooses the status that answers a request that ends without success. A link in place of the responses folder or of
-	 * the response directory refuses a request whose runner has not started, whichever step of the server reaches the
-	 * link or fails first. Call it before the response is written, which replaces the link.
-	 *
-	 * @param status         the status that answers the request without such a link
-	 * @param mayHaveStarted indicates whether the request's runner may have started
-	 * @param directory      the private response directory
-	 * @return {@code refused} if such a link lies there and the runner cannot have started, otherwise {@code status}
-	 * @throws IOException if the attributes of either folder cannot be read
-	 */
-	private static String failureStatus(String status, boolean mayHaveStarted, Path directory) throws IOException
-	{
-		if (!mayHaveStarted && ResponseFolder.findLink(directory).isPresent())
-			return "refused";
-		return status;
 	}
 
 	/**
@@ -2608,6 +2596,10 @@ public final class SessionRequestBroker implements Closeable
 
 	/**
 	 * Writes a terminal response without noting a failure to write it.
+	 * <p>
+	 * A link in place of the responses folder or of the response directory is replaced with a folder and named in the
+	 * response's reason. The response then reports {@code refused} instead of {@code status} if {@code status} reports
+	 * success or the request's runner cannot have started.
 	 *
 	 * @param id        the request id
 	 * @param harness   the requested harness, empty for an unparsed request
@@ -2640,6 +2632,20 @@ public final class SessionRequestBroker implements Closeable
 		Optional<CopyProgress.Summary> copyTime) throws IOException
 	{
 		Optional<Path> link = ResponseFolder.replaceLinks(directory);
+		boolean isTakenByEndedBroker;
+		boolean runnerMayHaveStarted;
+		boolean isHandingOn;
+		boolean hasMadeResults;
+		boolean hasMadeTranscripts;
+		synchronized (this)
+		{
+			isTakenByEndedBroker = takenByEndedBroker.contains(id);
+			// An ended broker may have started the runner of a request that it took
+			runnerMayHaveStarted = isTakenByEndedBroker || starting.containsKey(id) || startedRequests.contains(id);
+			isHandingOn = handingOn.contains(id);
+			hasMadeResults = madeResults.contains(id);
+			hasMadeTranscripts = madeTranscripts.contains(id);
+		}
 		String outcome = status;
 		String diagnostic = reason;
 		if (link.isPresent())
@@ -2649,8 +2655,10 @@ public final class SessionRequestBroker implements Closeable
 				diagnostic = refusal;
 			else if (!reason.contains(refusal))
 				diagnostic = reason + "\n" + refusal;
-			// The results went with the folder that the link replaced, so the response cannot report success
-			if (status.equals("completed") || status.equals(SUSPENDED))
+			// The results went with the folder that the link replaced, so the response cannot report success. A request
+			// whose runner cannot have started is refused, whichever step of the server answers it
+			boolean reportsSuccess = status.equals("completed") || status.equals(SUSPENDED);
+			if (reportsSuccess || !runnerMayHaveStarted)
 				outcome = "refused";
 		}
 		ObjectNode response = json.createObjectNode().put("format_version", 1).put("id", id).put("harness", harness).
@@ -2660,17 +2668,6 @@ public final class SessionRequestBroker implements Closeable
 				response.put(name.substring(0, name.indexOf('.')), directory.resolve(name).toString());
 		Optional<ObjectNode> authentication = authentication(directory.resolve("receipt.json"));
 		authentication.ifPresent(evidence -> response.set(AuthenticationEvidence.FIELD, evidence));
-		boolean isTakenByEndedBroker;
-		boolean isHandingOn;
-		boolean hasMadeResults;
-		boolean hasMadeTranscripts;
-		synchronized (this)
-		{
-			isTakenByEndedBroker = takenByEndedBroker.contains(id);
-			isHandingOn = handingOn.contains(id);
-			hasMadeResults = madeResults.contains(id);
-			hasMadeTranscripts = madeTranscripts.contains(id);
-		}
 		boolean hasTranscripts = Files.isDirectory(directory.resolve(SESSION_TRANSCRIPTS), LinkOption.NOFOLLOW_LINKS);
 		boolean hasResults = Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS);
 		boolean hasTurnCopy = holdsEntries(directory.resolve(TURN_COPY));
