@@ -12955,7 +12955,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `TokenCommandLine`, its use in `CodexLoginService`, `TokenCommandLineTest`, `docs/security-model.md`, `design.md` and `plan.md`.
 - **Tests:** the tests of R-I264. They check the command line that CAT builds and start no `cmd.exe`.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` exits 0; then gate 1 of §9 passes.
-- **Status:** merged. A `clean verify` of `common/cli` and `codex/cli` with their dependencies passed on 2026-12-28; gate 1 has not run. Not run on Windows.
+- **Status:** merged. A `clean verify` of `common/cli` and `codex/cli` with their dependencies passed on 2026-12-28; Gate 1 passed on 8b8bf2013f, which contains it (2026-12-31). Not run on Windows.
 
 ### WI-456 — The request server checks equal readings of a parent's policy once and resolves only the paths that a check needs
 
@@ -13136,6 +13136,12 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	- *Change:* from the runner's check to the end of the copy, neither the slot folder nor any folder or link on the way to the copy's destination can be created, replaced or renamed by the requester's commands, for a top-level and a nested requester.
 	- *Tests first:* plant a link after the runner's check, and in a second case replace the slot folder, where the requester can write today: nothing is written at the link's target, and the child's project lies in its own slot. If the test needs a way to act between the check and the copy, add it first without changing behavior. For a nested requester, both harnesses' permissions give its commands no write to its `slots/`; this case may pass before the change and stays as a guard.
 	- *Result:* those tests pass, and in the live check of step 6 a sandboxed command cannot replace a slot folder or plant a link in it.
+- **Also close with steps 10 and 11 (from security reviews, 2026-12-30; read from code, not run), each with a check:**
+	- swapping a slot folder during the results or transcript copy reads denied files, and a move removes them;
+	- a retained-turns copy in the response folder can be read before the second check removes it;
+	- swapping a folder for a link while a slot is emptied deletes unrelated folders;
+	- `RequestArchive.unpack` deletes by path, outside the sandbox, what it extracted on a refusal, in a folder that the
+	  requester can write.
 - **Tests first:** those of R-I259 to R-I261, and those of steps 10 and 11. Add new types with today's behavior first, so that each test fails on its assertion and not on compilation. Tests use a temporary home folder, never the user's.
 - **Documents:** `design.md`, `docs/security-model.md`, `docs/installation.md`, and release notes: start sessions again after the install; sessions kept by earlier releases cannot be resumed; sandboxed commands can no longer change `~/.cat/rules` (this holds for commands only: Claude's Write tool is not bound by it); capacity locks taken by an older release are not counted.
 - **Brief must state:** begin each behavior change with a failing test and describe the outcome in the commit message; no push or workflow dispatch; no planning identifiers in code, comments, tests or commit messages, except the allowed `// Requirement:` tag on a test; work only in an own `git clone` and the brief's temporary folder; do not wait for a nearly used-up usage window; hand back a commit and the test-runtime report that `build.md` requires.
@@ -13268,7 +13274,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Brief must state:** begin each behavior change with a failing test and describe the outcome in the commit message; say that the native Windows cases could not be seen failing on Linux; no push or workflow dispatch; no planning identifiers in code, comments, tests or commit messages, except the allowed `// Requirement:` tag on a test; work only in an own `git clone` and the brief's temporary folder; do not wait for a nearly used-up usage window; hand back a commit and the test-runtime report that `build.md` requires.
 - **Tier and dependencies:** `executor-high`, one owner, for steps 1 to 4; the main session runs step 5. It needs the merged key helper work.
 - **Exit:** the text-only test failed before the change and passes after it; the guards and step 4 pass; `requirements-*` and `security-*` reviews approve; step 5 passes and its evidence is recorded in R-I300.
-- **Status:** merged locally on 2026-12-30 after requirements and security review; the Linux module build passed. Not done: step 5 (the Windows-only tests have never run) and gate 1 on the merged branch.
+- **Status:** merged locally on 2026-12-30 after requirements and security review; the Linux module build passed. Not done: step 5 (the Windows-only tests have never run) and nothing else. Gate 1 passed on 8b8bf2013f, which contains it (2026-12-31).
 
 ### WI-466 — The user's own CAT settings list the outside folders that prompt test drafts may read (user ruling, 2026-12-29, D385)
 
@@ -13321,7 +13327,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Step 2:** refuse such a workspace file as other copies of prompt files are refused, naming the prompt test, the
   path, the source and the selected link.
 - **Exit:** the tests pass, and `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes.
-- **Status:** merged, with a linked referenced file refused too (2026-12-30). Gate 1 not yet run on the merged tree.
+- **Status:** merged, with a linked referenced file refused too (2026-12-30). Gate 1 passed on 8b8bf2013f, which contains it (2026-12-31).
 
 ### WI-470 — A Codex trial's copy of CAT runs CAT's approved hooks on Windows and macOS (user ruling, 2026-12-29, D390 to D392)
 
@@ -13429,7 +13435,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** an oversized `scenario.md`, `examples.json`, examples folder and draft folder is each refused with an error that names the path and the limit. A draft at the limit is accepted.
 - **Change:** reuse `WorkspaceReadBudget` and `BoundedInput` rather than adding a second kind of limit.
 - **Exit:** the tests failed before the change and pass after it; `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes; R-I325 names the tests of the read limits.
-- **Status:** merged on 2026-12-30 (8252f51c57, 3a5a79832e, b0cd4f27b5); the exit's `verify` passed on the delegate's copy of the last commit, and gate 1 on the merged branch is open. The limits of R-I326 were merged before. Outside this item and not limited: the delivered tuned assertion cache folder that `TunedAssertionCacheFiles` reads from the project. Not checked: whether a directory link in a draft can be read through without being counted by the draft folder limit.
+- **Status:** merged on 2026-12-30 (8252f51c57, 3a5a79832e, b0cd4f27b5); the exit's `verify` passed on the delegate's copy of the last commit, and gate 1 passed on 8b8bf2013f, which contains it (2026-12-31). The limits of R-I326 were merged before. Outside this item and not limited: the delivered tuned assertion cache folder that `TunedAssertionCacheFiles` reads from the project. Not checked: whether a directory link in a draft can be read through without being counted by the draft folder limit.
 
 ### WI-476 — Unpacking archives and creating links costs a bounded amount of work
 
@@ -13441,7 +13447,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Step 3:** correct the Javadoc of `NestedSessionManager.outsideLinkTargets`: it says that a target which holds the project is left out, but the method returns it.
 - **Dependencies:** nothing. Do it after the security items.
 - **Exit:** the tests failed before the change and pass after it; `client/mvnw -q -f client/pom.xml -pl common/cli,common/installer -am verify` passes.
-- **Status:** not started.
+- **Status:** merged (647102bc61, 216fa2e9d5). Gate 1 passed on 8b8bf2013f, which contains it (2026-12-31).
 
 ### WI-477 — A trial receives the whole of a linked rules directory
 
@@ -13449,7 +13455,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Step 1, confirm:** one failing test for each of the two cases, showing which files the trial does not receive through the link. If a case does not reproduce, record the test and its result here, keep the test and drop that case. If neither reproduces, close the item.
 - **Step 2, repair each case that reproduced:** the trial receives those files through the linked path. A file that the trial may not change today stays unchangeable.
 - **Exit:** step 1's result is recorded; each repaired case's test failed before the change and passes after it; `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes.
-- **Status:** not started.
+- **Status:** merged (c7d8228765 to 8b8bf2013f). Gate 1 passed on 8b8bf2013f, which contains it (2026-12-31).
 
 ### WI-478 — A session's copies of its project and workspace leave out what `--deny-read` names
 
@@ -13457,6 +13463,16 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Change:** both runners' copies leave out each denied path inside the project or workspace. For a requested session, match the path against the real folders that `--original-project` and `--original-workspace` name. Start from `NestedSessionManager.removeProjectCopies` and `findProjectCopies`, which already map a source file to its copies.
 - **Tests first:** one failing test for Claude and one for Codex: with a denied file and a denied folder inside the project, and again inside the workspace, no file below the child's session folder holds their content, the snapshot of the project included, and the child's Git repository holds no object with it. Also, for both harnesses, a requested session whose denial names a path in the original project, and a resume. A file that is not denied is still copied.
 - **Exit:** the tests failed before the change and pass after it; `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli,claude/cli -am verify` passes; `security-*` and `requirements-*` reviews approve.
+- **Status:** in progress: a first change is not merged, and the findings of its reviews are being fixed. Known limits: a second hard link to a denied file is copied, and the original repository's history of a denied file stays readable where the sandbox allows reading it.
+
+### WI-479 — A project that holds a nested Git repository without a commit can start a session
+
+- **Problem (found 2026-12-30):** `git add --all` in `HarnessProjectRepository.initialize` fails with "`staged/` does not
+  have a commit checked out", so no session starts in such a project.
+- **Scope:** `HarnessProjectRepository`.
+- **Tests first:** a project that holds a nested repository with no commit fails to start a session today.
+- **Exit:** the test fails before the change and passes after it; `client/mvnw -q -f client/pom.xml -pl common/cli -am
+  verify` passes.
 - **Status:** not started.
 
 ## 6. Dependency order
@@ -13713,6 +13729,7 @@ blocks only the part of a work item that it names.
 | WI-476 | Nothing. After the security items. |
 | WI-477 | Nothing |
 | WI-478 | Nothing. Do not run it beside WI-450, WI-459 or WI-470, which change the same classes. |
+| WI-479 | Nothing |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
