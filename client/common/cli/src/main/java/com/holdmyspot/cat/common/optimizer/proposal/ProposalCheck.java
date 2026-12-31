@@ -142,25 +142,24 @@ public final class ProposalCheck
 	/**
 	 * A recorded prompt test of the campaign's target.
 	 *
-	 * @param citation    the recorded scenario's citation, relative to the project
-	 * @param directory   the prompt test's directory in the draft directory, which is also its path relative to the
-	 *                    project
-	 * @param committed   the test cases that earlier campaigns committed to it
-	 * @param userProject the user's project, in which a check looks up the files and directories that the test's
-	 *                    workspace links reach, so that example checks do not see them, or empty if the check is not
-	 *                    given that project
+	 * @param citation         the recorded scenario's citation, relative to the project
+	 * @param directory        the prompt test's directory in the draft directory, which is also its path relative to
+	 *                         the project
+	 * @param committed        the test cases that earlier campaigns committed to it
+	 * @param linkTargetSource where a check gets the files and directories that the test's workspace links reach in
+	 *                         the user's project, which example checks do not see
 	 */
-	public record RecordedTest(String citation, Path directory, List<TestCase> committed, Optional<Path> userProject)
+	public record RecordedTest(String citation, Path directory, List<TestCase> committed,
+		LinkTargetSource linkTargetSource)
 	{
 		/**
 		 * Creates a recorded prompt test.
 		 *
-		 * @param citation    the recorded scenario's citation, relative to the project
-		 * @param directory   the prompt test's directory in the draft directory
-		 * @param committed   the test cases that earlier campaigns committed to it
-		 * @param userProject the user's project, in which a check looks up the files and directories that the test's
-		 *                    workspace links reach, so that example checks do not see them, or empty if the check is not
-		 *                    given that project
+		 * @param citation         the recorded scenario's citation, relative to the project
+		 * @param directory        the prompt test's directory in the draft directory
+		 * @param committed        the test cases that earlier campaigns committed to it
+		 * @param linkTargetSource where a check gets the files and directories that the test's workspace links reach in
+		 *                         the user's project, which example checks do not see
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code citation} is blank or {@code directory} is absolute
 		 */
@@ -169,21 +168,128 @@ public final class ProposalCheck
 			requireThat(citation, "citation").isNotBlank();
 			requireThat(PortablePaths.isRooted(directory), "isRooted(directory)").isFalse();
 			committed = List.copyOf(committed);
-			requireThat(userProject, "userProject").isNotNull();
+			requireThat(linkTargetSource, "linkTargetSource").isNotNull();
 		}
 
 		/**
-		 * Creates a recorded prompt test for a check that is not given the user's project.
+		 * Returns what the workspace links of the cited recorded scenario reach in the user's project.
 		 *
-		 * @param citation  the recorded scenario's citation, relative to the project
-		 * @param directory the prompt test's directory in the draft directory
-		 * @param committed the test cases that earlier campaigns committed to it
-		 * @throws NullPointerException     if any of the arguments are null
-		 * @throws IllegalArgumentException if {@code citation} is blank or {@code directory} is absolute
+		 * @return the link targets; none if the citation does not name a {@value PromptTestFiles#SCENARIO} in a
+		 *   directory of the project
+		 * @throws IOException if a file cannot be read
 		 */
-		public RecordedTest(String citation, Path directory, List<TestCase> committed)
+		FoundLinkTargets findLinkTargets() throws IOException
 		{
-			this(citation, directory, committed, Optional.empty());
+			Optional<Path> citedDirectory = citedDirectory();
+			if (citedDirectory.isEmpty())
+				return FoundLinkTargets.NONE;
+			return linkTargetSource.find(citedDirectory.get());
+		}
+
+		/**
+		 * Returns the directory of the cited recorded scenario, which can hold a workspace.
+		 *
+		 * @return the directory, relative to the project, or empty if the citation does not name a
+		 *   {@value PromptTestFiles#SCENARIO} in a directory of the project
+		 */
+		private Optional<Path> citedDirectory()
+		{
+			Path scenario = Path.of(citation).normalize();
+			Path parent = scenario.getParent();
+			if (PortablePaths.isRooted(scenario) || parent == null ||
+				!scenario.getFileName().toString().equals(PromptTestFiles.SCENARIO))
+			{
+				return Optional.empty();
+			}
+			return Optional.of(parent);
+		}
+	}
+
+	/**
+	 * Where a check gets what the workspace links of a recorded prompt test reach in the user's project.
+	 */
+	public sealed interface LinkTargetSource
+	{
+		/**
+		 * Returns what the workspace links of a recorded prompt test reach.
+		 *
+		 * @param testDirectory the recorded prompt test's directory, relative to the project
+		 * @return the link targets
+		 * @throws IOException if a file cannot be read
+		 */
+		FoundLinkTargets find(Path testDirectory) throws IOException;
+	}
+
+	/**
+	 * Looks up link targets in the user's project, for a process that can read that project.
+	 *
+	 * @param userProject the user's project
+	 */
+	public record UserProjectLinkSource(Path userProject) implements LinkTargetSource
+	{
+		/**
+		 * Creates a source that looks up link targets in the user's project.
+		 *
+		 * @param userProject the user's project
+		 * @throws NullPointerException if {@code userProject} is null
+		 */
+		public UserProjectLinkSource
+		{
+			requireThat(userProject, "userProject").isNotNull();
+		}
+
+		@Override
+		public FoundLinkTargets find(Path testDirectory) throws IOException
+		{
+			try
+			{
+				// A check may have read this test in another directory already, so this read takes its own room
+				return new FoundLinkTargets(linkedTargets(userProject, userProject, testDirectory,
+					new WorkspaceReadBudget()), Optional.empty());
+			}
+			catch (WorkspaceLimitException e)
+			{
+				return new FoundLinkTargets(Set.of(), Optional.of(e.getMessage()));
+			}
+		}
+	}
+
+	/**
+	 * Link targets that a process found in the user's project, for this process or for one that cannot read that
+	 * project, such as a contract author's session.
+	 *
+	 * @param paths        the files and directories that the links reach, relative to the project
+	 * @param limitProblem why not all targets are known, because a workspace exceeds a limit, or empty if all are
+	 *                     known
+	 */
+	public record FoundLinkTargets(Set<Path> paths, Optional<String> limitProblem) implements LinkTargetSource
+	{
+		/**
+		 * The link targets of a recorded prompt test whose links reach nothing.
+		 */
+		public static final FoundLinkTargets NONE = new FoundLinkTargets(Set.of(), Optional.empty());
+
+		/**
+		 * Creates the link targets that were found.
+		 *
+		 * @param paths        the files and directories that the links reach, relative to the project
+		 * @param limitProblem why not all targets are known, because a workspace exceeds a limit, or empty if all are
+		 *                     known
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if a path of {@code paths} is absolute
+		 */
+		public FoundLinkTargets
+		{
+			paths = Set.copyOf(paths);
+			for (Path path : paths)
+				requireThat(PortablePaths.isRooted(path), "isRooted(path)").isFalse();
+			requireThat(limitProblem, "limitProblem").isNotNull();
+		}
+
+		@Override
+		public FoundLinkTargets find(Path testDirectory)
+		{
+			return this;
 		}
 	}
 
@@ -197,10 +303,11 @@ public final class ProposalCheck
 	public static List<RecordedTest> recorded(RegressionScenarios scenarios)
 	{
 		List<RecordedTest> tests = new ArrayList<>();
+		LinkTargetSource linkTargetSource = new UserProjectLinkSource(scenarios.project());
 		for (Map.Entry<String, Path> entry : DraftDirectory.testDirectories(scenarios).entrySet())
 		{
 			tests.add(new RecordedTest(entry.getKey(), entry.getValue(),
-				scenarios.committedTestCases(List.of(entry.getKey())), Optional.of(scenarios.project())));
+				scenarios.committedTestCases(List.of(entry.getKey())), linkTargetSource));
 		}
 		return tests;
 	}
@@ -1528,8 +1635,8 @@ public final class ProposalCheck
 
 		/**
 		 * Adds the project locations of recorded tests that the exclusions of {@code tests} can miss. For each recorded
-		 * test that holds its user's project, these include what its workspace links reach there: a test that Git does
-		 * not track is missing from {@code authored}, but its links can reach a file that {@code authored} holds.
+		 * test, these include what its workspace links reach in the user's project: a test that Git does not track is
+		 * missing from {@code authored}, but its links can reach a file that {@code authored} holds.
 		 * <p>
 		 * A refused test might have named a recorded test before its assembly failed, so when {@code partial} is
 		 * {@code true}, each recorded test that no test of {@code tests} cites also adds its directory and what its
@@ -1539,10 +1646,12 @@ public final class ProposalCheck
 		 * @param excluded receives the recorded test paths
 		 * @param tests    the prompt tests that could be read
 		 * @param partial  whether {@code tests} lack some project locations from the full draft
+		 * @return why not all link targets in the user's project are known, because a recorded test's workspace there
+		 *   exceeds a limit, or empty if all are known
 		 * @throws IOException             if a recorded test cannot be read
-		 * @throws WorkspaceLimitException if a recorded test's workspace exceeds a limit
+		 * @throws WorkspaceLimitException if a recorded test's workspace in {@code authored} exceeds a limit
 		 */
-		private void excludeRecordedTests(Set<Path> excluded, List<PromptTest> tests, boolean partial)
+		private Optional<String> excludeRecordedTests(Set<Path> excluded, List<PromptTest> tests, boolean partial)
 			throws IOException, WorkspaceLimitException
 		{
 			Set<Path> cited = new HashSet<>();
@@ -1556,27 +1665,24 @@ public final class ProposalCheck
 				Path citation = Path.of(test.citation()).normalize();
 				if (PortablePaths.isRooted(citation))
 					continue;
-				Path parent = citation.getParent();
-				boolean hasWorkspace = parent != null &&
-					citation.getFileName().toString().equals(PromptTestFiles.SCENARIO);
-				if (hasWorkspace && test.userProject().isPresent())
-				{
-					Path userProject = test.userProject().get();
-					// The check may have read this test in authored already, so this read takes its own room
-					excluded.addAll(linkedTargets(userProject, userProject, parent, new WorkspaceReadBudget()));
-				}
+				FoundLinkTargets linkTargets = test.findLinkTargets();
+				if (linkTargets.limitProblem().isPresent())
+					return linkTargets.limitProblem();
+				excluded.addAll(linkTargets.paths());
 
 				boolean mightBeNamedByRefusedTest = partial && !cited.contains(citation);
 				if (!mightBeNamedByRefusedTest)
 					continue;
-				if (!hasWorkspace)
+				Optional<Path> citedDirectory = test.citedDirectory();
+				if (citedDirectory.isEmpty())
 				{
 					excluded.add(citation);
 					continue;
 				}
-				excluded.add(parent);
-				excluded.addAll(linkedTargets(authored, authored, parent, readBudget));
+				excluded.add(citedDirectory.get());
+				excluded.addAll(linkedTargets(authored, authored, citedDirectory.get(), readBudget));
 			}
+			return Optional.empty();
 		}
 
 		/**
@@ -1596,7 +1702,13 @@ public final class ProposalCheck
 				List<AssertionChecks.PreparedExample> checked = new ArrayList<>();
 				List<PromptTest> eligible = new ArrayList<>();
 				Set<Path> excluded = new HashSet<>(PromptTestLocations.excludedForTests(tests, target, authored, readBudget));
-				excludeRecordedTests(excluded, tests, partial);
+				Optional<String> limitProblem = excludeRecordedTests(excluded, tests, partial);
+				if (limitProblem.isPresent())
+				{
+					// Without all paths that staging leaves out, no example can be checked against them
+					problems.add(limitProblem.get());
+					return new CheckedExamples(List.of(), List.of());
+				}
 				excluded.add(project.relativize(draft));
 				excluded.add(Path.of(".git"));
 				for (PromptTest test : tests)

@@ -4801,7 +4801,7 @@ public final class ProposalTest
 			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
 		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true,
 			List.of(new ProposalCheck.RecordedTest(".cat/tests/CLAUDE/formatting/scenario.md",
-				Path.of(".cat/tests/CLAUDE/formatting"), List.of())));
+				Path.of(".cat/tests/CLAUDE/formatting"), List.of(), ProposalCheck.FoundLinkTargets.NONE)));
 
 		ProposalCheck.Assessment assessed = check.inspect(output, project, draft, OBSERVED, PROFILES, SALT, Map.of());
 
@@ -4831,7 +4831,7 @@ public final class ProposalTest
 			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
 		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true,
 			List.of(new ProposalCheck.RecordedTest(".cat/tests/CLAUDE/legacy/scenario.md",
-				Path.of(".cat/tests/CLAUDE/legacy"), List.of())));
+				Path.of(".cat/tests/CLAUDE/legacy"), List.of(), ProposalCheck.FoundLinkTargets.NONE)));
 
 		ProposalCheck.Assessment assessed = check.inspect(output, project, draft, OBSERVED, PROFILES, SALT, Map.of());
 
@@ -4857,7 +4857,7 @@ public final class ProposalTest
 			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
 		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true,
 			List.of(new ProposalCheck.RecordedTest(".cat/tests/CLAUDE/safety/scenario.md",
-				Path.of(".cat/tests/CLAUDE/safety"), List.of())));
+				Path.of(".cat/tests/CLAUDE/safety"), List.of(), ProposalCheck.FoundLinkTargets.NONE)));
 
 		ProposalCheck.Assessment assessed = check.inspect(output, project, draft, OBSERVED, PROFILES, SALT, Map.of());
 
@@ -4999,7 +4999,7 @@ public final class ProposalTest
 			fixtureContract.salt());
 		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true,
 			List.of(new ProposalCheck.RecordedTest(PortablePaths.text(directory.resolve("scenario.md")), directory,
-				List.of())));
+				List.of(), ProposalCheck.FoundLinkTargets.NONE)));
 
 		DraftChange unchanged = check.changes(contract, draft, project).get(first.id());
 

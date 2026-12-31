@@ -83,9 +83,22 @@ public final class ContractToolSessions
 	public static ContractAuthorProtocol contractAuthor(JsonMapper json,
 		Function<TrialProfile, OptionalLong> toolOutputBytes, Path project)
 	{
-		return new ContractAuthorProtocol(json, new ProposalSchema(json), new EvaluatorTemplate(json, ROLE),
-			new RegressionScenarios(project, List.of()), project.resolve("CLAUDE.md"), null, true, List.of(),
-			LAUNCHER, toolOutputBytes);
+		return contractAuthor(json, toolOutputBytes, new RegressionScenarios(project, List.of()));
+	}
+
+	/**
+	 * Returns a contract author for the campaign of a user's project, whose target is {@code CLAUDE.md}.
+	 *
+	 * @param json            the JSON mapper
+	 * @param toolOutputBytes returns the tool-output limit of each profile, or empty if it is not known
+	 * @param scenarios       the user's project and the recorded scenarios of the target
+	 * @return the contract author
+	 */
+	public static ContractAuthorProtocol contractAuthor(JsonMapper json,
+		Function<TrialProfile, OptionalLong> toolOutputBytes, RegressionScenarios scenarios)
+	{
+		return new ContractAuthorProtocol(json, new ProposalSchema(json), new EvaluatorTemplate(json, ROLE), scenarios,
+			scenarios.project().resolve("CLAUDE.md"), null, true, List.of(), LAUNCHER, toolOutputBytes);
 	}
 
 	/**

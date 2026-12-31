@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.proposal.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
@@ -13,7 +14,10 @@ import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
+import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.FoundLinkTargets;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.RecordedTest;
+import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.UserProjectLinkSource;
+import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
 import com.holdmyspot.cat.common.optimizer.proposal.test.ContractToolSessions.Report;
 import com.holdmyspot.cat.common.test.RootedPaths;
 
@@ -30,6 +34,7 @@ import java.util.Set;
 import java.util.StringJoiner;
 import java.util.stream.Stream;
 
+import org.testng.SkipException;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -647,6 +652,219 @@ public final class ContractCheckTest
 	}
 
 	/**
+	 * Verifies that {@code contract check} accepts a workspace file at a shared file that the {@code workspace/} link of
+	 * a recorded prompt test reaches in the user's project, when the session's project does not hold that test, as it
+	 * does not hold a file that Git does not track.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test
+	public void excusesFileAtUntrackedRecordedTarget() throws IOException
+	{
+		Path context = writeBesideUntrackedRecordedTest(recordedTestProject(), ".cat/tests/shared/guide.md");
+
+		Report report = ContractToolSessions.check(json, context);
+
+		requireThat(report.output(), "output").contains("`contract check` found no problem");
+	}
+
+	/**
+	 * Verifies that {@code contract check} reports the collision of a workspace file at a shared file that no
+	 * {@code workspace/} link of a recorded prompt test reaches.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test
+	public void reportsFileBesideRecordedTarget() throws IOException
+	{
+		Path context = writeBesideUntrackedRecordedTest(recordedTestProject(), ".cat/tests/shared/tone.md");
+
+		Report report = ContractToolSessions.check(json, context);
+
+		requireThat(report.output(), "output").
+			contains(".cat/tests/shared/tone.md: A workspace file lands at a path that the workspace holds");
+	}
+
+	/**
+	 * Verifies that a refused link in the {@code workspace/} of a recorded prompt test hides none of that test's link
+	 * targets from {@code contract check}, and does not stop the session's context from being written.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test
+	public void reportsFileWhenRecordedLinkIsRefused() throws IOException
+	{
+		Path userProject = recordedTestProject();
+		Files.createSymbolicLink(userProject.resolve(".cat/tests/CLAUDE/formatting/workspace/docs/missing.md"),
+			Path.of("missing-target.md"));
+		Path context = writeBesideUntrackedRecordedTest(userProject, ".cat/tests/shared/guide.md");
+
+		Report report = ContractToolSessions.check(json, context);
+
+		requireThat(report.output(), "output").
+			contains(".cat/tests/shared/guide.md: A workspace file lands at a path that the workspace holds");
+	}
+
+	/**
+	 * Verifies that {@code contract check} reports the limit that the workspace of a recorded prompt test in the user's
+	 * project exceeds, naming its files relative to the project, as a test revision or a lint repair round can find
+	 * after the user added files to that workspace.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void reportsRecordedWorkspaceOverLimit() throws IOException
+	{
+		Path userProject = recordedTestProject();
+		Path context = writeBesideUntrackedRecordedTest(userProject, ".cat/tests/shared/guide.md");
+		Files.createDirectories(userProject.resolve(".cat/tests/CLAUDE/formatting/workspace/" + "n/".repeat(101)));
+		ContractContext earlier = ContractContext.read(json, context);
+		RecordedTest recorded = earlier.recorded().getFirst();
+		Files.delete(context);
+		contextOf(new RecordedTest(recorded.citation(), recorded.directory(), recorded.committed(),
+			new UserProjectLinkSource(userProject)), earlier).write(json, context);
+
+		Report report = ContractToolSessions.check(json, context);
+
+		requireThat(report.output(), "output").contains("workspace nests more than 100 directories").
+			doesNotContain(userProject.getFileName().toString());
+	}
+
+	/**
+	 * Verifies that a session's context is not written when a file that the {@code workspace/} link of a recorded
+	 * prompt test reaches in the user's project cannot be read, which stops CAT's own check too.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*guide\\.md.*")
+	public void refusesContextOfUnreadableTarget() throws IOException
+	{
+		Path userProject = recordedTestProject();
+		Path target = userProject.resolve(".cat/tests/shared/guide.md");
+		if (!PortableFiles.hasModes(target))
+			throw new SkipException("Only a file system with POSIX permissions can deny reading a file by its mode");
+		Files.setPosixFilePermissions(target, Set.of());
+		if (Files.isReadable(target))
+		{
+			requireThat(Files.getPosixFilePermissions(target), "permissions").isEmpty();
+			throw new SkipException("This process reads a file whose mode grants no reading, as a superuser does");
+		}
+		Path context = directories.add(Files.createTempDirectory("contract-check-unreadable-")).
+			resolve(ContractContext.NAME);
+
+		contextOf(new RecordedTest(".cat/tests/CLAUDE/formatting/scenario.md",
+			Path.of(".cat/tests/CLAUDE/formatting"), List.of(), new UserProjectLinkSource(userProject))).
+			write(json, context);
+	}
+
+	/**
+	 * Creates the context of a session that writes a proposal, with one recorded prompt test.
+	 *
+	 * @param recorded the recorded prompt test
+	 * @return the context
+	 */
+	private static ContractContext contextOf(RecordedTest recorded)
+	{
+		return new ContractContext(ContractContext.NAME, DraftDirectory.NAME, Path.of("CLAUDE.md"), true,
+			ContractFixtures.PROFILE, PROFILES, Map.of(ContractFixtures.PROFILE, 40_000L), List.of(recorded), Set.of(),
+			Optional.empty());
+	}
+
+	/**
+	 * Creates the context of another session like an earlier one, with one recorded prompt test.
+	 *
+	 * @param recorded the recorded prompt test
+	 * @param earlier  the earlier session's context
+	 * @return the context
+	 */
+	private static ContractContext contextOf(RecordedTest recorded, ContractContext earlier)
+	{
+		return new ContractContext(earlier.proposalFile(), earlier.draft(), earlier.target(), earlier.reportsExitStatus(),
+			earlier.role(), earlier.profiles(), earlier.toolOutputBytes(), List.of(recorded), earlier.editablePaths(),
+			earlier.revision());
+	}
+
+	/**
+	 * Writes a session whose project holds the files of {@link #sharedFilesProject()} and not the recorded prompt test.
+	 * The session's proposal cites that test, drops its link from the drafted test and adds one workspace file to
+	 * another test.
+	 *
+	 * @param userProject   a project that {@link #recordedTestProject()} created
+	 * @param workspaceFile the path of the workspace file, relative to the project
+	 * @return the session's context file
+	 * @throws IOException if a file cannot be written
+	 */
+	private Path writeBesideUntrackedRecordedTest(Path userProject, String workspaceFile) throws IOException
+	{
+		ContractAuthorProtocol author = ContractToolSessions.contractAuthor(json, _ -> OptionalLong.empty(),
+			RegressionScenarios.read(json, userProject, userProject));
+		String derivation = ContractToolSessions.derivation(json, proposal ->
+		{
+			((ObjectNode) proposal.at("/tests/0")).putArray("regression_scenarios").
+				add(".cat/tests/CLAUDE/formatting/scenario.md");
+			((ObjectNode) proposal.at("/tests/1")).putArray("workspace_files").addObject().
+				put("path", workspaceFile).put("content", "Ship on Mondays.\n");
+		});
+		Path session = sharedFilesProject();
+		Path context = ContractToolSessions.write(json, author, PROFILES, derivation, session);
+		// Without the drafted link, only the user's project says that the recorded test reaches the shared file
+		Files.delete(session.resolve(DraftDirectory.name(ContractToolSessions.PROMPT_SYSTEM)).
+			resolve(".cat/tests/CLAUDE/formatting/workspace/docs/guide.md"));
+		return context;
+	}
+
+	/**
+	 * Creates a user's project that holds the files of {@link #sharedFilesProject()} and the recorded prompt test
+	 * {@code formatting}, whose {@code workspace/docs/guide.md} links to {@code .cat/tests/shared/guide.md}.
+	 *
+	 * @return the project
+	 * @throws IOException if a file cannot be created
+	 */
+	private Path recordedTestProject() throws IOException
+	{
+		Path project = sharedFilesProject();
+		Path test = Files.createDirectories(project.resolve(".cat/tests/CLAUDE/formatting"));
+		Files.writeString(test.resolve("scenario.md"), """
+			# Formatting
+
+			## Variables
+
+			- **tone**: The tone of the summary.
+
+			## Scenario
+
+			Summarize the guide in {{tone}} style.
+
+			## Assertions
+
+			### keeps_tone
+
+			- **kind**: effect
+			- **description**: The summary keeps the {{tone}} tone.
+			""", UTF_8);
+		Path workspace = Files.createDirectories(test.resolve("workspace/docs"));
+		Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../shared/guide.md"));
+		return project;
+	}
+
+	/**
+	 * Creates a project that holds {@code CLAUDE.md}, {@code .cat/tests/shared/guide.md} and
+	 * {@code .cat/tests/shared/tone.md}.
+	 *
+	 * @return the project
+	 * @throws IOException if a file cannot be created
+	 */
+	private Path sharedFilesProject() throws IOException
+	{
+		Path project = directories.add(Files.createTempDirectory("contract-check-shared-"));
+		Files.writeString(project.resolve("CLAUDE.md"), "prompt", UTF_8);
+		Path shared = Files.createDirectories(project.resolve(".cat/tests/shared"));
+		Files.writeString(shared.resolve("guide.md"), "Ship on Fridays.\n", UTF_8);
+		Files.writeString(shared.resolve("tone.md"), "Be calm.\n", UTF_8);
+		return project;
+	}
+
+	/**
 	 * Verifies that a session context refuses a target that starts at a root.
 	 *
 	 * @param text the target's text
@@ -661,6 +879,18 @@ public final class ContractCheckTest
 	}
 
 	/**
+	 * Verifies that the link targets of a recorded prompt test refuse a target that starts at a root.
+	 *
+	 * @param text the target's text
+	 */
+	@Test(dataProvider = "rootedTexts", dataProviderClass = RootedPaths.class,
+		expectedExceptions = IllegalArgumentException.class)
+	public void refusesRootedLinkTarget(String text)
+	{
+		new FoundLinkTargets(Set.of(Path.of(text)), Optional.empty());
+	}
+
+	/**
 	 * Verifies that a recorded prompt test refuses a directory that starts at a root.
 	 *
 	 * @param text the directory's text
@@ -669,6 +899,6 @@ public final class ContractCheckTest
 		expectedExceptions = IllegalArgumentException.class)
 	public void refusesRootedRecordedDirectory(String text)
 	{
-		new RecordedTest(".cat/tests/CLAUDE/formatting/scenario.md", Path.of(text), List.of());
+		new RecordedTest(".cat/tests/CLAUDE/formatting/scenario.md", Path.of(text), List.of(), FoundLinkTargets.NONE);
 	}
 }

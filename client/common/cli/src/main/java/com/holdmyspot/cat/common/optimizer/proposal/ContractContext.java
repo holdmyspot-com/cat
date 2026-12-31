@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
+import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.FoundLinkTargets;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.RecordedTest;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
@@ -73,7 +74,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	/**
 	 * The version of the file's layout.
 	 */
-	private static final int FORMAT_VERSION = 2;
+	private static final int FORMAT_VERSION = 3;
 
 	/**
 	 * Creates a context.
@@ -235,12 +236,15 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	}
 
 	/**
-	 * Writes this context to a file.
+	 * Writes this context to a file. For each recorded prompt test, it writes the paths that the test's workspace links
+	 * reach in the user's project, and no content of those files, so that a process that reads this file needs neither
+	 * that project nor the test. When a workspace exceeds a limit, it writes why not all of those paths are known.
 	 *
 	 * @param json the JSON mapper
 	 * @param file the file, which must not exist
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if the file exists or cannot be written
+	 * @throws IOException          if the file exists or cannot be written, or if a file that a recorded prompt test's
+	 *                              link targets are looked up from cannot be read
 	 */
 	public void write(JsonMapper json, Path file) throws IOException
 	{
@@ -274,6 +278,13 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 			ObjectNode node = recordedNodes.addObject();
 			node.put("citation", test.citation());
 			node.put("directory", PortablePaths.text(test.directory()));
+			FoundLinkTargets linkTargets = test.findLinkTargets();
+			ArrayNode targetNodes = node.putArray("link_targets");
+			// Paths in order keep the file the same for the same links
+			for (Path path : new TreeSet<>(linkTargets.paths()))
+				targetNodes.add(PortablePaths.text(path));
+			if (linkTargets.limitProblem().isPresent())
+				node.put("link_targets_limit_problem", linkTargets.limitProblem().get());
 			ArrayNode committed = node.putArray("committed_test_cases");
 			for (TestCase testCase : test.committed())
 			{
@@ -355,8 +366,19 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 						testCase.path(TestCase.EXPECTED_OUTCOME).asString(),
 						testCase.path(ValuesFile.BOUNDARY_CLASS).asString("")));
 				}
+				if (!(node.get("link_targets") instanceof ArrayNode targetNodes))
+				{
+					throw new IOException(file + " is not a valid contract context file: a recorded prompt test lacks " +
+						"its link targets");
+				}
+				Set<Path> linkTargets = new HashSet<>();
+				for (JsonNode target : targetNodes)
+					linkTargets.add(Path.of(target.asString()));
+				Optional<String> limitProblem = Optional.ofNullable(node.get("link_targets_limit_problem")).
+					map(JsonNode::asString);
 				recorded.add(new RecordedTest(node.path("citation").asString(),
-					Path.of(node.path("directory").asString()), committed));
+					Path.of(node.path("directory").asString()), committed,
+					new FoundLinkTargets(linkTargets, limitProblem)));
 			}
 			Map<TrialProfile, Long> toolOutputBytes = new HashMap<>();
 			for (JsonNode limit : root.path("tool_output_bytes"))
