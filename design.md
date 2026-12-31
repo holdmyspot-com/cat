@@ -3455,7 +3455,65 @@ need different shared files would otherwise each receive every file their ancest
 
 **Drafts and a test folder that leads outside the project (user ruling, 2026-12-29; D385).** A prompt test draft may
 read below a test folder that a link takes outside the project only when the user has listed that outside folder in the
-user's own CAT settings, which sandboxed commands cannot write. Until that setting exists, CAT refuses such a draft.
+user's own CAT settings, which sandboxed commands cannot write. Otherwise CAT refuses the draft.
+
+The list is `~/.cat/prompt_test_folders.json`, which applies to every project of the user:
+
+    {"format_version": 1, "folders": ["/home/me/shared-tests"]}
+
+It is a file of its own because installed releases refuse `key_helper_programs.json` when it holds another field. Both
+files are read by the same rules: a missing or empty file lists nothing, and a file with another version, an unknown
+field or more than 64 KiB is refused as a whole.
+
+*What an entry covers.* A listed folder covers itself and every folder inside it. Sandboxed commands can change the
+project's link, so an entry that covered only the folder itself would protect nothing more: they could point the link
+at the listed folder and read everything below it. CAT compares real paths name by name when it reads the draft, so
+`/shared` does not cover `/shared-old`.
+
+- An entry has to be an absolute path. A relative path or one that starts with `~` makes the whole file unusable, and
+  the refusal names the entry.
+- An entry counts only when it equals the real path that the system gives for it. One that leads through a link does not
+  count, because a command that can change that link would choose the folder. The same comparison settles letter case,
+  Windows short names and macOS's `/var`, without native code: the refusal gives the path to write.
+- An entry whose folder does not exist covers nothing.
+- An entry that is the home folder, a folder that holds it, or the root of a file system does not count.
+
+*What stays refused below a listed folder.* Only the prompt test's own test folder may lead there, and each file has to
+lie below the real path of that test folder. Names that a file system can open as `.git`, other prompt tests'
+directories, other test folders and links that lead out of the test folder stay refused, as for a test that is read from
+the project. The reader hands on the real path that it checked, and the copy is made from that path, so a link that
+changes after the check is not followed.
+
+*Who checks.* The optimizer reads the list, and only when a draft reaches below such a test folder. When the list covers
+the folder, the optimizer asks the session's request server whether the session's sandbox keeps its commands from writing
+the file, because the optimizer cannot read its session's policy. The request names no path. The server checks the file
+in its own home folder, as it checks `key_helper_programs.json`, and answers with that file's path. The optimizer refuses
+the draft when the answer is no, when the path is not the file that it read, and when no server answers. The optimizer
+keeps the answer until its command ends. A nested session's runner refuses the request, so an optimizer in a nested
+session cannot use the list.
+
+A command of the session can write the responses folder and so forge the server's answer. That adds no folder to the
+list: the command would also have to be able to write the list, or make the optimizer use another home folder.
+
+The optimizer's check decides. Each later command of the campaign repeats it, so a campaign whose draft reads a folder
+that the user has since removed from the list is refused. The contract author's context file names the test folders that
+the list covers, so that `contract check` in the author's session agrees. The author can change that file, which affects
+only its own check.
+
+*The refusal.* It keeps the words "leads through a link to a place outside the project" and adds the reason and the fix.
+For a folder that is not listed:
+
+    <link>: the link's target <target> leads through a link to a place outside the project, <real folder>. A draft reads
+    that folder only when you list it. Add "<real folder>" to "folders" in <absolute path of the list>. Every draft can
+    then copy any file below that folder into a prompt test, which trials and the model provider receive.
+
+When the file is missing or empty, the refusal gives its whole content instead. It gives a reason of its own for each of
+these: a file that the session's commands can write, a malformed file, a relative entry, an entry that is not its own
+real path, an entry that is or holds the home folder, no answer from a request server, and a nested session.
+
+`install` and an update make the file read-only for sandboxed commands, with the entries that protect
+`key_helper_programs.json`. In Codex without a permission profile that CAT can extend, the file stays writable, so CAT
+does not use it there.
 
 **Test cases (user rulings, 2026-10-09 and 2026-10-10).** A test case is a prompt test with one value for each of its
 variables, together with its **expected outcome**: the result a compliant trial response gives, such as the date that the turn
@@ -7416,7 +7474,7 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 | D382 | User ruling, 2026-12-29: a file that a key helper or token command names must be readable only by its owner when the user owns it; a system file that everyone can read passes. | Keeping the owner-only check for every named file: a helper that names a system certificate file is refused, and the user has to wrap it in a script. | The user's own key files must still be private. |
 | D383 | User ruling, 2026-12-29: a launch refuses a project's or local `.claude` settings that set `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` or `proxyAuthHelper`, as it refuses `apiKeyHelper`. `customHeadersHelper` is not refused there, because Claude Code reads it from user and managed settings only. | Refusing `apiKeyHelper` only. | A project that sets one of these commands cannot be used for a requested session. |
 | D384 | User ruling, 2026-12-29: `repoint-cat-paths` also skips every folder whose name ends in `-reports` or `-results`. | Skipping only the folders named `log`, `logs`, `report`, `reports`, `result` and `results`. | A saved script below such a folder keeps its old path. |
-| D385 | User ruling, 2026-12-29: a prompt test draft may read below a test folder that a link takes outside the project only when the user has listed that outside folder in the user's own CAT settings, which sandboxed commands cannot write. Until that setting exists such drafts are refused. | Letting a draft follow the link without a listing. | A user with such a test folder cannot have drafts read it until the setting exists. |
+| D385 | User ruling, 2026-12-29: a prompt test draft may read below a test folder that a link takes outside the project only when the user has listed that outside folder in the user's own CAT settings, which sandboxed commands cannot write. The list is `~/.cat/prompt_test_folders.json`; a listed folder covers the folders inside it. | Letting a draft follow the link without a listing. | The user has to list the folder by its real path. A session whose commands can write the list, such as a Codex session without a permission profile that CAT can extend, cannot use it. |
 | D375 | User ruling, 2026-12-29: a helper or token command that names by a relative path a key in a subfolder of the project is refused when the requesting session or the new session is sandboxed. | Accepting such a key with the owner-only check and the read denial. | The key has to be moved or named another way before a sandboxed session can use it. |
 | D374 | User ruling, 2026-12-29: in a named harness home, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` and `proxyAuthHelper` get the same checks as a key helper. | Checking the key helper only. | A launch can be refused for a file that one of these commands names. |
 | D373 | User ruling, 2026-12-29: a helper or token command that names by a relative path a file that does not exist yet passes, and the limit is documented. | Refusing the launch for a missing file. | A file created at that path later gets neither the owner-only check nor the read denial. |

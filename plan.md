@@ -156,7 +156,7 @@ Answered by the user on 2026-12-29:
   `customHeadersHelper` does not (D383). Implemented.
 - `repoint-cat-paths` also skips folders whose names end in `-reports` or `-results` (D384, WI-455). Implemented.
 - A prompt test draft reads below a test folder that leads outside the project only when the user's own CAT settings
-  list that folder (D385, WI-466). The refusal is implemented; the setting is planned.
+  list that folder (D385, WI-466). The refusal is implemented; the setting is designed, not implemented.
 - CAT's hook approval also reaches a Codex trial's copy on Windows and macOS (D390 to D392, WI-470, WI-471). Planned.
 
 Rule triggers measured on Claude Haiku at low effort on 2026-12-26, 10 trials each, rule read before the governed
@@ -1429,7 +1429,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I302 | (User ruling, 2026-12-29.) A file that a key helper or token command names, and that another user owns, passes the owner-only check, and the session's commands may read it when every user can. The user's own files stay owner-only. | D382 | Key helper follow-up | U: in the key helper work, not yet merged; Linux and macOS only. Windows is an open question. |
 | R-I303 | (User ruling, 2026-12-29.) A launch refuses a project's `.claude/settings.json` or `.claude/settings.local.json` that sets `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` or `proxyAuthHelper`, naming the file and the setting, as it does for `apiKeyHelper`. `customHeadersHelper` there is not refused. | D383 | Key helper changes | U: `ClaudeConnectionSettingsTest.refusesProjectHelperCommands`, `ClaudeHarnessHomeLaunchTest.refusesProjectSettingsCommand`; run not recorded here. |
 | R-I304 | (User ruling, 2026-12-29.) `repoint-cat-paths` changes no file below a folder whose name ends in `-reports` or `-results`, at any depth, besides the folders that it already skips. | D384 | WI-455 | U: `CatPathRepointerTest.leavesOnlyFoldersEndingInRecordSuffixes`; run not recorded here. |
-| R-I305 | (User ruling, 2026-12-29.) A prompt test draft reads below a test folder that a link takes outside the project only when the user's own CAT settings, which sandboxed commands cannot write, list that outside folder. Otherwise, and until that setting exists, the draft is refused. | D385 | WI-466 | U: `TestWorkspacesTest.refusesDraftReadingLinkedRoot` (the refusal; run not recorded here); the tests of the setting are not written. |
+| R-I305 | (User ruling, 2026-12-29.) A prompt test draft reads below a test folder that a link takes outside the project only when the user's own CAT settings, which sandboxed commands cannot write, list that outside folder. Otherwise the draft is refused. | D385 | WI-466 | U: `TestWorkspacesTest.refusesDraftReadingLinkedRoot` (the refusal; run not recorded here); the tests of the setting are not written. |
 | R-I310 | (User ruling, 2026-12-29.) On native Windows and macOS, a Codex trial's copy of CAT runs each CAT hook that the user approved and whose declaration is identical, at a start and after a resume, as on Linux. On macOS this holds for a trial without a sandbox, and for a sandboxed trial once WI-471 passed. On Windows this holds for a trial without a sandbox and under each implementation that passed WI-470's step 1. | D390, D392 | WI-470, WI-471 | U: not written. Live on Windows: WI-470 step 8. macOS: not verified, WI-471. |
 | R-I311 | (Decided, 2026-12-29.) Off Linux, a launch's hook listing has no network, does not write the user's Codex home, and leaves out files that the requester is denied. A sandboxed trial's commands cannot change its installed plugins, `config.toml`, `hooks.json` or the record of copied approvals. Where a live check shows that they can change one of the first three, no approval is carried. A resume whose approvals differ from the record is refused. | D390 to D392 | WI-470, WI-471 | U: not written. Live on Windows: WI-470 steps 1 and 8. macOS: not verified, WI-471. |
 | R-I312 | (Decided, 2026-12-29.) When a trial gets no approval, the notice gives the cause that applies on that platform. It names `bwrap` only on Linux and gives a PowerShell command on Windows. `docs/security-model.md` states the behavior and the limit of each platform. | D390 to D392 | WI-470 | U: not written. |
@@ -13280,20 +13280,77 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 - **Problem:** `WorkspaceReader.findRealPath` refuses every draft that reads through a test folder that a link takes
   outside the project, and the user has no way to allow one.
-- **Scope:** R-I305; D385.
-- **Not ruled or designed:** the settings file and key, and whether a listed folder also covers the folders inside it.
-  Settle both, and write them in `design.md`, before code.
-- **Steps:**
-  1. Failing tests first: a draft that reads below such a test folder succeeds when the user's settings list the outside
-     folder. It is refused when they do not list it, when only a file that sandboxed commands can write lists it, and
-     when the link leads to another folder than the listed one.
-  2. Read the list from the user's settings only, and name the setting in the refusal.
-  3. Keep `refusesDraftReadingLinkedRoot` and `refusesDirectoryOutsideLinkedRoot` passing.
-  4. Document the setting for users and in `docs/security-model.md`.
-- **Dependencies:** WI-450's block on sandboxed writes to `~/.cat`, if the settings file lies there.
-- **Exit:** the tests of step 1 fail before the change and pass after it; a full build; `requirements-*` and
-  `security-*` reviews approve.
-- **Status:** not started. Until it closes, such drafts stay refused.
+- **Scope:** R-I305; D385. The design is in `design.md`, "Drafts and a test folder that leads outside the project".
+- **Step 1, preparation without a behavior change.** Run the existing tests of the classes below. Move what
+  `ApprovedKeyHelperPrograms` does to find, size-check, parse and protect its file into a class that both lists use. Pass
+  the covered folders through `ProposalCheck` and `PromptTestFiles` (`readScenario`, `readRecordedScenario`,
+  `linkedTargets`) to `WorkspaceReader`, with "none" everywhere.
+  *Result:* the same tests pass unchanged, and drafts are still refused.
+- **Step 2, the reader.** Failing tests in `TestWorkspacesTest`:
+  - `readsListedLinkedRootFromDraft`: the list names the test folder's real path;
+  - `readsLinkedRootBelowListedFolder`: the list names a folder above it;
+  - `copiesCheckedFileAfterLinkMoves`: the project's link changes between the check and the copy.
+  Tests that must pass before and after:
+  - `refusesDraftWhenLinkLeadsToUnlistedFolder` and `refusesFolderWhoseNameStartsLikeListed`;
+  - `refusesGitDataBelowListedFolder` and `refusesLinkOutOfListedFolder`;
+  - `refusesDraftReadingLinkedRoot`, `refusesDirectoryOutsideLinkedRoot` and the other linked-root refusals.
+  *Result:* a draft reads a covered folder, and copies come from the checked real path.
+- **Step 3, the settings file.** Failing tests in a new common test class, one for each case:
+  - file: listed; missing; empty; malformed; unknown field; other version; too large;
+  - entry: relative; `~`; through a link, where the refusal gives the real path; missing folder; file system root; home
+    folder; folder above the home folder;
+  - a file of the same name in the project is ignored.
+  Each refusal test checks the reason, the file's absolute path and the text to write.
+  *Result:* the list gives the covered folders or a reason.
+- **Step 4, the check by the request server, and the connection to the optimizer.** Model the request on
+  `SandboxStatusRequest`, with its own prefix in `SessionRequestBroker` (`isSessionRequest`, `take`) and
+  `NestedSessionReceipt`. Failing tests:
+  - the server accepts a protected file and answers with its path;
+  - it refuses when the session's commands can write the file, `~/.cat` or the home folder;
+  - a nested session's runner refuses;
+  - the draft is refused when no server runs, the server ends, the answer is malformed, the answer names another file, or
+    a server from an earlier release answers the request as an unknown one;
+  - no request is sent when no draft reaches such a folder, or when the list does not cover it;
+  - through the optimizer's own proposal check: accepted when listed and protected, refused when not listed, and refused
+    when only a writable file lists it;
+  - a later command refuses the stored proposal after the folder is removed from the list.
+  *Result:* the setting works from the user's file to an accepted draft.
+- **Step 5, the author's own check.** First establish with a test whether the contract author's project copy holds a test
+  folder that a link takes outside. If it does, add the covered test folders to `ContractContext` (format version 3) and
+  write failing tests: the context file's round trip, and `contract check` accepting a covered folder and refusing another.
+  If it does not, change no context file, remove that sentence from `design.md`, and test that `contract check` gives a
+  reason that the author can act on.
+  *Result:* a draft that the optimizer accepts is not refused in the author's session for this reason.
+- **Step 6, protection by the installer.** Failing test: `UpdateEntriesTest` expects the new file beside
+  `key_helper_programs.json`. Then add it to `ReadOnlyHomeFiles.in`. Each harness's `IntegrationTest` checks its own
+  entries, and that `uninstall` removes them.
+  *Result:* an install or update protects the file in Claude Code, and in Codex with a profile that CAT can extend.
+- **Step 7, documents.** Describe the file, its effect and its refusals in `docs/installation.md` and
+  `docs/security-model.md`, at each place that names `key_helper_programs.json` as a protected file, and in the part on
+  prompt optimization.
+- **Step 8, builds.** `clean verify` of `common/cli`, `claude/cli`, `codex/cli`, `common/installer`, `claude/installer`
+  and `codex/installer` with their dependencies, then gate 1 of §9.
+- **Step 9, platform evidence (main session).** The next hosted Build runs tests of an entry in another letter case, and
+  of one through a link, on Windows and macOS. Check in the reports that they ran and were not skipped. Build no further
+  platform-dependent change on this one before that.
+- **Files:** in `client/common/cli`: `WorkspaceReader.java`, `PromptTestFiles.java`, `ProposalCheck.java`,
+  `ContractAuthorProtocol.java`, `ContractTools.java`, `ContractContext.java`, `ApprovedKeyHelperPrograms.java`,
+  `SessionRequestBroker.java`, `RequestServer.java`, `NestedSessionReceipt.java`, `OptimizerCommandScope.java`,
+  `MainOptimizerCommandScope.java`, `OptimizerCore.java`, and new classes for the shared reader, the list, the request and
+  its client. In `client/common/installer`: `ReadOnlyHomeFiles.java`. Their tests, `docs/installation.md` and
+  `docs/security-model.md`.
+- **Brief must state:** begin each behavior change with a failing test and describe the outcome in the commit message;
+  common code names no harness; no push or workflow dispatch; no planning identifiers in code, comments, tests or commit
+  messages, except the allowed `// Requirement:` tag on a test; work only in an own `git clone` and the brief's temporary
+  folder; do not wait for a nearly used-up usage window; hand back a commit and the test-runtime report that `build.md`
+  requires.
+- **Tier and dependencies:** `executor-high`, one owner, for steps 1 to 8; the main session runs step 9. It needs the
+  merged key helper work. It does not need WI-450's block on `~/.cat`, because the file gets its own entry and step 4
+  checks it at run time. Do not run it beside WI-450 step 5, which changes the same installer classes.
+- **Exit:** the tests named as failing in steps 2 to 6 fail before their change and pass after it; the refusals of step 2
+  pass throughout; step 8 passes; `requirements-*` and `security-*` reviews approve, and the security review rules on the
+  forged answer that `design.md` describes; step 9's evidence is recorded in R-I305.
+- **Status:** designed, not started. Until it closes, such drafts stay refused.
 
 ### WI-467 — The hook check removes its temporary copy when a hook leaves processes running
 
@@ -13716,7 +13773,7 @@ blocks only the part of a work item that it names.
 | WI-459 | Nothing |
 | WI-464 | Nothing. Do not run it beside WI-459, which changes the same classes. |
 | WI-465 | The merged key helper work, which holds the classes that it changes. |
-| WI-466 | WI-450's block on sandboxed writes to `~/.cat`, if the settings file lies there. |
+| WI-466 | The merged key helper work. Do not run it beside WI-450 step 5, which changes the same installer classes. |
 | WI-467 | Nothing |
 | WI-468 | Nothing |
 | WI-469 | Nothing |
