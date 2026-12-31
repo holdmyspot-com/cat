@@ -18,12 +18,15 @@ import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +34,8 @@ import java.util.Optional;
 import java.util.SortedSet;
 import java.util.StringJoiner;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -44,6 +49,13 @@ public final class HarnessProjectRepository
 	 * The author and committer date of every baseline commit, in Git's internal format (2000-01-01T00:00:00Z).
 	 */
 	private static final String BASELINE_DATE = "@946684800 +0000";
+	/**
+	 * What {@code git log --raw} writes before each path that a commit changed: the old and the new mode, the old and the
+	 * new object name, and the kind of change. A new mode that starts with {@code 100} says that the commit holds a
+	 * regular file at the path.
+	 */
+	private static final Pattern RAW_CHANGE_HEADER = Pattern.compile(
+		":[0-7]{6} (?<mode>[0-7]{6}) [0-9a-f]+ [0-9a-f]+ [A-Z]");
 
 	static
 	{
@@ -162,6 +174,94 @@ public final class HarnessProjectRepository
 		}
 		// After the baseline commit, so that it holds the fixture's own files below the CAT session directories
 		exclude(project, SessionIgnore.ENTRY + "\n");
+	}
+
+	/**
+	 * Finds a path that a commit of a session project's repository holds a file at. It searches every commit that
+	 * {@code HEAD}, a ref or a reflog entry reaches, without replacement objects, and runs no program that the repository
+	 * names, as {@link Git} describes. A symbolic link holds no file.
+	 *
+	 * @param project           the session's copied project, whose {@code .git} folder holds the repository
+	 * @param sessionFolder     the nested session's folder, in which the Git home is created if it is missing
+	 * @param parentEnvironment the environment resolved by the production entry point
+	 * @param executables       runs Git
+	 * @param paths             the paths to search for, relative to the project and written with {@code /}; a path also
+	 *                          matches the files below it
+	 * @return one of {@code paths} that a commit holds a file at, or an empty {@code Optional} if none does
+	 * @throws IOException if the project has no {@code .git} folder, or Git cannot read the whole history
+	 */
+	static Optional<String> findCommitted(Path project, Path sessionFolder, Map<String, String> parentEnvironment,
+		ExecutableFiles executables, Collection<String> paths) throws IOException
+	{
+		// Git lists every path when it is given none
+		if (paths.isEmpty())
+			return Optional.empty();
+		// A .git file or link would let the session choose which repository answers
+		Path repository = project.resolve(".git");
+		if (!Files.isDirectory(repository, NOFOLLOW_LINKS))
+			throw new IOException("The session's project holds no repository at " + repository);
+		// Git can leave a reflog that it cannot read out of a history without saying so, and still succeed
+		requireReadableReflogs(repository.resolve("logs"));
+
+		List<String> arguments = new ArrayList<>(List.of("-c", "log.follow=false", "--git-dir=.git", "--work-tree=.",
+			"--no-replace-objects", "log", "--all", "--reflog", "--full-history", "--root", "--diff-merges=separate",
+			"--no-renames", "--no-relative", "--no-show-signature", "--no-color", "--raw", "--no-abbrev", "--format=", "-z",
+			"--"));
+		for (String path : paths)
+			arguments.add(":(top,literal)" + path);
+		// Git's output is bounded, and lists only the changes of the searched paths
+		Git.Outcome log = git(project, sessionFolder, parentEnvironment, executables).
+			outcome(arguments.toArray(String[]::new));
+		if (log.status() != 0)
+			throw new IOException("Git exited with status " + log.status() + " while it read the history of " + repository);
+		if (log.output().isEmpty())
+			return Optional.empty();
+
+		String[] fields = log.output().split("\0");
+		Optional<String> committed = Optional.empty();
+		for (int i = 0; i < fields.length; i += 2)
+		{
+			Matcher header = RAW_CHANGE_HEADER.matcher(fields[i]);
+			Optional<String> matched = Optional.empty();
+			if ((i + 1) < fields.length)
+			{
+				String changed = fields[i + 1];
+				matched = paths.stream().filter(path -> changed.equals(path) || changed.startsWith(path + "/")).findFirst();
+			}
+			// Git's messages arrive with its listing, and one such as about a ref that it cannot read, after which it still
+			// succeeds, leaves commits unlisted
+			if (!header.matches() || matched.isEmpty())
+			{
+				throw new IOException("Git did not list the whole history of " + repository + ": it wrote \"" + fields[i] +
+					"\"");
+			}
+			boolean holdsRegularFile = header.group("mode").startsWith("100");
+			if (holdsRegularFile)
+				committed = matched;
+		}
+		return committed;
+	}
+
+	/**
+	 * Requires that every file and folder of a repository's reflogs be readable.
+	 *
+	 * @param reflogs the repository's folder of reflogs, which need not exist
+	 * @throws IOException if one of them cannot be read
+	 */
+	private static void requireReadableReflogs(Path reflogs) throws IOException
+	{
+		if (Files.notExists(reflogs, NOFOLLOW_LINKS))
+			return;
+		try (Stream<Path> entries = Files.walk(reflogs))
+		{
+			Optional<Path> unreadable = entries.filter(entry -> !Files.isReadable(entry)).findFirst();
+			if (unreadable.isPresent())
+				throw new AccessDeniedException(unreadable.get().toString());
+		}
+		catch (UncheckedIOException e)
+		{
+			throw e.getCause();
+		}
 	}
 
 	/**

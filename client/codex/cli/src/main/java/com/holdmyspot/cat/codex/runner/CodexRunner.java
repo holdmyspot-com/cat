@@ -517,9 +517,17 @@ public final class CodexRunner
 		boolean resumes = resumedSession != null;
 		if (resumes)
 		{
-			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading,
-				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads,
-					deniedLoginFiles));
+			// The repository's history can hold any login file, also one that the resume's caller names
+			List<Path> loginDenials = new ArrayList<>(login.secretFiles());
+			loginDenials.addAll(login.folderLoginFiles());
+			loginDenials.addAll(catDenials.loginFiles());
+			loginDenials.addAll(catDenials.requesterLoginFiles());
+			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading, session ->
+			{
+				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, deniedLoginFiles);
+				manager.requireLoginFilesNotCommitted(session, project, workspace, loginDenials, environment,
+					ExecutableFiles.retrying(waiting));
+			});
 		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
@@ -563,6 +571,7 @@ public final class CodexRunner
 			List<Path> secretCopies = manager.findProjectCopies(nestedSession, sourceFolders, secretFiles);
 			if (!resumes)
 			{
+				manager.recordHiddenAtStart(nestedSession, sourceFolders, filesNeedingNoCopy, secretCopies);
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
 					stubDirectory, secretCopies);
 			}

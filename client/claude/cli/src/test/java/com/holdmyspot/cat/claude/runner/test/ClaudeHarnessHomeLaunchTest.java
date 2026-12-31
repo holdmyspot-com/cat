@@ -45,6 +45,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -2329,6 +2330,296 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns the places of a key file and the ways in which the history of the session's project repository can hold
+	 * it after the start committed it.
+	 *
+	 * @return for each case, the folder that holds the key file, {@code project} or {@code workspace}, and what the
+	 *   session's commands then do to the repository
+	 */
+	@DataProvider
+	public static Object[][] committedKeyHistories()
+	{
+		return new Object[][]
+			{
+				{"project", "nothing"},
+				{"project", "delete_in_new_commit"},
+				{"project", "change_in_new_commit"},
+				{"project", "amend_leaving_reflog"},
+				{"project", "keep_on_branch_only"},
+				{"workspace", "nothing"}
+			};
+	}
+
+	/**
+	 * Verifies that a resume is refused whose login first names a key file that a commit of the session's project
+	 * repository holds, whether the current commit holds it or only an earlier one, a reflog entry or another branch.
+	 *
+	 * @param folder  the folder that holds the key file
+	 * @param history what the session's commands do to the repository before the resume
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "committedKeyHistories", timeOut = 60_000)
+	public void resumeRefusesCommittedKey(String folder, String history) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = SourceHomes.secret(launch.root.resolve(folder).resolve("keys/later.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home,
+				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			Path sessionDirectory = startResumable(launch, workspace);
+			rewriteHistory(sessionDirectory.resolve("project"), "keys/later.key", history);
+
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Returns the forms in which a key helper can name a key file in the project.
+	 *
+	 * @return the forms
+	 */
+	@DataProvider
+	public static Object[][] keyPathForms()
+	{
+		return new Object[][]{{"absolute"}, {"relative"}};
+	}
+
+	/**
+	 * Verifies that a resume goes ahead whose login names a key file that the start hid, also when the session has
+	 * since committed its own file at that place.
+	 *
+	 * @param form whether the key helper names the key file by its absolute or its relative path
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "keyPathForms", timeOut = 60_000)
+	public void resumeKeepsKeyHiddenAtStart(String form) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = SourceHomes.secret(launch.project.resolve("keys/hidden.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			String settings = switch (form)
+			{
+				case "absolute" -> keyHelperSettings(key);
+				case "relative" -> keyHelperSettings(Path.of("keys/hidden.key"));
+				default -> throw new AssertionError(form);
+			};
+			launch.useSourceHome(scope, home, settings);
+			Path sessionDirectory = startResumable(launch, workspace);
+			Path project = sessionDirectory.resolve("project");
+			Path own = project.resolve("keys/hidden.key");
+			Files.createDirectories(own.getParent());
+			Files.writeString(own, "the session's own file");
+			Git git = new Git(project);
+			git.run("add", "--force", "--", "keys/hidden.key");
+			commit(git, "--message", "own file");
+
+			launch.start(launch.fakeClaude(), workspace).close();
+
+			requireThat(git.run("show", "HEAD:keys/hidden.key"), "committed").contains("the session's own file");
+		}
+	}
+
+	/**
+	 * Verifies that a resume goes ahead whose login first names a key file that no commit of the session's project
+	 * repository holds, because the project's {@code .gitignore} keeps it out of the start's commit.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeAllowsKeyNoCommitHolds() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Files.writeString(launch.project.resolve(".gitignore"), "keys/\n");
+			Path key = SourceHomes.secret(launch.project.resolve("keys/later.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home,
+				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			startResumable(launch, workspace);
+
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+
+			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
+	 * Returns the ways in which the history of a session's project repository can become unreadable.
+	 *
+	 * @return the ways
+	 */
+	@DataProvider
+	public static Object[][] unreadableHistories()
+	{
+		return new Object[][]{{"missing_objects"}, {"unreadable_refs"}, {"unreadable_head_reflog"}};
+	}
+
+	/**
+	 * Verifies that a resume whose login first names a key file in the project is refused when CAT cannot read the
+	 * history of the session's project repository, also when Git reports the failure only as a message or not at all.
+	 *
+	 * @param damage what keeps the history from being read
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "unreadableHistories", timeOut = 60_000)
+	public void resumeRefusesUnreadableHistory(String damage) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Files.writeString(launch.project.resolve(".gitignore"), "keys/\n");
+			Path key = SourceHomes.secret(launch.project.resolve("keys/later.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home,
+				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			Path repository = startResumable(launch, workspace).resolve("project/.git");
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			Path damaged = repository.resolve(switch (damage)
+			{
+				case "missing_objects" -> "objects";
+				case "unreadable_refs" -> "refs/heads";
+				case "unreadable_head_reflog" -> "logs/HEAD";
+				default -> throw new AssertionError(damage);
+			});
+			Set<PosixFilePermission> originalMode = Files.getPosixFilePermissions(damaged);
+			if (damage.equals("missing_objects"))
+				deleteFiles(damaged);
+			else
+			{
+				Files.setPosixFilePermissions(damaged, Set.of());
+				if (Files.isReadable(damaged))
+				{
+					requireThat(Files.getPosixFilePermissions(damaged), "damagedMode").isEmpty();
+					throw new SkipException("This user reads what a mode grants no read access to");
+				}
+			}
+			try
+			{
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> launch.start(launch.fakeClaude(), workspace));
+
+				requireThat(refusal.getMessage(), "message").contains("Cannot tell").contains(key.toString());
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(damaged, originalMode);
+			}
+		}
+	}
+
+	/**
+	 * Returns the {@code settings.json} of a home whose {@code apiKeyHelper} command prints a key file.
+	 *
+	 * @param key the key file that the command names
+	 * @return the settings
+	 */
+	private static String keyHelperSettings(Path key)
+	{
+		return """
+			{"apiKeyHelper": "cat %s"}
+			""".formatted(key);
+	}
+
+	/**
+	 * Changes a repository's history as a command of a session can, keeping the first commit, which holds a file,
+	 * readable.
+	 *
+	 * @param project the repository's work tree
+	 * @param file    the file, relative to the repository
+	 * @param history the change: {@code nothing}, {@code delete_in_new_commit}, {@code change_in_new_commit},
+	 *                {@code amend_leaving_reflog} or {@code keep_on_branch_only}
+	 * @throws IOException          if the repository cannot be changed
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static void rewriteHistory(Path project, String file, String history)
+		throws IOException, InterruptedException
+	{
+		Git git = new Git(project);
+		switch (history)
+		{
+			case "nothing" ->
+			{
+			}
+			case "delete_in_new_commit" ->
+			{
+				git.run("rm", "--quiet", "--", file);
+				commit(git, "--message", "delete");
+			}
+			case "change_in_new_commit" ->
+			{
+				Files.writeString(project.resolve(file), "changed");
+				git.run("add", "--", file);
+				commit(git, "--message", "change");
+			}
+			case "amend_leaving_reflog" ->
+			{
+				git.run("rm", "--quiet", "--", file);
+				commit(git, "--amend", "--allow-empty", "--message", "without the file");
+			}
+			case "keep_on_branch_only" ->
+			{
+				git.run("branch", "kept");
+				git.run("rm", "--quiet", "--", file);
+				commit(git, "--amend", "--allow-empty", "--message", "without the file");
+				git.run("reflog", "expire", "--expire=now", "--all");
+			}
+			default -> throw new AssertionError(history);
+		}
+	}
+
+	/**
+	 * Commits a repository's staged changes with a fixed identity.
+	 *
+	 * @param git     the repository
+	 * @param options the options of the commit
+	 * @throws IOException          if the changes cannot be committed
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static void commit(Git git, String... options) throws IOException, InterruptedException
+	{
+		List<String> arguments = new ArrayList<>(List.of("-c", "user.name=test", "-c", "user.email=test@example.com",
+			"-c", "commit.gpgSign=false", "commit", "--quiet"));
+		arguments.addAll(List.of(options));
+		git.run(arguments.toArray(String[]::new));
+	}
+
+	/**
+	 * Deletes every file below a folder.
+	 *
+	 * @param folder the folder
+	 * @throws IOException if a file cannot be deleted
+	 */
+	private static void deleteFiles(Path folder) throws IOException
+	{
+		List<Path> files;
+		try (Stream<Path> paths = Files.walk(folder))
+		{
+			files = paths.filter(Files::isRegularFile).toList();
+		}
+		for (Path file : files)
+			Files.delete(file);
+	}
+
+	/**
 	 * Verifies that a resume is refused that denies, as a login file of the requesting session's launch, a key file that
 	 * the session's own {@code apiKeyHelper} command also reads and that the session's copy of the project holds.
 	 *
@@ -2560,6 +2851,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			Path sourceHome = SourceHomes.create(launch.project, "agent-home");
 			Path projectKey = SourceHomes.secret(launch.project.resolve("keys/later.key"));
+			// A resume that names a key that the repository's history holds is refused, so no commit holds this one
+			Files.writeString(launch.project.resolve(".gitignore"), "keys/\n");
 			String outsideHelper = """
 				{"apiKeyHelper": "cat %s"}
 				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key")));

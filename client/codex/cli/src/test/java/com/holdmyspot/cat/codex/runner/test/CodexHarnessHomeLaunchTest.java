@@ -916,6 +916,75 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns the ways in which the history of the session's project repository can hold a key file after the start
+	 * committed it.
+	 *
+	 * @return for each case, whether the session's commands delete the file in a new commit before the resume
+	 */
+	@DataProvider
+	public static Object[][] committedKeyHistories()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a resume is refused whose token command first names a key file that a commit of the session's
+	 * project repository holds, whether the current commit holds it or only an earlier one.
+	 *
+	 * @param deletedLater {@code true} if the session deletes the file in a new commit before the resume
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "committedKeyHistories", timeOut = 60_000)
+	public void resumeRefusesCommittedKey(boolean deletedLater) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.sandboxed = true;
+			launch.loginService = service;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			Path codexFolder = launch.sourceHome.resolve(".codex");
+			Path key = CodexSourceHomes.secret(launch.project.resolve("later.key"));
+			String configuration = """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				[model_providers.gateway.auth]
+				command = "cat"
+				args = ["%s"]
+				""";
+			CodexSourceHomes.configuration(codexFolder,
+				configuration.formatted(CodexSourceHomes.secret(launch.root.resolve("outside.key"))));
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			if (deletedLater)
+			{
+				Git git = new Git(sessionDirectory.resolve("project"));
+				git.run("rm", "--quiet", "--", "later.key");
+				git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false",
+					"commit", "--quiet", "--message", "delete");
+			}
+			CodexSourceHomes.configuration(codexFolder, configuration.formatted(key));
+			launch.resumedSession = THREAD;
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true)));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("Start a new session");
+		}
+	}
+
+	/**
 	 * Returns whether the caller's command search path has bubblewrap.
 	 *
 	 * @return the two answers

@@ -574,9 +574,19 @@ public final class ClaudeRunner
 		boolean resumes = resumedSession != null;
 		if (resumes)
 		{
-			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading,
-				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads,
-					copiedLoginFiles));
+			ClaudeAuthentication login = authentication;
+			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading, session ->
+			{
+				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, copiedLoginFiles);
+				// The repository's history can hold any login file, also one that the resume's caller names
+				List<Path> loginDenials = new ArrayList<>(login.deniedFiles());
+				loginDenials.addAll(login.folderLoginFiles());
+				loginDenials.addAll(login.findRelativeSecrets(session.directory().resolve("project")));
+				loginDenials.addAll(catDenials.loginFiles());
+				loginDenials.addAll(catDenials.requesterLoginFiles());
+				manager.requireLoginFilesNotCommitted(session, project, workspace, loginDenials, environment,
+					ExecutableFiles.retrying(waiting));
+			});
 		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
@@ -621,6 +631,7 @@ public final class ClaudeRunner
 			secretCopies.addAll(authentication.findRelativeSecrets(worktree));
 			if (!resumes)
 			{
+				manager.recordHiddenAtStart(nestedSession, sourceFolders, filesNeedingNoCopy, secretCopies);
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
 					stubDirectory, secretCopies);
 			}
