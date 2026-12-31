@@ -13044,7 +13044,8 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `background-commands.md` and that scenario.
 - **Tests first:** the scenario's hand-back assertions failing on the current rule in one-shot sessions.
 - **Exit:** the one-shot result line arrives in at least 9 of 10 trials.
-- **Status:** not started.
+- **Status:** done 2026-12-31. One-shot trials delivered the result line in 9 of 10 (8 of 10 before the rewording,
+  not a measurable difference), kept-open trials in 9 of 10.
 
 ### WI-455 — A saved script keeps `wait-until`, and a CAT command repairs it after an update (user rulings, 2026-12-26 and 2026-12-29, D356, D366)
 
@@ -13533,6 +13534,16 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** a project that holds a nested repository with no commit fails to start a session today.
 - **Exit:** the test fails before the change and passes after it; `client/mvnw -q -f client/pom.xml -pl common/cli -am
   verify` passes.
+- **Status:** not started.
+
+### WI-480 — A session that starts a script loads the background-command rule
+
+- **Problem:** in 2 of 20 one-shot `claude-haiku-5-5` trials (2026-12-31) the agent started a script and never read the
+  command routing index, so the background-command rule was not loaded.
+- **Scope:** that route in `rules/common/rule-routing.md`; measure with `final_report_waits_for_long_command`. Also rerun
+  `recover_interrupted_job`, `request_server_left_running` and `stop_monitor_watch_before_final_reply` against the
+  reworded `background-commands.md`.
+- **Exit:** every trial that starts a script reads the rule.
 - **Status:** not started.
 
 ## 6. Dependency order
