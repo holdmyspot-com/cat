@@ -13516,33 +13516,137 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope,
-				_ -> derivation(OptimizerCoreTest.class, "derivation-one-test.json", output ->
-					((ObjectNode) output.get("tests").get(0)).putArray("workspace_files").addObject().
-						put("path", path).put("content", "Ship on Fridays.\n")),
-				Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"), Path.of("docs/rules/CLAUDE.md"),
-					Path.of("docs/rules/alias.md"), Path.of("docs/rules/shared"), Path.of("docs/shared/CLAUDE.md"),
-					Path.of("docs/shared/tone.md")));
-			repository.sessions().returnProjectsWithoutLinks();
-			repository.sessions().returnProjectsWithout(Path.of("docs/shared/tone.md"));
-			Path rules = Files.createDirectories(repository.root().resolve("docs/rules"));
-			// The trial holds this file by its name, so the rules link keeps leading to docs/rules/ itself
-			Files.writeString(rules.resolve("CLAUDE.md"), "Follow the style rules.\n");
-			Files.createSymbolicLink(rules.resolve("alias.md"), Path.of("CLAUDE.md"));
-			Path shared = Files.createDirectory(repository.root().resolve("docs/shared"));
-			// The trial holds this file by its name, so the shared link keeps leading to docs/shared/, where the trial
-			// receives tone.md at its own path
-			Files.writeString(shared.resolve("CLAUDE.md"), "Follow the shared rules.\n");
-			Files.writeString(shared.resolve("tone.md"), "Be calm.\n");
-			Files.createSymbolicLink(rules.resolve("shared"), Path.of("../shared"));
-			Files.createDirectory(repository.root().resolve(".claude"));
-			Files.createSymbolicLink(repository.root().resolve(".claude/rules"), Path.of("../docs/rules"));
+			Repository repository = repositoryWithLinkedRules(scope, _ -> derivationWithWorkspaceFile(path));
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
 			requireThat(result.message(), "message").contains("values file case 1: " + collision + ". Give the " +
 				"workspace file another path.");
 		}
+	}
+
+	/**
+	 * Verifies that {@code start} presents a proposal whose workspace file lands at a free path inside a linked rules
+	 * directory.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void startAcceptsFreeFileInLinkedRules() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryWithLinkedRules(scope,
+				_ -> derivationWithWorkspaceFile("docs/rules/new.md"));
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").isNull();
+		}
+	}
+
+	/**
+	 * Verifies that {@code start} refuses a proposal whose cited recorded scenario has a workspace file where every
+	 * trial receives a link only because of a linked rules directory, although the contract author's session returns its
+	 * project without links.
+	 *
+	 * @throws IOException if the project or the scenario cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void startRefusesRecordedFileAtLinkedRules() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryWithLinkedRules(scope,
+				_ -> derivation(OptimizerCoreTest::citeRecordedScenario));
+			Path workspace = Files.createDirectories(writeCitedScenario(repository).resolve("workspace/docs/rules"));
+			Files.writeString(workspace.resolve("alias.md"), "Ship on Fridays.\n");
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains("values file case 1: docs/rules/alias.md: A workspace " +
+				"file lands at a path that the workspace holds. Give the workspace file another path.");
+		}
+	}
+
+	/**
+	 * Verifies that {@code approve} refuses to confirm a proposal whose workspace file lands on a derived source that
+	 * Git ignores. {@code start} presents that proposal, because the campaign's copy of the project receives the source
+	 * only when the proposal is presented.
+	 *
+	 * @throws IOException if the project cannot be read or written
+	 * @throws CommandRefusedException when {@code approve} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(expectedExceptions = CommandRefusedException.class, expectedExceptionsMessageRegExp =
+		".*collide with project files, so the trials could not receive them: extra\\.local\\.md\\. Run .*")
+	public void confirmRefusesFileAtIgnoredSource() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivationWithWorkspaceFile("extra.local.md"));
+			repository.sessions().addDerivedSources(List.of(new DerivedSource("extra.local.md",
+				"The harness loads the file by convention.")));
+			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
+			requireThat(started.message(), "startMessage").isNull();
+			String id = started.status().campaignId();
+
+			repository.core().approve(id, proposalId(repository, id), PromptCertificationScope.LATEST_VERSIONS);
+		}
+	}
+
+	/**
+	 * Returns a contract author output whose one prompt test has one workspace file.
+	 *
+	 * @param path the workspace file's path, relative to the project
+	 * @return the output as JSON text
+	 */
+	private static String derivationWithWorkspaceFile(String path)
+	{
+		return derivation(OptimizerCoreTest.class, "derivation-one-test.json", output ->
+			((ObjectNode) output.get("tests").get(0)).putArray("workspace_files").addObject().put("path", path).
+				put("content", "Ship on Fridays.\n"));
+	}
+
+	/**
+	 * Creates a repository in which {@code .claude/rules} links to {@code docs/rules/}. That directory holds
+	 * {@code CLAUDE.md}, the link {@code alias.md} to it, and the link {@code shared} to {@code docs/shared/}, which
+	 * holds {@code CLAUDE.md} and {@code tone.md}. The contract author's session returns its project without links and
+	 * without {@code docs/shared/tone.md}, as a session that deleted that file does.
+	 *
+	 * @param scope removes the repository
+	 * @param contractAuthor returns the contract author's final response for the number of contract author sessions
+	 *   started so far
+	 * @return the repository
+	 * @throws IOException if the repository cannot be written
+	 */
+	private static Repository repositoryWithLinkedRules(TemporaryDirectories scope,
+		Function<Integer, String> contractAuthor) throws IOException
+	{
+		Repository repository = repository(scope, contractAuthor,
+			Set.of(Path.of("CLAUDE.md"), Path.of(".claude/rules"), Path.of("docs/rules/CLAUDE.md"),
+				Path.of("docs/rules/alias.md"), Path.of("docs/rules/shared"), Path.of("docs/shared/CLAUDE.md"),
+				Path.of("docs/shared/tone.md")));
+		repository.sessions().returnProjectsWithoutLinks();
+		repository.sessions().returnProjectsWithout(Path.of("docs/shared/tone.md"));
+		Path rules = Files.createDirectories(repository.root().resolve("docs/rules"));
+		// The trial holds this file by its name, so the rules link keeps leading to docs/rules/ itself
+		Files.writeString(rules.resolve("CLAUDE.md"), "Follow the style rules.\n");
+		Files.createSymbolicLink(rules.resolve("alias.md"), Path.of("CLAUDE.md"));
+		Path shared = Files.createDirectory(repository.root().resolve("docs/shared"));
+		// The trial holds this file by its name, so the shared link keeps leading to docs/shared/, where the trial
+		// receives tone.md at its own path
+		Files.writeString(shared.resolve("CLAUDE.md"), "Follow the shared rules.\n");
+		Files.writeString(shared.resolve("tone.md"), "Be calm.\n");
+		Files.createSymbolicLink(rules.resolve("shared"), Path.of("../shared"));
+		Files.createDirectory(repository.root().resolve(".claude"));
+		Files.createSymbolicLink(repository.root().resolve(".claude/rules"), Path.of("../docs/rules"));
+		return repository;
 	}
 
 	/**
