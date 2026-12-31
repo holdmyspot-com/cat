@@ -48,9 +48,9 @@ import tools.jackson.databind.json.JsonMapper;
  * @param model                     the selected model
  * @param effort                    the selected reasoning effort, or {@value #NO_REASONING} for none
  * @param output                    the optional durable bridge-transcript destination. The runner replaces a regular
- *   file that lies there, which keeps its content under its other names, and fails where a link, a folder or another
- *   entry that is no regular file lies. A runner with a {@code slotId}, which a request server started, fails where
- *   anything lies.
+ *   file that lies there, which keeps its content under its other names, writes to {@code /dev/null} when that entry is
+ *   a device, and fails where a link, a folder or another entry that is neither a regular file nor that device lies. A
+ *   runner with a {@code slotId}, which a request server started, fails where anything lies.
  * @param receipt                   the optional retained-evidence receipt destination
  * @param sessionTranscripts        indicates whether the harness writes its native session transcripts, which the
  *   nested session copies into its artifacts. A nested session leaves no harness transcript on disk otherwise.

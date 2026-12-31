@@ -14,8 +14,8 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 /**
  * The file that a launch names with {@code --output}, which receives the session's transcript. A sandboxed session that
  * can write the file's folder can plant a link at the path, which would lead the process that writes the transcript to
- * overwrite or create another file. No operation of this class follows a link at the file's path or writes a file that
- * already lies there.
+ * overwrite or create another file. No operation of this class follows a link at the file's path, or writes a file that
+ * already lies there other than the null device, which discards what is written to it.
  */
 final class OutputTranscript
 {
@@ -27,27 +27,36 @@ final class OutputTranscript
 	}
 
 	/**
-	 * Removes the regular file that lies where a transcript goes, if any, so that a new transcript can take its place.
-	 * Only that directory entry is removed: the file's content stays under the file's other names.
+	 * Opens the stream that receives a launch's transcript. When {@code path} is {@code /dev/null} and that entry is a
+	 * device rather than a link, the transcript is written to the device, which stays. Otherwise the regular file that
+	 * lies at {@code path}, if any, is removed, and the transcript goes into a new file there. Only that directory entry
+	 * is removed: the earlier file's content stays under the file's other names.
 	 *
-	 * @param path the transcript's path
-	 * @throws IOException if a link, a folder or another entry that is no regular file lies at {@code path}, which stays
-	 *                     as it is, or if the file cannot be removed
+	 * @param path the transcript's path, whose parent folder exists
+	 * @return the stream of the transcript
+	 * @throws IOException if a link, a folder or another entry that is neither a regular file nor the null device lies at
+	 *                     {@code path}, which stays as it is, or if the file there cannot be removed or the transcript
+	 *                     cannot be opened
 	 */
-	static void removeEarlier(Path path) throws IOException
+	static OutputStream open(Path path) throws IOException
 	{
-		requireReplaceable(path);
+		// Removing the null device would break every program that opens it
+		if (isNullDevice(path))
+			return Files.newOutputStream(path, StandardOpenOption.WRITE, NOFOLLOW_LINKS);
+		requireUsable(path);
 		Files.deleteIfExists(path);
+		return create(path);
 	}
 
 	/**
-	 * Requires that a transcript can take a path: nothing lies there, or a regular file does.
+	 * Requires that a launch's transcript can go to a path: nothing lies there, a regular file does, or the path is
+	 * {@code /dev/null} and that entry is a device.
 	 *
 	 * @param path the transcript's path
-	 * @throws IOException if a link, a folder or another entry that is no regular file lies at {@code path}, or the entry
-	 *                     there cannot be read
+	 * @throws IOException if a link, a folder or another entry that is neither a regular file nor the null device lies at
+	 *                     {@code path}, or the entry there cannot be read
 	 */
-	static void requireReplaceable(Path path) throws IOException
+	static void requireUsable(Path path) throws IOException
 	{
 		BasicFileAttributes attributes;
 		try
@@ -58,7 +67,7 @@ final class OutputTranscript
 		{
 			return;
 		}
-		if (attributes.isRegularFile())
+		if (attributes.isRegularFile() || isNullDevice(path))
 			return;
 		String found;
 		if (attributes.isSymbolicLink())
@@ -69,6 +78,19 @@ final class OutputTranscript
 			found = "neither a regular file nor a folder";
 		throw new IOException("A transcript replaces only a regular file, and " + path + " is " + found +
 			". Remove it, or name another path.");
+	}
+
+	/**
+	 * Indicates whether a path is the null device.
+	 *
+	 * @param path the transcript's path
+	 * @return {@code true} if {@code path} is {@code /dev/null} and that entry is a device, not a link
+	 * @throws IOException if the entry cannot be read
+	 */
+	private static boolean isNullDevice(Path path) throws IOException
+	{
+		return path.equals(RequestArchive.NULL_DEVICE) && Files.exists(path, NOFOLLOW_LINKS) &&
+			Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS).isOther();
 	}
 
 	/**

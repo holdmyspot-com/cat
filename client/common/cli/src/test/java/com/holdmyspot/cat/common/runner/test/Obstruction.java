@@ -28,13 +28,17 @@ public enum Obstruction
 	/**
 	 * An empty folder.
 	 */
-	FOLDER;
+	FOLDER,
+	/**
+	 * A link to {@code /dev/null}, as {@code /dev/stdout} is where standard output is discarded.
+	 */
+	LINK_TO_NULL_DEVICE;
 
 	/**
 	 * Puts this obstruction at a path.
 	 *
 	 * @param path   where the obstruction goes, where nothing lies
-	 * @param target where a link leads, where nothing lies
+	 * @param target where a link leads, unless it leads to the null device, where nothing lies
 	 * @throws IOException if the obstruction cannot be created
 	 */
 	void place(Path path, Path target) throws IOException
@@ -53,6 +57,7 @@ public enum Obstruction
 				Files.createSymbolicLink(path, target);
 			}
 			case FOLDER -> Files.createDirectory(path);
+			case LINK_TO_NULL_DEVICE -> Files.createSymbolicLink(path, Path.of("/dev/null"));
 		}
 	}
 
@@ -60,8 +65,8 @@ public enum Obstruction
 	 * Requires that what {@link #place(Path, Path)} put at a path, and what a link there leads to, are as it left them.
 	 *
 	 * @param path   where the obstruction went
-	 * @param target where a link leads
-	 * @throws IOException if the target cannot be read
+	 * @param target where a link leads, unless it leads to the null device
+	 * @throws IOException if the link or its target cannot be read
 	 */
 	void requireUntouched(Path path, Path target) throws IOException
 	{
@@ -82,6 +87,8 @@ public enum Obstruction
 					requireThat(entries.toList(), "targetEntries").isEmpty();
 				}
 			}
+			case LINK_TO_NULL_DEVICE ->
+				requireThat(Files.readSymbolicLink(path), "linkTarget").isEqualTo(Path.of("/dev/null"));
 			case FOLDER -> throw new AssertionError("A folder is no link");
 		}
 	}

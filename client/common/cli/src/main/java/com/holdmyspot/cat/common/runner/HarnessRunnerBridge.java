@@ -6,6 +6,7 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
@@ -747,7 +748,7 @@ public final class HarnessRunnerBridge
 		if (parent == null)
 			throw new IOException("Bridge transcript has no parent directory: " + output);
 		Files.createDirectories(parent);
-		try (Writer transcript = createTranscript(output))
+		try (Writer transcript = transcriptWriter(OutputTranscript.create(output)))
 		{
 			return serve(starter, manager, input, transcript);
 		}
@@ -856,11 +857,14 @@ public final class HarnessRunnerBridge
 		ServedSession served;
 		Path parent = options.output().toAbsolutePath().getParent();
 		Files.createDirectories(parent);
+		OutputStream file;
 		// A request server gives the runner that it starts in a slot a response folder that holds no transcript, so
 		// anything at the path of that runner's transcript was put there by something else and stays
 		if (options.slotId() == null)
-			OutputTranscript.removeEarlier(options.output());
-		try (Writer transcript = createTranscript(options.output()))
+			file = OutputTranscript.open(options.output());
+		else
+			file = OutputTranscript.create(options.output());
+		try (Writer transcript = transcriptWriter(file))
 		{
 			served = serve(starter, manager, input, transcript, options, requestedStarter);
 		}
@@ -879,16 +883,14 @@ public final class HarnessRunnerBridge
 	}
 
 	/**
-	 * Creates a bridge transcript.
+	 * Returns the writer of a bridge transcript.
 	 *
-	 * @param path the transcript's path, where nothing lies
-	 * @return the writer of the new, empty transcript
-	 * @throws IOException if something already lies at {@code path}, or the file cannot be created
+	 * @param file the transcript's stream, which closing the writer closes
+	 * @return the UTF-8 writer of the transcript, which fails on a character that UTF-8 cannot encode
 	 */
-	private static Writer createTranscript(Path path) throws IOException
+	private static Writer transcriptWriter(OutputStream file)
 	{
-		return new BufferedWriter(new OutputStreamWriter(OutputTranscript.create(path),
-			StandardCharsets.UTF_8.newEncoder()));
+		return new BufferedWriter(new OutputStreamWriter(file, StandardCharsets.UTF_8.newEncoder()));
 	}
 
 	/**

@@ -14,6 +14,7 @@ import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -70,12 +71,14 @@ import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedProcess;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedProcess.InterruptedTurn;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static org.testng.Assert.expectThrows;
 
 /**
@@ -476,12 +479,78 @@ public final class HarnessRunnerBridgeTest
 	@Test(dataProvider = "launchForms", timeOut = 10_000)
 	public void replacesFileAtTranscriptPath(LaunchForm form) throws IOException
 	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories();
-			ScriptedProcess process = new ScriptedProcess(List.of(Turn.replies("done")), new ArrayList<>()))
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
 			Path other = Files.writeString(root.resolve("other.txt"), "kept");
 			Path transcript = Files.createLink(root.resolve("transcript.jsonl"), other);
+
+			launchOneTurn(form, root, transcript);
+
+			requireThat(Files.readString(transcript), "transcript").contains("\"type\":\"completed\"");
+			requireThat(Files.readString(other), "other").isEqualTo("kept");
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose transcript path is the null device runs its turn and leaves that device in place.
+	 *
+	 * @param form how the bridge receives the launch's turns
+	 * @throws IOException if the bridge or fixture I/O fails
+	 */
+	@Test(dataProvider = "launchForms", timeOut = 10_000)
+	public void discardsTranscriptInNullDevice(LaunchForm form) throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no /dev/null");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path nullDevice = Path.of("/dev/null");
+
+			List<String> received = launchOneTurn(form, cleanup.add(Files.createTempDirectory("cat-results-")),
+				nullDevice);
+
+			requireThat(received, "received").isEqualTo(List.of("first"));
+			requireThat(Files.readAttributes(nullDevice, BasicFileAttributes.class, NOFOLLOW_LINKS).isOther(),
+				"isDevice").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a launch writes its transcript to no device other than the null device, and fails naming it.
+	 *
+	 * @throws IOException if fixture files cannot be created
+	 */
+	@Test(timeOut = 10_000)
+	public void writesNoTranscriptToOtherDevice() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no /dev/zero");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+
+			IOException failure = expectThrows(IOException.class,
+				() -> launchOneTurn(LaunchForm.ONE_SHOT, root, Path.of("/dev/zero")));
+
+			requireThat(failure.getMessage(), "message").contains("/dev/zero");
+		}
+	}
+
+	/**
+	 * Runs a launch of one turn that names a transcript.
+	 *
+	 * @param form       how the bridge receives the launch's turns
+	 * @param root       the launch's results folder
+	 * @param transcript the path that the launch names with {@code --output}
+	 * @return each prompt that the harness received
+	 * @throws IOException if the bridge or fixture I/O fails
+	 */
+	private static List<String> launchOneTurn(LaunchForm form, Path root, Path transcript) throws IOException
+	{
+		List<String> received = new CopyOnWriteArrayList<>();
+		try (ScriptedProcess process = new ScriptedProcess(List.of(Turn.replies("done")), received))
+		{
 			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
 				Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
@@ -502,10 +571,8 @@ public final class HarnessRunnerBridgeTest
 			HarnessRunnerBridge.serve(() -> new LiveNestedSession(nestedSession, process, new TestHarnessRunnerScope()),
 				manager, options, JsonMapper.builder().build(), Yielding.fileReplacer(), new StringReader(records),
 				new StringWriter());
-
-			requireThat(Files.readString(transcript), "transcript").contains("\"type\":\"completed\"");
-			requireThat(Files.readString(other), "other").isEqualTo("kept");
 		}
+		return received;
 	}
 
 	/**
@@ -645,6 +712,38 @@ public final class HarnessRunnerBridgeTest
 
 			requireThat(failure.getMessage(), "message").contains(transcript.toString());
 			requireThat(Files.readString(transcript), "transcript").isEqualTo("kept");
+		}
+	}
+
+	/**
+	 * Verifies that a runner that a request server started writes no transcript to the null device, which no server
+	 * names.
+	 *
+	 * @throws IOException if fixture files cannot be created
+	 */
+	@Test
+	public void refusesNullDeviceToRequestedRunner() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no /dev/null");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			ScriptedProcess process = new ScriptedProcess(List.of(Turn.replies("done")), new ArrayList<>());
+			StringReader input = new StringReader(TURN + COMPLETE))
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer()).withFixedSlotId("s-1");
+			NestedSession nestedSession = manager.create("harness");
+			HarnessRunnerOptions options = HarnessRunnerOptions.parse(new String[]{"--artifact",
+				root.resolve("artifact").toString(), "--results", root.toString(), "--model", "model-a",
+				"--effort", "effort-a", "--output", "/dev/null", "--slot-id", "s-1"}, "harness",
+				HarnessTemporaryRoot.of(root));
+
+			IOException failure = expectThrows(IOException.class, () -> HarnessRunnerBridge.serve(
+				() -> new LiveNestedSession(nestedSession, process, new TestHarnessRunnerScope()), manager, options,
+				JsonMapper.builder().build(), Yielding.fileReplacer(), input, new StringWriter()));
+
+			requireThat(failure.getMessage(), "message").contains("/dev/null");
 		}
 	}
 

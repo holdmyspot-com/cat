@@ -122,7 +122,8 @@ public final class RequestArchive
 	 */
 	private static final int MAXIMUM_LAUNCH_INPUTS = 32;
 	/**
-	 * The device that a sandbox mounts over each file that a session may not read.
+	 * The null device: a sandbox mounts it over each file that a session may not read, and a launch that names it with
+	 * {@code --output} discards its transcript.
 	 */
 	static final Path NULL_DEVICE = Path.of("/dev/null");
 	/**

@@ -188,8 +188,9 @@ public final class SessionRequestForwarder
 	 *                                  {@code --input} and {@code --conversation} are both given, or if the launch
 	 *                                  names no {@code --model} or no {@code --effort}
 	 * @throws IOException              if the records are invalid, a file or directory that the launch names cannot be
-	 *                                  read, {@code --output} names a link, a folder or another entry that is no regular
-	 *                                  file, or the transcript, request or response cannot be read or written
+	 *                                  read, {@code --output} names a link, a folder or another entry that is neither a
+	 *                                  regular file nor the null device, or the transcript, request or response cannot
+	 *                                  be read or written
 	 */
 	public static int forward(String harness, String[] args, Reader input, Path requests, Pause pause,
 		OutputStream output, PrintWriter errors) throws IOException
@@ -204,9 +205,10 @@ public final class SessionRequestForwarder
 	 * copied what it needs.
 	 * <p>
 	 * A regular file at {@code --output} is replaced: the launch removes that directory entry and writes the transcript
-	 * into a new file, so the earlier file keeps its content under its other names. When a link, a folder or another
-	 * entry that is no regular file lies at the path, the launch fails before it publishes a request, and the entry and
-	 * what it leads to stay as they are.
+	 * into a new file, so the earlier file keeps its content under its other names. When the path is {@code /dev/null}
+	 * and that entry is a device, the transcript is written to the device, which stays. When a link, a folder or another
+	 * entry that is neither a regular file nor that device lies at the path, the launch fails before it publishes a
+	 * request, and the entry and what it leads to stay as they are.
 	 *
 	 * @param route                the runner that serves the request
 	 * @param harness              the harness of the runner launcher
@@ -228,10 +230,10 @@ public final class SessionRequestForwarder
 	 *                                  chosen by the parent runner, if {@code --input} and {@code --conversation} are
 	 *                                  both given, or if the launch names no {@code --model} or no {@code --effort}
 	 * @throws IOException              if the records are invalid, a file or directory that the launch names cannot be
-	 *                                  read, {@code --output} names a link, a folder or another entry that is no regular
-	 *                                  file, the transcript, request or response cannot be read or written, the request
-	 *                                  server ends before it publishes the response, or the session's nested session
-	 *                                  cannot be copied
+	 *                                  read, {@code --output} names a link, a folder or another entry that is neither a
+	 *                                  regular file nor the null device, the transcript, request or response cannot be
+	 *                                  read or written, the request server ends before it publishes the response, or the
+	 *                                  session's nested session cannot be copied
 	 */
 	public static int forward(Route route, String harness, String[] args, Reader input, Path requests,
 		Path defaultResultsFolder, Pause pause, OutputStream output, PrintWriter errors) throws IOException
@@ -268,10 +270,10 @@ public final class SessionRequestForwarder
 	 *                                  chosen by the parent runner, if {@code --input} and {@code --conversation} are
 	 *                                  both given, or if the launch names no {@code --model} or no {@code --effort}
 	 * @throws IOException              if the records are invalid, a file or directory that the launch names cannot be
-	 *                                  read, {@code --output} names a link, a folder or another entry that is no regular
-	 *                                  file, the transcript, request or response cannot be read or written, the request
-	 *                                  server ends before it publishes the response, or the session's nested session
-	 *                                  cannot be copied
+	 *                                  read, {@code --output} names a link, a folder or another entry that is neither a
+	 *                                  regular file nor the null device, the transcript, request or response cannot be
+	 *                                  read or written, the request server ends before it publishes the response, or the
+	 *                                  session's nested session cannot be copied
 	 */
 	public static int forward(Route route, String harness, String[] args, Reader input, Path requests,
 		Path defaultResultsFolder, InstantSource clock, ResultsCopy.Mover mover, Pause pause, OutputStream output,
@@ -293,7 +295,7 @@ public final class SessionRequestForwarder
 		Launch launch = parse(json, route, harness, args);
 		// Checked before the launch publishes anything, so that a path that cannot take the transcript starts no session
 		if (launch.transcript() != null)
-			OutputTranscript.requireReplaceable(launch.transcript());
+			OutputTranscript.requireUsable(launch.transcript());
 		ObjectNode request = launch.request();
 		String id = UUID.randomUUID().toString();
 		stampProbe(route, request, requests, id, json);
@@ -1209,7 +1211,8 @@ public final class SessionRequestForwarder
 	 * @param clock         measures how long the response stays unreadable
 	 * @param pause         paces checks for progress
 	 * @param output        receives the transcript when {@code transcript} is null
-	 * @param transcript    the file that receives the transcript, in place of a regular file that lies there, or null
+	 * @param transcript    the file that receives the transcript, in place of a regular file that lies there, the null
+	 *                      device, or null
 	 * @param afterResponse acts on the response before the conversation's last line is written
 	 * @return the response
 	 * @throws IllegalArgumentException if {@code folder} is not a new or empty folder
@@ -1278,7 +1281,8 @@ public final class SessionRequestForwarder
 	/**
 	 * Copies the requested session's transcript to {@code --output}, or to {@code output}, until the parent runner
 	 * publishes its response, then follows {@code afterResponse} while the transcript's stream is still open. A regular
-	 * file at {@code --output} is removed, and the transcript goes into a new file there.
+	 * file at {@code --output} is removed, and the transcript goes into a new file there. The null device receives the
+	 * transcript and stays.
 	 *
 	 * @param json          the response mapper
 	 * @param requests      the directory into which the request is written
@@ -1291,9 +1295,9 @@ public final class SessionRequestForwarder
 	 * @param wrap          wraps the transcript's stream, so that a conversation also receives the records
 	 * @param afterResponse acts on the response, writing its records after the transcript's
 	 * @return the response
-	 * @throws IOException if {@code transcript} names a link, a folder or another entry that is no regular file, the
-	 *                     transcript or response cannot be read, the transcript or output cannot be written, the runner
-	 *                     ends before it publishes the response, or {@code afterResponse} fails
+	 * @throws IOException if {@code transcript} names a link, a folder or another entry that is neither a regular file
+	 *                     nor the null device, the transcript or response cannot be read, the transcript or output cannot
+	 *                     be written, the runner ends before it publishes the response, or {@code afterResponse} fails
 	 */
 	private static JsonNode awaitTranscript(JsonMapper json, Path requests, String id, ServerCheck server,
 		InstantSource clock, Pause pause, OutputStream output, Path transcript,
@@ -1303,8 +1307,7 @@ public final class SessionRequestForwarder
 			return awaitAndAct(json, requests, id, server, clock, pause, wrap.apply(output), afterResponse);
 		Path parent = transcript.toAbsolutePath().getParent();
 		Files.createDirectories(parent);
-		OutputTranscript.removeEarlier(transcript);
-		try (OutputStream file = OutputTranscript.create(transcript))
+		try (OutputStream file = OutputTranscript.open(transcript))
 		{
 			return awaitAndAct(json, requests, id, server, clock, pause, wrap.apply(file), afterResponse);
 		}

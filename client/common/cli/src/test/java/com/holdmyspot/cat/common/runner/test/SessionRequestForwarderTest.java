@@ -4,6 +4,7 @@ import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.AbstractJvmScope;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Pause;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
@@ -42,6 +43,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -59,6 +61,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.core.JacksonException;
@@ -67,6 +70,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static org.testng.Assert.expectThrows;
 
 /**
@@ -438,17 +442,87 @@ public final class SessionRequestForwarderTest
 				toRealPath());
 			Path other = Files.writeString(fixture.root.resolve("other.txt"), "kept");
 			Path transcript = Files.createLink(fixture.root.resolve("transcript.jsonl"), other);
-			List<String> args = new ArrayList<>(List.of("--project", fixture.project.toString(), "--model", "model-a",
-				"--effort", "effort-a", "--output", transcript.toString()));
-			if (conversation)
-				args.addAll(List.of("--conversation", fixture.root.resolve("conversation").toString()));
 
-			int status = fixture.forward("harness-a", args.toArray(String[]::new), new StringReader(RECORDS),
-				new ByteArrayOutputStream(), "completed");
+			int status = fixture.forward("harness-a", outputArguments(fixture, transcript, conversation),
+				new StringReader(RECORDS), new ByteArrayOutputStream(), "completed");
 
 			requireThat(status, "status").isEqualTo(0);
 			requireThat(Files.readString(transcript), "transcript").isEqualTo(Fixture.TRANSCRIPT);
 			requireThat(Files.readString(other), "other").isEqualTo("kept");
+		}
+	}
+
+	/**
+	 * Returns the options of a launch that names a transcript.
+	 *
+	 * @param fixture      the fixture whose project the launch serves
+	 * @param transcript   the path that the launch names with {@code --output}
+	 * @param conversation {@code true} if the launch holds a conversation
+	 * @return the launch's options
+	 */
+	private static String[] outputArguments(Fixture fixture, Path transcript, boolean conversation)
+	{
+		List<String> args = new ArrayList<>(List.of("--project", fixture.project.toString(), "--model", "model-a",
+			"--effort", "effort-a", "--output", transcript.toString()));
+		if (conversation)
+			args.addAll(List.of("--conversation", fixture.root.resolve("conversation").toString()));
+		return args.toArray(String[]::new);
+	}
+
+	/**
+	 * Verifies that a forwarded launch whose {@code --output} is the null device completes and leaves that device in
+	 * place.
+	 *
+	 * @param conversation {@code true} if the launch holds a conversation
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "forwardedConversations", timeOut = 10_000)
+	public void forwardsTranscriptToNullDevice(boolean conversation) throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no /dev/null");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path nullDevice = Path.of("/dev/null");
+
+			int status = fixture.forward("harness-a", outputArguments(fixture, nullDevice, conversation),
+				new StringReader(RECORDS), new ByteArrayOutputStream(), "completed");
+
+			requireThat(status, "status").isEqualTo(0);
+			requireThat(Files.readAttributes(nullDevice, BasicFileAttributes.class, NOFOLLOW_LINKS).isOther(),
+				"isDevice").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose {@code --output} is a device other than the null device publishes no request and
+	 * fails naming it.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(timeOut = 10_000)
+	public void forwardsNoLaunchWhoseOutputIsOtherDevice() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no /dev/zero");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+
+			IOException failure = expectThrows(IOException.class, () -> fixture.forward("harness-a",
+				outputArguments(fixture, Path.of("/dev/zero"), false), new StringReader(RECORDS),
+				new ByteArrayOutputStream(), "completed"));
+
+			requireThat(failure.getMessage(), "message").contains("/dev/zero");
+			try (Stream<Path> published = Files.list(fixture.requests))
+			{
+				requireThat(published.toList(), "published").isEmpty();
+			}
 		}
 	}
 
