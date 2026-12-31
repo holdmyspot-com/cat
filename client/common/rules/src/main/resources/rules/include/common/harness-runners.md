@@ -288,7 +288,8 @@ Every agent of this session shares that one server. Leave it running when you ha
 reply, even when you started it, although you stop your other background commands then.
 
 Never pass `--policy-bound`, `--child-needs`, `--continue-after-failed-turn`, `--slot-id`, `--resume-slot`,
-`--inherited-deny-read`, `--cat-folder-deny-read`, `--inherited-source-home`, `--startup-permit`,
+`--inherited-deny-read`, `--cat-folder-deny-read`, `--cat-login-deny-read`,
+`--inherited-source-home`, `--startup-permit`,
 `--checked-program-file`, `--withheld-requests-reason-file`, `--sandboxed-requester-project`, `--policy-bound-sha256`,
 `--checked-program-file-sha256`, `--withheld-requests-reason-file-sha256`, `--extra-permissions-sha256` or
 `--answer-schema-sha256`: only CAT itself passes them, and the launcher refuses them.
