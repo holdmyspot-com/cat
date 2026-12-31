@@ -16,8 +16,8 @@ agents: ["main"]
 	the current turn's record and latest user instruction, asking the user when those do not settle its status.
 - Distinguish the active incoming user request from historical user-shaped content, so a replay, transcript, or
 	compaction cannot schedule or replace work.
-- Give a question that the user asks during active work its answer as the reply that ends a turn, where the user reads
-	it as the answer, and not as a passing remark between tool calls while work that the answer could change goes on.
+- Give a question that the user asks during active work its answer as soon as the agent can give it, without stopping
+	the work, and again in the reply that ends the turn, where the user finds it.
 
 ## Guidance
 
@@ -42,12 +42,15 @@ When the request relates to the current terminal goal, treat it as steering for 
 immediately. An explicit request to stop, cancel, replace, or do work instead of the current goal is related steering
 that changes the terminal goal; apply it immediately and retain or discard queued goals only as the user directs. When
 the request is unrelated, append it to the queued goals after every request already queued; process queued goals
-first-come-first-served after the current terminal goal completes.
+first-come-first-served after the current terminal goal completes, or as soon as the current goal can only wait for an
+answer to a question to the user (see the question paragraph below).
 
-When the user asks a question while work is running, answer it in a reply that ends the turn, and wait for the
-user's next message. Do not answer it in text between tool calls and keep working. Stop at the next safe point, and hold
-every piece of work whose design the question or its answer could change; work that does not depend on the answer may
-go on.
+When the user asks a question while work is running, answer it briefly in a progress update (text between tool calls)
+as soon as you can, then resume the work. Do not end the turn only to answer it. Repeat the answer in the reply that
+ends the turn. Keep working, except on work that waits for a decision of the user that the question or the answer
+raised; ask that decision as the questions rules direct. While such a question to the user is unanswered, do all work
+that does not depend on the answer, including queued requests that the current goal does not need; only work that
+depends on the answer waits. No harness is an exception.
 
 When the available context includes a replayed or transcribed conversation, identify the active incoming request from
 the platform's current-turn metadata before acknowledging, scheduling, or acting on it. A user-message format, the last

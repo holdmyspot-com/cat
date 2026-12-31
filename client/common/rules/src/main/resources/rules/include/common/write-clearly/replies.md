@@ -18,7 +18,8 @@
 - Let a reader of a word that two external tools or platforms define differently always see which meaning is meant,
 	instead of reading the other one.
 - Give the user one complete answer to a request, after the work that it depends on, so that the user does not read an
-	almost identical answer a second time with one more item added.
+	almost identical answer a second time with one more item added. A question asked during work is the exception: answer
+	it briefly at once, then again in the reply that ends the turn.
 - Let the user know, whenever a report says that work is partial, incomplete or short of what was planned, whether the
 	remainder stays as it is or is queued, so that the user does not have to ask what happens to it.
 <!-- The user asked for a decision on every unfinished remainder that a report mentions: "Failing-first was partial" left them unsure whether the rest would be done. -->
@@ -44,6 +45,9 @@
 	it first points to it, instead of leaving the reader to ask which file, directory or report is meant or what a
 	proposed feature is.
 <!-- The user found a reply that asked to allow "the file's path" in a sandbox setting without saying which file or what its path was, and a proposal to plan "the route manifest and the offline recall test", names that the agent had invented, without saying what either was. -->
+- Let the reader tell whether a finding, result, risk or limitation that a reply mentions will be fixed or left as it
+	is, because the reply names the fix or next step, or says that it stays and why that is acceptable.
+<!-- The user asked why findings that a reply said it "accepts" were acceptable: it meant that it agreed and would fix them. -->
 
 ## Guidance
 
@@ -147,6 +151,12 @@ After a completed check confirms the existing plan, report that confirmation and
 a defect or promise a correction that the evidence does not require. When new evidence requires a correction, use the
 focused unexpected-result guidance instead.
 
+A problem that you mention only in a progress update, or a review that the user asked for and that you gave only there,
+is not delivered. The reply that ends the turn repeats it and says whether you fixed it, queued it (and where it is
+recorded) or need the user's answer. Record the problem when it arises: a decision that needs the user goes to a
+question as the questions rules direct, other queued work goes to the project's plan or task list, and anything else
+goes to a file under ${CAT_TEMP}. A newer request from the user does not cancel it.
+
 ## Review the Draft
 
 Before finalizing, read the actual draft—not only this rule. For every internal label, compound relationship label, or
@@ -165,9 +175,15 @@ restore", which reads as retaining files in a cache and means running the parts 
 Ask what else the verb could mean; when another reading changes the action, use the verb that names the action, such as
 run, retain, skip or record.
 
+Never say only that you "accept" a finding, result, risk or limitation, since that can mean that you will fix it or that
+you leave it as it is. Say which: for a fix, name it or the next step; otherwise say that it stays and why that is
+acceptable.
+
 Give an answer once, complete, after your last tool call. Do every check that the answer depends on, such as a tool call
 or a status read, before you write it. Do not write a draft answer and then a fuller version of it after more tool
-calls. Text between tool calls is limited to short status lines and never holds the answer.
+calls. Text between tool calls is limited to short status lines and never holds the answer, except for a question that
+the user asked during work: answer it briefly in a progress update, then repeat the complete answer in the reply that
+ends the turn.
 
 Defining a term does not make it acceptable. Before using a project term in a reply, decide whether the reader needs
 the term at all, and prefer the plain description it stands for. Do not use a generic word as the name of a project
