@@ -710,8 +710,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		}
 		try
 		{
-			Path home = RealPaths.resolve(harnessHome.toAbsolutePath().normalize());
-			Path results = RealPaths.resolve(resultsFolder.toAbsolutePath().normalize());
+			Path home = RealPaths.resolve(harnessHome.toAbsolutePath());
+			Path results = RealPaths.resolve(resultsFolder.toAbsolutePath());
 			if (home.startsWith(results) || results.startsWith(home))
 			{
 				throw new InvalidArgumentsException(option + " must lie outside the results folder and not hold it, because " +

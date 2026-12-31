@@ -503,6 +503,65 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Provides harness home paths that go through a symbolic link and then {@code ..}.
+	 *
+	 * @return the folder that the link names and the results folder of each case, relative to the test folder
+	 */
+	@DataProvider
+	public Object[][] homesPastLinks()
+	{
+		return new Object[][]
+		{
+			// Following the link reaches a folder inside the results folder
+			{"results/home/below", "results"},
+			// Following the link reaches a folder that holds the results folder
+			{"holder/below", "holder/results"},
+			// Only the text, read without following the link, names a folder that holds the results folder
+			{"elsewhere/below", "links/results"}
+		};
+	}
+
+	/**
+	 * Verifies that a launch is refused exactly when the folder that the operating system reaches for its harness home
+	 * path lies inside the results folder or holds it.
+	 *
+	 * @param linkTarget    the folder that the symbolic link names, relative to the test folder
+	 * @param resultsFolder the results folder, relative to the test folder
+	 * @throws IOException if the test folders cannot be created
+	 */
+	@Test(dataProvider = "homesPastLinks")
+	public void comparesFolderThatHomeReaches(String linkTarget, String resultsFolder) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("harness-home-")).toRealPath();
+			Path target = Files.createDirectories(root.resolve(linkTarget));
+			Path results = Files.createDirectories(root.resolve(resultsFolder));
+			Path links = Files.createDirectories(root.resolve("links"));
+			Path home = Files.createSymbolicLink(links.resolve("link"), target).resolve("..");
+
+			String refusal = "";
+			try
+			{
+				HarnessRunnerOptions.parse(launch("--results", results.toString(), "--harness-home", home.toString()),
+					"harness", SESSION);
+			}
+			catch (InvalidArgumentsException e)
+			{
+				refusal = e.getMessage();
+			}
+
+			// Windows removes ".." before it follows the link, so there the path names the folder that holds the link
+			Path reached = home.toRealPath();
+			boolean overlapsResults = reached.startsWith(results) || results.startsWith(reached);
+			if (overlapsResults)
+				requireThat(refusal, "refusal").contains("must lie outside the results folder");
+			else
+				requireThat(refusal, "refusal").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that a launch is refused when it names a harness home together with an option that makes the runner write
 	 * into the session's harness home or choose its login: the folder's own plugins and login stand in their place.
 	 *

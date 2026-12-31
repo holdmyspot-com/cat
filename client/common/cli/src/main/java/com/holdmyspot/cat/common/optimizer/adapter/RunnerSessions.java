@@ -48,7 +48,9 @@ import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.LaunchRoute;
 import com.holdmyspot.cat.common.runner.LaunchRefusedException;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.secrets.RunnerSessionsSecrets;
+import io.github.cowwoc.pouch10.core.WrappedCheckedException;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -266,11 +268,14 @@ public abstract class RunnerSessions implements SessionPort
 			}
 
 			/**
-			 * Maps each path under a read-only evidence path to the path at which the request offers it to the
-			 * session, and keeps any other path.
+			 * Maps each path that reaches a file or folder of the read-only evidence to the path at which the request
+			 * offers that file or folder to the session, and keeps any other path. Both the mapped path and the evidence
+			 * paths name what the operating system reaches for them, so a symbolic link is followed before a later
+			 * {@code ..} applies. The mapping throws {@link WrappedCheckedException}, caused by an {@link IOException}, if
+			 * a symbolic link on one of these paths cannot be followed.
 			 *
-			 * @param evidence the ordered read-only evidence paths
-			 * @param requests the broker's request directory
+			 * @param evidence  the ordered read-only evidence paths
+			 * @param requests  the broker's request directory
 			 * @param requestId the request identifier
 			 * @return the mapping
 			 */
@@ -278,13 +283,13 @@ public abstract class RunnerSessions implements SessionPort
 			{
 				return path ->
 				{
-					Path absolute = path.toAbsolutePath().normalize();
+					Path reached = reachedPath(path);
 					int selectedIndex = -1;
 					Path selectedRoot = null;
 					for (int index = 0; index < evidence.size(); ++index)
 					{
-						Path root = evidence.get(index).toAbsolutePath().normalize();
-						if (absolute.startsWith(root) &&
+						Path root = reachedPath(evidence.get(index));
+						if (reached.startsWith(root) &&
 							(selectedRoot == null || root.getNameCount() > selectedRoot.getNameCount()))
 						{
 							selectedIndex = index;
@@ -294,8 +299,27 @@ public abstract class RunnerSessions implements SessionPort
 					if (selectedRoot == null)
 						return path;
 					return SessionRequestForwarder.offeredEvidence(requests, requestId, selectedIndex).
-						resolve(selectedRoot.relativize(absolute));
+						resolve(selectedRoot.relativize(reached));
 				};
+			}
+
+			/**
+			 * Finds the file or folder that the operating system reaches for a path.
+			 *
+			 * @param path the path, which need not name an existing file
+			 * @return the absolute path without symbolic links of what {@code path} reaches
+			 * @throws WrappedCheckedException if a symbolic link on {@code path} cannot be followed
+			 */
+			private Path reachedPath(Path path)
+			{
+				try
+				{
+					return RealPaths.resolve(path.toAbsolutePath());
+				}
+				catch (IOException e)
+				{
+					throw WrappedCheckedException.wrap(e);
+				}
 			}
 
 			@Override

@@ -52,6 +52,7 @@ import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.RetainedNestedSessionClient;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
+import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedProcess;
@@ -82,6 +83,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -89,6 +91,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import org.testng.SkipException;
@@ -1259,6 +1262,81 @@ public final class RunnerSessionsTest
 				new DerivedSource(".cat/rules/common/project.md", "CAT injects this rule into every session"),
 				new DerivedSource("rules/include/common/lazy.md", "`" + defaultRule + "` tells the agent to load " +
 					"this file")));
+		}
+	}
+
+	/**
+	 * Provides evidence paths that go through a symbolic link and then {@code ..}.
+	 *
+	 * @return the folder that holds the link and the folder that the link names, relative to the test folder
+	 */
+	@DataProvider
+	public static Object[][] evidencePathsPastLinks()
+	{
+		return new Object[][]
+		{
+			// Following the link leaves one evidence folder and reaches another
+			{"first", "second/below"},
+			// Following the link leaves the evidence folders
+			{"first", "outside/below"},
+			// Following the link enters an evidence folder
+			{"outside", "second/below"}
+		};
+	}
+
+	/**
+	 * Verifies that the bridge maps an evidence path to the offered copy of the file that the operating system reaches
+	 * for that path, and keeps a path that reaches no evidence.
+	 *
+	 * @param linkFolder the folder that holds the symbolic link, relative to the test folder
+	 * @param linkTarget the folder that the symbolic link names, relative to the test folder
+	 * @throws IOException if the test files cannot be created
+	 */
+	@Test(dataProvider = "evidencePathsPastLinks")
+	public void offersFileThatEvidencePathReaches(String linkFolder, String linkTarget) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "evidence-")).toRealPath();
+			Path first = root.resolve("first");
+			Path second = root.resolve("second");
+			write(first.resolve("report.json"), "First evidence");
+			write(second.resolve("report.json"), "Second evidence");
+			write(root.resolve("outside/report.json"), "Not evidence");
+			Path target = Files.createDirectories(root.resolve(linkTarget));
+			Path link = Files.createSymbolicLink(root.resolve(linkFolder).resolve("link"), target);
+			Path pastLink = link.resolve("../report.json");
+			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, root.resolve("results"), List::of,
+				false, Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
+			Bridge bridge = RunnerSessions.harnessBridge(settings, "harness-a", SessionRequestForwarder.Route.SERVER,
+				root.resolve("requests"));
+
+			AtomicReference<UnaryOperator<Path>> offeredPaths = new AtomicReference<>();
+			try
+			{
+				bridge.serveAtOnce(List.of(), List.of(first, second), mapping ->
+				{
+					offeredPaths.set(mapping);
+					throw new CancellationException();
+				}, Reader.nullReader(), Writer.nullWriter());
+			}
+			catch (CancellationException _)
+			{
+				// Nothing serves the request directory, so the request stops before the bridge publishes it
+			}
+
+			UnaryOperator<Path> offered = offeredPaths.get();
+			// Windows removes ".." before it follows the link, so there the path names a file beside the link
+			Path reached = pastLink.toRealPath();
+			boolean reachesEvidence = reached.startsWith(first) || reached.startsWith(second);
+			if (reachesEvidence)
+			{
+				requireThat(offered.apply(reached), "offeredFile").isNotEqualTo(reached);
+				requireThat(offered.apply(pastLink), "offeredPath").isEqualTo(offered.apply(reached));
+			}
+			else
+				requireThat(offered.apply(pastLink), "offeredPath").isEqualTo(pastLink);
 		}
 	}
 
