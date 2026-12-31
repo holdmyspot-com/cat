@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.runner.HarnessRunnerBridge;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
+import com.holdmyspot.cat.common.runner.LaunchRefusedException;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionLaunch;
@@ -95,6 +96,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -106,8 +108,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongPredicate;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -440,6 +445,692 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Supplies each place in its responses where a requested session can plant a link while it runs.
+	 *
+	 * @return the replaced folder and the folder that the reason names, both relative to the responses folder and empty
+	 *   for that folder itself, the moment of the replacement, and whether the link leads to nothing
+	 */
+	@DataProvider
+	public Object[][] linkedResponseFolders()
+	{
+		List<Object[]> cases = new ArrayList<>();
+		for (boolean dangling : List.of(false, true))
+		{
+			for (String folder : List.of("", "first"))
+			{
+				cases.add(new Object[]{folder, folder, LinkedAt.CHILD_RUNS, dangling});
+				cases.add(new Object[]{folder, folder, LinkedAt.BROKER_STOPS, dangling});
+			}
+			cases.add(new Object[]{"first/results-copy", "first/results-copy", LinkedAt.CHILD_RUNS, dangling});
+		}
+		// A results folder that the requesting session made, which holds a link that the copy would write through
+		cases.add(new Object[]{"first/results-copy/project", "first/results-copy", LinkedAt.CHILD_RUNS, false});
+		return cases.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a request whose session plants a link in its response while it runs is answered with the reason, and
+	 * that the server writes nothing through the link.
+	 *
+	 * @param replaced the replaced folder, relative to the responses folder, or empty for that folder itself
+	 * @param named    the folder that the reason names, relative to the responses folder
+	 * @param moment   when the server reaches the link
+	 * @param dangling indicates whether the link leads to nothing
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits for the requested session to start
+	 */
+	@Test(dataProvider = "linkedResponseFolders", timeOut = 30_000)
+	public void refusesLinkInResponse(String replaced, String named, LinkedAt moment, boolean dangling)
+		throws IOException, InterruptedException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture())
+		{
+			Path elsewhere = writeOtherFolder(fixture);
+			Map<String, String> otherContents = treeContents(elsewhere);
+			Path absent = fixture.root.resolve("absent");
+			Path target;
+			if (dangling)
+				target = absent;
+			else
+				target = elsewhere;
+			CountDownLatch started = new CountDownLatch(1);
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					Runnable plant = () -> replaceWithLink(fixture.responses.resolve(replaced), target,
+						fixture.root.resolve("aside"));
+					if (moment == LinkedAt.CHILD_RUNS)
+						return completingRunner(fixture, fileLocks, options, plant);
+					plant.run();
+					started.countDown();
+					return new FakeHarnessCli(_ ->
+					{
+					});
+				}))
+			{
+				fixture.request("first");
+				broker.scan();
+				if (moment == LinkedAt.CHILD_RUNS)
+					fixture.await("first");
+				else
+					requireThat(started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			}
+
+			requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
+			requireThat(Files.exists(absent, LinkOption.NOFOLLOW_LINKS), "absentCreated").isFalse();
+			JsonNode response = fixture.await("first");
+			String status = "refused";
+			if (moment == LinkedAt.BROKER_STOPS)
+				status = "stopped";
+			requireThat(response.path("status").asString(), "status").withContext(response, "response").isEqualTo(status);
+			requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
+				contains(fixture.responses.resolve(named).toString());
+			requireThat(response.path("session_id").asString(), "sessionId").isEmpty();
+			requireThat(response.has("results_copy"), "namesResultsCopy").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a queued request whose response folder is replaced with a link before its runner starts is refused
+	 * without starting the runner.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits for the first session to start
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesLinkPlantedWhileQueued() throws IOException, InterruptedException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture("--session-requests", "2", "--max-concurrency", "1"))
+		{
+			Path elsewhere = writeOtherFolder(fixture);
+			Map<String, String> otherContents = treeContents(elsewhere);
+			AtomicInteger launches = new AtomicInteger();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			CountDownLatch started = new CountDownLatch(1);
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					launches.incrementAndGet();
+					writeCompletedSession(fixture, fileLocks, options);
+					FakeHarnessCli process = new FakeHarnessCli(_ ->
+					{
+					});
+					child.set(process);
+					started.countDown();
+					return process;
+				}))
+			{
+				fixture.request("first");
+				broker.scan();
+				requireThat(started.await(10, TimeUnit.SECONDS), "started").isTrue();
+				fixture.request("second");
+				broker.scan();
+				Path link = fixture.responses.resolve("second");
+				replaceWithLink(link, elsewhere, fixture.root.resolve("aside"));
+				child.get().exit();
+				fixture.await("first");
+
+				JsonNode response = fixture.await("second");
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
+					contains(link.toString());
+			}
+
+			requireThat(launches.get(), "launches").isEqualTo(1);
+			requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
+		}
+	}
+
+	/**
+	 * Supplies the links that a requesting session can plant before the server takes its request.
+	 *
+	 * @return whether the request is a sandbox status request instead of a session request, whether the link replaces
+	 *   the whole responses folder instead of the request's response folder, and whether it leads to nothing
+	 */
+	@DataProvider
+	public Object[][] linksBeforeScan()
+	{
+		return new Object[][]
+		{
+			{false, false, false},
+			{false, false, true},
+			{false, true, false},
+			{false, true, true},
+			{true, false, false},
+			{true, true, false}
+		};
+	}
+
+	/**
+	 * Verifies that a request whose response folder is a link when the server takes it is refused, and that the server
+	 * writes nothing through the link.
+	 *
+	 * @param sandboxStatus  indicates whether the request is a sandbox status request
+	 * @param wholeResponses indicates whether the link replaces the whole responses folder
+	 * @param dangling       indicates whether the link leads to nothing
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(dataProvider = "linksBeforeScan", timeOut = 30_000)
+	public void refusesLinkPlantedBeforeScan(boolean sandboxStatus, boolean wholeResponses, boolean dangling)
+		throws IOException
+	{
+		try (Fixture fixture = new Fixture();
+		     SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+			     fixture.options, (_, _, _) ->
+			     {
+				     throw new AssertionError("A refused request started a runner");
+			     }))
+		{
+			Path elsewhere = writeOtherFolder(fixture);
+			Map<String, String> otherContents = treeContents(elsewhere);
+			Path absent = fixture.root.resolve("absent");
+			Path target = elsewhere;
+			if (dangling)
+				target = absent;
+			String id = "first";
+			if (sandboxStatus)
+				id = SandboxStatusRequest.publish(fixture.json, fixture.requests);
+			else
+				fixture.request(id);
+			Path link = fixture.responses.resolve(id);
+			if (wholeResponses)
+				link = fixture.responses;
+			replaceWithLink(link, target, fixture.root.resolve("aside"));
+
+			broker.scan();
+
+			JsonNode response = fixture.await(id);
+			requireThat(response.path("status").asString(), "status").withContext(response, "response").
+				isEqualTo("refused");
+			requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
+				contains(link.toString());
+			requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
+			requireThat(Files.exists(absent, LinkOption.NOFOLLOW_LINKS), "absentCreated").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a response folder replaced with a link while the server moves the session's results to it gets no
+	 * response through the link, and that the request is answered as refused.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesLinkPlantedWhileResultsMove() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture())
+		{
+			Path elsewhere = Files.createDirectory(fixture.root.resolve("elsewhere"));
+			Path link = fixture.responses.resolve("first");
+			AtomicBoolean planted = new AtomicBoolean();
+			ResultsCopy.Mover mover = (_, _) ->
+			{
+				if (planted.compareAndSet(false, true))
+				{
+					// The session's receipt, so that the server finds nothing else wrong with the results
+					Files.copy(link.resolve("receipt.json"), elsewhere.resolve("receipt.json"));
+					replaceWithLink(link, elsewhere, fixture.root.resolve("aside"));
+				}
+			};
+			ScriptedLiveness liveness = new ScriptedLiveness();
+			liveness.end();
+			List<SlotNestedSession> nestedSessions = new CopyOnWriteArrayList<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) -> inSlotWithReceipt(fixture, fileLocks, options, nestedSessions,
+					"first"), RequestLimits.IN_NESTED_SESSION, liveness, mover))
+			{
+				fixture.writeRequest("first", fixture.document());
+				broker.scan();
+
+				JsonNode response = fixture.await("first");
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
+					contains(link.toString());
+			}
+
+			requireThat(planted.get(), "planted").isTrue();
+			requireThat(Files.exists(elsewhere.resolve("response.json"), LinkOption.NOFOLLOW_LINKS), "writtenResponse").
+				isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a request whose response folder the requesting session removes after the answer is not run again.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void runsNoAnsweredRequestAgain() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture();
+		     SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+			     fixture.options, (_, options, _) -> completingRunner(fixture, fileLocks, options, () ->
+			     {
+			     })))
+		{
+			fixture.request("first");
+			broker.scan();
+			fixture.await("first");
+			Path directory = fixture.responses.resolve("first");
+			TemporaryDirectories.deleteRecursively(directory);
+
+			broker.scan();
+
+			requireThat(Files.exists(directory, LinkOption.NOFOLLOW_LINKS), "takenAgain").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that stopping the requested sessions leaves an answered request alone when the requesting session has
+	 * removed its response folder.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void stopsNoAnsweredRequest() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture();
+		     SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+			     fixture.options, (_, options, _) -> completingRunner(fixture, fileLocks, options, () ->
+			     {
+			     })))
+		{
+			fixture.request("first");
+			broker.scan();
+			fixture.await("first");
+			Path directory = fixture.responses.resolve("first");
+			TemporaryDirectories.deleteRecursively(directory);
+
+			broker.stopChildren(_ ->
+			{
+			});
+
+			requireThat(Files.exists(directory, LinkOption.NOFOLLOW_LINKS), "answeredAgain").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a request whose response folder is a link when its session is stopped is answered in a folder of its
+	 * own, and that the server writes nothing through the link.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits for the requested session to start
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesLinkPlantedBeforeStop() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path elsewhere = writeOtherFolder(fixture);
+			Map<String, String> otherContents = treeContents(elsewhere);
+			CountDownLatch started = new CountDownLatch(1);
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					started.countDown();
+					return new FakeHarnessCli(_ ->
+					{
+					});
+				}))
+			{
+				fixture.request("first");
+				broker.scan();
+				requireThat(started.await(10, TimeUnit.SECONDS), "started").isTrue();
+				Path link = fixture.responses.resolve("first");
+				replaceWithLink(link, elsewhere, fixture.root.resolve("aside"));
+
+				broker.stopChildren(_ ->
+				{
+				});
+
+				requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
+				JsonNode response = fixture.await("first");
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("stopped");
+				requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
+					contains(link.toString());
+			}
+		}
+	}
+
+	/**
+	 * Supplies the links that can lie in place of the folders of a result that the server writes.
+	 *
+	 * @return the replaced folder, relative to the responses folder, or empty for that folder itself, and whether the
+	 *   link leads to nothing
+	 */
+	@DataProvider
+	public Object[][] linkedResultFolders()
+	{
+		return new Object[][]{{"first", false}, {"first", true}, {"", false}, {"", true}};
+	}
+
+	/**
+	 * Verifies that writing a result into a response folder that is a link writes nothing through it, and puts the result
+	 * in a folder of its own.
+	 *
+	 * @param replaced the replaced folder, relative to the responses folder, or empty for that folder itself
+	 * @param dangling indicates whether the link leads to nothing
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "linkedResultFolders")
+	public void writesNoResultThroughLink(String replaced, boolean dangling) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path elsewhere = writeOtherFolder(fixture);
+			Map<String, String> otherContents = treeContents(elsewhere);
+			Path absent = fixture.root.resolve("absent");
+			Path target = elsewhere;
+			if (dangling)
+				target = absent;
+			Path link = fixture.responses.resolve(replaced);
+			replaceWithLink(link, target, fixture.root.resolve("aside"));
+			Path response = fixture.responses.resolve("first");
+
+			new RetainedTrialResponse(UUID.randomUUID(), RetainedTrialResponse.Status.BUSY, Optional.empty(),
+				OptionalInt.empty()).write(fixture.json, "first", response);
+
+			requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
+			requireThat(Files.exists(absent, LinkOption.NOFOLLOW_LINKS), "absentCreated").isFalse();
+			requireThat(Files.isSymbolicLink(link), "linked").isFalse();
+			requireThat(response.resolve("response.json"), "response").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that the server takes no streamed record into a response folder that is a link, and stops the request.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits for the requested session to start
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesLinkPlantedBeforeRecord() throws IOException, InterruptedException
+	{
+		CountDownLatch started = new CountDownLatch(1);
+		try (Fixture fixture = new Fixture();
+		     SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+			     fixture.options, (_, _, _) ->
+			     {
+				     started.countDown();
+				     return new FakeHarnessCli(_ ->
+				     {
+				     });
+			     });
+		     FileChannel channel = FileChannel.open(fixture.requests.resolve("first.lock"), StandardOpenOption.CREATE_NEW,
+			     StandardOpenOption.WRITE);
+		     FileLock _ = channel.lock())
+		{
+			Path elsewhere = writeOtherFolder(fixture);
+			Map<String, String> otherContents = treeContents(elsewhere);
+			ObjectNode launch = fixture.document().put("input", "stream");
+			launch.remove("prompts");
+			fixture.writeRequest("first", launch);
+			broker.scan();
+			requireThat(started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			Path link = fixture.responses.resolve("first");
+			replaceWithLink(link, elsewhere, fixture.root.resolve("aside"));
+			Files.writeString(fixture.requests.resolve("first.turn-1.json"), "{\"type\":\"turn\",\"prompt\":\"p\"}\n");
+
+			broker.scan();
+
+			JsonNode response = fixture.await("first");
+			requireThat(response.path("status").asString(), "status").withContext(response, "response").
+				isEqualTo("stopped");
+			requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
+				contains(link.toString());
+			requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
+		}
+	}
+
+	/**
+	 * Supplies whether a link leads to nothing.
+	 *
+	 * @return whether the link leads to nothing
+	 */
+	@DataProvider
+	public Object[][] danglingLinks()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that the server states a nested session's limits in a responses folder of its own when a link lies in
+	 * place of that folder, as a session that resumes can have left one.
+	 *
+	 * @param dangling indicates whether the link leads to nothing
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(dataProvider = "danglingLinks", timeOut = 30_000)
+	public void statesLimitsThroughNoLink(boolean dangling) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path elsewhere = writeOtherFolder(fixture);
+			Map<String, String> otherContents = treeContents(elsewhere);
+			Path absent = fixture.root.resolve("absent");
+			Path target = elsewhere;
+			if (dangling)
+				target = absent;
+			replaceWithLink(fixture.responses, target, fixture.root.resolve("aside"));
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					throw new AssertionError("No session was requested");
+				}))
+			{
+				broker.start(_ -> () ->
+				{
+				});
+			}
+
+			requireThat(treeContents(elsewhere), "elsewhere").isEqualTo(otherContents);
+			requireThat(Files.exists(absent, LinkOption.NOFOLLOW_LINKS), "absentCreated").isFalse();
+			requireThat(Files.isSymbolicLink(fixture.responses), "linked").isFalse();
+			requireThat(fixture.responses.resolve(SessionRequestAccess.LIMITS_FILE), "limits").isRegularFile();
+		}
+	}
+
+	/**
+	 * Supplies where a link lies when the server is about to copy a retained session's turns into a response.
+	 *
+	 * @return whether the link replaces the request's response folder instead of the retained session's transcripts
+	 */
+	@DataProvider
+	public Object[][] linksBeforeTurnCopy()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a resume of a retained trial is refused, without a copy of the session's turns, when a link lies in
+	 * place of a folder of the retained session or of the response folder.
+	 *
+	 * @param inResponse indicates whether the link replaces the request's response folder
+	 * @throws IOException          if the fixture, the request or its response cannot be read or written
+	 * @throws InterruptedException if the retained slot cannot be reserved
+	 */
+	@Test(dataProvider = "linksBeforeTurnCopy", timeOut = 30_000)
+	public void refusesLinkBeforeResumedCopy(boolean inResponse) throws IOException, InterruptedException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture())
+		{
+			UUID original = UUID.randomUUID();
+			SessionSlots.Slot slot = retainedTrialWithPrefix(fixture, original);
+			Path otherSlots = fixture.root.resolve("other-slots");
+			NestedSession otherSession = writeNestedSession(fileLocks, otherSlots.resolve("d1"), "s-1", OTHER_SESSION,
+				OTHER_CONTENT);
+			Map<String, String> otherContents = treeContents(otherSlots);
+			Path elsewhere = Files.createDirectory(fixture.root.resolve("elsewhere"));
+			AtomicReference<BooleanSupplier> plant = new AtomicReference<>();
+			AtomicInteger launches = new AtomicInteger();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					// A runner that ends at once, so that a server that starts it still answers and the test ends
+					launches.incrementAndGet();
+					FakeHarnessCli process = new FakeHarnessCli(_ ->
+					{
+					});
+					process.exit();
+					return process;
+				}, RequestLimits.IN_NESTED_SESSION, endedProcesses(plant)))
+			{
+				RetainedTrialClaim claim = retainedClaim(fixture, broker, original);
+				if (inResponse)
+					plant.set(linkNewResponse(fixture, elsewhere, name -> !name.startsWith(RetainedTrialRequest.PREFIX)));
+				else
+				{
+					replaceWithLink(slot.root().resolve("claude").resolve(slot.slotId()).
+						resolve("artifacts/session-transcripts"), otherSession.sessionTranscripts(),
+						fixture.root.resolve("aside"));
+				}
+
+				LaunchRefusedException refusal = expectThrows(LaunchRefusedException.class,
+					() -> resumeRetainedTrial(fixture, broker, claim));
+				requireThat(refusal.getMessage(), "refusal").contains("CAT follows no link");
+			}
+
+			requireThat(launches.get(), "launches").isEqualTo(0);
+			requireThat(plant.get(), "pendingLink").isNull();
+			requireThat(treeContents(otherSlots), "otherSlots").isEqualTo(otherContents);
+			requireThat(String.join("\n", treeContents(elsewhere).keySet()), "elsewhere").
+				doesNotContain("retained-prefix");
+			requireThat(String.join("\n", treeContents(fixture.responses).keySet()), "responses").
+				doesNotContain("retained-prefix");
+			requireNothingOfOtherSession(fixture.responses);
+		}
+	}
+
+	/**
+	 * Verifies that an export of a retained trial's successor fails, without a copy of the session's turns, when a link
+	 * lies in place of a folder of the retained session or of the response folder.
+	 *
+	 * @param inResponse indicates whether the link replaces the request's response folder
+	 * @throws IOException          if the fixture, the request or its response cannot be read or written
+	 * @throws InterruptedException if the retained slot cannot be reserved
+	 */
+	@Test(dataProvider = "linksBeforeTurnCopy", timeOut = 30_000)
+	public void refusesLinkBeforeSuccessorCopy(boolean inResponse) throws IOException, InterruptedException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture())
+		{
+			UUID original = UUID.randomUUID();
+			SessionSlots.Slot slot = retainedTrialWithPrefix(fixture, original);
+			Path otherSlots = fixture.root.resolve("other-slots");
+			NestedSession otherSession = writeNestedSession(fileLocks, otherSlots.resolve("d1"), "s-1", OTHER_SESSION,
+				OTHER_CONTENT);
+			Map<String, String> otherContents = treeContents(otherSlots);
+			Path elsewhere = Files.createDirectory(fixture.root.resolve("elsewhere"));
+			AtomicReference<BooleanSupplier> plant = new AtomicReference<>();
+			List<String> prompts = new CopyOnWriteArrayList<>();
+			AtomicReference<Exception> runnerFailure = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (harness, options, _) ->
+					startGuardedBridge(fixture, harness, options, prompts, runnerFailure, "correction reply"),
+				RequestLimits.IN_NESTED_SESSION, endedProcesses(plant)))
+			{
+				RetainedTrialClaim predecessor = retainedClaim(fixture, broker, original);
+				suspendAuthorCorrection(fixture, broker, runnerFailure, predecessor);
+				retainedClaim(fixture, broker, predecessor.requestId());
+				if (inResponse)
+					plant.set(linkNewResponse(fixture, elsewhere, name -> name.startsWith(RetainedTrialRequest.PREFIX)));
+				else
+				{
+					replaceWithLink(slot.root().resolve("claude").resolve(slot.slotId()).
+						resolve("artifacts/session-transcripts"), otherSession.sessionTranscripts(),
+						fixture.root.resolve("aside"));
+				}
+
+				String id = requestSuccessorExport(fixture, broker, predecessor);
+
+				JsonNode response = fixture.await(id);
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("failed");
+				requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link");
+				requireThat(String.join("\n", treeContents(fixture.responses.resolve(id)).keySet()), "response").
+					doesNotContain("retained-prefix");
+				requireNothingOfOtherSession(fixture.responses.resolve(id));
+			}
+
+			requireThat(plant.get(), "pendingLink").isNull();
+			requireThat(treeContents(otherSlots), "otherSlots").isEqualTo(otherContents);
+			requireThat(String.join("\n", treeContents(elsewhere).keySet()), "elsewhere").
+				doesNotContain("retained-prefix");
+		}
+	}
+
+	/**
+	 * Supplies the folders on the way to a requested session's results that can be replaced with a link.
+	 *
+	 * @return the replaced folder, relative to the slot's folder
+	 */
+	@DataProvider
+	public Object[][] foldersAboveResults()
+	{
+		return new Object[][]{{"claude"}, {"claude/s-1"}, {"claude/s-1/artifacts"}};
+	}
+
+	/**
+	 * Verifies that a link planted after the server copied a session's transcripts, while it ends the session's
+	 * processes, is refused before the server hands the results on.
+	 *
+	 * @param replaced the replaced folder, relative to the slot's folder
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(dataProvider = "foldersAboveResults", timeOut = 30_000)
+	public void refusesLinkPlantedBeforeHandOn(String replaced) throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture())
+		{
+			Path otherSlots = fixture.root.resolve("other-slots");
+			writeNestedSession(fileLocks, otherSlots.resolve("d1"), "s-1", OTHER_SESSION, OTHER_CONTENT);
+			Map<String, String> otherContents = treeContents(otherSlots);
+			AtomicReference<BooleanSupplier> plant = new AtomicReference<>();
+			AtomicReference<Path> link = new AtomicReference<>();
+			List<SlotNestedSession> nestedSessions = new CopyOnWriteArrayList<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					FakeHarnessCli process = inSlotWithReceipt(fixture, fileLocks, options, nestedSessions, "first");
+					link.set(Path.of(option(options, "--results")).resolve(replaced));
+					plant.set(() ->
+					{
+						replaceWithLink(link.get(), otherSlots.resolve("d1").resolve(replaced),
+							fixture.root.resolve("aside"));
+						return true;
+					});
+					return process;
+				}, RequestLimits.IN_NESTED_SESSION, endedProcesses(plant)))
+			{
+				fixture.writeRequest("first", fixture.document());
+				broker.scan();
+
+				JsonNode response = fixture.await("first");
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
+					contains(link.get().toString());
+				// The server had copied the transcripts when the link was planted
+				requireThat(fixture.responses.resolve("first/session-transcripts"), "transcripts").isDirectory();
+			}
+
+			requireThat(treeContents(otherSlots), "otherSlots").isEqualTo(otherContents);
+			requireNothingOfOtherSession(fixture.responses.resolve("first"));
+		}
+	}
+
+	/**
 	 * Creates a nested session in a slot's folder, as the runner of a requested session does, holding a transcript and a
 	 * project file.
 	 *
@@ -517,6 +1208,152 @@ public final class SessionRequestBrokerTest
 		requireThat(String.join("\n", contents.keySet()), "names").doesNotContain(OTHER_CONTENT);
 		requireThat(String.join("\n", contents.values()), "contents").doesNotContain(OTHER_CONTENT).
 			doesNotContain(OTHER_SESSION);
+	}
+
+	/**
+	 * Creates a folder outside the responses that holds files of its own, one of them in a folder named as a response
+	 * folder.
+	 *
+	 * @param fixture the requesting nested session
+	 * @return the folder
+	 * @throws IOException if the folder cannot be written
+	 */
+	private static Path writeOtherFolder(Fixture fixture) throws IOException
+	{
+		Path folder = fixture.root.resolve("elsewhere");
+		Files.writeString(Files.createDirectories(folder.resolve("first")).resolve("kept"), OTHER_CONTENT);
+		Files.writeString(folder.resolve("kept"), OTHER_CONTENT);
+		return folder;
+	}
+
+	/**
+	 * Starts a double of a requested runner that completes and, standing in for its session, runs an action when it
+	 * receives the record that ends the session.
+	 *
+	 * @param fixture   the requesting nested session
+	 * @param fileLocks the locks of the session's manager
+	 * @param options   the runner's options
+	 * @param atEnd     what the session does before it ends
+	 * @return the runner
+	 * @throws IOException if the nested session or its receipt cannot be written
+	 */
+	private static FakeHarnessCli completingRunner(Fixture fixture, FileLocks fileLocks, List<String> options,
+		Runnable atEnd) throws IOException
+	{
+		writeCompletedSession(fixture, fileLocks, options);
+		AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+		Consumer<String> actAtEnd = line ->
+		{
+			if (fixture.json.readTree(line).path("type").asString().equals("complete"))
+				atEnd.run();
+		};
+		FakeHarnessCli process = new FakeHarnessCli(actAtEnd.andThen(exitOnCompleteRecord(fixture.json, child)));
+		child.set(process);
+		return process;
+	}
+
+	/**
+	 * Creates a liveness in which no recorded process lives, and which runs an action when the server asks about one, as
+	 * a requesting session that acts between two steps of the server does.
+	 *
+	 * @param action the action to run, which returns {@code true} once it has acted and is not run again; {@code null}
+	 *               for none
+	 * @return the liveness
+	 */
+	private static HarnessProcessLiveness endedProcesses(AtomicReference<BooleanSupplier> action)
+	{
+		return new HarnessProcessLiveness()
+		{
+			@Override
+			public boolean isAlive(long pid, String start)
+			{
+				// Taken while it runs, so that the server's threads run it once
+				BooleanSupplier pending = action.getAndSet(null);
+				if (pending != null && !pending.getAsBoolean())
+					action.set(pending);
+				return false;
+			}
+
+			@Override
+			public boolean terminate(long pid, String start)
+			{
+				return false;
+			}
+		};
+	}
+
+	/**
+	 * Creates an action that replaces the response folder of the next matching request with a link.
+	 *
+	 * @param fixture   the requesting nested session
+	 * @param elsewhere receives the folder that the link leads to, under the name of the response folder
+	 * @param matches   indicates whether a response folder's name is that of the awaited request
+	 * @return the action, which returns {@code true} once it has planted the link
+	 * @throws IOException if the responses cannot be listed
+	 */
+	private static BooleanSupplier linkNewResponse(Fixture fixture, Path elsewhere, Predicate<String> matches)
+		throws IOException
+	{
+		Set<String> earlier = entryNames(fixture.responses);
+		return () ->
+		{
+			try
+			{
+				for (String name : entryNames(fixture.responses))
+				{
+					Path response = fixture.responses.resolve(name);
+					boolean isAwaited = !earlier.contains(name) && matches.test(name) && Files.isDirectory(response);
+					if (!isAwaited)
+						continue;
+					Path target = Files.createDirectory(elsewhere.resolve(name));
+					replaceWithLink(response, target, fixture.root.resolve("aside"));
+					return true;
+				}
+				return false;
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+		};
+	}
+
+	/**
+	 * Lists the names of a folder's entries.
+	 *
+	 * @param folder the folder
+	 * @return the names
+	 * @throws IOException if the folder cannot be listed
+	 */
+	private static Set<String> entryNames(Path folder) throws IOException
+	{
+		try (Stream<Path> entries = Files.list(folder))
+		{
+			return entries.map(entry -> entry.getFileName().toString()).collect(Collectors.toSet());
+		}
+	}
+
+	/**
+	 * Resumes a retained trial for one turn, as the launcher of its requesting session does.
+	 *
+	 * @param fixture the requesting session
+	 * @param broker  the broker that serves the request
+	 * @param claim   the claim of the retained checkpoint
+	 * @throws IOException if the resume cannot be forwarded or is refused
+	 */
+	private static void resumeRetainedTrial(Fixture fixture, SessionRequestBroker broker, RetainedTrialClaim claim)
+		throws IOException
+	{
+		SessionRequestForwarder.serveRetainedTrial(SessionRequestForwarder.Route.RUN, claim, "test command", "claude",
+			fixture.root, fixture.project,
+			List.of("--resume", RESUMED_SESSION, "--results", fixture.root.resolve("resumed-results").toString(),
+				"--model", "haiku", "--effort", "low", "--session-transcripts"),
+			new StringReader("{\"type\":\"turn\",\"prompt\":\"correct\"}\n{\"type\":\"complete\"}\n"),
+			new StringWriter(), fixture.requests, () ->
+			{
+				broker.scan();
+				Thread.yield();
+			});
 	}
 
 	/**

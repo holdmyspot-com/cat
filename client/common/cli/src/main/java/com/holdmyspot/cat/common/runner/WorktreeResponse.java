@@ -97,7 +97,8 @@ public record WorktreeResponse(String status, String reason, Optional<String> re
 	}
 
 	/**
-	 * Writes the response into a request's response directory, atomically.
+	 * Writes the response into a request's response directory, atomically. A link in place of the responses folder or of
+	 * the directory is replaced with a folder first, and what it leads to stays unchanged.
 	 *
 	 * @param json      the document mapper
 	 * @param id        the request's identifier
@@ -109,7 +110,7 @@ public record WorktreeResponse(String status, String reason, Optional<String> re
 		ObjectNode response = json.createObjectNode().put("format_version", 1).put("id", id).put("status", status).
 			put("reason", reason);
 		result.ifPresent(value -> response.put("result", value));
-		SessionRequestCli.write(json, directory.resolve(FILE_NAME), response);
+		ResponseFolder.write(json, directory, response);
 	}
 
 	/**

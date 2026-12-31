@@ -189,7 +189,8 @@ public record RetainedTrialResponse(UUID requestId, Status status, Optional<Iden
 	}
 
 	/**
-	 * Publishes the broker's answer atomically in the request envelope's response directory.
+	 * Publishes the broker's answer atomically in the request envelope's response directory. A link in place of the
+	 * responses folder or of the directory is replaced with a folder first, and what it leads to stays unchanged.
 	 *
 	 * @param json      the document mapper
 	 * @param id        the envelope's identifier
@@ -213,7 +214,7 @@ public record RetainedTrialResponse(UUID requestId, Status status, Optional<Iden
 		identity.ifPresent(observed -> value.set(IDENTITY_FIELD, observed.document(json)));
 		completedTurns.ifPresent(turns -> value.put(TURNS_FIELD, turns));
 		stuckSlot.ifPresent(slot -> value.put(STUCK_SLOT_FIELD, slot.toString()));
-		SessionRequestCli.write(json, directory.resolve(WorktreeResponse.FILE_NAME), value);
+		ResponseFolder.write(json, directory, value);
 	}
 
 	/**

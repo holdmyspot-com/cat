@@ -206,6 +206,142 @@ public final class SessionSlotsTest
 	}
 
 	/**
+	 * Supplies the folders of a slot, among those that hold the slot's nested session, that a requesting session can
+	 * replace with a link.
+	 *
+	 * @return the folder, relative to the slot's folder
+	 */
+	@DataProvider
+	public Object[][] linkedSlotFolders()
+	{
+		return new Object[][]{{"claude"}, {"claude/s-1"}, {"claude/s-1/control"}};
+	}
+
+	/**
+	 * Verifies that releasing a slot that holds a link in place of a folder leaves what the slot holds and what the link
+	 * leads to, and that the next session takes another slot.
+	 *
+	 * @param linked the folder that the link replaces, relative to the slot's folder
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "linkedSlotFolders", timeOut = 30_000)
+	public void keepsSlotThatHoldsLink(String linked) throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.end();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots others = new SessionSlots(cleanup.add(Files.createTempDirectory("other-slots-")), 1, liveness);
+			SessionSlots.Slot other = others.acquire(false);
+			NestedSession otherSession = interruptedSession(jvm, other, OTHER_SESSION_ID);
+			SessionSlots.Slot slot = slots.acquire(false);
+			Path kept = Files.writeString(slot.root().resolve("kept"), "kept");
+			Path link = slot.root().resolve(linked);
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, other.root().resolve(linked));
+
+			slots.release(slot);
+
+			requireThat(kept, "kept").isRegularFile();
+			requireThat(Files.isSymbolicLink(link), "linked").isTrue();
+			requireThat(NestedSessionManager.manifestFile(otherSession.directory()), "otherManifest").isRegularFile();
+			requireThat(slots.acquire(false).number(), "nextSlot").isEqualTo(2);
+		}
+	}
+
+	/**
+	 * Verifies that a retained slot that holds a link in place of a folder is neither resumed nor discarded, that the
+	 * refusal names the slot's folder and the link, and that the next session takes another slot.
+	 *
+	 * @param linked the folder that the link replaces, relative to the slot's folder
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "linkedSlotFolders", timeOut = 30_000)
+	public void refusesRetainedSlotThatHoldsLink(String linked) throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.end();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots.Slot slot = slots.acquire(false);
+			NestedSession nestedSession = interruptedSession(jvm, slot, SESSION_ID);
+			slots.retain(slot);
+			Path link = slot.root().resolve(linked);
+			moveAndLink(link, cleanup.add(Files.createTempDirectory("moved-")).resolve("folder"));
+
+			SessionRefusedException resume = expectThrows(SessionRefusedException.class,
+				() -> slots.acquireRetained(SESSION_ID, "claude"));
+			requireThat(resume.getMessage(), "resume").contains("CAT follows no link").contains(slot.root().toString()).
+				contains(link.toString());
+			SessionRefusedException discard = expectThrows(SessionRefusedException.class,
+				() -> slots.discard(SESSION_ID));
+			requireThat(discard.getMessage(), "discard").contains("CAT follows no link").contains(link.toString());
+			requireThat(slots.retains(SESSION_ID), "retains").isFalse();
+			requireThat(slots.acquire(false).number(), "nextSlot").isEqualTo(2);
+			requireThat(NestedSessionManager.manifestFile(nestedSession.directory()), "manifest").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that the retained trial of a slot that holds a link in place of a folder is neither inspected, resumed nor
+	 * discarded.
+	 *
+	 * @param linked the folder that the link replaces, relative to the slot's folder
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "linkedSlotFolders", timeOut = 30_000)
+	public void refusesTrialInSlotThatHoldsLink(String linked) throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.end();
+			Path base = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "slots-"));
+			SessionSlots slots = new SessionSlots(base, 1, liveness, jvm.fileLocks());
+			SessionSlots.Slot slot = slots.acquire(false);
+			UUID original = UUID.randomUUID();
+			UUID generation = UUID.randomUUID();
+			NestedSession nestedSession = interruptedSession(jvm, slot, SESSION_ID);
+			writeTrialBinding(slot, original);
+			writeClaimedGeneration(slot, nestedSession, generation, false);
+			slots.retain(slot);
+			Path link = slot.root().resolve(linked);
+			moveAndLink(link, cleanup.add(Files.createTempDirectory("moved-")).resolve("folder"));
+			Identity observed = new Identity(generation, Optional.of(new HarnessSession("claude", SESSION_ID)));
+
+			SessionRefusedException inspection = expectThrows(SessionRefusedException.class,
+				() -> slots.inspectTrial(original));
+			requireThat(inspection.getMessage(), "inspection").contains("CAT follows no link").
+				contains(link.toString());
+			expectThrows(SessionRefusedException.class, () -> slots.acquireRetained(original, observed, 0));
+			expectThrows(SessionRefusedException.class, () -> slots.discardTrial(original, Optional.of(observed)));
+			requireThat(Files.isSymbolicLink(link), "linked").isTrue();
+			requireThat(NestedSessionManager.manifestFile(nestedSession.directory()), "manifest").isRegularFile();
+		}
+	}
+
+	/**
+	 * Moves a folder aside and links to it from where it lay, as a session that writes the folder's parent can.
+	 *
+	 * @param folder the folder
+	 * @param aside  where the folder goes
+	 * @throws IOException if the folder cannot be moved or linked
+	 */
+	private static void moveAndLink(Path folder, Path aside) throws IOException
+	{
+		Files.move(folder, aside);
+		Files.createSymbolicLink(folder, aside);
+	}
+
+	/**
 	 * Verifies that the held-out part has slots of its own, in a directory of their own.
 	 *
 	 * @throws IOException          if the filesystem operation fails
@@ -784,6 +920,53 @@ public final class SessionSlotsTest
 			resume.join(WAIT);
 
 			requireThat(resumed.get(), "resumed").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * Supplies the two operations that wait for a slot whose session is being stopped.
+	 *
+	 * @return whether the operation discards the retained session instead of resuming it
+	 */
+	@DataProvider
+	public Object[][] operationsThatWait()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a resume or a discard that waits for a stopping session refuses the slot, and leaves it as it is,
+	 * once a link lies in place of a folder of the slot.
+	 *
+	 * @param discards {@code true} to discard the retained session, or {@code false} to resume it
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "operationsThatWait", timeOut = 30_000)
+	public void refusesSlotLinkedDuringWait(boolean discards) throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.end();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots.Slot slot = slots.acquire(false);
+			NestedSession nestedSession = interruptedSession(jvm, slot, SESSION_ID);
+			slots.markStopping(slot);
+			Callable<Object> operation = () -> slots.acquireRetained(SESSION_ID, "claude");
+			if (discards)
+				operation = () -> slots.discard(SESSION_ID);
+			AtomicReference<Object> result = new AtomicReference<>();
+			Thread waiter = running(operation, result);
+			awaitWaiting(waiter);
+			Path link = slot.root().resolve("codex");
+			Files.createSymbolicLink(link, cleanup.add(Files.createTempDirectory("elsewhere-")));
+			slots.retain(slot);
+			waiter.join(WAIT);
+
+			requireThat(String.valueOf(result.get()), "result").contains("CAT follows no link").contains(link.toString());
+			requireThat(NestedSessionManager.manifestFile(nestedSession.directory()), "manifest").isRegularFile();
 		}
 	}
 

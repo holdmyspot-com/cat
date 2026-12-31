@@ -199,7 +199,8 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 	}
 
 	/**
-	 * Publishes the completed comparison after its inputs are released.
+	 * Publishes the completed comparison after its inputs are released. A link in place of the responses folder or of the
+	 * directory is replaced with a folder first, and what it leads to stays unchanged.
 	 *
 	 * @param json the response mapper
 	 * @param id the original request identity
@@ -213,7 +214,7 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 		response.set("result", document(json));
 		if (json.writeValueAsBytes(response).length > MAXIMUM_BYTES)
 			throw new IOException("The hook comparison output exceeds the response size limit");
-		SessionRequestCli.write(json, directory.resolve(WorktreeResponse.FILE_NAME), response);
+		ResponseFolder.write(json, directory, response);
 	}
 
 	/**

@@ -4360,6 +4360,42 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that a comparison whose response folder is replaced with a link while it runs removes and writes nothing
+	 * through the link.
+	 *
+	 * @throws IOException          if the fixture cannot be prepared or the response cannot be read
+	 * @throws InterruptedException if the server is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void answersComparisonThroughNoLink() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			HookComparisonRequest request = new HookComparisonRequest(fixture.project.resolve("comparison"), List.of());
+			Files.createDirectories(request.production());
+			Files.createDirectories(request.trial());
+			Path other = fixture.project.resolve("other");
+			Path kept = Files.writeString(Files.createDirectories(other.resolve("inputs")).resolve("kept"), "kept");
+			HookComparisonResult expected = new HookComparisonResult(new HookReport(1, List.of()), List.of(), List.of(),
+				List.of());
+			RequestServer.ComparisonHost comparison = (_, _, _) -> (_, _, scratch) ->
+			{
+				Files.move(scratch, fixture.project.resolve("aside"));
+				Files.createSymbolicLink(scratch, other);
+				return expected;
+			};
+			try (Fixture.Running server = fixture.start(Optional.of(comparison)))
+			{
+				requireThat(server.compare(request), "result").isEqualTo(expected);
+			}
+
+			requireThat(kept, "kept").isRegularFile();
+			requireThat(Files.exists(other.resolve("response.json"), LinkOption.NOFOLLOW_LINKS), "writtenResponse").
+				isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that the server runs a hook comparison with the Git program that its check of the session's policy
 	 * accepts for that comparison, and refuses a comparison, without running it, once the check refuses the Git program.
 	 *

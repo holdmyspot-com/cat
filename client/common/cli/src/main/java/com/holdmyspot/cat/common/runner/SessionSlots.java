@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.HarnessSession;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Identity;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Status;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.SlotSessionFolder;
 import java.io.IOException;
@@ -55,9 +56,15 @@ import tools.jackson.databind.json.JsonMapper;
  * handed on while a process that its previous session recorded in its nested session's manifest remains alive: CAT
  * stops each such process, and if one stays alive, the slot waits. The manifest records only the runner's process and
  * the harness process, not the processes below them. A session folder without a manifest records no process, so
- * emptying the slot removes it without stopping anything, and CAT treats one with a link in place of its
- * {@code control} folder the same way. A manifest that cannot be read or is malformed keeps the slot from being
- * emptied.
+ * emptying the slot removes it without stopping anything. A manifest that cannot be read or is malformed keeps the
+ * slot from being emptied.
+ * <p>
+ * The session that requested a nested session can write where the slots are, so it can put a link, which includes a
+ * Windows junction, in place of a harness's folder, of a nested session's folder or of a nested session's
+ * {@code control} folder, and so hide a nested session and its processes. CAT never empties a slot that holds such a
+ * link, gives it to no session and does not follow the link. Any link directly in a slot's folder counts as one in
+ * place of a harness's folder. A new session takes another slot. A resume, a discard or a trial recovery that such a
+ * slot could be the one to serve is refused with the slot's folder and the link, until the link is removed.
  * <p>
  * Emptying a slot removes what is in its directory and keeps the directory at its path. A session whose settings deny
  * a sibling slot's directory checks that directory and then mounts over it, and a directory that was deleted between
@@ -234,9 +241,9 @@ public final class SessionSlots
 
 	/**
 	 * Waits until fewer sessions of a part run than the slots' count allows, then takes the free slot of the part with
-	 * the lowest number that is not retained, waits for its previous session to end, empties it and gives it to the
-	 * caller. The slot stays the caller's until it is {@link #release(Slot) released} or {@link #retain(Slot)
-	 * retained}.
+	 * the lowest number that is not retained, stuck or holding a link in place of one of its folders, waits for its
+	 * previous session to end, empties it and gives it to the caller. The slot stays the caller's until it is
+	 * {@link #release(Slot) released} or {@link #retain(Slot) retained}.
 	 *
 	 * @param heldOut {@code true} to take a slot of the held-out part, or {@code false} for the development part
 	 * @return the slot, whose directory exists and is empty
@@ -255,7 +262,7 @@ public final class SessionSlots
 				while (taken.cardinality() >= count)
 					wait(RELEASE_WAIT_MILLIS);
 				int index = taken.nextClearBit(0);
-				while (isRetained(slot(heldOut, index + 1)) || isStuck(slot(heldOut, index + 1)))
+				while (keepsContents(slot(heldOut, index + 1)))
 					index = taken.nextClearBit(index + 1);
 				taken.set(index);
 				slot = slot(heldOut, index + 1);
@@ -287,7 +294,7 @@ public final class SessionSlots
 	/**
 	 * Gives a slot back once its session has ended and its results are copied out. The slot is emptied unless a
 	 * process of the session remains alive, in which case the next session to take it empties it after that process
-	 * ends.
+	 * ends. A slot that holds a link in place of one of its folders is left as it is, and no session takes it.
 	 *
 	 * @param slot the slot that {@link #acquire(boolean)} returned
 	 * @throws NullPointerException if {@code slot} is null
@@ -308,8 +315,9 @@ public final class SessionSlots
 
 	/**
 	 * Asks every process that the manifests of a slot's nested sessions record to end, waits a while for them to, and
-	 * tells whether the slot's contents can be handed on: the slot's startup has settled, none of its nested sessions is
-	 * stuck, and no process that they record remains alive. These are the conditions under which the slot is emptied.
+	 * tells whether the slot's contents can be handed on: the slot holds no link in place of one of its folders, the
+	 * slot's startup has settled, none of its nested sessions is stuck, and no process that they record remains alive.
+	 * These are the conditions under which the slot is emptied. No process is asked to end in a slot with such a link.
 	 *
 	 * @param slot the slot that {@link #acquire(boolean)} or {@link #acquireRetained(String, String)} returned
 	 * @return {@code true} if no process of the slot's nested sessions can change the slot's contents
@@ -325,6 +333,8 @@ public final class SessionSlots
 			return false;
 		try (ExclusiveFileLock _ = locked.get())
 		{
+			if (findLinkedFolder(slot.root()).isPresent())
+				return false;
 			List<RecordedNestedSession> records = manifests(slot.root());
 			return startupSettled(readPermit(slot)) && !isStuck(records) &&
 				stopRecordedProcesses(records, STOP_WAIT_MILLIS);
@@ -376,8 +386,9 @@ public final class SessionSlots
 	 *   ended the nested session
 	 * @throws NullPointerException    if any of the arguments are null
 	 * @throws SessionRefusedException if the slot's nested session is of another harness, a launch that is not being
-	 *                                 stopped holds the slot, or a process that the nested session recorded stays alive
-	 *                                 once it is asked to end
+	 *                                 stopped holds the slot, a process that the nested session recorded stays alive once
+	 *                                 it is asked to end, the slot holds a link in place of one of its folders, or no
+	 *                                 other slot records the session and some slot holds such a link
 	 * @throws IOException             if no readable nested session records the session and a nested session's manifest
 	 *                                 cannot be read, or the slot's nested session cannot be checked
 	 * @throws InterruptedException    if the thread is interrupted while it waits
@@ -412,8 +423,10 @@ public final class SessionSlots
 				{
 					if (waitedForHolder)
 					{
-						// The session that held the slot may have ended its nested session, which emptied the slot
-						if (!keepsSession(slot, sessionId, harness))
+						// The session that held the slot may have ended its nested session, which emptied the slot. A link in the
+						// slot also hides the nested session, and is refused once the slot is taken.
+						boolean ended = findLinkedFolder(slot.root()).isEmpty() && !keepsSession(slot, sessionId, harness);
+						if (ended)
 							return Optional.empty();
 						waitedForHolder = false;
 					}
@@ -432,6 +445,7 @@ public final class SessionSlots
 				throw new SessionRefusedException("A runner is still starting in the slot for session " + sessionId);
 			try (ExclusiveFileLock _ = locked.get())
 			{
+				requireNoLinkedFolder(slot);
 				if (!keepsSession(slot, sessionId, harness))
 					return Optional.empty();
 				Optional<SlotStartup.Permit> permit = readPermit(slot);
@@ -462,8 +476,10 @@ public final class SessionSlots
 	 * @return {@code true} if a retained nested session recorded the session and was discarded, or {@code false} if none
 	 *   did, including when the session that held the nested session's slot ended the nested session
 	 * @throws NullPointerException    if {@code sessionId} is null
-	 * @throws SessionRefusedException if a launch that is not being stopped holds the nested session's slot, or a process
-	 *                                 that the nested session recorded stays alive once it is asked to end
+	 * @throws SessionRefusedException if a launch that is not being stopped holds the nested session's slot, a process
+	 *                                 that the nested session recorded stays alive once it is asked to end, the slot
+	 *                                 holds a link in place of one of its folders, or no other slot records the session
+	 *                                 and some slot holds such a link
 	 * @throws IOException             if no readable nested session records the session and a nested session's manifest
 	 *                                 cannot be read, or the slot cannot be emptied
 	 * @throws InterruptedException    if the thread is interrupted while it waits
@@ -487,8 +503,11 @@ public final class SessionSlots
 				waitedForHolder = true;
 				wait(RELEASE_WAIT_MILLIS);
 			}
-			// The session that held the slot may have ended its nested session, which emptied the slot
-			if (waitedForHolder && !keepsSession(slot, sessionId, harness))
+			// The session that held the slot may have ended its nested session, which emptied the slot. A link in the slot
+			// also hides the nested session, and is refused once the slot is taken.
+			boolean ended = waitedForHolder && findLinkedFolder(slot.root()).isEmpty() &&
+				!keepsSession(slot, sessionId, harness);
+			if (ended)
 				return false;
 			taken.set(slot.number() - 1);
 		}
@@ -499,6 +518,7 @@ public final class SessionSlots
 				throw new SessionRefusedException("A runner is still starting in the slot for session " + sessionId);
 			try (ExclusiveFileLock _ = locked.get())
 			{
+				requireNoLinkedFolder(slot);
 				if (!keepsSession(slot, sessionId, harness))
 					return false;
 				List<RecordedNestedSession> records = manifests(slot.root());
@@ -521,7 +541,8 @@ public final class SessionSlots
 	 * Indicates whether a retained slot's nested session records a harness session.
 	 *
 	 * @param sessionId the session that the harness reported
-	 * @return {@code true} if a readable retained nested session records the session
+	 * @return {@code true} if a readable retained nested session, in a slot that holds no link in place of one of its
+	 *   folders, records the session
 	 * @throws NullPointerException if {@code sessionId} is null
 	 */
 	public boolean retains(String sessionId)
@@ -542,8 +563,9 @@ public final class SessionSlots
 	 *
 	 * @param requestId the original trial launch's archive identifier
 	 * @return its settled absence, active ownership, or retained resumption state
-	 * @throws NullPointerException if {@code requestId} is null
-	 * @throws IOException          if ownership or process liveness cannot be established
+	 * @throws NullPointerException    if {@code requestId} is null
+	 * @throws SessionRefusedException if the trial's slot holds a link in place of one of its folders
+	 * @throws IOException             if ownership or process liveness cannot be established
 	 */
 	public RetainedTrialResponse inspectTrial(UUID requestId) throws IOException
 	{
@@ -557,8 +579,9 @@ public final class SessionSlots
 	 * @param requestId the original trial launch's archive identifier
 	 * @param expected  its observed generation and session, or empty if it never started
 	 * @return the discard result, forcing a new observation if the slot now has a different identity
-	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if ownership or process liveness cannot be established or cleanup fails
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if the trial's slot holds a link in place of one of its folders
+	 * @throws IOException             if ownership or process liveness cannot be established or cleanup fails
 	 */
 	public RetainedTrialResponse discardTrial(UUID requestId, Optional<Identity> expected) throws IOException
 	{
@@ -578,6 +601,7 @@ public final class SessionSlots
 	 * @return the slot, or empty when the claim no longer matches or cannot be reserved
 	 * @throws NullPointerException     if any reference arguments are null
 	 * @throws IllegalArgumentException if {@code completedTurns} is negative
+	 * @throws SessionRefusedException  if the trial's slot holds a link in place of one of its folders
 	 * @throws IOException              if ownership or process liveness cannot be established
 	 */
 	public Optional<Slot> acquireRetained(UUID requestId, Identity expected, int completedTurns) throws IOException
@@ -626,7 +650,9 @@ public final class SessionSlots
 	 * @param request the exact predecessor claim
 	 * @param directory the broker's response directory
 	 * @return the successor checkpoint on success, or the reason that no evidence was copied
-	 * @throws IOException if the slot or its evidence cannot be read or copied
+	 * @throws SessionRefusedException if a link lies in place of the responses folder, of the response directory, of a
+	 *                                 folder of the successor's slot or of the folders that lead to it
+	 * @throws IOException             if the slot or its evidence cannot be read or copied
 	 */
 	RetainedTrialResponse exportSuccessor(RetainedTrialRequest request, Path directory) throws IOException
 	{
@@ -654,6 +680,7 @@ public final class SessionSlots
 			if (!RetainedTrialSuccessor.matches(JSON, slot.root(), request, successor))
 				return unsafe;
 			HarnessSession session = successor.session().orElseThrow();
+			ResponseFolder.requireNoLink(directory);
 			slot.sessionFolder(session.harness()).copy(nested -> RetainedTrialPrefix.publish(nested, directory, turns));
 			return current;
 		}
@@ -668,7 +695,8 @@ public final class SessionSlots
 	 *
 	 * @param request the fenced original request and the recovery operation
 	 * @return the trial's recovery state
-	 * @throws IOException if ownership or process liveness cannot be established or cleanup fails
+	 * @throws SessionRefusedException if the trial's slot holds a link in place of one of its folders
+	 * @throws IOException             if ownership or process liveness cannot be established or cleanup fails
 	 */
 	private RetainedTrialResponse recoverTrial(RetainedTrialRequest request) throws IOException
 	{
@@ -864,12 +892,14 @@ public final class SessionSlots
 	 * @param slot      the reserved slot
 	 * @param requestId the expected original launch archive
 	 * @return the slot's verified state, or empty when the binding no longer matches
-	 * @throws IOException if ownership is ambiguous or malformed
+	 * @throws SessionRefusedException if the slot holds a link in place of one of its folders
+	 * @throws IOException             if ownership is ambiguous or malformed
 	 */
 	private Optional<BoundTrial> readBoundTrial(Slot slot, UUID requestId) throws IOException
 	{
 		if (!slotDirectoryExists(slot.root()) || !keepsRequest(slot, requestId))
 			return Optional.empty();
+		requireNoLinkedFolder(slot);
 		Optional<SlotStartup.Permit> permit = readPermit(slot);
 		List<RecordedNestedSession> records = manifests(slot.root());
 		if (records.size() > 1)
@@ -1017,20 +1047,18 @@ public final class SessionSlots
 	 *
 	 * @param sessionId the session
 	 * @return the slot and its nested session's harness, or none if no retained slot records the session
-	 * @throws IOException if no readable nested session records the session and a nested session's manifest cannot be
-	 *                     read
+	 * @throws SessionRefusedException if no slot without a link records the session and some slot holds a link in place
+	 *                                 of one of its folders
+	 * @throws IOException             if no readable nested session records the session and a slot or a nested session's
+	 *                                 manifest cannot be read
 	 */
 	private Optional<Retained> findRetained(String sessionId) throws IOException
 	{
 		if (!Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS))
 			return Optional.empty();
 		IOException unreadable = null;
-		List<Path> directories;
-		try (Stream<Path> entries = Files.list(base))
-		{
-			directories = entries.sorted().toList();
-		}
-		for (Path directory : directories)
+		List<String> refusals = new ArrayList<>();
+		for (Path directory : listSorted(base))
 		{
 			Matcher name = SLOT_NAME.matcher(directory.getFileName().toString());
 			if (!name.matches() || !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
@@ -1038,6 +1066,12 @@ public final class SessionSlots
 			Slot slot = slot(name.group("part").equals(HELD_OUT), Integer.parseInt(name.group("number")));
 			try
 			{
+				Optional<String> refusal = findLinkRefusal(slot);
+				if (refusal.isPresent())
+				{
+					refusals.add(refusal.get());
+					continue;
+				}
 				for (RecordedNestedSession record : manifests(slot.root()))
 				{
 					NestedSessionManager.Manifest manifest = readSlotManifest(record);
@@ -1055,6 +1089,8 @@ public final class SessionSlots
 		}
 		if (unreadable != null)
 			throw unreadable;
+		if (!refusals.isEmpty())
+			throw new SessionRefusedException(String.join("\n", refusals));
 		return Optional.empty();
 	}
 
@@ -1184,14 +1220,28 @@ public final class SessionSlots
 	}
 
 	/**
+	 * Indicates whether a slot keeps what it holds, so that no new session takes it: it holds a link in place of one of
+	 * its folders, is retained or is stuck.
+	 *
+	 * @param slot the slot
+	 * @return {@code true} if no new session may take the slot
+	 * @throws IOException if the slot's folders cannot be read
+	 */
+	private boolean keepsContents(Slot slot) throws IOException
+	{
+		return findLinkedFolder(slot.root()).isPresent() || isRetained(slot) || isStuck(slot);
+	}
+
+	/**
 	 * Stops the processes that the slot's previous session recorded, and if none remains alive, removes everything in the
 	 * slot's directory and keeps the directory. Each nested session's manifest is removed after everything else in the
 	 * nested session, so that a removal that stops partway leaves the record of the nested session's processes for the
-	 * next attempt. A stuck slot is left as it is, and nothing in it is signalled.
+	 * next attempt. A stuck slot, and a slot that holds a link in place of one of its folders, is left as it is, and
+	 * nothing in it is signalled.
 	 *
 	 * @param slot the slot
-	 * @return {@code true} if the slot's directory holds nothing, or {@code false} if a recorded process remains alive or
-	 *   the slot is stuck
+	 * @return {@code true} if the slot's directory holds nothing, or {@code false} if a recorded process remains alive,
+	 *   the slot is stuck or it holds such a link
 	 * @throws IOException if the slot cannot be emptied
 	 */
 	private boolean empty(Slot slot) throws IOException
@@ -1201,6 +1251,8 @@ public final class SessionSlots
 			return false;
 		try (ExclusiveFileLock _ = locked.get())
 		{
+			if (findLinkedFolder(slot.root()).isPresent())
+				return false;
 			List<RecordedNestedSession> records = manifests(slot.root());
 			if (!startupSettled(readPermit(slot)) || isStuck(records) || !stopRecordedProcesses(records))
 				return false;
@@ -1316,6 +1368,96 @@ public final class SessionSlots
 	}
 
 	/**
+	 * Refuses a slot that holds a link in place of one of its folders.
+	 *
+	 * @param slot the slot
+	 * @throws SessionRefusedException if the slot holds such a link
+	 * @throws IOException             if the slot's folders cannot be read
+	 */
+	private static void requireNoLinkedFolder(Slot slot) throws IOException
+	{
+		Optional<String> refusal = findLinkRefusal(slot);
+		if (refusal.isPresent())
+			throw new SessionRefusedException(refusal.get());
+	}
+
+	/**
+	 * Returns why CAT refuses a slot that holds a link in place of one of its folders.
+	 *
+	 * @param slot the slot
+	 * @return the reason, which names the slot's folder and the link, or empty if the slot holds no such link
+	 * @throws IOException if the slot's folders cannot be read
+	 */
+	private static Optional<String> findLinkRefusal(Slot slot) throws IOException
+	{
+		return findLinkedFolder(slot.root()).map(link -> "CAT follows no link in place of a folder of a slot, so it " +
+			"neither empties nor reuses the slot " + slot.root() + ", which holds this link: " + link);
+	}
+
+	/**
+	 * Finds a link in place of a folder in which CAT looks for a slot's nested sessions: an entry of the slot's folder,
+	 * such as a harness's folder, a nested session's folder in a harness's folder, or a nested session's {@code control}
+	 * folder.
+	 *
+	 * @param root the slot's folder
+	 * @return the first such link in the order of the names, or empty if there is none
+	 * @throws IOException if the folders cannot be read
+	 */
+	private static Optional<Path> findLinkedFolder(Path root) throws IOException
+	{
+		if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS))
+			return Optional.empty();
+		for (Path harness : listSorted(root))
+		{
+			if (RealPaths.isLink(harness))
+				return Optional.of(harness);
+			if (!Files.isDirectory(harness, LinkOption.NOFOLLOW_LINKS))
+				continue;
+			for (Path sessionFolder : listSorted(harness))
+			{
+				if (!sessionFolder.getFileName().toString().startsWith(SLOT_ID))
+					continue;
+				if (RealPaths.isLink(sessionFolder))
+					return Optional.of(sessionFolder);
+				if (!Files.isDirectory(sessionFolder, LinkOption.NOFOLLOW_LINKS))
+					continue;
+				Path control = sessionFolder.resolve(NestedSessionManager.CONTROL_DIRECTORY);
+				if (RealPaths.isLink(control))
+					return Optional.of(control);
+			}
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns the entries of a folder.
+	 *
+	 * @param folder the folder
+	 * @return the entries in the order of their names
+	 * @throws IOException if the folder cannot be read
+	 */
+	private static List<Path> listSorted(Path folder) throws IOException
+	{
+		try (Stream<Path> entries = Files.list(folder))
+		{
+			return entries.sorted().toList();
+		}
+	}
+
+	/**
+	 * Indicates whether a path is a directory and not a link. On Windows, a junction reads as a directory even when
+	 * links are not followed.
+	 *
+	 * @param path the path
+	 * @return {@code true} if the path is a directory that is not a link
+	 * @throws IOException if the path's attributes cannot be read
+	 */
+	private static boolean isFolder(Path path) throws IOException
+	{
+		return !RealPaths.isLink(path) && Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
+	}
+
+	/**
 	 * Returns the manifests of the nested sessions below a slot, which are at
 	 * {@code <harness>/<id>/control/session.json}. A session folder without a manifest records no process and is left
 	 * out, as is one with a link in place of its {@code control} folder, which CAT does not follow.
@@ -1333,19 +1475,18 @@ public final class SessionSlots
 		{
 			for (Path harness : harnesses.toList())
 			{
-				if (!Files.isDirectory(harness, LinkOption.NOFOLLOW_LINKS))
+				if (!isFolder(harness))
 					continue;
 				try (Stream<Path> sessionFolders = Files.list(harness))
 				{
 					for (Path sessionFolder : sessionFolders.toList())
 					{
-						if (!Files.isDirectory(sessionFolder, LinkOption.NOFOLLOW_LINKS) ||
-							!sessionFolder.getFileName().toString().startsWith(SLOT_ID))
+						if (!isFolder(sessionFolder) || !sessionFolder.getFileName().toString().startsWith(SLOT_ID))
 							continue;
 						Path manifest = NestedSessionManager.manifestFile(sessionFolder);
 						// A requested session could plant a link in place of its control folder that leads to another session's
 						// manifest, whose processes CAT would then stop and whose manifest emptying the slot would delete
-						if (!Files.isDirectory(manifest.getParent(), LinkOption.NOFOLLOW_LINKS))
+						if (!isFolder(manifest.getParent()))
 							continue;
 						// A session folder without a manifest records no process; emptying the slot removes it
 						if (!Files.exists(manifest, LinkOption.NOFOLLOW_LINKS))

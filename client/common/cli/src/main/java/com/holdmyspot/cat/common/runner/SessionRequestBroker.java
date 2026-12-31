@@ -345,11 +345,22 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private final Set<String> handingOn = new HashSet<>();
 	/**
+	 * The IDs of the requests for which this broker made the results folder, guarded by this instance's monitor. A
+	 * response names no other results folder, because the requesting session can make one itself.
+	 */
+	private final Set<String> madeResults = new HashSet<>();
+	/**
 	 * The requests that an ended broker of the session took, a request server's or an interrupted nested session's,
 	 * guarded by this instance's monitor. It may have left their results copies, session transcripts and turn copies half
 	 * made, so their responses name none of them as results.
 	 */
 	private final Set<String> takenByEndedBroker = new HashSet<>();
+	/**
+	 * The IDs of the requests that this broker has taken, each answered, started or failed, guarded by this instance's
+	 * monitor. A request here is not taken again, even when the requesting session removes its response directory while
+	 * its archive is still pending.
+	 */
+	private final Set<String> takenRequests = new HashSet<>();
 	/**
 	 * The records of each accepted request whose records follow it, by request identifier, until its child ends.
 	 */
@@ -664,15 +675,24 @@ public final class SessionRequestBroker implements Closeable
 			serveStreams(requests);
 			for (String id : pending)
 			{
+				if (takenRequests.contains(id))
+					continue;
 				Path file = requests.resolve(id + RequestArchive.EXTENSION);
 				Path directory = site.responses().resolve(id);
-				if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS))
+				Optional<Path> link = ResponseFolder.findLink(directory);
+				if (link.isPresent())
+					ResponseFolder.replaceLinks(directory);
+				else if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS))
 					continue;
-				Files.createDirectory(directory);
+				else
+					Files.createDirectory(directory);
 				boolean busy = false;
 				try
 				{
-					busy = !take(id, file, directory);
+					if (link.isPresent())
+						refuseLinkedResponse(id, link.get(), directory);
+					else
+						busy = !take(id, file, directory);
 				}
 				catch (IOException e)
 				{
@@ -682,12 +702,47 @@ public final class SessionRequestBroker implements Closeable
 				finally
 				{
 					if (!busy)
+					{
+						takenRequests.add(id);
 						site.taken(file);
+					}
 				}
 			}
 			// The requests that this scan took receive their first records without waiting for the next scan
 			serveStreams(requests);
 		}
+	}
+
+	/**
+	 * Answers as refused a request where a link lay in place of the responses folder or of its response directory when
+	 * this scan reached it. Such a request is not read and starts nothing.
+	 *
+	 * @param id        the request ID
+	 * @param link      the link that lay there
+	 * @param directory the request's response directory, which is a folder of its own again
+	 * @throws IOException if the response cannot be published
+	 */
+	private void refuseLinkedResponse(String id, Path link, Path directory) throws IOException
+	{
+		String reason = ResponseFolder.refusal(link);
+		if (isSessionRequest(id))
+			respond(id, "", "refused", reason, "", directory);
+		else
+			WorktreeResponse.refused(reason).write(json, id, directory);
+	}
+
+	/**
+	 * Indicates whether a request asks for a session, and not for an operation on a worktree, a nested session, a
+	 * retained trial, hooks or the sandbox, which is answered in another form.
+	 *
+	 * @param id the request ID, whose prefix names what the request asks for
+	 * @return {@code true} if the ID has none of the prefixes of the other requests
+	 */
+	private static boolean isSessionRequest(String id)
+	{
+		return Stream.of(WorktreeRequest.PREFIX, DiscardRequest.PREFIX, SandboxCheckRequest.PREFIX,
+			SandboxStatusRequest.PREFIX, RetainedTrialRequest.PREFIX, HookComparisonRequest.PREFIX).
+			noneMatch(id::startsWith);
 	}
 
 	/**
@@ -908,6 +963,8 @@ public final class SessionRequestBroker implements Closeable
 			}
 			finally
 			{
+				// Through a link in place of the response directory, the inputs' path names a folder of the link's target
+				ResponseFolder.replaceLinks(directory);
 				TemporaryDirectories.deleteRecursively(inputs);
 			}
 			result.write(json, id, directory);
@@ -1446,6 +1503,10 @@ public final class SessionRequestBroker implements Closeable
 				else
 					stop = LAUNCHER_ENDED;
 			}
+			catch (SessionRefusedException e)
+			{
+				stop = e.getMessage();
+			}
 			catch (IOException | JacksonException e)
 			{
 				stop = "The launcher that requested the session sent an invalid record: " + e.getMessage();
@@ -1795,6 +1856,7 @@ public final class SessionRequestBroker implements Closeable
 				RetainedTrialClaim claim = request.retainedTrialClaim().get();
 				slot = site.slots().acquireRetained(claim.requestId(), claim.identity(), claim.completedTurns()).
 					orElseThrow(() -> new SessionRefusedException("The retained trial checkpoint changed"));
+				ResponseFolder.requireNoLink(directory);
 				slot.sessionFolder(request.harness()).copy(nestedSession ->
 					RetainedTrialPrefix.publish(nestedSession, directory, claim.completedTurns()));
 			}
@@ -1831,6 +1893,8 @@ public final class SessionRequestBroker implements Closeable
 				slots.put(id, slot);
 				starting.put(id, new LinkedHashSet<>());
 			}
+			// The runner writes its results into the response directory
+			ResponseFolder.requireNoLink(directory);
 			process = launch.run(options, directory);
 			Set<StopListener> listeners;
 			boolean stoppedDuringStart;
@@ -1871,6 +1935,8 @@ public final class SessionRequestBroker implements Closeable
 					input.flush();
 				}
 				int exit = process.waitFor();
+				// The child ran while the requesting session could write the response folders
+				ResponseFolder.requireNoLink(directory);
 				String status = "failed";
 				String reason = "Requested runner exited with status " + exit;
 				if (exit == 0)
@@ -2178,6 +2244,9 @@ public final class SessionRequestBroker implements Closeable
 		try
 		{
 			handedOn = handOn(request, succeeded, slot, directory);
+			// The requesting session can replace a response folder while the results move or copy to it, which leaves
+			// them incomplete or behind a link
+			ResponseFolder.requireNoLink(directory);
 		}
 		finally
 		{
@@ -2216,8 +2285,9 @@ public final class SessionRequestBroker implements Closeable
 	 * @param slot      the child's slot, which holds its nested session
 	 * @param directory the private response directory
 	 * @return what was handed on
-	 * @throws SessionRefusedException if a link lies in place of a folder of the child's nested session or of the folders
-	 *                                 that lead to it
+	 * @throws SessionRefusedException if a link lies in place of the responses folder, of the response directory, of a
+	 *                                 folder of the child's nested session or of the folders that lead to it, or if the
+	 *                                 results folder already exists
 	 * @throws IOException             if the slot holds no folder of the child's nested session, the links of the result
 	 *                                 project cannot be recorded, the results cannot be read, or the receipt does not
 	 *                                 match the results
@@ -2227,8 +2297,6 @@ public final class SessionRequestBroker implements Closeable
 		throws IOException, InterruptedException
 	{
 		Path results = directory.resolve(RESULTS_COPY);
-		if (succeeded)
-			captureResultProjectLinks(request, slot.sessionFolder(request.harness()).require(), results);
 		// The requester waits for these results. A copy of a session that requested thousands of sessions takes
 		// minutes, so the copy's progress follows the session's last record in the transcript that the requester
 		// relays
@@ -2237,9 +2305,21 @@ public final class SessionRequestBroker implements Closeable
 			appendRecord(transcript, line));
 		Optional<String> incomplete;
 		boolean movable = !SessionSlots.isRetained(slot) && site.slots().stopProcesses(slot);
-		// CAT would hand on another session's folder if the requester planted a link while the processes stopped, so the
-		// folder is checked after they stop
+		// CAT would hand on another session's folder, or write into one, if the requester planted a link while the
+		// processes stopped, so both are checked after they stop
 		Path child = slot.sessionFolder(request.harness()).require();
+		Optional<Path> links = Optional.empty();
+		if (succeeded)
+			links = findResultProjectLinks(request, child);
+		ResponseFolder.createResults(results);
+		synchronized (this)
+		{
+			madeResults.add(directory.getFileName().toString());
+		}
+		// The links stay in the slot when the results move, and a resumed session's launch, which names their directory,
+		// moves with the results, so the links are recorded before the results leave the slot
+		if (links.isPresent())
+			ResultProjectLinks.capture(child, results, links.get());
 		if (movable)
 			incomplete = ResultsCopy.move(child, results, site.mover(), progress).incomplete();
 		else
@@ -2271,25 +2351,19 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
-	 * Records, in a requested session's results, the symbolic links of the project directory whose links the request
-	 * returns. The links stay in the slot when the results move, and a resumed session's launch, which names the
-	 * directory, moves with the results, so the links are recorded before the results leave the slot.
+	 * Finds the project directory whose symbolic links a request returns: the one that the request names, or, for a
+	 * resumed session, the one that the session's launch names.
 	 *
 	 * @param request the verified launch request
 	 * @param child   the requested session's nested session in its slot
-	 * @param results the requested session's results in its response
-	 * @throws IOException if the launch or the links cannot be read, or the record cannot be written
+	 * @return the directory's name in the session's project, or empty if the session returns no links
+	 * @throws IOException if the launch of a resumed session cannot be read
 	 */
-	private void captureResultProjectLinks(LaunchRequest request, Path child, Path results) throws IOException
+	private Optional<Path> findResultProjectLinks(LaunchRequest request, Path child) throws IOException
 	{
-		Optional<Path> links = request.resultProjectLinks();
 		if (request.resume().isPresent())
-			links = NestedSessionLaunch.resultProjectLinks(json, child);
-		if (links.isPresent())
-		{
-			Files.createDirectories(results);
-			ResultProjectLinks.capture(child, results, links.get());
-		}
+			return NestedSessionLaunch.resultProjectLinks(json, child);
+		return request.resultProjectLinks();
 	}
 
 	/**
@@ -2354,8 +2428,8 @@ public final class SessionRequestBroker implements Closeable
 	 * @param directory the private response directory
 	 * @return the folder of the nested session, or empty if the request holds no slot, or capacity or startup prevented
 	 *         the creation of the folder
-	 * @throws SessionRefusedException if a link lies in place of a folder of the nested session or of the folders that
-	 *                                 lead to it
+	 * @throws SessionRefusedException if a link lies in place of the responses folder, of the response directory, of a
+	 *                                 folder of the nested session or of the folders that lead to it
 	 * @throws IOException             if retained evidence cannot be inspected or copied
 	 */
 	private Optional<Path> copyChildEvidence(String id, Path directory) throws IOException
@@ -2363,6 +2437,7 @@ public final class SessionRequestBroker implements Closeable
 		SessionSlots.Slot slot = slots.get(id);
 		if (slot == null)
 			return Optional.empty();
+		ResponseFolder.requireNoLink(directory);
 		Optional<Path> session = slot.sessionFolder(harnesses.get(id)).find();
 		if (session.isEmpty())
 			return session;
@@ -2505,8 +2580,22 @@ public final class SessionRequestBroker implements Closeable
 	private void publish(String id, String harness, String status, String reason, String sessionId, Path directory,
 		Optional<CopyProgress.Summary> copyTime) throws IOException
 	{
+		Optional<Path> link = ResponseFolder.replaceLinks(directory);
+		String outcome = status;
+		String diagnostic = reason;
+		if (link.isPresent())
+		{
+			String refusal = ResponseFolder.refusal(link.get());
+			if (reason.isEmpty())
+				diagnostic = refusal;
+			else if (!reason.contains(refusal))
+				diagnostic = reason + "\n" + refusal;
+			// The results went with the folder that the link replaced, so the response cannot report success
+			if (status.equals("completed") || status.equals(SUSPENDED))
+				outcome = "refused";
+		}
 		ObjectNode response = json.createObjectNode().put("format_version", 1).put("id", id).put("harness", harness).
-			put("status", status).put("reason", reason).put(SESSION_ID, sessionId);
+			put("status", outcome).put("reason", diagnostic).put(SESSION_ID, sessionId);
 		for (String name : List.of("transcript.jsonl", "receipt.json"))
 			if (Files.isRegularFile(directory.resolve(name)))
 				response.put(name.substring(0, name.indexOf('.')), directory.resolve(name).toString());
@@ -2514,22 +2603,24 @@ public final class SessionRequestBroker implements Closeable
 		authentication.ifPresent(evidence -> response.set(AuthenticationEvidence.FIELD, evidence));
 		boolean isTakenByEndedBroker;
 		boolean isHandingOn;
+		boolean hasMadeResults;
 		synchronized (this)
 		{
 			isTakenByEndedBroker = takenByEndedBroker.contains(id);
 			isHandingOn = handingOn.contains(id);
+			hasMadeResults = madeResults.contains(id);
 		}
 		boolean hasTranscripts = Files.isDirectory(directory.resolve("session-transcripts"));
 		boolean hasResults = Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS);
 		boolean hasTurnCopy = Files.isDirectory(directory.resolve(TURN_COPY), LinkOption.NOFOLLOW_LINKS);
 		if (isTakenByEndedBroker && (hasTranscripts || hasResults || hasTurnCopy))
 		{
-			response.put("reason", reason + "\nPartial results remain in " + directory).
+			response.put("reason", diagnostic + "\nPartial results remain in " + directory).
 				put(PARTIAL_RESULTS_FIELD, true);
 		}
 		if (!isTakenByEndedBroker && hasTranscripts)
 			response.put("session_transcripts", directory.resolve("session-transcripts").toString());
-		if (!isTakenByEndedBroker && !isHandingOn && hasResults)
+		if (!isTakenByEndedBroker && !isHandingOn && hasMadeResults && hasResults)
 			response.put(RESULTS_COPY_FIELD, directory.resolve(RESULTS_COPY).toString());
 		copyTime.ifPresent(summary -> response.set(RESULTS_COPY_PROGRESS_FIELD, summary.toJson(json)));
 		SessionRequestCli.write(json, directory.resolve("response.json"), response);
@@ -2644,13 +2735,10 @@ public final class SessionRequestBroker implements Closeable
 		if (Files.exists(directory.resolve("response.json"), LinkOption.NOFOLLOW_LINKS))
 			return;
 		String id = directory.getFileName().toString();
-		if (id.startsWith(WorktreeRequest.PREFIX) || id.startsWith(DiscardRequest.PREFIX) ||
-			id.startsWith(RetainedTrialRequest.PREFIX) ||
-			id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX) ||
-			id.startsWith(SandboxStatusRequest.PREFIX))
-			WorktreeResponse.failed(reason).write(json, id, directory);
-		else
+		if (isSessionRequest(id))
 			respond(id, "", "failed", reason, "", directory);
+		else
+			WorktreeResponse.failed(reason).write(json, id, directory);
 	}
 
 	/**
@@ -2801,7 +2889,7 @@ public final class SessionRequestBroker implements Closeable
 			if (admittedRounds.getOrDefault(id, 0L) > round)
 				continue;
 			Path directory = site.responses().resolve(id);
-			if (!Files.exists(directory.resolve("response.json")))
+			if (awaitsAnswer(directory))
 			{
 				cancel(id);
 				respondStopped(id, "stopped", "The requesting turn stopped", directory);
@@ -2964,15 +3052,19 @@ public final class SessionRequestBroker implements Closeable
 
 	/**
 	 * Indicates whether a request still waits for its answer. Its requester removes the request's response directory
-	 * once it has read the answer, and a requester that has gone needs no answer.
+	 * once it has read the answer, and a requester that has gone needs no answer. A request whose response directory,
+	 * or whose responses folder, is a link still waits: what the link leads to is not an answer to it.
 	 *
 	 * @param directory the request's response directory
-	 * @return {@code true} if the directory exists and holds no answer
+	 * @return {@code true} if a link lies in place of the directory or of the responses folder, or if the directory
+	 *   exists and holds no answer
+	 * @throws IOException if the attributes of either folder cannot be read
 	 */
-	private static boolean awaitsAnswer(Path directory)
+	private static boolean awaitsAnswer(Path directory) throws IOException
 	{
-		return Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) &&
-			!Files.exists(directory.resolve("response.json"), LinkOption.NOFOLLOW_LINKS);
+		boolean linked = ResponseFolder.findLink(directory).isPresent();
+		return linked || (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) &&
+			!Files.exists(directory.resolve("response.json"), LinkOption.NOFOLLOW_LINKS));
 	}
 
 	/**
@@ -3019,27 +3111,22 @@ public final class SessionRequestBroker implements Closeable
 			Map.Entry<String, String> entry = entries.next();
 			String id = entry.getKey();
 			Path directory = site.responses().resolve(id);
-			if (!awaitsAnswer(directory))
-			{
-				entries.remove();
-				continue;
-			}
-			if (activeLaunches.containsKey(id) || processes.containsKey(id) || streams.containsKey(id) ||
-				held.containsKey(id))
-			{
-				continue;
-			}
 			try
 			{
-				if (id.startsWith(WorktreeRequest.PREFIX) || id.startsWith(DiscardRequest.PREFIX) ||
-					id.startsWith(RetainedTrialRequest.PREFIX) ||
-					id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX) ||
-					id.startsWith(SandboxStatusRequest.PREFIX))
+				if (!awaitsAnswer(directory))
 				{
-					WorktreeResponse.failed(entry.getValue()).write(json, id, directory);
+					entries.remove();
+					continue;
 				}
-				else
+				if (activeLaunches.containsKey(id) || processes.containsKey(id) || streams.containsKey(id) ||
+					held.containsKey(id))
+				{
+					continue;
+				}
+				if (isSessionRequest(id))
 					publish(id, harnesses.getOrDefault(id, ""), "failed", entry.getValue(), "", directory);
+				else
+					WorktreeResponse.failed(entry.getValue()).write(json, id, directory);
 				entries.remove();
 			}
 			catch (IOException _)
@@ -3113,12 +3200,15 @@ public final class SessionRequestBroker implements Closeable
 		 *
 		 * @param id       the request identifier
 		 * @param requests the nested session's requests directory
-		 * @throws IOException if a record is invalid or cannot be read
+		 * @throws SessionRefusedException if the responses folder or the response directory is a link, into which no
+		 *                                 record is taken
+		 * @throws IOException             if a record is invalid or cannot be read
 		 */
 		void take(String id, Path requests) throws IOException
 		{
 			while (!complete)
 			{
+				ResponseFolder.requireNoLink(directory);
 				Optional<String> record = StreamedRequest.take(json, requests, id, next, directory, site.limits());
 				if (record.isEmpty())
 					return;
@@ -3640,6 +3730,8 @@ public final class SessionRequestBroker implements Closeable
 		public void accepted(JsonMapper json, int accepted) throws IOException
 		{
 			manager.recordRequestsUsed(nestedSession, accepted);
+			// The file of limits lies in the responses folder, which the nested session can replace with a link
+			ResponseFolder.replaceLink(responses());
 			ObjectNode limits = json.createObjectNode().put("format_version", 1).
 				put("requests_allowed", options.sessionRequests()).put("requests_used", accepted).
 				put("depth_remaining", options.requestDepth());
