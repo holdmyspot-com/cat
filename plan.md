@@ -13546,6 +13546,49 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** every trial that starts a script reads the rule.
 - **Status:** not started.
 
+### WI-481 — A file that `--deny-read` names cannot be read through another name or through Git history
+
+- **Problem (security reviews, 2026-12-30; read from code, not run):** only the named path is left out of a session's
+  copies. A second hard link to the file is still copied. The original repository's history of the file stays readable
+  where the sandbox allows reading that repository.
+- **Scope:** the copy of the project and workspace, and what a session may read of the original repository. Close each
+  gap even if some legitimate setup stops working (user decision "Security Gaps"), preferring a fix that keeps safe
+  actions working.
+- **Tests first:** a session reads the denied content through a second hard link, and through the original history.
+- **Exit:** both tests fail before the change and pass after it, or `docs/security-model.md` states why one cannot be
+  closed and the user accepts it; a `security-*` review approves.
+- **Status:** not started.
+
+### WI-482 — Linked rules files are refused with a message, not a crash or an unexplained refusal
+
+- **Problem (2026-12-31):** (a) when a proposal has a workspace file that collides with a received linked file and an
+  assertion that a model judges, `start` ends with `UncheckedIOException(WorkspaceCollisionException)` from
+  `AssertionCheckRun.refusals` instead of refusing (seen with a test fake). (b) Inferred, not run: request-server
+  sessions return projects without links, so a recorded test whose workspace link goes through a linked folder would be
+  refused when the proposal is derived.
+- **Scope:** `AssertionCheckRun` and proposal derivation.
+- **Tests first:** one failing test for (a); reproduce (b) before changing anything for it.
+- **Exit:** the tests fail before the change and pass after it.
+- **Status:** not started.
+
+### WI-483 — The Windows tests of linked response folders pass
+
+- **Problem:** hosted Build run 52936383452 (`8b8bf2013f`) failed 13 tests on `windows-x64`: 12 in
+  `SessionRequestBrokerTest` and `HarnessRunnerOptionsTest.defaultsResultsFolderToSessionTemp`. Inferred from the log:
+  the 8.3 name `RUNNER~1` and its long name are read as a link that moved the folder. `windows-arm64` was cancelled.
+- **Scope:** the link check of response folders.
+- **Steps:** reproduce in a `debug/` session with every job check run, fix, run the same checks there, then push.
+- **Exit:** hosted Build passes on both Windows platforms.
+- **Status:** not started.
+
+### WI-484 — The security model says how a stopped runner is reported
+
+- **Problem:** for a link in a response folder, a runner that had started and was stopped stays "stopped".
+  `docs/security-model.md` says the request is refused or failed.
+- **Scope:** that passage.
+- **Exit:** the passage states each outcome for the state that produces it.
+- **Status:** not started.
+
 ## 6. Dependency order
 
 A work item starts once every work item it needs is integrated. A premise gate listed in [§4](#4-premise-gates-wi-0)
