@@ -518,9 +518,14 @@ public final class CodexRunner
 			// A resumed nested session keeps the project that its start copied, as its thread left it
 			if (!resumes)
 			{
-				manager.copyProject(project, nestedSession);
+				// The copies leave out what the launch denies the session reading. The login's own files are left to
+				// removeProjectCopies, which keeps a key that the token command reads by a relative path
+				List<Path> leftOut = new ArrayList<>(deniedReads);
+				leftOut.removeAll(login.secretFiles());
+				leftOut.removeAll(login.folderLoginFiles());
+				manager.copyProject(project, nestedSession, leftOut);
 				if (workspace != null)
-					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks);
+					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks, leftOut);
 			}
 			// The session takes its login from the source home or the harness home, so its project needs no copy of that
 			// home's login files, and a resume removes a copy that an earlier launch left. The token command reads a key

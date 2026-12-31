@@ -763,6 +763,50 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Verifies that a denied path inside the folder that the launch's project or workspace is a copy of also denies the
+	 * same path of the copy where the copy holds it, as one of CAT's denials when only CAT denies the original, and that
+	 * a denial of the whole original folder denies nothing more.
+	 *
+	 * @throws IOException if the folders cannot be created
+	 */
+	@Test
+	public void deniesCopiesOfDeniedPaths() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-options-")).toRealPath();
+			Path original = Files.createDirectories(root.resolve("original/project"));
+			Path copy = Files.createDirectories(root.resolve("copy/project"));
+			Path originalWorkspace = Files.createDirectories(root.resolve("original/workspace"));
+			Path workspace = Files.createDirectories(root.resolve("copy/workspace"));
+			for (Path file : List.of(copy.resolve("named.txt"), copy.resolve("hidden.txt"),
+				workspace.resolve("notes.txt")))
+				Files.writeString(file, "content");
+			List<Path> named = List.of(original.resolve("named.txt"), original.resolve("absent-from-copy.txt"),
+				originalWorkspace.resolve("notes.txt"));
+			List<Path> cat = List.of(original.resolve("hidden.txt"), original);
+			List<String> options = new ArrayList<>(List.of("--project", copy.toString(),
+				RunnerArguments.ORIGINAL_PROJECT_OPTION, original.toString(), "--workspace", workspace.toString(),
+				RunnerArguments.ORIGINAL_WORKSPACE_OPTION, originalWorkspace.toString()));
+			for (Path denied : named)
+				options.addAll(List.of("--deny-read", denied.toString()));
+			for (Path denied : cat)
+				options.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, denied.toString()));
+
+			HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(options.toArray(String[]::new)), "harness",
+				SESSION);
+
+			List<Path> expected = new ArrayList<>(named);
+			expected.addAll(cat);
+			expected.addAll(List.of(copy.resolve("named.txt"), copy.resolve("hidden.txt"),
+				workspace.resolve("notes.txt")));
+			requireThat(result.deniedReads(), "deniedReads").containsExactly(expected);
+			requireThat(result.catDenials().paths(), "catPaths").
+				containsExactly(List.of(original.resolve("hidden.txt"), original, copy.resolve("hidden.txt")));
+		}
+	}
+
+	/**
 	 * Verifies that a relative {@code --deny-read} path is rejected, because the harness could resolve it against
 	 * a directory other than the one that holds the content.
 	 */

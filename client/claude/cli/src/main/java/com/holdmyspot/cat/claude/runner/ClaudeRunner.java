@@ -576,13 +576,17 @@ public final class ClaudeRunner
 			// A resumed nested session keeps the project that its start copied, as its session left it
 			if (!resumes)
 			{
-				manager.copyProject(project, nestedSession);
+				// The copies leave out what the launch denies the session reading. The login's own files are left to
+				// removeProjectCopies, which keeps a key that the helper reads by a relative path
+				List<Path> leftOut = new ArrayList<>(deniedReads);
+				leftOut.removeAll(authentication.deniedFiles());
+				manager.copyProject(project, nestedSession, leftOut);
 				if (workspace != null)
 				{
 					ParentPolicy caller = null;
 					if (bound != null)
 						caller = bound.asParentPolicy();
-					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks);
+					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks, leftOut);
 				}
 			}
 			// The session takes its login from the source home or the harness home, so its project needs no copy of that

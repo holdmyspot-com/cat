@@ -2234,6 +2234,54 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that the copies leave out what a denied path inside their source leads to, with the links of the project
+	 * that lead to it, that a denied workspace file is not written through a link of the project, and that a denial of a
+	 * source folder or of a folder that holds it leaves out nothing.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void leavesOutDeniedPathsInsideSources() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path outside = Files.createDirectories(root.resolve("outside/tree"));
+			Path notes = Files.writeString(outside.resolve("notes.md"), "notes");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.writeString(project.resolve("kept.txt"), "kept");
+			Path secret = Files.createDirectory(project.resolve("secret"));
+			Files.writeString(secret.resolve("inner.txt"), "secret");
+			Files.createSymbolicLink(project.resolve("shortcut"), Path.of("secret/inner.txt"));
+			Files.createSymbolicLink(project.resolve("tree"), Path.of("../outside/tree"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Files.writeString(workspace.resolve("added.txt"), "added");
+			Path drafts = Files.createDirectory(workspace.resolve("drafts"));
+			Files.writeString(drafts.resolve("draft.md"), "draft");
+			Path overlaid = Files.writeString(Files.createDirectory(workspace.resolve("tree")).resolve("notes.md"),
+				"updated");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			ParentPolicy caller = new ParentPolicy(true, List.of(notes.toRealPath()), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+			List<Path> deniedReads = List.of(root, project, workspace, secret, drafts, overlaid);
+
+			manager.copyProject(project, nestedSession, deniedReads);
+			manager.copyWorkspace(workspace, nestedSession, caller, false, deniedReads);
+
+			Path copy = nestedSession.directory().resolve("project");
+			try (Stream<Path> entries = Files.list(copy))
+			{
+				requireThat(entries.map(entry -> entry.getFileName().toString()).sorted().toList(), "copiedEntries").
+					isEqualTo(List.of("added.txt", "kept.txt", "tree"));
+			}
+			requireThat(Files.readString(notes), "notes").isEqualTo("notes");
+		}
+	}
+
+	/**
 	 * Verifies that a workspace file copied through a link to an outside file updates the authorized target and
 	 * preserves the project link.
 	 *

@@ -1118,6 +1118,13 @@ A sandboxed session writes its own session requests, so nothing in a request loo
 requested launch names with `--deny-read`, such as a folder of held-out files, is a launch read denial of the requested
 session.
 
+- The new session's copies of its project and of its workspace hold nothing of a path inside them that the launch names
+	with `--deny-read`, and so neither do the copy of the project as the session received it, which CAT keeps with the
+	session's results, and the first commit of the Git repository that CAT creates for the project. A requested session's
+	project and workspace are copies that its request carries, so a denied path inside the original project or workspace
+	also denies, and leaves out, the same path of that copy. A denial of the whole project or workspace, or of a folder
+	that holds it, leaves nothing out of that folder's copy. A file of the session's login is copied or left out as
+	[Login](#login) describes. A resume keeps the copies that the session's start made.
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
 - Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a

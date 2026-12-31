@@ -32,6 +32,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -314,8 +315,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @return parsed runner options
 	 * @throws IllegalArgumentException if the command is not {@code serve}, if its options are invalid, or if it names
 	 *   no {@code --results} outside a harness session
-	 * @throws UncheckedIOException if a symbolic link in the path of a results folder that this command chooses cannot be
-	 *   read
+	 * @throws UncheckedIOException if a symbolic link cannot be followed in the path of a results folder that this
+	 *   command chooses, or, when the launch names the original of a folder, in the path of an original folder or of a
+	 *   denied read
 	 */
 	public static HarnessRunnerOptions parseServe(String[] args, String harness, HarnessTemporaryRoot temporaryRoot)
 	{
@@ -329,6 +331,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	/**
 	 * Parses one bridge invocation. Input is always the JSONL turn/complete protocol on standard input, so a one-turn
 	 * invocation sends one {@code turn} message followed by {@code complete}.
+	 * <p>
+	 * A launch can name the folder that its project or workspace is a copy of. Then each denied path that lies below that
+	 * original folder also denies the same path of the copy, if the copy holds it.
 	 *
 	 * @param args command-line arguments
 	 * @param harness the harness that the bridge runs, such as {@code claude} or {@code codex}
@@ -338,7 +343,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 *   {@code --receipt} with {@code --output /dev/null}, if they name no {@code --model} or no {@code --effort}, or if
 	 *   they name no {@code --results} outside a harness session
 	 * @throws UncheckedIOException if a symbolic link in the path of a results folder that this command chooses, or the
-	 *   null device that {@code --output} names, cannot be read
+	 *   null device that {@code --output} names, cannot be read, or, when the launch names the original of a folder, if a
+	 *   symbolic link cannot be followed in the path of an original folder or of a denied read
 	 */
 	public static HarnessRunnerOptions parse(String[] args, String harness, HarnessTemporaryRoot temporaryRoot)
 	{
@@ -618,21 +624,22 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
 			options.stubDirectory, options.answerSchema, options.skipGitignored, null,
-			options.sandboxedRequesterProject, folderOrigins(project, options), options.catDenials());
+			options.sandboxedRequesterProject, folderOrigins(project, options), options.catDenials()).
+			withDeniedCopies();
 	}
 
 	/**
-	 * Returns the real path of the results folder that this runner chooses.
+	 * Returns the path that an absolute path's links lead to.
 	 *
-	 * @param folder the absolute results folder, which need not exist
-	 * @return the path that the folder's links lead to
+	 * @param path the absolute path, which need not exist
+	 * @return the path that the path's links lead to
 	 * @throws UncheckedIOException if a symbolic link in the path cannot be read
 	 */
-	private static Path realPath(Path folder)
+	private static Path realPath(Path path)
 	{
 		try
 		{
-			return RealPaths.resolve(folder);
+			return RealPaths.resolve(path);
 		}
 		catch (IOException e)
 		{
@@ -1459,6 +1466,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>" +
 			"\n\n--deny-read <path>: a file or directory that the session, and every session that it requests, must not " +
 			"read, with everything below it. No --read-only-evidence or project link gives the session anything below it." +
+			" The session's copies of its project and of its workspace leave out such a path inside them. A resumed " +
+			"session keeps the copies that its start made." +
 			"\n--cat-deny-read <path>: a path that CAT hides for its own purposes, which the session does not read either. " +
 			"It takes nothing from what a --deny-read path denies, and the session still reads the evidence that the " +
 			"launch names below it." +
@@ -1644,13 +1653,59 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(denied, "denied").isNotNull();
 		Set<Path> all = new LinkedHashSet<>(deniedReads);
 		all.addAll(denied);
+		return withDenials(List.copyOf(all), catDenials.without(denied));
+	}
+
+	/**
+	 * Returns these options denying also the copy of each denied path. A requested session's project and workspace are
+	 * copies of folders of the session that requested it, so a path that the launch denies in an original folder has a
+	 * copy that holds the same content. The copy of a path that only CAT's own options deny is one of CAT's denials too.
+	 *
+	 * @return the options, which also deny each existing path of a folder of {@link #folderOrigins()} whose original,
+	 *   below the folder that it is a copy of, leads to a denied path
+	 * @throws UncheckedIOException if a symbolic link in a denied path or an original folder cannot be followed
+	 */
+	private HarnessRunnerOptions withDeniedCopies()
+	{
+		Set<Path> all = new LinkedHashSet<>(deniedReads);
+		List<Path> catPaths = new ArrayList<>(catDenials.paths());
+		for (Entry<Path, Path> origin : folderOrigins.entrySet())
+		{
+			Path copy = origin.getKey();
+			Path original = realPath(origin.getValue());
+			for (Path denied : deniedReads)
+			{
+				Path real = realPath(denied);
+				// A denial of the whole original folder, or of a folder that holds it, names no path inside the copy
+				boolean isBelowOriginal = real.startsWith(original) && !real.equals(original);
+				if (!isBelowOriginal)
+					continue;
+				Path deniedCopy = copy.resolve(original.relativize(real));
+				if (!Files.exists(deniedCopy, LinkOption.NOFOLLOW_LINKS))
+					continue;
+				boolean isNewDenial = all.add(deniedCopy);
+				if (isNewDenial && catDenials.paths().contains(denied))
+					catPaths.add(deniedCopy);
+			}
+		}
+		return withDenials(List.copyOf(all), new CatDenials(catPaths, catDenials.folders()));
+	}
+
+	/**
+	 * Returns these options with other denied reads.
+	 *
+	 * @param denied the denied reads
+	 * @param named  the denials of {@code denied} that only CAT's own options name
+	 * @return the options
+	 */
+	private HarnessRunnerOptions withDenials(List<Path> denied, CatDenials named)
+	{
 		return new HarnessRunnerOptions(artifact, project, resultsFolder, model, effort, output, receipt,
-			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
+			sessionTranscripts, installCat, maximumConcurrency, denied, readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
 			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored,
-			withheldRequestsReason, sandboxedRequesterProject, folderOrigins,
-			catDenials.without(denied));
+			withheldRequestsReason, sandboxedRequesterProject, folderOrigins, named);
 	}
 
 	/**

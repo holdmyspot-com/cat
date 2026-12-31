@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.claude.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
@@ -78,6 +79,11 @@ public final class ClaudeHarnessHomeLaunchTest
 	 * The ID that a test records for the Claude Code session of a nested session, which a later start continues.
 	 */
 	private static final String HARNESS_SESSION = "5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f";
+
+	/**
+	 * The text that each file that a test denies reading holds, and that no other file holds.
+	 */
+	private static final String WITHHELD = "withheld-content";
 
 	/**
 	 * Creates the test.
@@ -1982,6 +1988,102 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that the project of a session holds no content of a file or folder of the requested project or workspace
+	 * that {@code --deny-read} names, neither in its files, nor in the copy that the session's file changes are compared
+	 * with, nor in an object of its Git repository, and that it holds the files that the launch does not deny.
+	 *
+	 * @throws IOException if a fixture cannot be created or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void leavesDeniedPathsOutOfCopies() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path workspace = launch.root.resolve("workspace");
+			launch.deniedReads = writeDeniedFiles(launch.project, workspace);
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				requireDeniedContentLeftOut(session.nestedSession().directory());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a session that a request server starts receives no content of a file or folder of the requested
+	 * project or workspace that the request's {@code --deny-read} names by its path there, and that those denials also
+	 * deny it the request's own copies of them.
+	 *
+	 * @throws IOException if a fixture cannot be created, or the request or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void leavesDeniedPathsOutOfRequestCopies() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			Path project = launch.root.resolve("requested-project");
+			Path workspace = launch.root.resolve("requested-workspace");
+			List<String> denials = new ArrayList<>();
+			for (Path path : writeDeniedFiles(project, workspace))
+				denials.addAll(List.of("--deny-read", path.toString()));
+			Path sourceHome = SourceHomes.create(launch.root, "helper-home");
+			SourceHomes.settings(sourceHome, """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
+
+			List<String> requested = new ArrayList<>(launch.requestedLaunch(true, List.of(), project, workspace, denials));
+			// A request server denies the folder that holds the request's copies only for a requester with a sandbox. The
+			// runner serves the launch without that denial, so that only the request's own denials cover the copies
+			int folderDenial = requested.indexOf(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION);
+			requested.subList(folderDenial, folderDenial + 2).clear();
+			Path sessionDirectory = launch.serveRequested(requested, sourceHome);
+
+			requireDeniedContentLeftOut(sessionDirectory);
+			Path projectCopy = Path.of(requested.get(requested.indexOf("--project") + 1));
+			Path workspaceCopy = Path.of(requested.get(requested.indexOf("--workspace") + 1));
+			List<Path> requestCopies = List.of(projectCopy.resolve("project-denied.txt"),
+				projectCopy.resolve("project-denied"), workspaceCopy.resolve("workspace-denied.txt"),
+				workspaceCopy.resolve("workspace-denied"));
+			JsonNode settings = scope.json().readTree(Files.readString(launch.settingsCopy));
+			requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
+				containsAll(requestCopies.stream().map(Path::toString).toList());
+		}
+	}
+
+	/**
+	 * Verifies that the project of a resumed session still holds no content of a file or folder of the requested project
+	 * or workspace that {@code --deny-read} names.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeLeavesDeniedPathsOut() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = launch.root.resolve("workspace");
+			launch.deniedReads = writeDeniedFiles(launch.project, workspace);
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), HARNESS_SESSION);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = HARNESS_SESSION;
+
+			launch.start(launch.fakeClaude(), workspace).close();
+
+			requireDeniedContentLeftOut(sessionDirectory);
+		}
+	}
+
+	/**
 	 * Verifies that a resumed sandboxed session reads neither through its sandbox nor through its file tools a copy
 	 * that an earlier resume hid, also when the source's settings no longer name the copied file and the file no longer
 	 * exists, and that its project holds no copy of a login file of the source home that an earlier launch left.
@@ -2525,6 +2627,53 @@ public final class ClaudeHarnessHomeLaunchTest
 		requireThat(Files.exists(project.resolveSibling("initial-project").resolve(key)), "initialCopyExists").isFalse();
 		Git git = new Git(project);
 		expectThrows(IOException.class, () -> git.run("show", "HEAD:" + key));
+	}
+
+	/**
+	 * Writes a project and a workspace that each hold a file and a folder to deny reading, and a file to copy.
+	 *
+	 * @param project   the project
+	 * @param workspace the workspace
+	 * @return the files and folders to deny reading
+	 * @throws IOException if a file cannot be written
+	 */
+	private static List<Path> writeDeniedFiles(Path project, Path workspace) throws IOException
+	{
+		List<Path> denied = new ArrayList<>();
+		for (Map.Entry<String, Path> entry : Map.of("project", project, "workspace", workspace).entrySet())
+		{
+			String name = entry.getKey();
+			Path folder = Files.createDirectories(entry.getValue());
+			denied.add(Files.writeString(folder.resolve(name + "-denied.txt"), WITHHELD + " of a file\n"));
+			Path deniedFolder = Files.createDirectories(folder.resolve(name + "-denied"));
+			Files.writeString(deniedFolder.resolve("inner.txt"), WITHHELD + " of a folder\n");
+			denied.add(deniedFolder);
+			Files.writeString(folder.resolve(name + "-allowed.txt"), "allowed\n");
+		}
+		return denied;
+	}
+
+	/**
+	 * Requires that no file of a session's folder and no object of its project's Git repository holds the text of a
+	 * denied file, and that its project and the project's first copy hold the files that were not denied.
+	 *
+	 * @param sessionDirectory the session's directory
+	 * @throws IOException if a file or the repository cannot be read
+	 */
+	private static void requireDeniedContentLeftOut(Path sessionDirectory) throws IOException
+	{
+		try (Stream<Path> files = Files.walk(sessionDirectory))
+		{
+			for (Path file : files.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)).toList())
+				requireThat(Files.readString(file, ISO_8859_1), "content(" + file + ")").doesNotContain(WITHHELD);
+		}
+		Git git = new Git(sessionDirectory.resolve("project"));
+		requireThat(git.run("cat-file", "--batch-all-objects", "--batch"), "gitObjects").doesNotContain(WITHHELD);
+		for (String folder : List.of("project", "initial-project"))
+		{
+			for (String name : List.of("project", "workspace"))
+				requireThat(sessionDirectory.resolve(folder).resolve(name + "-allowed.txt"), "allowed").isRegularFile();
+		}
 	}
 
 	/**

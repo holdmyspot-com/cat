@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.file.FileVisitResult.CONTINUE;
+import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.COPY_ATTRIBUTES;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
@@ -49,6 +50,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -1645,6 +1647,42 @@ public final class NestedSessionManager
 	 */
 	public void copyProject(Path source, NestedSession nestedSession, Path nullDevice) throws IOException
 	{
+		copyProject(source, nestedSession, nullDevice, List.of());
+	}
+
+	/**
+	 * Copies project files into an owned nested session as {@link #copyProject(Path, NestedSession)} does, but without
+	 * the files and directories of the project that the session must not read. Each entry of {@code deniedReads} that
+	 * leads to a path inside the project leaves that path out of the copy, with everything below it and each link of the
+	 * project that leads to it. An entry that leads to the project itself, to a folder that holds it or to a path outside
+	 * it leaves out nothing.
+	 *
+	 * @param source        the source project directory
+	 * @param nestedSession the owned nested session
+	 * @param deniedReads   the absolute paths that the session must not read
+	 * @throws NullPointerException     if {@code source}, {@code nestedSession} or {@code deniedReads} are null, or
+	 *                                  {@code deniedReads} contains null
+	 * @throws IllegalArgumentException if a path in {@code deniedReads} is relative
+	 * @throws IOException              as {@link #copyProject(Path, NestedSession)} does, or if a symbolic link in a
+	 *                                  denied path cannot be followed
+	 */
+	public void copyProject(Path source, NestedSession nestedSession, Collection<Path> deniedReads) throws IOException
+	{
+		copyProject(source, nestedSession, RequestArchive.NULL_DEVICE, deniedReads);
+	}
+
+	/**
+	 * Copies project files into an owned nested session without the files that the copy leaves out.
+	 *
+	 * @param source        the source project directory
+	 * @param nestedSession the owned nested session
+	 * @param nullDevice    the device used for sandbox placeholders
+	 * @param deniedReads   the absolute paths that the session must not read
+	 * @throws IOException if the project cannot be copied
+	 */
+	private void copyProject(Path source, NestedSession nestedSession, Path nullDevice, Collection<Path> deniedReads)
+		throws IOException
+	{
 		requireThat(source, "source").isNotNull();
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(nullDevice, "nullDevice").isNotNull();
@@ -1658,6 +1696,7 @@ public final class NestedSessionManager
 		Set<Path> leftOut = new HashSet<>(sessionRoots);
 		for (Path folder : SESSION_STATE_FOLDERS)
 			leftOut.add(realProject.resolve(folder));
+		leftOut.addAll(findDeniedBelow(realProject, deniedReads));
 		if (skipGitignored)
 			leftOut.addAll(IgnoredProjectFiles.list(realProject));
 		Map<Path, Path> links = new LinkedHashMap<>();
@@ -1871,7 +1910,33 @@ public final class NestedSessionManager
 	public void copyWorkspace(Path source, NestedSession nestedSession, ParentPolicy caller, boolean readOnlyLinks)
 		throws IOException
 	{
-		copyWorkspace(source, nestedSession, RequestArchive.NULL_DEVICE, caller, readOnlyLinks);
+		copyWorkspace(source, nestedSession, caller, readOnlyLinks, List.of());
+	}
+
+	/**
+	 * Copies workspace files into a nested session as {@link #copyWorkspace(Path, NestedSession, ParentPolicy, boolean)}
+	 * does, but without the workspace files that the session must not read. Each entry of {@code deniedReads} that leads
+	 * to a path inside the workspace leaves that file, or that directory with everything below it, out of the copy, so
+	 * that its content is written neither into the project nor through one of the project's links. A workspace link that
+	 * leads to a left-out file is copied and leads nowhere. An entry that leads to the workspace itself, to a folder that
+	 * holds it or to a path outside it leaves out nothing.
+	 *
+	 * @param source        the directory that holds the workspace files
+	 * @param nestedSession the owned nested session
+	 * @param caller        the caller's policy, or {@code null} if no policy authorizes outside writes
+	 * @param readOnlyLinks whether outside link targets are read-only for this launch
+	 * @param deniedReads   the absolute paths that the session must not read
+	 * @throws NullPointerException     if {@code source}, {@code nestedSession} or {@code deniedReads} are null, or
+	 *                                  {@code deniedReads} contains null
+	 * @throws IllegalArgumentException if a path in {@code deniedReads} is relative
+	 * @throws IOException              if the source holds an entry named {@code .git} at its top level in any letter
+	 *                                  case, the workspace cannot be copied, or a symbolic link in a denied path cannot
+	 *                                  be followed
+	 */
+	public void copyWorkspace(Path source, NestedSession nestedSession, ParentPolicy caller, boolean readOnlyLinks,
+		Collection<Path> deniedReads) throws IOException
+	{
+		copyWorkspace(source, nestedSession, RequestArchive.NULL_DEVICE, caller, readOnlyLinks, deniedReads);
 	}
 
 	/**
@@ -1891,7 +1956,7 @@ public final class NestedSessionManager
 	 */
 	public void copyWorkspace(Path source, NestedSession nestedSession, Path nullDevice) throws IOException
 	{
-		copyWorkspace(source, nestedSession, nullDevice, null, true);
+		copyWorkspace(source, nestedSession, nullDevice, null, true, List.of());
 	}
 
 	/**
@@ -1903,10 +1968,11 @@ public final class NestedSessionManager
 	 * @param nullDevice    the device used for sandbox placeholders
 	 * @param caller        the caller's policy, or {@code null} when unavailable
 	 * @param readOnlyLinks whether the launch denies all outside link writes
+	 * @param deniedReads   the absolute paths that the session must not read
 	 * @throws IOException if the overlay cannot be applied
 	 */
 	private void copyWorkspace(Path source, NestedSession nestedSession, Path nullDevice, ParentPolicy caller,
-		boolean readOnlyLinks) throws IOException
+		boolean readOnlyLinks, Collection<Path> deniedReads) throws IOException
 	{
 		requireThat(source, "source").isNotNull();
 		requireThat(nestedSession, "nestedSession").isNotNull();
@@ -1922,6 +1988,8 @@ public final class NestedSessionManager
 		}
 		Path destination = nestedSession.directory().resolve("project").toAbsolutePath().normalize();
 		Path realDestination = destination.toRealPath();
+		Path realWorkspace = normalized.toRealPath();
+		Set<Path> leftOut = new HashSet<>(findDeniedBelow(realWorkspace, deniedReads));
 		List<WorkspaceMutation> mutations = new ArrayList<>();
 		List<WorkspaceFileUpdate> updates = new ArrayList<>();
 		Set<Path> missingDirectories = new HashSet<>();
@@ -1933,6 +2001,8 @@ public final class NestedSessionManager
 			{
 				if (Files.isSymbolicLink(directory))
 					throw new IOException("Workspace files contain a symbolic-link directory");
+				if (leftOut.contains(realWorkspace.resolve(normalized.relativize(directory))))
+					return SKIP_SUBTREE;
 				Path target = destination.resolve(normalized.relativize(directory));
 				Path resolved = RealPaths.resolve(target);
 				if (Files.isSymbolicLink(target) &&
@@ -1953,7 +2023,8 @@ public final class NestedSessionManager
 			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes)
 				throws IOException
 			{
-				if (SandboxPlaceholders.isAbsent(file, attributes, nullDevice))
+				boolean isLeftOut = leftOut.contains(realWorkspace.resolve(normalized.relativize(file)));
+				if (isLeftOut || SandboxPlaceholders.isAbsent(file, attributes, nullDevice))
 					return CONTINUE;
 				Path copy = destination.resolve(normalized.relativize(file));
 				Path parent = RealPaths.resolve(copy.getParent());
@@ -2010,6 +2081,28 @@ public final class NestedSessionManager
 			for (WorkspaceFileUpdate update : prepared)
 				overwriteWorkspaceTarget(update.source(), update.target());
 		}
+	}
+
+	/**
+	 * Finds where the denied paths that lie below a folder are.
+	 *
+	 * @param realFolder  the folder's real path
+	 * @param deniedReads the absolute paths that the session must not read
+	 * @return the real paths of the entries of {@code deniedReads} that lie below {@code realFolder}, without the folder
+	 *   itself
+	 * @throws IOException if a symbolic link in a denied path cannot be followed
+	 */
+	private static List<Path> findDeniedBelow(Path realFolder, Collection<Path> deniedReads) throws IOException
+	{
+		requireThat(deniedReads, "deniedReads").isNotNull();
+		List<Path> below = new ArrayList<>();
+		for (Path denied : deniedReads)
+		{
+			Path real = RealPaths.resolve(denied);
+			if (real.startsWith(realFolder) && !real.equals(realFolder))
+				below.add(real);
+		}
+		return below;
 	}
 
 	/**
