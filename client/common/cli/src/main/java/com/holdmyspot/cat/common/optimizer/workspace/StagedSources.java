@@ -75,10 +75,16 @@ public final class StagedSources
 	}
 
 	/**
-	 * Separates a candidate's identity from the digest of the paths that its staged source leaves out and of the
-	 * files that it selects.
+	 * Separates the parts of a staged source's name: the candidate's identity, the layout version, and the digest of the
+	 * paths that the source leaves out and of the files that it selects.
 	 */
-	private static final String EXCLUSION_SEPARATOR = "-";
+	private static final String NAME_SEPARATOR = "-";
+	/**
+	 * The version of what a staged source holds, which is part of its name, so that a source built under another version
+	 * is never reused. Change it whenever the same candidate, excluded paths and selection give a staged source other
+	 * files, links or content.
+	 */
+	private static final String LAYOUT_VERSION = "v2";
 	/**
 	 * Ends the name of the directory that holds the copies that a staged source's links lead to.
 	 */
@@ -107,7 +113,8 @@ public final class StagedSources
 	 * @param candidate the candidate's overlay on the fork
 	 * @param excluded  the project-relative paths to leave out of the source, with everything below them; no symbolic
 	 *                  link of the source leads to them either
-	 * @return the directory that trial sessions copy, named by the candidate's identity and the excluded paths
+	 * @return the directory that trial sessions copy, whose name begins with the candidate's identity and depends on the
+	 *   excluded paths
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code candidate} is an overlay on a different fork, or an excluded path is
 	 *   absolute
@@ -126,8 +133,8 @@ public final class StagedSources
 	 * @param excluded  the project-relative paths to leave out of the source, with everything below them, even where
 	 *                  {@code selection} holds them; no symbolic link of the source leads to them either
 	 * @param selection the files to stage
-	 * @return the directory that trial sessions copy, named by the candidate's identity, the excluded paths and the
-	 *   selection
+	 * @return the directory that trial sessions copy, whose name begins with the candidate's identity and depends on the
+	 *   excluded paths and the selection
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code candidate} is an overlay on a different fork, or an excluded path is
 	 *   absolute
@@ -195,18 +202,19 @@ public final class StagedSources
 	 * @param candidate the candidate's identity
 	 * @param excluded  the paths that the source leaves out
 	 * @param selection the files that the source holds, or empty if it holds every file
-	 * @return the candidate's identity, followed by a digest of the excluded paths and the selection if the source
-	 *   leaves out any path or has a selection
+	 * @return the candidate's identity and the layout version, followed by a digest of the excluded paths and the
+	 *   selection if the source leaves out any path or has a selection
 	 */
 	private static String name(Sha256 candidate, Set<Path> excluded, Optional<SourceSelection> selection)
 	{
+		String whole = candidate.hex() + NAME_SEPARATOR + LAYOUT_VERSION;
 		if (excluded.isEmpty() && selection.isEmpty())
-			return candidate.hex();
+			return whole;
 		StringJoiner lines = new StringJoiner("\n");
 		for (Path path : new TreeSet<>(excluded))
 			lines.add(PortablePaths.text(path.normalize()));
 		selection.ifPresent(chosen -> lines.add("selection").add(chosen.describe()));
-		return candidate.hex() + EXCLUSION_SEPARATOR + Sha256.of(lines.toString().getBytes(UTF_8)).hex();
+		return whole + NAME_SEPARATOR + Sha256.of(lines.toString().getBytes(UTF_8)).hex();
 	}
 
 	/**
@@ -220,11 +228,12 @@ public final class StagedSources
 	public void delete(Sha256 candidate) throws IOException
 	{
 		requireThat(candidate, "candidate").isNotNull();
+		// A source staged without a layout version can be named by the candidate's identity alone
 		TemporaryDirectories.deleteRecursively(storage.resolve(candidate.hex()));
 		if (Files.notExists(storage))
 			return;
 		try (DirectoryStream<Path> sources = Files.newDirectoryStream(storage,
-			candidate.hex() + EXCLUSION_SEPARATOR + "*"))
+			candidate.hex() + NAME_SEPARATOR + "*"))
 		{
 			for (Path source : sources)
 				TemporaryDirectories.deleteRecursively(source);

@@ -27,6 +27,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.optimizer.workspace.ControlSource;
@@ -354,7 +355,8 @@ public final class StagedSourceTest
 
 			requireThat(second, "second").isEqualTo(first);
 			requireThat(second.resolve("marker.txt"), "marker").isRegularFile();
-			requireThat(first, "first").isEqualTo(storage.resolve(overlay.identity().hex()));
+			requireThat(first.getParent(), "parent").isEqualTo(storage);
+			requireThat(first.getFileName().toString(), "name").startsWith(overlay.identity().hex());
 			requireThat(different, "different").isNotEqualTo(first);
 
 			sources.delete(overlay.identity());
@@ -366,6 +368,41 @@ public final class StagedSourceTest
 			requireThat(rebuilt, "rebuilt").isEqualTo(first);
 			requireThat(Files.exists(rebuilt.resolve("marker.txt")), "markerRebuilt").isFalse();
 			requireThat(rebuilt.resolve("prompt.md"), "rebuiltPrompt").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that a source staged without a layout version, which can lack files or show excluded ones, is built anew
+	 * instead of reused, both with and without excluded paths, and that deleting the candidate's sources removes it.
+	 *
+	 * @throws IOException if the fixture cannot be created or staged
+	 */
+	@Test
+	public void rebuildsSourceWithoutLayoutVersion() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			LinkedProject project = ProjectFixtures.linkedProject(cleanup.add(Files.createTempDirectory("cat-staged-")));
+			Path storage = project.campaign().resolve("staged");
+			StagedSources sources = new StagedSources(project.tree(), storage);
+			Overlay overlay = Overlay.of(project.tree().inventory());
+			// The names that a source had before its name held a layout version
+			Path whole = storage.resolve(overlay.identity().hex());
+			Path partial = storage.resolve(overlay.identity().hex() + "-" +
+				Sha256.of("prompt.md".getBytes(UTF_8)).hex());
+			writeFile(whole.resolve("marker.txt"), "stale", READ_WRITE);
+			writeFile(partial.resolve("marker.txt"), "stale", READ_WRITE);
+
+			Path stagedWhole = sources.stage(overlay, Set.of());
+			Path stagedPartial = sources.stage(overlay, Set.of(Path.of("prompt.md")));
+
+			requireThat(Files.exists(stagedWhole.resolve("marker.txt")), "staleWholeReused").isFalse();
+			requireThat(Files.exists(stagedPartial.resolve("marker.txt")), "stalePartialReused").isFalse();
+			requireThat(stagedPartial.resolve("docs/a.md"), "rebuiltFile").isRegularFile();
+
+			sources.delete(overlay.identity());
+			requireThat(Files.exists(whole), "wholeExists").isFalse();
+			requireThat(Files.exists(partial), "partialExists").isFalse();
 		}
 	}
 
@@ -392,10 +429,12 @@ public final class StagedSourceTest
 				executor.submit(() -> sources.stage(overlay, Set.of())),
 				executor.submit(() -> sources.stage(overlay, Set.of())));
 
-			Path expected = project.campaign().resolve("staged").resolve(overlay.identity().hex());
+			Path first = requests.getFirst().get();
+			requireThat(first.getParent(), "parent").isEqualTo(project.campaign().resolve("staged"));
+			requireThat(first.getFileName().toString(), "name").startsWith(overlay.identity().hex());
 			for (Future<Path> request : requests)
-				requireThat(request.get(), "staged").isEqualTo(expected);
-			requireThat(Files.readString(expected.resolve("docs/a.md"), UTF_8), "throughLink").isEqualTo("rule a");
+				requireThat(request.get(), "staged").isEqualTo(first);
+			requireThat(Files.readString(first.resolve("docs/a.md"), UTF_8), "throughLink").isEqualTo("rule a");
 			requireThat(sourceCount(project.campaign().resolve("staged")), "directories").isEqualTo(1L);
 		}
 	}
@@ -670,7 +709,8 @@ public final class StagedSourceTest
 
 			Path staged = port.stage(overlay, Set.of());
 
-			requireThat(staged, "staged").isEqualTo(project.campaign().resolve("staged").resolve(overlay.identity().hex()));
+			requireThat(staged.getParent(), "parent").isEqualTo(project.campaign().resolve("staged"));
+			requireThat(staged.getFileName().toString(), "name").startsWith(overlay.identity().hex());
 			requireThat(staged.resolve("alias.md"), "aliasCopy").isRegularFile();
 			port.deleteStaged(overlay.identity());
 			requireThat(Files.exists(staged), "deletedExists").isFalse();
