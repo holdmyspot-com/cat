@@ -1704,7 +1704,7 @@ public final class NestedSessionManager
 	/**
 	 * Returns the real files and directories that the links of a nested session's project lead to outside it, which the
 	 * nested session reaches as its caller does, unless the launch makes its links read-only. A link that leads
-	 * nowhere, or whose target holds the project, is left out.
+	 * nowhere is left out. A target that holds the project lies outside it too, so it is returned.
 	 *
 	 * @param project the nested session's project directory
 	 * @return the targets, each real and absolute and none below another, in a stable order
