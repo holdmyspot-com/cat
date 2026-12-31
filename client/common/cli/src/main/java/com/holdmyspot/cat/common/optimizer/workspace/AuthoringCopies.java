@@ -92,7 +92,7 @@ public final class AuthoringCopies
 		Files.createDirectories(storage);
 		Path copy = Files.createTempDirectory(storage, "copy-");
 		Path copies = copiesOf(copy);
-		LinkedTree linked = LinkedTree.of(working.snapshot(), copy, copies, _ -> true, readOnly);
+		LinkedTree linked = LinkedTree.of(working.snapshot(), copy, copies, _ -> true, _ -> true, readOnly);
 		if (linked.hasCopies())
 			linked.writeCopies(tree, working, Files.createDirectories(copies));
 		linked.writeProject(tree, working, copy);

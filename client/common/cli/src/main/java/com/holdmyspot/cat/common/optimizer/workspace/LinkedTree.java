@@ -39,6 +39,12 @@ import java.util.function.Predicate;
  * The copies directory holds {@code external/}, where each external file lies under its absolute path minus the
  * file-system root, and {@code project/}, where each copied project file lies at its path.
  * <p>
+ * A link leads to everything that its target holds, apart from the excluded files. A file below the target that the
+ * tree does not otherwise hold is a read-only copy. When the tree holds no file below the target, the link leads to a
+ * copy of the target, in which each nested link is replaced by copies of what it leads to. When the tree holds some
+ * file below the target, the link leads to the target's own path in the project, where each other file is a link to its
+ * copy. The tree leaves out a link that leads to an excluded path.
+ * <p>
  * The tree is computed over the inventory, without touching the file system, and then written to the project and the
  * copies directory. Git metadata never appears, and neither do CAT's session directories, because a trial agent must
  * not read other trials or formal assignments.
@@ -57,6 +63,14 @@ final class LinkedTree
 	private final FileInventory inventory;
 	private final Path project;
 	private final Path copies;
+	/**
+	 * Accepts each project path that the tree may hold. It rejects the excluded paths, which the session must not read at
+	 * their own paths or through a link.
+	 */
+	private final Predicate<Path> allowed;
+	/**
+	 * Accepts each project file that the tree holds whether or not a link leads to it.
+	 */
 	private final Predicate<Path> kept;
 	private final Set<Path> readOnly;
 	private final Map<Path, Placed> projectFiles = new LinkedHashMap<>();
@@ -86,16 +100,20 @@ final class LinkedTree
 	 * @param inventory the candidate's inventory
 	 * @param project   where the project directory will be, which link targets are relative to
 	 * @param copies    where the copies directory will be
-	 * @param kept      accepts the path, relative to the project, of each file that the tree holds
+	 * @param allowed   accepts each path, relative to the project, that the tree may hold; the tree leaves out a file at
+	 *                  a rejected path, and a link that leads to one
+	 * @param kept      accepts the path, relative to the project, of each file that the tree holds whether or not a link
+	 *                  leads to it; it accepts only paths that {@code allowed} accepts
 	 * @param readOnly  the project files that the session receives as read-only copies
 	 * @throws IOException if a project file that {@code readOnly} names cannot be resolved
 	 */
-	private LinkedTree(FileInventory inventory, Path project, Path copies, Predicate<Path> kept,
-		Set<Path> readOnly) throws IOException
+	private LinkedTree(FileInventory inventory, Path project, Path copies, Predicate<Path> allowed,
+		Predicate<Path> kept, Set<Path> readOnly) throws IOException
 	{
 		this.inventory = inventory;
 		this.project = project;
 		this.copies = copies;
+		this.allowed = allowed;
 		this.kept = kept;
 		this.readOnly = readOnly;
 		for (Path key : inventory.entries().keySet())
@@ -111,29 +129,34 @@ final class LinkedTree
 	 * @param inventory the candidate's inventory, whose links can all be dereferenced
 	 * @param project   where the project directory will be
 	 * @param copies    where the copies directory will be, beside the project
-	 * @param kept      accepts the path, relative to the project, of each file that the tree holds
+	 * @param allowed   accepts each path, relative to the project, that the tree may hold; the tree leaves out a file at
+	 *                  a rejected path, and a link that leads to one
+	 * @param kept      accepts the path, relative to the project, of each file that the tree holds whether or not a link
+	 *                  leads to it; it accepts only paths that {@code allowed} accepts
 	 * @param readOnly  the project files that the session receives as read-only copies
 	 * @return the tree
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if a link cannot be resolved
 	 */
-	static LinkedTree of(FileInventory inventory, Path project, Path copies, Predicate<Path> kept,
-		Set<Path> readOnly) throws IOException
+	static LinkedTree of(FileInventory inventory, Path project, Path copies, Predicate<Path> allowed,
+		Predicate<Path> kept, Set<Path> readOnly) throws IOException
 	{
 		requireThat(inventory, "inventory").isNotNull();
 		requireThat(project, "project").isNotNull();
 		requireThat(copies, "copies").isNotNull();
+		requireThat(allowed, "allowed").isNotNull();
 		requireThat(kept, "kept").isNotNull();
 		requireThat(readOnly, "readOnly").isNotNull();
-		return new LinkedTree(inventory, project, copies, kept, readOnly);
+		return new LinkedTree(inventory, project, copies, allowed, kept, readOnly);
 	}
 
 	/**
 	 * Finds the recorded files whose content the tree of an inventory copies for a recorded symbolic link, such as the
-	 * files of a directory that a link leads to and that the tree does not hold at their own paths.
+	 * files of a directory that a link leads to and that {@code kept} rejects.
 	 *
 	 * @param inventory the candidate's inventory, whose links can all be dereferenced
-	 * @param kept      accepts the path, relative to the project, of each file that the tree holds
+	 * @param kept      accepts the path, relative to the project, of each file that the tree holds whether or not a link
+	 *                  leads to it
 	 * @param readOnly  the project files that the session receives as read-only copies
 	 * @return the key of each such file, mapped to the key of a link for which the tree copies it
 	 * @throws NullPointerException if any of the arguments are null
@@ -143,7 +166,7 @@ final class LinkedTree
 		throws IOException
 	{
 		// The tree is computed without touching the file system, so these paths only say where each file would go
-		return Map.copyOf(of(inventory, Path.of(PROJECT), Path.of("copies"), kept, readOnly).linkedCopies);
+		return Map.copyOf(of(inventory, Path.of(PROJECT), Path.of("copies"), _ -> true, kept, readOnly).linkedCopies);
 	}
 
 	/**
@@ -173,6 +196,8 @@ final class LinkedTree
 				if (resolved.isEmpty())
 					return;
 				Path target = resolved.get();
+				if (!allowed.test(target))
+					return;
 				if (!PortablePaths.isRooted(target) && !holdsAny(target) && !copy)
 				{
 					// Nothing at the target is in the tree, so the link's own path holds what the target held
@@ -186,7 +211,7 @@ final class LinkedTree
 				}
 				else
 				{
-					stageTarget(target);
+					stageTarget(key, target);
 					links.put(location(key), location(target));
 				}
 			}
@@ -252,9 +277,9 @@ final class LinkedTree
 	}
 
 	/**
-	 * Makes a link lead to read-only copies of what it leads to, for a link whose target the tree does not hold at its
-	 * own path. The tree holds the editable files, so a target that it does not hold is one that the session may not
-	 * change.
+	 * Makes a link lead to read-only copies of what it leads to, for a link whose target holds no file that the tree
+	 * holds whether or not a link leads to it. Such files are the only editable ones, so the session may change nothing
+	 * that the link leads to.
 	 *
 	 * @param path   the link's key
 	 * @param target the resolved target, relative to the project
@@ -262,49 +287,90 @@ final class LinkedTree
 	private void copyContent(Path path, Path target)
 	{
 		Path root = copies.resolve(PROJECT).resolve(target);
-		boolean found = false;
-		for (Map.Entry<Path, FileEntry> entry : inventory.entries().entrySet())
-		{
-			Path key = entry.getKey();
-			if (PortablePaths.isRooted(key) || !key.startsWith(target) || InventoryScanner.isOmitted(key))
-				continue;
-			Path source = key;
-			if (entry.getValue() instanceof SymbolicLink)
-				source = inventory.resolve(key).orElse(null);
-			if (source != null && inventory.entries().get(source) instanceof RegularFile file)
-			{
-				found = true;
-				Path copy = copies.resolve(PROJECT).resolve(key);
-				copyFiles.put(copies.relativize(copy), new Placed(source, file));
-				linkedCopies.putIfAbsent(source, path);
-			}
-		}
 		// A directory without files still has to exist for the link to lead somewhere
-		if (!found)
+		if (!copyFilesBehind(path, target, root))
 			directories.add(root);
 		links.put(location(path), root);
 	}
 
 	/**
-	 * Adds everything at or below a path that a link leads to.
+	 * Copies every file at or below a path, replacing each link there by copies of what it leads to. A link inside the
+	 * copies directory would lead the session to a path that its sandbox does not know to protect. The recursion ends
+	 * because the inventory's links can all be dereferenced, as {@link #of} requires.
 	 *
+	 * @param link        the key of the link that the files are copied for
+	 * @param from        the file or directory to copy: relative to the project, or absolute for an external one
+	 * @param destination where the copy of {@code from} lies in the copies directory
+	 * @return {@code true} if any file was copied
+	 */
+	private boolean copyFilesBehind(Path link, Path from, Path destination)
+	{
+		boolean found = false;
+		for (Map.Entry<Path, FileEntry> entry : inventory.entries().entrySet())
+		{
+			Path key = entry.getKey();
+			if (!isBehindLink(key, from))
+				continue;
+			Path copy = destination.resolve(from.relativize(key));
+			if (entry.getValue() instanceof RegularFile file)
+			{
+				copyFiles.put(copies.relativize(copy), new Placed(key, file));
+				linkedCopies.putIfAbsent(key, link);
+				found = true;
+			}
+			else if (entry.getValue() instanceof SymbolicLink)
+			{
+				Optional<Path> target = inventory.resolve(key);
+				if (target.isPresent() && allowed.test(target.get()) && copyFilesBehind(link, target.get(), copy))
+					found = true;
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * Indicates whether the session receives the entry at a key through a link to a path: the entry lies at or below the
+	 * path, and is neither excluded nor left out of every project.
+	 *
+	 * @param key    a key of the inventory
+	 * @param target the link's resolved target: relative to the project, or absolute for an external file or directory
+	 * @return {@code true} if the session receives the entry through the link
+	 */
+	private boolean isBehindLink(Path key, Path target)
+	{
+		if (!key.startsWith(target) || PortablePaths.isRooted(key) != PortablePaths.isRooted(target))
+			return false;
+		return PortablePaths.isRooted(key) || (!InventoryScanner.isOmitted(key) && allowed.test(key));
+	}
+
+	/**
+	 * Adds everything at or below a path that a link leads to, for a link that keeps leading to that path. A project file
+	 * there that the tree does not hold whether or not a link leads to it becomes a link to a read-only copy.
+	 *
+	 * @param link   the link's key
 	 * @param target the resolved target: relative to the project, or absolute for an external file or directory
 	 * @throws IOException if a link cannot be resolved
 	 */
-	private void stageTarget(Path target) throws IOException
+	private void stageTarget(Path link, Path target) throws IOException
 	{
 		if (target.toString().isEmpty())
 			return;
 		boolean found = false;
-		for (Path key : inventory.entries().keySet())
+		for (Map.Entry<Path, FileEntry> entry : inventory.entries().entrySet())
 		{
-			if (!key.startsWith(target) || PortablePaths.isRooted(key) != PortablePaths.isRooted(target) ||
-				(!PortablePaths.isRooted(key) && (InventoryScanner.isOmitted(key) || !kept.test(key))))
-			{
+			Path key = entry.getKey();
+			if (!isBehindLink(key, target))
 				continue;
-			}
 			found = true;
-			stageKey(key);
+			boolean heldWithoutLink = PortablePaths.isRooted(key) || kept.test(key);
+			if (!heldWithoutLink && entry.getValue() instanceof RegularFile file)
+			{
+				// The link leads the session to this file too, and only as a copy is the file one that it cannot change
+				linkedCopies.putIfAbsent(key, link);
+				copyOf(key, key, file);
+			}
+			else
+				stageKey(key);
 		}
 		// A directory without files still has to exist for the link to lead somewhere
 		if (!found)

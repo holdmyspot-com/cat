@@ -97,7 +97,8 @@ public final class StagedSources
 	 * Returns a staged source for a candidate, building it if it does not exist.
 	 *
 	 * @param candidate the candidate's overlay on the fork
-	 * @param excluded  the project-relative paths to leave out of the source, with everything below them
+	 * @param excluded  the project-relative paths to leave out of the source, with everything below them; no symbolic
+	 *                  link of the source leads to them either
 	 * @return the directory that trial sessions copy, named by the candidate's identity and the excluded paths
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code candidate} is an overlay on a different fork, or an excluded path is
@@ -115,7 +116,7 @@ public final class StagedSources
 	 *
 	 * @param candidate the candidate's overlay on the fork
 	 * @param excluded  the project-relative paths to leave out of the source, with everything below them, even where
-	 *                  {@code selection} holds them
+	 *                  {@code selection} holds them; no symbolic link of the source leads to them either
 	 * @param selection the files to stage
 	 * @return the directory that trial sessions copy, named by the candidate's identity, the excluded paths and the
 	 *   selection
@@ -160,7 +161,7 @@ public final class StagedSources
 		Predicate<Path> allowed = file -> excluded.stream().noneMatch(file::startsWith);
 		Predicate<Path> kept = file -> allowed.test(file) && selection.map(chosen -> chosen.selects(file)).orElse(true);
 		Path copies = copiesOf(directory);
-		LinkedTree linked = LinkedTree.of(candidate.snapshot(), directory, copies, kept,
+		LinkedTree linked = LinkedTree.of(candidate.snapshot(), directory, copies, allowed, kept,
 			selection.map(SourceSelection::copies).orElse(Set.of()));
 		// The copies come first, so that no reader finds a source whose links lead nowhere
 		if (linked.hasCopies() && !Files.isDirectory(copies))
