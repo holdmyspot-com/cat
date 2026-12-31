@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -403,6 +404,132 @@ public final class HarnessProjectRepositoryTest
 	}
 
 	/**
+	 * Returns folders of a project that can hold a nested repository: one at the project's top level and one further
+	 * down.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider
+	public Object[][] nestedFolders()
+	{
+		return new Object[][]
+		{
+			{"sub"},
+			{"deep/er/sub"}
+		};
+	}
+
+	/**
+	 * Verifies that a project that holds a nested repository with no commit gets a session whose copy holds that
+	 * repository's files, staged or not, and that the source project is not modified.
+	 *
+	 * @param folder the nested repository's folder, relative to the project
+	 * @throws IOException if the fixture cannot be created, copied or initialized
+	 */
+	@Test(dataProvider = "nestedFolders")
+	public void startsWithCommitlessRepository(String folder) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-commitless-"));
+			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
+			Path nested = GitWorkTrees.create(sourceProject.resolve(folder));
+			Files.writeString(nested.resolve("staged.txt"), "staged", UTF_8);
+			new Git(nested).run("add", "staged.txt");
+			Files.writeString(nested.resolve("untracked.txt"), "untracked", UTF_8);
+			Map<Path, String> sourceBefore = contents(sourceProject);
+
+			NestedSession nestedSession = startSession(jvm, root, sourceProject);
+
+			Path copy = nestedSession.directory().resolve("project").resolve(folder);
+			requireThat(Files.readString(copy.resolve("staged.txt")), "staged").isEqualTo("staged");
+			requireThat(Files.readString(copy.resolve("untracked.txt")), "untracked").isEqualTo("untracked");
+			requireThat(contents(sourceProject), "sourceProject").isEqualTo(sourceBefore);
+		}
+	}
+
+	/**
+	 * Verifies that the files of a nested repository with no commit are treated as those of one that has a commit: the
+	 * session's repository holds a submodule entry for the folder and none of its files' content, a change to a file is
+	 * reported as a change to the project, and Git in the session stages and commits all changes. A repository in an
+	 * ignored folder or inside another nested repository gets no entry. Initialization runs no program that a
+	 * repository with no commit names.
+	 *
+	 * @throws IOException          if the fixture cannot be created, copied or initialized
+	 * @throws InterruptedException if the test is interrupted while Git runs
+	 */
+	@Test
+	public void recordsCommitlessAsCommitted() throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-submodules-"));
+			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
+			Files.writeString(sourceProject.resolve(".gitignore"), "ignored/\n", UTF_8);
+			List<String> committed = List.of("committed", "deep/er/committed");
+			for (String folder : committed)
+			{
+				Path nested = GitWorkTrees.create(sourceProject.resolve(folder));
+				Files.writeString(nested.resolve("file.txt"), folder, UTF_8);
+				GitWorkTrees.recordFiles(nested);
+			}
+			// Git would read this name as an option where a path is expected, split an index entry at its ',', and match
+			// its brackets as a pattern
+			List<String> commitless = List.of("commitless", "deep/er/commitless", "-odd, [name]", "committed/inner",
+				"commitless/inner", "ignored");
+			for (String folder : commitless)
+			{
+				Path nested = GitWorkTrees.create(sourceProject.resolve(folder));
+				Files.writeString(nested.resolve("file.txt"), folder, UTF_8);
+				new Git(nested).run("add", "file.txt");
+			}
+			// Git would run this filter if it looked for changes inside the repository
+			Path marker = root.resolve("filter-ran");
+			Path filtered = sourceProject.resolve("commitless");
+			Files.writeString(filtered.resolve(".gitattributes"), "*.txt filter=mark\n", UTF_8);
+			new Git(filtered).run("config", "filter.mark.clean",
+				"touch '" + marker.toString().replace('\\', '/') + "'; cat");
+			Map<Path, String> sourceBefore = contents(sourceProject);
+
+			NestedSession nestedSession = startSession(jvm, root, sourceProject);
+
+			Path project = nestedSession.directory().resolve("project");
+			requireThat(Files.exists(marker), "filterRan").isFalse();
+			Git git = new Git(project);
+			requireThat(git.lines("-c", "core.quotePath=false", "ls-tree", "-r", "--format=%(objectmode) %(path)", "HEAD"),
+				"entries").isEqualTo(List.of("160000 -odd, [name]", "100644 .gitignore", "160000 commitless",
+					"160000 committed", "160000 deep/er/commitless", "160000 deep/er/committed"));
+			List<String> objects = git.lines("cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+			List<String> folders = Stream.concat(committed.stream(), commitless.stream()).toList();
+			for (String folder : folders)
+			{
+				Path file = project.resolve(folder).resolve("file.txt");
+				requireThat(Files.readString(file), "content").isEqualTo(folder);
+				requireThat(objects, "objects").doesNotContain(
+					git.lines("hash-object", "--no-filters", "--", file.toString()).getFirst());
+			}
+			requireThat(GitWorkTrees.status(project), "status").isEmpty();
+
+			TrialRecord trial = RecordedTrial.of(List.of(), new SessionEvidence(List.of()),
+				nestedSession.directory().resolve("initial-project"), project);
+			Set<String> changed = new HashSet<>();
+			for (String folder : folders)
+			{
+				Files.writeString(project.resolve(folder).resolve("file.txt"), "changed", UTF_8);
+				changed.add(folder + "/file.txt");
+			}
+			requireThat(Set.copyOf(trial.changedPaths()), "changedPaths").isEqualTo(changed);
+			Map<String, String> environment = parentEnvironment(root, root.resolve("host.gitconfig"));
+			runPlainGit(project, environment, "add", "--all");
+			runPlainGit(project, environment, "commit", "--quiet", "--allow-empty", "--message", "Changes");
+			requireThat(Files.exists(marker), "filterRanForCommit").isFalse();
+			requireThat(contents(sourceProject), "sourceProject").isEqualTo(sourceBefore);
+		}
+	}
+
+	/**
 	 * Verifies that the baseline commit of a project with a stub directory leaves out that directory's files, which
 	 * Git does not list as untracked either, although the files stay in the project. A directory whose name only starts
 	 * with the stub directory's, and a directory of the same path further down, are committed. The names hold a
@@ -646,6 +773,53 @@ public final class HarnessProjectRepositoryTest
 		HarnessProjectRepository.initialize(sourceProject, project, sessionFolder,
 			parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), stubDirectory, List.of());
 		return project;
+	}
+
+	/**
+	 * Creates a session whose project is a copy of a source project, as a runner's start does.
+	 *
+	 * @param jvm           the test's process scope
+	 * @param root          the test's directory, in which this method writes an empty {@code host.gitconfig}
+	 * @param sourceProject the source project
+	 * @return the session
+	 * @throws IOException if the session cannot be copied or initialized
+	 */
+	private static NestedSession startSession(TestJvmScope jvm, Path root, Path sourceProject) throws IOException
+	{
+		NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+			Clock.systemUTC(), Yielding.fileReplacer());
+		NestedSession nestedSession = manager.create("harness");
+		Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+		manager.copyProject(sourceProject, nestedSession);
+		manager.snapshotProject(nestedSession);
+		HarnessProjectRepository.initialize(sourceProject, nestedSession.directory().resolve("project"),
+			nestedSession.directory(), parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null,
+			List.of());
+		return nestedSession;
+	}
+
+	/**
+	 * Runs Git in a directory as a program of a session does, without what {@link Git} adds to a command, and requires
+	 * that it succeeds.
+	 *
+	 * @param directory   the directory to run in
+	 * @param environment the variables to add to this process's environment
+	 * @param arguments   the words after the program's name
+	 * @throws IOException          if Git cannot run
+	 * @throws InterruptedException if the test is interrupted while Git runs
+	 */
+	private static void runPlainGit(Path directory, Map<String, String> environment, String... arguments)
+		throws IOException, InterruptedException
+	{
+		List<String> command = new ArrayList<>(List.of(Git.program()));
+		command.addAll(List.of(arguments));
+		ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
+		builder.environment().putAll(environment);
+		try (Process process = builder.start())
+		{
+			String output = new String(process.getInputStream().readAllBytes(), UTF_8);
+			requireThat(process.waitFor(), "exitCode").withContext(output, "output").isEqualTo(0);
+		}
 	}
 
 	/**

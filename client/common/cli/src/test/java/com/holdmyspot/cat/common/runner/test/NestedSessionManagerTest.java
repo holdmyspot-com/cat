@@ -2591,6 +2591,50 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a start that denies reading a file of a nested repository with no commit leaves out that
+	 * repository's Git data, which holds the staged file, so that the session's repository holds the folder's other files
+	 * one by one and no content of the denied file, while a nested repository with no commit that holds no denied path
+	 * gets a submodule entry. The source project is not modified.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void leavesOutCommitlessGitDataOfDenials() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			for (String folder : List.of("lib", "safe"))
+			{
+				Path repository = Files.createDirectories(project.resolve(folder));
+				Git git = new Git(repository);
+				git.run("init", "--quiet");
+				Files.writeString(repository.resolve("key.txt"), "withheld " + folder);
+				Files.writeString(repository.resolve("other.txt"), "other " + folder);
+				git.run("add", "key.txt");
+			}
+			Map<Path, String> projectBefore = readTree(project);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null,
+				List.of(project.resolve("lib/key.txt")));
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.exists(copy.resolve("lib/.git")), "gitExists").isFalse();
+			requireThat(Files.exists(copy.resolve("lib/key.txt")), "keyExists").isFalse();
+			Git session = new Git(copy);
+			requireThat(session.lines("ls-tree", "-r", "--format=%(objectmode) %(path)", "HEAD"), "entries").
+				isEqualTo(List.of("100644 lib/other.txt", "160000 safe"));
+			requireThat(session.lines("cat-file", "--batch-all-objects", "--batch-check=%(objectname)"), "objects").
+				doesNotContain(session.lines("hash-object", "--", project.resolve("lib/key.txt").toString()).getFirst());
+			requireThat(readTree(project), "project").isEqualTo(projectBefore);
+		}
+	}
+
+	/**
 	 * Verifies that a start of a requested session leaves out the Git history of a repository in a folder of the project
 	 * that holds a path that a denial names in the folder that the project is a copy of.
 	 *

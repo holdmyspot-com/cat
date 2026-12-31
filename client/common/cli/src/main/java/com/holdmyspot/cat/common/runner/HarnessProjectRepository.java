@@ -1,11 +1,15 @@
 package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.FileVisitResult.CONTINUE;
+import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardOpenOption.APPEND;
 import static java.nio.file.StandardOpenOption.CREATE;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -14,8 +18,11 @@ import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
 
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -84,6 +91,11 @@ public final class HarnessProjectRepository
 	 * session directory in the project, does not add them to the project's {@code .gitignore}: a change to that file in
 	 * the session is the agent's. The baseline still holds every fixture file below those directories.
 	 * <p>
+	 * A nested repository that has no commit checked out, whose folder {@code git add} refuses, gets a submodule entry
+	 * in the baseline as one with a commit does, so the baseline holds none of its files. With no commit for the entry to
+	 * name, it names the empty tree. The entry is marked assume-unchanged: Git in this repository reports no change in
+	 * the folder, not its removal, and no commit that is made there later.
+	 * <p>
 	 * A project that already holds an entry named {@code .git} at its top level, in any letter case and of any file
 	 * type, is refused before anything is written, because Git run on a supplied entry can write to another repository
 	 * or file.
@@ -141,6 +153,8 @@ public final class HarnessProjectRepository
 			Path aside = cleanup.add(Files.createTempDirectory(sessionFolder, "hidden-files-"));
 			for (int i = 0; i < hidden.size(); ++i)
 				Files.move(hidden.get(i), aside.resolve(Integer.toString(i)));
+			// "git add" fails on a folder of these, so their entries must be in the index first
+			recordCommitlessRepositories(git, root);
 			for (List<String> arguments : commands(identity.name(), identity.email()))
 				git.run(arguments.toArray(String[]::new));
 			for (int i = 0; i < hidden.size(); ++i)
@@ -287,6 +301,100 @@ public final class HarnessProjectRepository
 		for (Path name : path)
 			pattern.add(name.toString().replaceAll("[\\[*?\\\\]", "\\\\$0"));
 		return pattern.toString();
+	}
+
+	/**
+	 * Adds a submodule entry to a repository's empty index for each nested repository that
+	 * {@link #findCommitlessRepositories(Git, Path)} finds. The entry names the empty tree and is marked
+	 * assume-unchanged.
+	 *
+	 * @param git  the project's repository
+	 * @param root the real path of the project directory
+	 * @throws IOException if the project cannot be read or Git fails
+	 */
+	private static void recordCommitlessRepositories(Git git, Path root) throws IOException
+	{
+		List<String> folders = findCommitlessRepositories(git, root);
+		if (folders.isEmpty())
+			return;
+
+		// The index is still empty, so this is the ID of the empty tree under the repository's hash algorithm
+		String emptyTree = git.run("write-tree").strip();
+		for (String folder : folders)
+		{
+			git.run("update-index", "--add", "--cacheinfo", "160000," + emptyTree + "," + folder);
+			// Otherwise, once the folder holds staged files, Git looks for the commit that is checked out there, and
+			// "git add --all" and "git commit --all" fail
+			git.run("update-index", "--assume-unchanged", "--", folder);
+		}
+	}
+
+	/**
+	 * Finds the nested repositories of a project that have no commit checked out and that Git does not ignore. A
+	 * repository inside another nested repository is not found, as {@code git add} does not add it.
+	 *
+	 * @param git  the project's repository, which holds the ignore rules
+	 * @param root the real path of the project directory
+	 * @return the folder of each repository, relative to {@code root} and written with {@code /}
+	 * @throws IOException if the project cannot be read or Git fails
+	 */
+	private static List<String> findCommitlessRepositories(Git git, Path root) throws IOException
+	{
+		List<String> folders = new ArrayList<>();
+		Files.walkFileTree(root, new SimpleFileVisitor<>()
+		{
+			@Override
+			public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) throws IOException
+			{
+				if (directory.equals(root))
+					return CONTINUE;
+				if (directory.getFileName().toString().equals(".git"))
+					return SKIP_SUBTREE;
+				Path gitEntry = directory.resolve(".git");
+				if (!Files.exists(gitEntry, NOFOLLOW_LINKS))
+					return CONTINUE;
+
+				Git.Outcome head = git.outcome("--git-dir=" + gitEntry, "rev-parse", "--quiet", "--verify", "HEAD");
+				return switch (head.status())
+				{
+					// A commit is checked out, which "git add" records
+					case 0 -> SKIP_SUBTREE;
+					case 1 ->
+					{
+						String folder = PortablePaths.text(root.relativize(directory));
+						if (!isIgnored(git, folder))
+							folders.add(folder);
+						yield SKIP_SUBTREE;
+					}
+					// Git cannot read a repository here, so "git add" adds the folder's files one by one, or says what is wrong
+					case 128 -> CONTINUE;
+					default -> throw new IOException("git rev-parse exited with status " + head.status() + " for " + gitEntry +
+						": " + head.output());
+				};
+			}
+		});
+		return folders;
+	}
+
+	/**
+	 * Indicates whether a repository's ignore rules ignore a path.
+	 *
+	 * @param git  the repository
+	 * @param path the path, relative to the repository's top-level directory and written with {@code /}
+	 * @return {@code true} if Git ignores the path
+	 * @throws IOException if Git cannot decide
+	 */
+	private static boolean isIgnored(Git git, String path) throws IOException
+	{
+		// "./" keeps Git from reading a name that starts with ':' as a pathspec keyword
+		Git.Outcome outcome = git.outcome("check-ignore", "--quiet", "--no-index", "--", "./" + path);
+		return switch (outcome.status())
+		{
+			case 0 -> true;
+			case 1 -> false;
+			default -> throw new IOException("git check-ignore exited with status " + outcome.status() + " for " + path +
+				": " + outcome.output());
+		};
 	}
 
 	/**
