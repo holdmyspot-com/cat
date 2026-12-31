@@ -1503,8 +1503,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"bare repository. A repository in a folder of them therefore reaches the session as its files, without its " +
 			"history. A hard link to a denied file is still copied, and the history of the original repository outside " +
 			"the session stays readable where the sandbox allows it. A resumed session keeps the copies that its start " +
-			"made, so a resume is refused that denies a path that they may hold, or in which CAT denies a login or key " +
-			"file inside the project or workspace while they hold Git data; start a new session instead." +
+			"made, so a resume is refused that denies a path that they may hold. A resume in which CAT denies a login or " +
+			"key file inside the project or workspace is also refused if the start left no Git data out and the copies " +
+			"hold some. Start a new session instead of such a resume." +
 			"\n--cat-deny-read <path>: a path that CAT hides for its own purposes, which the session does not read either " +
 			"and its copies leave out. It takes nothing from what a --deny-read path denies, and the session still reads " +
 			"the evidence that the launch names below it." +

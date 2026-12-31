@@ -3218,6 +3218,111 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Returns login files that a source folder holds as they are written or by their real path, each as the path of the
+	 * file and the path that the launch denies, both relative to the folder of the test's files. Where the two differ,
+	 * the denied path is a link to the file.
+	 *
+	 * @return the paths
+	 */
+	@DataProvider(name = "loginFilesInSources")
+	public Object[][] loginFilesInSources()
+	{
+		return new Object[][]
+		{
+			{"workspace/keys/login.json", "workspace/keys/login.json"},
+			{"outside/login.json", "project/login.json"},
+			{"project/keys/login.json", "outside/login.json"}
+		};
+	}
+
+	/**
+	 * Verifies that a start leaves out Git data when CAT alone denies a login file that lies in the workspace, that the
+	 * project names by a link, or that a link elsewhere names in the project.
+	 *
+	 * @param file  the login file, relative to the folder of the test's files
+	 * @param named the path that the launch denies, relative to that folder
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "loginFilesInSources")
+	public void leavesOutGitDataForLoginInSources(String file, String named) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Files.writeString(project.resolve("kept.txt"), "kept");
+			writeRemovedFile(Files.createDirectories(project.resolve("lib")), "removed.txt");
+			Path login = writeLogin(root, file, named);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+
+			CopyDenials denials = manager.findCopyDenials(project, workspace, List.of(), List.of(), List.of(login), true);
+			manager.copyProject(project, nestedSession, denials);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.readString(copy.resolve("kept.txt")), "kept").isEqualTo("kept");
+			requireThat(Files.exists(copy.resolve("lib/.git")), "gitExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a resume in which CAT alone denies a login file that lies in the workspace, that the project names by
+	 * a link, or that a link elsewhere names in the project, is refused when the session's copies hold Git data.
+	 *
+	 * @param file  the login file, relative to the folder of the test's files
+	 * @param named the path that the resume denies, relative to that folder
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "loginFilesInSources")
+	public void refusesGitDataForLoginInSources(String file, String named) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			writeRemovedFile(Files.createDirectories(project.resolve("lib")), "removed.txt");
+			Path login = writeLogin(root, file, named);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = copySession(manager, root, project, workspace, List.of());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> manager.requireDeniedNotCopied(nestedSession, project, workspace, List.of(), List.of(),
+					List.of(login)));
+
+			requireThat(refusal.getMessage(), "message").contains(login.toString()).contains("Git data at");
+		}
+	}
+
+	/**
+	 * Writes a login file and, when the launch names it by another path, a link to it at that path.
+	 *
+	 * @param root  the folder of the test's files
+	 * @param file  the login file, relative to {@code root}
+	 * @param named the path that the launch denies, relative to {@code root}
+	 * @return the path that the launch denies
+	 * @throws IOException if the file or link cannot be written
+	 */
+	private static Path writeLogin(Path root, String file, String named) throws IOException
+	{
+		Path login = root.resolve(file);
+		Files.createDirectories(login.getParent());
+		Files.writeString(login, "login");
+		Path link = root.resolve(named);
+		if (!link.equals(login))
+		{
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, login);
+		}
+		return link;
+	}
+
+	/**
 	 * Verifies that a resume is refused that newly denies the Git folder of the project or of the workspace, or a path
 	 * inside it, when the session's copies hold a pack.
 	 *
