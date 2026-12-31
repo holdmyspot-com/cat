@@ -466,7 +466,8 @@ public final class ProposalCheck
 	 * targets of prompt tests' workspace links in the directory that the contract author saw them in. A finished
 	 * session's returned project leaves out the project's symbolic links, so a referenced file that is a link, or a
 	 * link target that is or goes through one, is read there, as the author's {@code contract check} read it. A prompt
-	 * test's workspace file that lands on a path that either directory holds is a problem.
+	 * test's workspace file, or a new prompt test's directory, that lands on a path that either directory holds is a
+	 * problem.
 	 *
 	 * @param proposalFile the proposal file, which this method changes
 	 * @param project the session's returned project directory, which holds the draft directory
@@ -489,8 +490,8 @@ public final class ProposalCheck
 
 	/**
 	 * Assesses a newly authored draft for a test revision or a lint repair round, whose prompt tests keep the test
-	 * cases that a new set replaced. A prompt test's workspace file that lands on a path that {@code project} or
-	 * {@code authored} holds is a problem.
+	 * cases that a new set replaced. A prompt test's workspace file, or a new prompt test's directory, that lands on a
+	 * path that {@code project} or {@code authored} holds is a problem.
 	 *
 	 * @param proposalFile    the proposal file, which this method changes
 	 * @param project         the session's returned project directory, which holds the draft directory
@@ -1366,8 +1367,8 @@ public final class ProposalCheck
 		private final Path project;
 		/**
 		 * The directory that held the project's files, with each symbolic link intact, when the draft was written.
-		 * Delivery writes the recorded files that it holds, a prompt test's workspace links resolve in it, and a
-		 * workspace file may not land on a path that it holds.
+		 * Delivery writes the recorded files that it holds, a prompt test's workspace links resolve in it, and neither a
+		 * workspace file nor a new prompt test's directory may land on a path that it holds.
 		 */
 		private final Path authored;
 		private final Path draft;
@@ -1532,7 +1533,7 @@ public final class ProposalCheck
 					continue;
 				}
 				excluded.add(parent);
-				excluded.addAll(linkedTargets(project, project, parent, readBudget));
+				excluded.addAll(linkedTargets(authored, authored, parent, readBudget));
 			}
 		}
 
@@ -1552,7 +1553,7 @@ public final class ProposalCheck
 			{
 				List<AssertionChecks.PreparedExample> checked = new ArrayList<>();
 				List<PromptTest> eligible = new ArrayList<>();
-				Set<Path> excluded = new HashSet<>(PromptTestLocations.excludedForTests(tests, target, project, readBudget));
+				Set<Path> excluded = new HashSet<>(PromptTestLocations.excludedForTests(tests, target, authored, readBudget));
 				if (partial)
 					excludeRecordedTests(excluded, tests);
 				excluded.add(project.relativize(draft));
@@ -1929,7 +1930,8 @@ public final class ProposalCheck
 					"words joined by underscores, but `" + id + "` is not");
 				return false;
 			}
-			if (authoring && Files.exists(project.resolve(directory), LinkOption.NOFOLLOW_LINKS))
+			if (authoring && (Files.exists(authored.resolve(directory), LinkOption.NOFOLLOW_LINKS) ||
+				Files.exists(project.resolve(directory), LinkOption.NOFOLLOW_LINKS)))
 			{
 				problems.add(at + ": the project already holds `" + text + "`, which is not a recorded prompt test " +
 					"of the target. Choose another directory for the new prompt test.");

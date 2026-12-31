@@ -13762,6 +13762,118 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code start} refuses a new prompt test whose directory is a link of the project, although the
+	 * contract author's session returns its project without that link.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void startRefusesNewTestAtLinkedFolder() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation(), Set.of(Path.of("CLAUDE.md"),
+				Path.of("docs/shared/guide.md"), Path.of(".cat/tests/CLAUDE/formatting")));
+			Path shared = Files.createDirectories(repository.root().resolve("docs/shared"));
+			Files.writeString(shared.resolve("guide.md"), "Ship on Fridays.\n");
+			Path tests = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE"));
+			Files.createSymbolicLink(tests.resolve("formatting"), Path.of("../../../docs/shared"));
+			repository.sessions().returnProjectsWithoutLinks();
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains("the project already holds " +
+				"`.cat/tests/CLAUDE/formatting`, which is not a recorded prompt test of the target.");
+		}
+	}
+
+	/**
+	 * Verifies that no assertion evaluator session of {@code start} can read a shared file in a test directory that the
+	 * {@code workspace/} link of a cited prompt test reaches, when the drafted prompt test drops that link and the
+	 * contract author's session returns its project without it.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void startHidesLinkedFixtureFromEvaluator() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path fixture = Path.of(".cat/tests/shared/guide.md");
+			// Git tracks the cited prompt test, so the staged project holds its workspace link
+			Repository repository = repositoryCitingScenario(scope, Set.of(Path.of("CLAUDE.md"), fixture,
+				Path.of(".cat/tests/CLAUDE/formatting/scenario.md"),
+				Path.of(".cat/tests/CLAUDE/formatting/workspace/docs/guide.md")));
+			Files.createDirectories(repository.root().resolve(fixture).getParent());
+			Files.writeString(repository.root().resolve(fixture), "Ship on Fridays.\n");
+			linkCitedWorkspaceFile(repository, ".cat/tests/shared/guide.md");
+			repository.sessions().returnProjectsWithoutLinks();
+			// The contract author removes the link from the drafted test, which leaves the citation to name the fixture
+			repository.sessions().returnProjectsWithout(Path.of(DraftDirectory.NAME).
+				resolve(".cat/tests/CLAUDE/formatting/workspace/docs/guide.md"));
+			List<Boolean> fixtureReadable = Collections.synchronizedList(new ArrayList<>());
+			repository.sessions().evaluatorEnd = request ->
+			{
+				for (Path directory : request.readOnly())
+				{
+					if (Files.exists(directory.resolve("CLAUDE.md")))
+						fixtureReadable.add(Files.exists(directory.resolve(fixture)));
+				}
+				return null;
+			};
+
+			repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(fixtureReadable, "fixtureReadable").isNotEmpty().doesNotContain(true);
+		}
+	}
+
+	/**
+	 * Verifies that {@code start}, when it refuses a proposal that it cannot read whole, reports no collision for a
+	 * workspace file at a shared file that the {@code workspace/} link of an uncited recorded prompt test reaches,
+	 * although the contract author's session returns its project without that link.
+	 *
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test
+	public void refusalExcusesFileAtRecordedTarget() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path fixture = Path.of(".cat/tests/shared/guide.md");
+			Repository repository = repository(scope, _ -> derivation(OptimizerCoreTest.class, "derivation-one-test.json",
+				output ->
+				{
+					// The unknown key keeps CAT from reading the whole proposal
+					output.put("unknown_key", 1);
+					ObjectNode test = (ObjectNode) output.get("tests").get(0);
+					// The new ID keeps the drafted test out of the recorded test's directory
+					test.put("id", "tone_choice");
+					test.putArray("workspace_files").addObject().put("path", ".cat/tests/shared/guide.md").
+						put("content", "Ship on Fridays.\n");
+				}), Set.of(Path.of("CLAUDE.md"), fixture, Path.of(".cat/tests/CLAUDE/formatting/scenario.md"),
+				Path.of(".cat/tests/CLAUDE/formatting/workspace/docs/guide.md")));
+			Files.createDirectories(repository.root().resolve(fixture).getParent());
+			Files.writeString(repository.root().resolve(fixture), "Ship on Fridays.\n");
+			linkCitedWorkspaceFile(repository, ".cat/tests/shared/guide.md");
+			repository.sessions().returnProjectsWithoutLinks();
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains("unknown_key").
+				doesNotContain("A workspace file lands at a path that the workspace holds");
+		}
+	}
+
+	/**
 	 * Creates a repository whose {@code docs/linked} links to {@code docs/shared/}, which holds {@code guide.md}, and
 	 * whose contract author cites the recorded scenario {@code .cat/tests/CLAUDE/formatting/scenario.md}. The contract
 	 * author's session returns its project without links.
