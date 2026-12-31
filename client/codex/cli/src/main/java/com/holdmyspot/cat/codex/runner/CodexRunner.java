@@ -1726,8 +1726,11 @@ public final class CodexRunner
 	 * is {@link ReadDenials#NONE}, evidence that is itself a file or directory that {@code deniedReads},
 	 * {@code hiddenFiles} or {@code policy} denies the session reading grants nothing, and neither does evidence that a
 	 * launch denial covers, as {@link LaunchDenials} describes, where the launch denials are the entries of
-	 * {@code deniedReads} that {@code catDenials} does not hold and the read denials of {@code policy}. Evidence inside a
-	 * directory that only CAT's options deny, such as a results folder, is readable unless a launch denial covers it.
+	 * {@code deniedReads} that {@code catDenials} does not hold and the read denials of {@code policy}. Nor does evidence
+	 * that is, or lies inside, a file or directory that CAT hides from the session because it holds a login,
+	 * configuration or session records, such as Claude Code's backups folder or the session's own session logs. Evidence
+	 * inside a directory that only CAT's options deny, such as a results folder, is readable unless a launch denial
+	 * covers it.
 	 *
 	 * @param configuration    the configuration that contains the runner profile, which is no file of the harness home
 	 * @param manager          the nested-session manager
@@ -1781,6 +1784,9 @@ public final class CodexRunner
 		{
 			evidence = LaunchDenials.of(deniedReads, catDenials, bound, nestedSession.directory().toAbsolutePath()).
 				uncovered(evidence);
+			// A grant of evidence would likewise open what CAT hides, because Codex applies the most specific entry
+			evidence = RealPaths.findOutside(evidence,
+				findPrivatePaths(nestedSession, platform, environment, requestAccess, harnessHome));
 		}
 		requireBubblewrapForEvidence(manager, evidence, launchDenials, platform, environment);
 		requireBubblewrapForRequests(nestedSession, requestAccess, platform, environment);
@@ -1920,7 +1926,8 @@ public final class CodexRunner
 	 * for a session that no policy bounds, and its responses directory when it may request sessions, and may not read the
 	 * paths that {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map,
 	 * SessionRequestAccess)} returns. Evidence that is a file or directory of {@code deniedReads}, or lies inside one,
-	 * grants nothing, so the session cannot read it.
+	 * grants nothing, so the session cannot read it. Neither does evidence that is, or lies inside, a file or directory
+	 * that CAT hides from the session because it holds a login, configuration or session records.
 	 *
 	 * @param configuration    the session's isolated Codex configuration, which holds the CAT runner profile
 	 * @param manager          the nested-session manager
@@ -1946,8 +1953,9 @@ public final class CodexRunner
 		// A grant of evidence would replace or outrank the denial of the same path, or of a folder around it
 		LaunchDenials launchDenials = LaunchDenials.of(deniedReads, CatDenials.NONE, ParentPolicy.UNSANDBOXED,
 			nestedSession.directory().toAbsolutePath());
-		List<Path> sessionReadOnly = sessionReadOnly(nestedSession, launchDenials.uncovered(readOnlyEvidence),
-			requestAccess, linkTargets, List.of());
+		List<Path> evidence = RealPaths.findOutside(launchDenials.uncovered(readOnlyEvidence),
+			findPrivatePaths(nestedSession, platform, environment, requestAccess, null));
+		List<Path> sessionReadOnly = sessionReadOnly(nestedSession, evidence, requestAccess, linkTargets, List.of());
 		return CodexConnectionConfiguration.addSessionProfile(configuration, sessionReadOnly,
 			sessionDeniedReads(manager, nestedSession, sessionReadOnly, deniedReads, platform, environment, requestAccess),
 			CodexConnectionConfiguration.RUNNER_PERMISSION_PROFILE, List.of(nestedSession.directory().resolve("project")));
@@ -2282,16 +2290,50 @@ public final class CodexRunner
 		result.removeIf(path -> listed.stream().anyMatch(other -> !other.equals(path) && path.startsWith(other) &&
 			accessible.stream().noneMatch(reached -> !reached.equals(other) && reached.startsWith(other) &&
 				path.startsWith(reached))));
+		// The runner creates nothing in a harness home, so its logs are denied only once Codex has made them
+		if (harnessHome == null)
+			Files.createDirectories(sessionCodexFolder(nestedSession, null).resolve("sessions"));
+		result.addAll(findPrivatePaths(nestedSession, platform, environment, requestAccess, harnessHome));
+		return List.copyOf(result);
+	}
+
+	/**
+	 * Returns the Codex home that a session runs with.
+	 *
+	 * @param nestedSession the session's nested session
+	 * @param harnessHome   the session's Codex home when it is a harness home, or {@code null}
+	 * @return {@code harnessHome}, or else the Codex folder of the session's own home
+	 */
+	private static Path sessionCodexFolder(NestedSession nestedSession, Path harnessHome)
+	{
+		if (harnessHome != null)
+			return harnessHome;
+		return nestedSession.directory().resolve("home").resolve(CodexAuthentication.FOLDER);
+	}
+
+	/**
+	 * Returns the files and directories that CAT hides from a session because they hold a login, configuration or session
+	 * records: the session's own session logs unless it may request sessions, the harness files of the caller's and the
+	 * session's homes, the key file of a session that has a Codex home of its own, and the login service's folder.
+	 *
+	 * @param nestedSession the session's nested session
+	 * @param platform      the platform that the session runs on
+	 * @param environment   the caller's environment, which names the user's home and harness directories
+	 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
+	 * @param harnessHome   the session's Codex home when it is a harness home, or {@code null}
+	 * @return the paths, each once; those of files and directories that do not exist are left out, apart from the login
+	 *   service's folder
+	 */
+	private static List<Path> findPrivatePaths(NestedSession nestedSession, Platform platform,
+		Map<String, String> environment, SessionRequestAccess requestAccess, Path harnessHome)
+	{
+		Set<Path> result = new LinkedHashSet<>();
+		Path home = nestedSession.directory().resolve("home");
+		Path codexFolder = sessionCodexFolder(nestedSession, harnessHome);
 		// The session's events are the same record as the nested session's artifacts, kept by Codex instead of the runner.
 		// A session that may request sessions runs the prompt optimizer's commands, whose run command reads the session's
 		// rollout here to learn that the user interrupted the session's turn
-		Path codexFolder = home.resolve(CodexAuthentication.FOLDER);
-		if (harnessHome != null)
-			codexFolder = harnessHome;
 		Path sessionLogs = codexFolder.resolve("sessions");
-		// The runner creates nothing in a harness home, so its logs are denied only once Codex has made them
-		if (harnessHome == null)
-			Files.createDirectories(sessionLogs);
 		if ((requestAccess == null || !requestAccess.allowsRequests()) && Files.exists(sessionLogs))
 			result.add(sessionLogs);
 		// The Codex process reads the logins and configuration itself; the sandbox confines only the commands that the

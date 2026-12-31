@@ -8,6 +8,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.LinkedHashSet;
@@ -192,6 +193,33 @@ public final class RealPaths
 				return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Returns the paths that reach neither one of some files and folders nor anything below one of those folders. A path
+	 * of either argument counts as the file that it reaches through symbolic links, so that no link leads a returned path
+	 * into {@code folders}.
+	 *
+	 * @param paths   the files and directories, which need not exist
+	 * @param folders the files and folders that the returned paths lie outside, which need not exist
+	 * @return the paths of {@code paths} that lie outside {@code folders}, as given, in their order
+	 * @throws NullPointerException if any of the arguments or their elements are null
+	 * @throws IOException          if a symbolic link cannot be read, or more than 40 links are followed
+	 */
+	public static List<Path> findOutside(List<Path> paths, Collection<Path> folders) throws IOException
+	{
+		requireThat(paths, "paths").isNotNull();
+		requireThat(folders, "folders").isNotNull();
+		List<Path> resolvedFolders = new ArrayList<>();
+		for (Path folder : folders)
+			resolvedFolders.add(resolve(folder.toAbsolutePath().normalize()));
+		List<Path> result = new ArrayList<>();
+		for (Path path : paths)
+		{
+			if (!isInsideAny(resolve(path.toAbsolutePath().normalize()), resolvedFolders))
+				result.add(path);
+		}
+		return List.copyOf(result);
 	}
 
 	/**

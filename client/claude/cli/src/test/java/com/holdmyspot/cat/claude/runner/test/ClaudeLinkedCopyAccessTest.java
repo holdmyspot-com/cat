@@ -83,9 +83,9 @@ public final class ClaudeLinkedCopyAccessTest
 			Path destination = root.resolve("settings.json");
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads,
-				new CatDenials(deniedReads, List.of()), hidden, List.of(), List.of(), "", null, project, directory,
-					bound, ExtraPermissions.NONE, "api.anthropic.com", "", true,
-				List.of(), null, true, false);
+				new CatDenials(deniedReads, List.of()), hidden, NestedSessionManager.findSessionRoots(manager.root()),
+				List.of(), List.of(), "", null, project, directory, bound, ExtraPermissions.NONE, "api.anthropic.com", "",
+				true, List.of(), null, true, false);
 			JsonNode settings = scope.json().readTree(Files.readString(destination));
 			List<String> rules = strings(settings.path("permissions").path("deny"));
 			List<String> sandboxDenials = strings(settings.path("sandbox").path("filesystem").path("denyRead"));

@@ -1197,6 +1197,10 @@ optimizer's trial. Those are not launch read denials: the session still reads th
 them and the other files that it needs from them. Hiding a folder that way opens nothing below a launch read denial,
 also when it names the denied folder, a folder inside it or a symbolic link to either.
 
+The files and folders that CAT hides because they hold logins, configuration or session records are different. Evidence
+that is one of them, or lies inside one, gets no permission, so the session cannot read it. For example, to let a
+session read a file in Claude Code's `~/.claude/backups` folder, copy the file elsewhere and name the copy as evidence.
+
 A resume of a session permits only the link targets that its first start permitted. A link that is added or pointed
 elsewhere afterwards, such as one that the session creates, opens nothing more. The runner records those targets in the
 `control` folder of the session's own folder, which a sandboxed session can neither read nor write.

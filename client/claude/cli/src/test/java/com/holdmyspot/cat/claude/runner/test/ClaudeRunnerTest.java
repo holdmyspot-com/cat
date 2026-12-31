@@ -1153,7 +1153,8 @@ public final class ClaudeRunnerTest
 			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(heldOut), Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile,
 				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(heldOut), CatDenials.NONE,
-				deniedReads, List.of(), List.of(evidenceArtifacts), "", null, project, directory, null, ExtraPermissions.NONE,
+				deniedReads, NestedSessionManager.findSessionRoots(root), List.of(), List.of(evidenceArtifacts), "", null,
+				project, directory, null, ExtraPermissions.NONE,
 				"api.example", "", true, List.of(), null, false, false);
 
 			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(heldOut, root,
@@ -1219,8 +1220,8 @@ public final class ClaudeRunnerTest
 			// The user's project is denied as a folder that CAT hides, so the evidence inside it stays readable
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, userProject.resolve("missing.json"), settingsFile,
 				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(userProject),
-				new CatDenials(List.of(userProject), List.of()), deniedReads, List.of(), List.of(evidenceArtifacts), "",
-				null, project, directory, null,
+				new CatDenials(List.of(userProject), List.of()), deniedReads, NestedSessionManager.findSessionRoots(root),
+				List.of(), List.of(evidenceArtifacts), "", null, project, directory, null,
 				ExtraPermissions.NONE, "api.example", "", true, List.of(), null, false, false);
 
 			requireThat(deniedReads.size(), "deniedReads.size()").isEqualTo(Set.copyOf(deniedReads).size());

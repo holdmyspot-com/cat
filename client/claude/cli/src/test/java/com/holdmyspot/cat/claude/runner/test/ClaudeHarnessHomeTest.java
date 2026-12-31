@@ -139,8 +139,8 @@ public final class ClaudeHarnessHomeTest
 
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, home.resolve("settings.json"), settings,
 				root.resolve("session/claude"), sessionHome, List.of(), root.resolve("session"), List.of(), CatDenials.NONE,
-				List.of(), List.of(), List.of(), "", null, root.resolve("session/project"), root.resolve("session"), null,
-				ExtraPermissions.NONE, "gateway.example", "", true, List.of(), authentication, false, true);
+				List.of(), List.of(), List.of(), List.of(), "", null, root.resolve("session/project"), root.resolve("session"),
+				null, ExtraPermissions.NONE, "gateway.example", "", true, List.of(), authentication, false, true);
 
 			JsonNode written = scope.json().readTree(Files.readString(settings));
 			requireThat(written.path("sandbox").path("enabled").asBoolean(), "sandboxEnabled").isTrue();

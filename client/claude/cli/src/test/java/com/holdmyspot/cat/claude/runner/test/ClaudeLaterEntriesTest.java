@@ -82,7 +82,8 @@ public final class ClaudeLaterEntriesTest
 			Path settingsFile = home.resolve(".claude/settings.json");
 			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile, temporary,
-				home, List.of(), directory, List.of(), CatDenials.NONE, launchDeniedReads, List.of(), List.of(evidence), "",
+				home, List.of(), directory, List.of(), CatDenials.NONE, launchDeniedReads,
+				NestedSessionManager.findSessionRoots(manager.root()), List.of(), List.of(evidence), "",
 				null, project, directory, null, ExtraPermissions.NONE, "api.example", "", true, List.of(), null, false, false);
 			JsonNode settings = scope.json().readTree(Files.readString(settingsFile));
 			List<String> rules = new ArrayList<>();

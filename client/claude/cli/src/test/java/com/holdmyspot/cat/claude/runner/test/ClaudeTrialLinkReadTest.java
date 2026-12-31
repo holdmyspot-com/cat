@@ -110,7 +110,8 @@ public final class ClaudeTrialLinkReadTest
 			Path destination = root.resolve("settings.json");
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, callerDeniedReads,
-				new CatDenials(catDeniedReads, List.of()), launchDeniedReads, List.of(), List.of(), "", null, project,
+				new CatDenials(catDeniedReads, List.of()), launchDeniedReads,
+				NestedSessionManager.findSessionRoots(manager.root()), List.of(), List.of(), "", null, project,
 				directory, bound,
 				ExtraPermissions.NONE, "api.anthropic.com", "", true, List.of(), null, true, false);
 			JsonNode settings = scope.json().readTree(Files.readString(destination));

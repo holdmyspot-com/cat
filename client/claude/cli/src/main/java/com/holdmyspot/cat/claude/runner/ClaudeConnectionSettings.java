@@ -679,9 +679,9 @@ public final class ClaudeConnectionSettings
 		throws IOException
 	{
 		return writeIsolatedSettings(scope, source, destination, claudeTemporaryDirectory, claudeHome, dependencyCaches,
-			isolationRoot, deniedReads, CatDenials.NONE, List.of(), List.of(), readOnlyEvidence, instructionFilesMode,
-			requestAccess, project, sessionFolder, bound, extraPermissions, modelHost, promptCacheTtl, sandboxed, tools,
-			authentication, readOnlyLinks, false);
+			isolationRoot, deniedReads, CatDenials.NONE, List.of(), List.of(), List.of(), readOnlyEvidence,
+			instructionFilesMode, requestAccess, project, sessionFolder, bound, extraPermissions, modelHost, promptCacheTtl,
+			sandboxed, tools, authentication, readOnlyLinks, false);
 	}
 
 	/**
@@ -695,6 +695,11 @@ public final class ClaudeConnectionSettings
 	 * dependency cache or a link target there stays closed, and extra permissions that let the instance write there
 	 * refuse the session. The first launch of {@code sessionFolder} with a project records the link targets that it
 	 * grants, and a later launch grants only those.
+	 * <p>
+	 * Evidence that is, or lies inside, a file or directory that the launch hides gets no permission and stays denied:
+	 * a path of {@code launchDeniedReads} that neither {@code deniedReads} nor {@code sessionRoots} holds, a key file
+	 * that the helper of {@code authentication} names by a relative path, or the folder of the sessions that the
+	 * instance requests.
 	 * <p>
 	 * With {@code inHarnessHome}, {@code destination} is the file that holds only the settings that the runner adds. The
 	 * sandbox denies the instance's commands writing that file, which stands in for the plugins folder that an isolated
@@ -716,6 +721,8 @@ public final class ClaudeConnectionSettings
 	 * @param launchDeniedReads        the existing files and directories that the launch itself hides from the isolated
 	 *                                 instance, such as login folders and copies of secrets, which no link of the
 	 *                                 instance's project opens
+	 * @param sessionRoots             the paths of {@code launchDeniedReads} that only keep sessions apart, such as the
+	 *                                 results folder, below which the instance reads its evidence
 	 * @param deniedWrites             the existing directories that the isolated instance must not write
 	 * @param readOnlyEvidence         the completed evidence directories and files that the isolated instance reads
 	 * @param instructionFilesMode     the choice of which instruction files load, or an empty string to keep the
@@ -742,10 +749,10 @@ public final class ClaudeConnectionSettings
 	 * @param inHarnessHome            {@code true} if {@code destination} is passed to Claude Code through
 	 *                                 {@code --settings} and lies outside its configuration directory
 	 * @return the instance's sandbox policy
-	 * @throws NullPointerException     if {@code catDenials}, {@code launchDeniedReads}, {@code deniedWrites},
-	 *                                  {@code readOnlyEvidence}, {@code instructionFilesMode}, {@code sessionFolder},
-	 *                                  {@code extraPermissions}, {@code modelHost}, {@code promptCacheTtl} or
-	 *                                  {@code tools} are null
+	 * @throws NullPointerException     if {@code catDenials}, {@code launchDeniedReads}, {@code sessionRoots},
+	 *                                  {@code deniedWrites}, {@code readOnlyEvidence}, {@code instructionFilesMode},
+	 *                                  {@code sessionFolder}, {@code extraPermissions}, {@code modelHost},
+	 *                                  {@code promptCacheTtl} or {@code tools} are null
 	 * @throws IllegalArgumentException if {@code modelHost} is blank
 	 * @throws SessionRefusedException  as the overload without {@code inHarnessHome} does, and if the instance has a
 	 *                                  sandbox and {@code authentication} holds a helper that names a program or script
@@ -758,14 +765,16 @@ public final class ClaudeConnectionSettings
 	 */
 	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
 		Path claudeTemporaryDirectory, Path claudeHome, List<Path> dependencyCaches, Path isolationRoot,
-		List<Path> deniedReads, CatDenials catDenials, List<Path> launchDeniedReads, List<Path> deniedWrites,
-		List<Path> readOnlyEvidence, String instructionFilesMode, SessionRequestAccess requestAccess, Path project,
-		Path sessionFolder, ChildPolicy bound, ExtraPermissions extraPermissions, String modelHost, String promptCacheTtl,
-		boolean sandboxed, List<String> tools, ClaudeAuthentication authentication, boolean readOnlyLinks,
-		boolean inHarnessHome) throws IOException
+		List<Path> deniedReads, CatDenials catDenials, List<Path> launchDeniedReads, List<Path> sessionRoots,
+		List<Path> deniedWrites, List<Path> readOnlyEvidence, String instructionFilesMode,
+		SessionRequestAccess requestAccess, Path project, Path sessionFolder, ChildPolicy bound,
+		ExtraPermissions extraPermissions, String modelHost, String promptCacheTtl, boolean sandboxed,
+		List<String> tools, ClaudeAuthentication authentication, boolean readOnlyLinks, boolean inHarnessHome)
+		throws IOException
 	{
 		requireThat(catDenials, "catDenials").isNotNull();
 		requireThat(launchDeniedReads, "launchDeniedReads").isNotNull();
+		requireThat(sessionRoots, "sessionRoots").isNotNull();
 		requireThat(deniedWrites, "deniedWrites").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		requireThat(promptCacheTtl, "promptCacheTtl").isNotNull();
@@ -895,7 +904,12 @@ public final class ClaudeConnectionSettings
 		// write roots: the evidence, the link targets and the responses to the requests that they make. The rest of the
 		// session's folder, such as the runner's records, stays denied. The Read rules below deny what appears in a denied
 		// folder later, which Claude Code applies to the commands as well.
-		List<Path> readable = new ArrayList<>(launchDenials.uncovered(readOnlyEvidence));
+		// Evidence below what the launch hides stays denied, unless the hidden folder only keeps sessions apart. The launch
+		// denials above decide what the caller's denied reads leave of the evidence
+		List<Path> concealed = new ArrayList<>(hidden);
+		concealed.removeAll(sessionRoots);
+		concealed.removeAll(deniedReads);
+		List<Path> readable = new ArrayList<>(RealPaths.findOutside(launchDenials.uncovered(readOnlyEvidence), concealed));
 		readable.addAll(grantedTargets);
 		if (sandboxed && requestAccess != null)
 			readable.add(requestAccess.responses());

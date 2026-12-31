@@ -950,7 +950,7 @@ public final class ClaudeNestedFolderSettingsTest
 				ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 					userHome.resolve("settings.json"), destination, sessionFolder.resolve("claude"),
 					sessionFolder.resolve("home"), List.of(), sessionFolder, List.of(), CatDenials.NONE, hidden, List.of(),
-					List.of(), "", requestAccess, sessionFolder.resolve("project"), sessionFolder, parent, extra,
+					List.of(), List.of(), "", requestAccess, sessionFolder.resolve("project"), sessionFolder, parent, extra,
 					"api.anthropic.com", "", true, List.of(), null, false, false);
 				return new Session(policy, scope.json().readTree(Files.readString(destination)));
 			}

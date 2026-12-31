@@ -116,6 +116,58 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 	}
 
 	/**
+	 * Verifies that evidence inside a folder that the launch hides from a session, here Claude Code's folder of
+	 * configuration copies, stays denied to its file tools and commands, while evidence outside it stays readable, also
+	 * evidence in the results folder.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 */
+	@Test
+	public void grantsNoEvidenceInHiddenFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(scope.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("claude");
+			manager.snapshotProject(nestedSession);
+			Path directory = nestedSession.directory();
+			Files.createDirectories(directory.resolve("project"));
+			Path claudeFolder = cleanup.add(Files.createTempDirectory(temporary, "cat-claude-")).toRealPath();
+			Path backup = Files.writeString(Files.createDirectory(claudeFolder.resolve("backups")).resolve("claude.json"),
+				"{}");
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path report = Files.writeString(held.resolve("report.md"), "report");
+			Path earlierResult = Files.createDirectories(root.resolve("claude/earlier/artifacts"));
+			Path destination = held.resolve("settings.json");
+
+			List<Path> launchDeniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(),
+				Map.of("CLAUDE_CONFIG_DIR", claudeFolder.toString()));
+			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope, held.resolve("missing.json"),
+				destination, directory.resolve("claude"), directory.resolve("home"), List.of(), directory, List.of(),
+				CatDenials.NONE, launchDeniedReads, NestedSessionManager.findSessionRoots(manager.root()), List.of(),
+				List.of(backup, report, earlierResult), "", null,
+				directory.resolve("project"), directory, null, ExtraPermissions.NONE, "api.anthropic.com", "", true,
+				List.of(), null, false, false);
+
+			List<String> denials = strings(scope.json().readTree(Files.readString(destination)).path("permissions").
+				path("deny"));
+			requireThat(ReadRules.denies(denials, backup), "backupDenied").isTrue();
+			requireThat(policy.readDenials().stream().anyMatch(backup::startsWith), "commandsDeniedBackup").isTrue();
+			for (Path path : List.of(report, earlierResult))
+			{
+				requireThat(ReadRules.denies(denials, path), "denied").withContext(path, "path").isFalse();
+				requireThat(policy.readDenials().stream().anyMatch(path::startsWith), "commandsDenied").
+					withContext(path, "path").isFalse();
+			}
+		}
+	}
+
+	/**
 	 * Returns the strings of a JSON array.
 	 *
 	 * @param array the array
@@ -234,8 +286,8 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				nestedSession.directory().resolve("claude"), nestedSession.directory().resolve("home"), List.of(),
 				nestedSession.directory(), deniedReads, new CatDenials(deniedReads, List.of(responses)),
-				launchDeniedReads, List.of(), evidence, "", requestAccess, nestedSession.directory().resolve("project"),
-				nestedSession.directory(), bound,
+				launchDeniedReads, NestedSessionManager.findSessionRoots(manager.root()), List.of(), evidence, "",
+				requestAccess, nestedSession.directory().resolve("project"), nestedSession.directory(), bound,
 				ExtraPermissions.NONE, "api.anthropic.com", "", sandboxed, tools, null, false, false);
 			return strings(scope.json().readTree(Files.readString(destination)).path("permissions").path("deny"));
 		}

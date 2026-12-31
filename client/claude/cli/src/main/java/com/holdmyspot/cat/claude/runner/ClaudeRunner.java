@@ -687,6 +687,7 @@ public final class ClaudeRunner
 				claudeTemporaryDirectory, isolatedProcessHome, caches.directories(), nestedSession.directory(),
 				deniedReads, catDenials,
 				sessionDeniedReads(manager, nestedSession, hiddenFiles, environment, harnessHome != null),
+				NestedSessionManager.findSessionRoots(manager.root()),
 				CodexLoginService.findFolder(environment).stream().toList(), readOnlyEvidence, instructionFilesMode,
 				requestAccess, worktree, nestedSession.directory(), bound, extraPermissions, authentication.modelHost(),
 				promptCacheTtl(role), sandboxed(role), tools(role), authentication, readOnlyLinks, harnessHome != null);
@@ -1489,7 +1490,9 @@ public final class ClaudeRunner
 	 * directory, evidence or requests and responses directories, such as the results folder or the project that holds
 	 * it, does not deny those: {@link ClaudeConnectionSettings#writeIsolatedSettings} leaves them readable and denies
 	 * every other name in the directories that lead to them, as {@link ReadDenialGlobs#around(Path, List)} describes,
-	 * and, for the commands' sandbox, every other entry that exists then.
+	 * and, for the commands' sandbox, every other entry that exists then. Of the paths that this method returns, only
+	 * the results folder and its linked directories leave evidence below them readable: evidence below another, such as a
+	 * login folder, stays denied.
 	 * <p>
 	 * A login or configuration file that does not exist when the session starts is left out, because Claude's sandbox
 	 * creates an empty file at a missing denied path, which would change the user's harness configuration; the

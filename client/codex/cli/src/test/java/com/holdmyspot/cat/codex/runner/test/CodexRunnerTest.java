@@ -1951,6 +1951,55 @@ public final class CodexRunnerTest
 	}
 
 	/**
+	 * Verifies that evidence inside a folder that the launch hides from the session, here Claude Code's folder of
+	 * configuration copies, gets no permission, while evidence outside it stays readable, also evidence in the results
+	 * folder.
+	 *
+	 * @param platform the session's platform: on Linux, the command of the app-server is wrapped in bubblewrap; on macOS,
+	 *   only the permission profile denies a read
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "platformsThatHideOrDenyFolders")
+	public void grantsNoEvidenceInHiddenFolder(Platform platform) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path claudeFolder = cleanup.add(Files.createTempDirectory(temporary, "cat-claude-")).toRealPath();
+			Path backups = Files.createDirectory(claudeFolder.resolve("backups"));
+			Path backup = Files.writeString(backups.resolve("claude.json"), "{}");
+			Path olderBackups = Files.createDirectory(backups.resolve("older"));
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path report = Files.writeString(held.resolve("report.md"), "report");
+			Path earlierResult = Files.createDirectories(root.resolve("codex/earlier/artifacts"));
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
+				nestedSession.directory().resolve("tmp"), 0, platform);
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
+				List.of(backup, olderBackups, report, earlierResult), List.of(), platform,
+				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString(),
+					"CLAUDE_CONFIG_DIR", claudeFolder.toString()), null,
+				CodexRunner.appServerCommand("codex", false));
+
+			requireThat(effectiveAccess(configuration, sandbox, backups), "backups").isEqualTo("deny");
+			requireThat(effectiveAccess(configuration, sandbox, backup), "backup").isEqualTo("");
+			requireThat(effectiveAccess(configuration, sandbox, olderBackups), "olderBackups").isEqualTo("");
+			requireThat(effectiveAccess(configuration, sandbox, report), "report").isEqualTo("read");
+			requireThat(effectiveAccess(configuration, sandbox, earlierResult), "earlierResult").isEqualTo("read");
+			requireThat(sandbox.command(), "command").doesNotContain(backup.toString()).
+				doesNotContain(olderBackups.toString());
+		}
+	}
+
+	/**
 	 * Verifies that a session that its caller denies reading its own project is denied the project's Git folder and Git
 	 * settings as well, while a session that its caller denies another folder writes its Git folder and reads its Git
 	 * settings.
