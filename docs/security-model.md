@@ -1159,9 +1159,10 @@ session.
 	those two-digit folders. The one exception is the `objects` folder of a nested repository whose `.git` the copies
 	take, as long as none of the names above leads to it: that repository keeps its history.
 - A pack or pack index holds Git objects in whatever folder it lies, so the copies of such a launch also leave out,
-	outside a `pack` folder, each file whose name is `pack-`, then 40 or 64 hexadecimal digits, then `.pack` or `.idx`,
-	such as a pack that you copied to `backup/pack-0123456789012345678901234567890123456789.pack`. Case is ignored. When
-	a link has such a name, the copies also leave out what it leads to inside the project and workspace.
+	outside a `pack` folder, each file whose name is `pack-` or `loose-`, then 40 or 64 hexadecimal digits, then `.pack`
+	or `.idx`, such as a pack that you copied to `backup/pack-0123456789012345678901234567890123456789.pack`. Git's
+	maintenance starts the name of a pack of loose objects with `loose-`. Case is ignored. When a link has such a name,
+	the copies also leave out what it leads to inside the project and workspace.
 - CAT treats a Windows junction as a link. A copy that walked through a junction could reach a denied path, so when a
 	launch denies reading a path, inside the project and workspace or not, CAT refuses the launch at a junction below a
 	folder that it copies, and names the junction, unless the copies already leave the junction out. CAT refuses in the
@@ -1170,8 +1171,7 @@ session.
 	outside the session stays readable where the sandbox allows the session to read it. CAT looks for Git objects by
 	their file names and does not look inside files, so a copy can also hold the content of a denied file in another
 	form, such as a Git bundle, an archive, or a pack or object file under another name. For example, outside a `pack`
-	folder the copies keep a renamed pack such as `backup/old.pack`, and a pack that Git's maintenance named with `loose-`
-	and the pack's ID.
+	folder the copies keep a renamed pack such as `backup/old.pack`.
 - A resume keeps the copies that the session's start made. CAT therefore refuses, before the session changes, a resume
 	that denies a path that those copies may hold: a file, folder or link at that place in the session's project or in the
 	copy of the project as the session received it, or Git data in either of them that the rule above would have left out,

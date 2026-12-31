@@ -3473,13 +3473,14 @@ public final class NestedSessionManagerTest
 			String sha1 = "0123456789abcdef0123456789abcdef01234567";
 			String sha256 = "0123456789abcdef".repeat(4);
 			// Git's names for a pack and its index, with a SHA-1 or a SHA-256 ID, which a file system that ignores case
-			// matches in either case
+			// matches in either case. Git's maintenance starts the name of a pack of loose objects with "loose-".
 			List<String> packNames = List.of("pack-" + sha1 + ".pack", "pack-" + sha1 + ".idx", "pack-" + sha256 + ".pack",
-				"pack-" + sha256 + ".idx", "PACK-ABCDEF0123456789ABCDEF0123456789ABCDEF01.PACK");
+				"pack-" + sha256 + ".idx", "loose-" + sha1 + ".pack", "loose-" + sha1 + ".idx", "loose-" + sha256 + ".pack",
+				"loose-" + sha256 + ".idx", "PACK-ABCDEF0123456789ABCDEF0123456789ABCDEF01.PACK");
 			// Each differs from such a name in the number of its digits, a character that is no digit, its start or its end
 			List<String> otherNames = List.of("pack-" + sha1.substring(1) + ".pack", "pack-" + sha1 + "0.pack",
 				"pack-" + sha256.substring(1) + ".idx", "pack-g" + sha1.substring(1) + ".pack", "old-pack-" + sha1 + ".pack",
-				"pack-" + sha1 + ".rev", "pack-" + sha1 + ".pack.txt");
+				"pack-" + sha1 + ".rev", "pack-" + sha1 + ".pack.txt", "loose-" + sha1.substring(1) + ".pack");
 			writeFiles(project.resolve("backup"), packNames, WITHHELD_CONTENT);
 			writeFiles(workspace.resolve("archive"), packNames, WITHHELD_CONTENT);
 			writeFiles(project.resolve("backup"), otherNames, "kept");

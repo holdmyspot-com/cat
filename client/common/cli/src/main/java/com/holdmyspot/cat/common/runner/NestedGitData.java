@@ -49,7 +49,8 @@ import java.util.stream.Stream;
  * junction counts as a link.
  * <p>
  * Outside a {@code pack} folder, each file or link that is named as Git names a repository's pack or pack index after
- * the pack's ID is also left out, such as {@code backup/pack-0123456789012345678901234567890123456789.pack}.
+ * the pack's ID is also left out, such as {@code backup/pack-0123456789012345678901234567890123456789.pack}. Git's
+ * maintenance starts the name of a pack of loose objects with {@code loose-} instead of {@code pack-}.
  */
 final class NestedGitData
 {
@@ -77,19 +78,29 @@ final class NestedGitData
 	 */
 	private static final Pattern OBJECT_FOLDER_NAME = Pattern.compile("pack|[0-9a-f]{2}", CASE_INSENSITIVE);
 	/**
-	 * A file of Git objects, as the name of its folder, a slash and its own name. A pack or pack index is named
-	 * {@code pack-} or, as Git's maintenance names a pack of loose objects, {@code loose-}. A loose object is named by
-	 * the digits of its ID after the first two, which name its folder: 38 for a SHA-1 ID and 62 for a SHA-256 one.
+	 * A regular expression for the prefix of the name that Git gives a pack or pack index: {@code pack-} or, as Git's
+	 * maintenance names a pack of loose objects, {@code loose-}.
+	 */
+	private static final String PACK_NAME_PREFIX = "(?:pack|loose)-";
+	/**
+	 * A regular expression for the extension of a pack, {@code .pack}, or of its index, {@code .idx}.
+	 */
+	private static final String PACK_EXTENSION = "\\.(?:pack|idx)";
+	/**
+	 * A file of Git objects, as the name of its folder, a slash and its own name: a pack or pack index in {@code pack},
+	 * or a loose object. A loose object is named by the digits of its ID after the first two, which name its folder: 38
+	 * for a SHA-1 ID and 62 for a SHA-256 one.
 	 */
 	private static final Pattern OBJECT_FILE = Pattern.compile(
-		"pack/(?:pack|loose)-.*\\.(?:pack|idx)|[0-9a-f]{2}/(?:[0-9a-f]{38}|[0-9a-f]{62})", CASE_INSENSITIVE);
+		"pack/" + PACK_NAME_PREFIX + ".*" + PACK_EXTENSION + "|[0-9a-f]{2}/(?:[0-9a-f]{38}|[0-9a-f]{62})",
+		CASE_INSENSITIVE);
 	/**
-	 * The name that Git gives a pack or pack index of a repository: {@code pack-}, the pack's ID of 40 (SHA-1) or 64
-	 * (SHA-256) hexadecimal digits, and {@code .pack} or {@code .idx}. A file or link with this name is left out also
-	 * outside a {@code pack} folder. Case is ignored, as for {@link #OBJECT_FILE}.
+	 * The name that Git gives a pack or pack index of a repository: {@code pack-} or {@code loose-}, the pack's ID of 40
+	 * (SHA-1) or 64 (SHA-256) hexadecimal digits, and {@code .pack} or {@code .idx}. A file or link with this name is
+	 * left out also outside a {@code pack} folder. Case is ignored, as for {@link #OBJECT_FILE}.
 	 */
 	private static final Pattern HASH_NAMED_PACK_FILE = Pattern.compile(
-		"pack-(?:[0-9a-f]{40}|[0-9a-f]{64})\\.(?:pack|idx)", CASE_INSENSITIVE);
+		PACK_NAME_PREFIX + "(?:[0-9a-f]{40}|[0-9a-f]{64})" + PACK_EXTENSION, CASE_INSENSITIVE);
 	private final List<SourceFolder> folders;
 	private final Set<Path> deniedRelative;
 	private final ConfigCheck configCheck;
