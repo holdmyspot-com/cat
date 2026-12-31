@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -216,7 +217,8 @@ public final class RequestArchive
 	 * trials of a plugin that the project builds (see {@link PluginCopyRecords}). It also names the real folders that the
 	 * project and the workspace were packed from, so that the runner can tell which of their files is a key file that the
 	 * session must not read, and the real path that each evidence was packed from, so that the broker can tell what of it
-	 * a read denial covers.
+	 * a read denial covers. A request whose {@code deny_read} names a path is refused when a directory that it packs
+	 * holds a Windows junction, which could lead to that path.
 	 *
 	 * @param json        the manifest mapper
 	 * @param destination the final request file
@@ -225,25 +227,31 @@ public final class RequestArchive
 	 * @param nullDevice  the null device, which a sandbox mounts over each file that the session may not read; the
 	 *                    request leaves those files out of the trees that it carries
 	 * @param limits      the bounds that the archive must stay within
-	 * @throws IOException if an input path passes through a symbolic link, a plugin or evidence input contains one, the
-	 *                     workspace contains one that is absolute, leads outside it or has {@code ..} after a name that
-	 *                     is not an existing directory, a link
-	 *                     in the project leads to a target that is missing, that the sandbox does not let the session
-	 *                     read or that holds the project, an input is special, oversized, or cannot be packed, or a
-	 *                     record of a plugin cannot be read
+	 * @throws SessionRefusedException if the request is refused at a junction
+	 * @throws IOException             if an input path passes through a symbolic link, a plugin or evidence input
+	 *                                 contains one, the workspace contains one that is absolute, leads outside it or has
+	 *                                 {@code ..} after a name that is not an existing directory, a link in the project
+	 *                                 leads to a target that is missing, that the sandbox does not let the session read
+	 *                                 or that holds the project, an input is special, oversized, or cannot be packed, or
+	 *                                 a record of a plugin cannot be read
 	 */
 	static void pack(JsonMapper json, Path destination, ObjectNode request, List<String> prompts, Path nullDevice,
 		RequestLimits limits) throws IOException
 	{
 		Set<Path> skipped = RequestServer.ownEntries(destination.toAbsolutePath().getParent().toRealPath().
 			getParent());
+		ProjectTree.JunctionPolicy junctionPolicy;
+		if (request.path("deny_read").isEmpty())
+			junctionPolicy = ProjectTree.JunctionPolicy.FOLLOW;
+		else
+			junctionPolicy = ProjectTree.JunctionPolicy.REFUSE;
 		publish(json, destination, limits, (archive, budget) ->
 		{
 			// A resumed nested session keeps the project that its start copied
 			if (!request.has(RESUME))
 			{
 				Path project = Path.of(request.path("project").asString());
-				packProject(archive, project, budget, nullDevice, skipped);
+				packProject(archive, project, budget, nullDevice, skipped, junctionPolicy);
 				request.put(ORIGINAL_PROJECT, project.toRealPath().toString());
 				request.put("project", "project");
 			}
@@ -261,14 +269,14 @@ public final class RequestArchive
 					if (field.equals("prompts"))
 						packFile(archive, source, name, MAXIMUM_PROMPT_BYTES, budget);
 					else
-						packTree(archive, source, name, false, budget, nullDevice, skipped);
+						packTree(archive, source, name, false, budget, nullDevice, skipped, junctionPolicy);
 					paths.set(index, json.getNodeFactory().stringNode(name));
 				}
 			}
 			if (request.has(WORKSPACE))
 			{
 				Path workspace = Path.of(request.path(WORKSPACE).asString());
-				packTree(archive, workspace, WORKSPACE, true, budget, nullDevice, skipped);
+				packTree(archive, workspace, WORKSPACE, true, budget, nullDevice, skipped, junctionPolicy);
 				request.put(ORIGINAL_WORKSPACE, workspace.toRealPath().toString());
 				request.put(WORKSPACE, WORKSPACE);
 			}
@@ -286,7 +294,7 @@ public final class RequestArchive
 					Path source = Path.of(evidence.get(index).asString());
 					String name = evidenceEntry(index);
 					if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS))
-						packTree(archive, source, name, false, budget, nullDevice, skipped);
+						packTree(archive, source, name, false, budget, nullDevice, skipped, junctionPolicy);
 					else
 						packFile(archive, source, name, limits.entryBytes(), budget);
 					originals.add(source.toRealPath().toString());
@@ -397,11 +405,13 @@ public final class RequestArchive
 			getParent());
 		publish(json, destination, RequestLimits.UNBOUNDED, (archive, budget) ->
 		{
-			packProject(archive, request.workspace(), budget, NULL_DEVICE, skipped);
+			// A hook comparison denies reading no path
+			ProjectTree.JunctionPolicy junctionPolicy = ProjectTree.JunctionPolicy.FOLLOW;
+			packProject(archive, request.workspace(), budget, NULL_DEVICE, skipped, junctionPolicy);
 			for (TrialPluginInput plugin : request.plugins())
 			{
 				String name = "plugins/" + plugins.size();
-				packTree(archive, plugin.path(), name, false, budget, NULL_DEVICE, skipped);
+				packTree(archive, plugin.path(), name, false, budget, NULL_DEVICE, skipped, junctionPolicy);
 				plugins.add(name);
 			}
 			return manifest;
@@ -579,23 +589,26 @@ public final class RequestArchive
 	 * travels as a link with the same target; any other link travels as a link to the absolute real path of its
 	 * target, and nothing outside the project travels. Each of the project's own files carries its mode.
 	 *
-	 * @param archive    the destination archive
-	 * @param source     the readable project directory
-	 * @param budget     the request's cumulative limits
-	 * @param nullDevice the null device, which a sandbox mounts over each file that the session may not read
-	 * @param skipped    the real paths of the entries that the archive leaves out with their descendants
-	 * @throws IOException if the project's path passes through a symbolic link, a link in the project leads to a target
-	 *                     that is missing, that the sandbox does not let the session read or that holds the project, or
-	 *                     the project is oversized or unreadable
+	 * @param archive        the destination archive
+	 * @param source         the readable project directory
+	 * @param budget         the request's cumulative limits
+	 * @param nullDevice     the null device, which a sandbox mounts over each file that the session may not read
+	 * @param skipped        the real paths of the entries that the archive leaves out with their descendants
+	 * @param junctionPolicy what packing does at a junction below {@code source} that it does not leave out
+	 * @throws SessionRefusedException if {@code junctionPolicy} refuses a junction that the project holds
+	 * @throws IOException             if the project's path passes through a symbolic link, a link in the project leads
+	 *                                 to a target that is missing, that the sandbox does not let the session read or
+	 *                                 that holds the project, or the project is oversized or unreadable
 	 */
 	private static void packProject(TarArchiveOutputStream archive, Path source, Budget budget, Path nullDevice,
-		Set<Path> skipped) throws IOException
+		Set<Path> skipped, ProjectTree.JunctionPolicy junctionPolicy) throws IOException
 	{
 		checkAncestors(source);
 		if (!Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS))
 			throw new IOException("Input must be a directory: " + source);
 		long maximum = budget.limits.entryBytes();
-		ProjectTree.copy(source.toAbsolutePath().normalize(), nullDevice, skipped::contains, new ProjectTree.Writer()
+		ProjectTree.copy(source.toAbsolutePath().normalize(), nullDevice, skipped::contains, junctionPolicy,
+			new ProjectTree.Writer()
 		{
 			@Override
 			public void directory(Path relative, Path directory) throws IOException
@@ -643,24 +656,27 @@ public final class RequestArchive
 	 * Packs one plain directory and its descendants without following symbolic links, leaving out the sandbox
 	 * placeholders of files that the session may not read and the request server's own entries.
 	 *
-	 * @param archive    the destination archive
-	 * @param source     the readable directory
-	 * @param name       its archive name
-	 * @param links      {@code true} if a symbolic link of the directory travels as a link with the same target, as the
-	 *                   links of a draft directory and of a trial's workspace files do, provided that the target is
-	 *                   relative, leaves the directory neither as text nor through a link, and holds {@code ..} only
-	 *                   after names that lead to existing directories; the target need not exist. {@code false} if the
-	 *                   directory may hold no link
-	 * @param budget     the request's cumulative limits
-	 * @param nullDevice the null device, which a sandbox mounts over each file that the session may not read
-	 * @param skipped    the real paths of the entries that the archive leaves out with their descendants
-	 * @throws IOException if the input is unsafe, oversized or unreadable, or holds a symbolic link that is not
-	 *                     allowed: any link when {@code links} is {@code false}, otherwise a link whose target is
-	 *                     absolute, leaves the directory as text or through a link, holds {@code ..} after a name that
-	 *                     does not lead to an existing directory, or passes through too many links
+	 * @param archive        the destination archive
+	 * @param source         the readable directory
+	 * @param name           its archive name
+	 * @param links          {@code true} if a symbolic link of the directory travels as a link with the same target, as
+	 *                       the links of a draft directory and of a trial's workspace files do, provided that the target
+	 *                       is relative, leaves the directory neither as text nor through a link, and holds {@code ..}
+	 *                       only after names that lead to existing directories; the target need not exist. {@code false}
+	 *                       if the directory may hold no link
+	 * @param budget         the request's cumulative limits
+	 * @param nullDevice     the null device, which a sandbox mounts over each file that the session may not read
+	 * @param skipped        the real paths of the entries that the archive leaves out with their descendants
+	 * @param junctionPolicy what packing does at a junction below {@code source} that it does not leave out
+	 * @throws SessionRefusedException if {@code junctionPolicy} refuses a junction that the directory holds
+	 * @throws IOException             if the input is unsafe, oversized or unreadable, or holds a symbolic link that is
+	 *                                 not allowed: any link when {@code links} is {@code false}, otherwise a link whose
+	 *                                 target is absolute, leaves the directory as text or through a link, holds
+	 *                                 {@code ..} after a name that does not lead to an existing directory, or passes
+	 *                                 through too many links
 	 */
 	private static void packTree(TarArchiveOutputStream archive, Path source, String name, boolean links,
-		Budget budget, Path nullDevice, Set<Path> skipped) throws IOException
+		Budget budget, Path nullDevice, Set<Path> skipped, ProjectTree.JunctionPolicy junctionPolicy) throws IOException
 	{
 		checkAncestors(source);
 		if (!Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS))
@@ -675,6 +691,7 @@ public final class RequestArchive
 			{
 				if (skipped.contains(realSource.resolve(source.relativize(directory))))
 					return FileVisitResult.SKIP_SUBTREE;
+				junctionPolicy.requireAllowed(source, directory, attributes);
 				budget.add(0, budget.limits.entryBytes());
 				archive.putArchiveEntry(new TarArchiveEntry(entryName(directory) + "/"));
 				archive.closeArchiveEntry();

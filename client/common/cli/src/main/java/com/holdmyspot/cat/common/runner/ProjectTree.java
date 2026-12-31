@@ -5,6 +5,7 @@ import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
@@ -67,21 +68,26 @@ final class ProjectTree
 
 	/**
 	 * Passes each entry of a project to a writer: each directory before its contents, each file, and each link, which
-	 * stays a link.
+	 * stays a link. A Windows junction is no symbolic link: {@code junctionPolicy} decides whether the copy holds what
+	 * one leads to.
 	 *
-	 * @param project    the absolute, normalized project directory, which is not a symbolic link
-	 * @param nullDevice the null device, which a sandbox mounts over each file that the session may not read; the copy
-	 *                   leaves out each file that is that device. Where it does not exist, as on Windows, the copy
-	 *                   leaves out no such file. The copy also leaves out the empty files that a sandbox leaves on the
-	 *                   host (see {@link SandboxPlaceholders#isAbsent(Path, BasicFileAttributes, Path)}).
-	 * @param excluded   indicates whether the copy leaves out a file or directory, with its contents, given its real
-	 *                   path; a link whose target lies at or below such a path is left out too
-	 * @param writer     writes the copy
-	 * @throws IOException if a link's target does not exist, cannot be read, is hidden by the sandbox, holds the
-	 *                     project or is neither a file nor a directory, if resolving a link's target follows more than
-	 *                     {@value #MAXIMUM_LINKS} links in total, or if the project cannot be read or the writer fails
+	 * @param project        the absolute, normalized project directory, which is not a symbolic link
+	 * @param nullDevice     the null device, which a sandbox mounts over each file that the session may not read; the
+	 *                       copy leaves out each file that is that device. Where it does not exist, as on Windows, the
+	 *                       copy leaves out no such file. The copy also leaves out the empty files that a sandbox leaves
+	 *                       on the host (see {@link SandboxPlaceholders#isAbsent(Path, BasicFileAttributes, Path)}).
+	 * @param excluded       indicates whether the copy leaves out a file or directory, with its contents, given its real
+	 *                       path; a link whose target lies at or below such a path is left out too
+	 * @param junctionPolicy what the copy does at a junction below {@code project} that it does not leave out
+	 * @param writer         writes the copy
+	 * @throws SessionRefusedException if {@code junctionPolicy} refuses a junction that the project holds
+	 * @throws IOException             if a link's target does not exist, cannot be read, is hidden by the sandbox,
+	 *                                 holds the project or is neither a file nor a directory, if resolving a link's
+	 *                                 target follows more than {@value #MAXIMUM_LINKS} links in total, or if the
+	 *                                 project cannot be read or the writer fails
 	 */
-	static void copy(Path project, Path nullDevice, Predicate<Path> excluded, Writer writer) throws IOException
+	static void copy(Path project, Path nullDevice, Predicate<Path> excluded, JunctionPolicy junctionPolicy,
+		Writer writer) throws IOException
 	{
 		Path realProject = project.toRealPath();
 		Files.walkFileTree(project, new SimpleFileVisitor<>()
@@ -93,6 +99,7 @@ final class ProjectTree
 				Path relative = project.relativize(directory);
 				if (excluded.test(realProject.resolve(relative)))
 					return SKIP_SUBTREE;
+				junctionPolicy.requireAllowed(project, directory, attributes);
 				writer.directory(relative, directory);
 				return CONTINUE;
 			}
@@ -623,6 +630,44 @@ final class ProjectTree
 		 * @throws IOException if writing fails
 		 */
 		void link(Path relative, Path target) throws IOException;
+	}
+
+	/**
+	 * What a copy does at a Windows junction below the folder that it copies.
+	 */
+	enum JunctionPolicy
+	{
+		/**
+		 * The copy walks into the junction and holds what it leads to. This applies to a launch that denies reading no
+		 * path.
+		 */
+		FOLLOW,
+		/**
+		 * The copy is refused, because the junction can lead to a path that the session is denied reading. This applies
+		 * to a launch that denies reading a path.
+		 */
+		REFUSE;
+
+		/**
+		 * Checks that a copy may walk into a directory.
+		 *
+		 * @param root       the folder that is copied, as the walk starts at it
+		 * @param directory  the directory that the walk has reached
+		 * @param attributes the attributes of {@code directory}, not following it
+		 * @throws SessionRefusedException if this policy is {@link #REFUSE} and {@code directory} is a junction below
+		 *                                 {@code root}
+		 */
+		void requireAllowed(Path root, Path directory, BasicFileAttributes attributes) throws SessionRefusedException
+		{
+			// A walk that does not follow links reaches a Windows junction as a directory that is also "other"
+			boolean isJunctionBelowRoot = attributes.isOther() && !directory.equals(root);
+			if (this == REFUSE && isJunctionBelowRoot)
+			{
+				throw new SessionRefusedException("CAT cannot copy " + directory + ", because it is a junction, which " +
+					"can lead to a path that the session is denied reading. Remove the junction, or launch without " +
+					"--deny-read.");
+			}
+		}
 	}
 
 	/**

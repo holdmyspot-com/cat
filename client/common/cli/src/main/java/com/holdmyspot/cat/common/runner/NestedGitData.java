@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.util.regex.Pattern.CASE_INSENSITIVE;
 
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -41,6 +42,11 @@ import java.util.stream.Stream;
  * Also left out are the folders that hold the data of those repositories, and of the source folders' own
  * repositories: each Git folder that a {@code .git} file or link or a {@code commondir} file names, and each folder of
  * Git objects that an {@code objects/info/alternates} file or a link names, however many of those files lead to it.
+ * <p>
+ * A folder of Git objects is also left out because of what it holds, whether or not any Git data names it: packs or
+ * pack indexes in its {@code pack} folder, or loose objects in folders named with two hexadecimal digits. The
+ * {@code objects} folder of a nested repository that is safe to copy stays, unless Git data names it. A Windows
+ * junction counts as a link.
  */
 final class NestedGitData
 {
@@ -63,16 +69,30 @@ final class NestedGitData
 	private static final List<String> ROOT_REPOSITORY_ENTRIES = List.of("HEAD", "objects", "refs", "packed-refs");
 	/**
 	 * The names of the folders in a folder of Git objects from which Git reads objects: the packs, and the loose objects,
-	 * whose folders are named after the first two hexadecimal digits of their IDs.
+	 * whose folders are named after the first two hexadecimal digits of their IDs. Case is ignored, as a file system that
+	 * ignores case lets Git read them.
 	 */
-	private static final Pattern OBJECT_FOLDER_NAME = Pattern.compile("pack|[0-9a-fA-F]{2}");
+	private static final Pattern OBJECT_FOLDER_NAME = Pattern.compile("pack|[0-9a-f]{2}", CASE_INSENSITIVE);
+	/**
+	 * A file of Git objects, as the name of its folder, a slash and its own name. A pack or pack index is named
+	 * {@code pack-} or, as Git's maintenance names a pack of loose objects, {@code loose-}. A loose object is named by
+	 * the digits of its ID after the first two, which name its folder: 38 for a SHA-1 ID and 62 for a SHA-256 one.
+	 */
+	private static final Pattern OBJECT_FILE = Pattern.compile(
+		"pack/(?:pack|loose)-.*\\.(?:pack|idx)|[0-9a-f]{2}/(?:[0-9a-f]{38}|[0-9a-f]{62})", CASE_INSENSITIVE);
 	private final List<SourceFolder> folders;
 	private final Set<Path> deniedRelative;
 	private final ConfigCheck configCheck;
 	/**
-	 * The repositories that were met in the source folders and are left out.
+	 * The paths that were met in the source folders and are left out for what they are or hold: repositories and folders
+	 * of Git objects.
 	 */
-	private final Set<Path> repositories = new HashSet<>();
+	private final Set<Path> metData = new HashSet<>();
+	/**
+	 * The {@code .git} folders that were met in the source folders and are safe to copy, whose {@code objects} folders
+	 * stay for what they hold.
+	 */
+	private final Set<Path> safeGitFolders = new HashSet<>();
 	/**
 	 * The paths inside the source folders that Git data names as holding repository data.
 	 */
@@ -137,7 +157,7 @@ final class NestedGitData
 		NestedGitData search = new NestedGitData(folders, deniedRelative, configCheck);
 		for (SourceFolder folder : folders)
 			search.search(folder);
-		Set<Path> leftOut = new HashSet<>(search.repositories);
+		Set<Path> leftOut = new HashSet<>(search.metData);
 		leftOut.addAll(search.named);
 		return leftOut;
 	}
@@ -178,7 +198,7 @@ final class NestedGitData
 		for (Path alias : folder.aliases())
 		{
 			Path entry = alias.resolve(".git");
-			if (Files.isDirectory(entry, NOFOLLOW_LINKS))
+			if (Files.isDirectory(entry, NOFOLLOW_LINKS) && !RealPaths.isLink(entry))
 				followGitFolder(entry);
 			else if (Files.exists(entry, NOFOLLOW_LINKS))
 				followNamedFolder(entry);
@@ -195,21 +215,31 @@ final class NestedGitData
 					if (isBareRepository(directory))
 					{
 						for (String name : ROOT_REPOSITORY_ENTRIES)
-							repositories.add(directory.resolve(name));
+							metData.add(directory.resolve(name));
 						followGitFolder(directory);
 					}
 					return CONTINUE;
 				}
 				if (folder.isNeverCopied(directory))
 					return SKIP_SUBTREE;
+				// The walk enters a Windows junction, which is a link
+				if (attributes.isOther())
+				{
+					searchEntry(root, directory);
+					return SKIP_SUBTREE;
+				}
 				boolean isLeftOut;
 				if (isGitEntry(directory))
+				{
 					isLeftOut = !isSafeRepository(root, directory);
+					if (!isLeftOut)
+						safeGitFolders.add(directory);
+				}
 				else
 					isLeftOut = isBareRepository(directory);
 				if (isLeftOut)
 				{
-					repositories.add(directory);
+					metData.add(directory);
 					followGitFolder(directory);
 				}
 				// A repository can hold the Git folders of its submodules
@@ -219,11 +249,7 @@ final class NestedGitData
 			@Override
 			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException
 			{
-				if (isGitEntry(file))
-				{
-					repositories.add(file);
-					followNamedFolder(file);
-				}
+				searchEntry(root, file);
 				return CONTINUE;
 			}
 
@@ -232,13 +258,90 @@ final class NestedGitData
 			{
 				// Nothing below a denied or left-out path is copied
 				if (deniedRelative.stream().anyMatch(root.relativize(file)::startsWith) ||
-					repositories.stream().anyMatch(file::startsWith))
+					metData.stream().anyMatch(file::startsWith))
 				{
 					return CONTINUE;
 				}
 				throw failure;
 			}
 		});
+	}
+
+	/**
+	 * Leaves out the Git data that a file or a link shows.
+	 *
+	 * @param root  the real path of the folder that is copied
+	 * @param entry the file or link
+	 * @throws IOException if a folder or a file that the entry leads to cannot be read
+	 */
+	private void searchEntry(Path root, Path entry) throws IOException
+	{
+		if (isGitEntry(entry))
+		{
+			metData.add(entry);
+			followNamedFolder(entry);
+			return;
+		}
+		Optional<Path> objects = findObjectFolder(entry);
+		if (objects.isPresent())
+			leaveOutStore(root, objects.get(), entry);
+	}
+
+	/**
+	 * Finds the object folder, a {@code pack} folder or a folder of loose objects, that an entry shows to hold objects:
+	 * the entry's own folder if the entry is a file of Git objects, or the entry itself if it is a link to such a folder.
+	 *
+	 * @param entry the file or link
+	 * @return the object folder, or an empty {@code Optional} if the entry shows none
+	 * @throws IOException if the entry or the folder that it links to cannot be read
+	 */
+	private static Optional<Path> findObjectFolder(Path entry) throws IOException
+	{
+		Path folder = entry.getParent();
+		if (isObjectFile(folder, entry))
+			return Optional.of(folder);
+		boolean isObjectFolderLink = OBJECT_FOLDER_NAME.matcher(entry.getFileName().toString()).matches() &&
+			RealPaths.isLink(entry) && Files.isDirectory(entry);
+		if (!isObjectFolderLink)
+			return Optional.empty();
+		try (Stream<Path> files = Files.list(entry))
+		{
+			if (files.anyMatch(file -> isObjectFile(entry, file)))
+				return Optional.of(entry);
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Indicates whether an entry of a folder is a file of Git objects, going by the names of both.
+	 *
+	 * @param folder the folder
+	 * @param entry  the entry
+	 * @return {@code true} if the entry is named as a file of Git objects is, and the folder as that file's folder is
+	 */
+	private static boolean isObjectFile(Path folder, Path entry)
+	{
+		return OBJECT_FILE.matcher(folder.getFileName() + "/" + entry.getFileName()).matches();
+	}
+
+	/**
+	 * Leaves out a folder of Git objects that holds objects, with the folders that it names, unless it is the
+	 * {@code objects} folder of a nested repository that is safe to copy.
+	 *
+	 * @param root    the real path of the folder that is copied
+	 * @param objects the object folder that holds objects
+	 * @param entry   the file or link below {@code root} that showed it
+	 * @throws IOException if a folder or a file that names folders cannot be read
+	 */
+	private void leaveOutStore(Path root, Path objects, Path entry) throws IOException
+	{
+		Path store = objects.getParent();
+		if (store.endsWith("objects") && safeGitFolders.contains(store.getParent()))
+			return;
+		// The copied folder cannot be left out as a whole, so the object folder or the entry in it is left out instead
+		Stream.of(store, objects, entry).filter(path -> path.startsWith(root) && !path.equals(root)).findFirst().
+			ifPresent(metData::add);
+		followStore(store);
 	}
 
 	/**
@@ -331,9 +434,28 @@ final class NestedGitData
 			Files.walkFileTree(folder, new SimpleFileVisitor<>()
 			{
 				@Override
+				public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
+				{
+					// The walk enters a Windows junction, which is a link
+					return stopAtLink(attributes);
+				}
+
+				@Override
 				public FileVisitResult visitFile(Path file, BasicFileAttributes attributes)
 				{
-					if (!attributes.isSymbolicLink())
+					return stopAtLink(attributes);
+				}
+
+				/**
+				 * Ends the walk at a link.
+				 *
+				 * @param attributes the attributes of the entry that the walk has reached, not following it
+				 * @return how the walk continues
+				 */
+				private FileVisitResult stopAtLink(BasicFileAttributes attributes)
+				{
+					// As RealPaths.isLink decides, from the attributes that the walk has read
+					if (!attributes.isSymbolicLink() && !attributes.isOther())
 						return CONTINUE;
 					found[0] = true;
 					return FileVisitResult.TERMINATE;
@@ -355,10 +477,14 @@ final class NestedGitData
 	 */
 	private void followNamedFolder(Path entry) throws IOException
 	{
-		if (Files.isSymbolicLink(entry))
+		if (RealPaths.isLink(entry))
 		{
-			for (Path target : leaveOutNamed(entry.getParent(), Files.readSymbolicLink(entry).toString()))
-				followGitFolder(target);
+			// Only a symbolic link's target can be read, so a junction is followed by its own name
+			String target = entry.getFileName().toString();
+			if (Files.isSymbolicLink(entry))
+				target = Files.readSymbolicLink(entry).toString();
+			for (Path gitFolder : leaveOutNamed(entry.getParent(), target))
+				followGitFolder(gitFolder);
 		}
 		// Git reads a link to a file as the file that it leads to
 		Optional<byte[]> content = readPointer(entry);
@@ -394,7 +520,7 @@ final class NestedGitData
 			Path objects = gitFolder.resolve("objects");
 			// A link to a folder of objects names one elsewhere. A folder that is no link lies in the Git folder, so it is
 			// left out or copied with that folder
-			if (Files.isSymbolicLink(objects))
+			if (RealPaths.isLink(objects))
 			{
 				for (Path store : leaveOutNamed(gitFolder, "objects"))
 					followStore(store);
@@ -423,7 +549,7 @@ final class NestedGitData
 			boolean isSourceFolder = folders.stream().anyMatch(folder -> folder.aliases().contains(store));
 			for (Path objects : listObjectFolders(store))
 			{
-				if (isSourceFolder || Files.isSymbolicLink(objects))
+				if (isSourceFolder || RealPaths.isLink(objects))
 					leaveOutNamed(store, objects.getFileName().toString());
 				leaveOutLinkedFiles(objects);
 			}
@@ -459,13 +585,16 @@ final class NestedGitData
 	 */
 	private void leaveOutLinkedFiles(Path objects) throws IOException
 	{
-		List<Path> links;
+		List<Path> entries;
 		try (Stream<Path> files = Files.list(objects))
 		{
-			links = files.filter(Files::isSymbolicLink).toList();
+			entries = files.toList();
 		}
-		for (Path link : links)
-			leaveOutNamed(objects, link.getFileName().toString());
+		for (Path entry : entries)
+		{
+			if (RealPaths.isLink(entry))
+				leaveOutNamed(objects, entry.getFileName().toString());
+		}
 	}
 
 	/**

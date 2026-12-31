@@ -563,15 +563,15 @@ public final class ClaudeRunner
 		namedReads.forEach(copiedLoginFiles::remove);
 		List<Path> leftOut = new ArrayList<>(deniedReads);
 		leftOut.removeAll(copiedLoginFiles);
+		ParentPolicy denialBound = ParentPolicy.UNSANDBOXED;
+		if (bound != null)
+			denialBound = bound.asParentPolicy();
+		boolean deniesReading = LaunchDenials.deniesReading(deniedReads, catDenials, denialBound);
 		NestedSession nestedSession;
 		boolean resumes = resumedSession != null;
 		if (resumes)
 		{
-			ParentPolicy caller = ParentPolicy.UNSANDBOXED;
-			if (bound != null)
-				caller = bound.asParentPolicy();
-			nestedSession = manager.resume(HARNESS_ID, resumedSession,
-				LaunchDenials.deniesReading(deniedReads, catDenials, caller),
+			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading,
 				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut));
 		}
 		else
@@ -588,8 +588,8 @@ public final class ClaudeRunner
 			// A resumed nested session keeps the project that its start copied, as its session left it
 			if (!resumes)
 			{
-				CopyDenials copyDenials = manager.findCopyDenials(nestedSession, project, workspace, leftOut, environment,
-					executables);
+				CopyDenials copyDenials = manager.findCopyDenials(nestedSession, project, workspace, leftOut,
+					deniesReading, environment, executables);
 				manager.copyProject(project, nestedSession, copyDenials);
 				if (workspace != null)
 				{

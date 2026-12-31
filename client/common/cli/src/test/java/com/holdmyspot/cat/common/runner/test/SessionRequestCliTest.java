@@ -15,6 +15,8 @@ import com.holdmyspot.cat.common.runner.RequestArchive;
 import com.holdmyspot.cat.common.runner.RequestLimits;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestCli;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.test.WindowsJunctions;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
@@ -48,6 +50,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 /**
  * Tests file submission, bounded waiting, and resuming a request through {@link SessionRequestCli}.
@@ -454,6 +457,51 @@ public final class SessionRequestCliTest
 			requireThat(Files.exists(inputs), "inputs").isFalse();
 			requireThat(Files.readString(outside.resolve("a.md")), "treeAfterDelete").isEqualTo("a");
 		}
+	}
+
+	/**
+	 * Verifies that a request that denies reading a path is not packed when its project or its workspace holds a
+	 * junction.
+	 *
+	 * @param folder the packed folder that holds the junction
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "packedFolders")
+	public void refusesToPackJunctionWhileReadingDenied(String folder) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "junction-")).toRealPath();
+			Path requests = Files.createDirectory(root.resolve("requests"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path workspace = Files.createDirectory(root.resolve("workspace"));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path junction = root.resolve(folder).resolve("linked");
+			WindowsJunctions.create(junction, outside);
+			Path prompt = Files.writeString(root.resolve("prompt"), "prompt bytes");
+			ManualClock time = new ManualClock(Instant.EPOCH);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> SessionRequestCli.execute(new String[]{"--harness", "harness-a", "--project", project.toString(),
+						"--workspace", workspace.toString(), "--deny-read", outside.toString(), "--prompt",
+						prompt.toString(), "--model", "model-a", "--effort", "effort-a"}, requests,
+					root.resolve("absent-null-device"), RequestLimits.IN_NESTED_SESSION, time,
+					() -> time.advance(Duration.ofSeconds(300)), new PrintWriter(new StringWriter())));
+
+			requireThat(refusal.getMessage(), "message").contains(junction.toString());
+		}
+	}
+
+	/**
+	 * Returns the folders that a request carries from the requesting session.
+	 *
+	 * @return their names
+	 */
+	@DataProvider
+	public Object[][] packedFolders()
+	{
+		return new Object[][]{{"project"}, {"workspace"}};
 	}
 
 	/**

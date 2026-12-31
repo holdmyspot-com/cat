@@ -1136,9 +1136,11 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Finds what the copies of a launch leave out: the denied paths inside the folders that its project is copied from
-	 * and, if the launch denies any, the Git data that may hold their content, which is the Git data that
-	 * {@link #copyProject(Path, NestedSession, CopyDenials)} describes.
+	 * Finds what the denials of a launch change about its copies. The copies leave out the denied paths inside the
+	 * folders that the project and the workspace are copied from and, if the launch denies a path inside one, the Git
+	 * data that may hold their content, which is the Git data that
+	 * {@link #copyProject(Path, NestedSession, CopyDenials)} describes. A launch that denies reading a path, inside a
+	 * source folder or not, has its copies refused at a junction.
 	 * <p>
 	 * A denied path lies inside a source folder if it does so as it is written or by the real path that its links lead
 	 * to, below the source folder or the folder that the source folder is a copy of. A denial of a path that the copy
@@ -1150,9 +1152,11 @@ public final class NestedSessionManager
 	 * @param project       the folder that its project is copied from
 	 * @param workspace     the folder that its workspace is copied from, or null if it has none
 	 * @param deniedReads   the files and folders that the launch denies the session reading
+	 * @param deniesReading indicates whether the launch denies reading a path, as {@link LaunchDenials#deniesReading}
+	 *                      decides
 	 * @param environment   the runner's process environment, for Git
 	 * @param executables   the runner's executable-file services, for Git
-	 * @return what the copies leave out
+	 * @return what the denials change about the copies
 	 * @throws NullPointerException    if any of the arguments other than {@code workspace} is null
 	 * @throws SessionRefusedException if the launch denies a path inside a source folder, and a file that names Git
 	 *                                 folders or folders of Git objects is larger than 1,048,576 bytes
@@ -1160,7 +1164,8 @@ public final class NestedSessionManager
 	 *                                 searched
 	 */
 	public CopyDenials findCopyDenials(NestedSession nestedSession, Path project, Path workspace,
-		Collection<Path> deniedReads, Map<String, String> environment, ExecutableFiles executables) throws IOException
+		Collection<Path> deniedReads, boolean deniesReading, Map<String, String> environment,
+		ExecutableFiles executables) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(project, "project").isNotNull();
@@ -1191,11 +1196,16 @@ public final class NestedSessionManager
 			}
 		}
 		if (denied.isEmpty())
+		{
+			if (deniesReading)
+				return new CopyDenials(Set.of(), Set.of(), ProjectTree.JunctionPolicy.REFUSE);
 			return CopyDenials.NONE;
+		}
 		Git git = HarnessProjectRepository.git(nestedSession.directory(), nestedSession.directory(), environment,
 			executables);
 		return new CopyDenials(denied,
-			NestedGitData.find(folders, deniedRelative, config -> isSelfContained(git, config)));
+			NestedGitData.find(folders, deniedRelative, config -> isSelfContained(git, config)),
+			ProjectTree.JunctionPolicy.REFUSE);
 	}
 
 	/**
@@ -2067,14 +2077,23 @@ public final class NestedSessionManager
 	 * repositories, which are folders that hold {@code HEAD}, {@code objects} and {@code refs}. So is each folder
 	 * inside a source folder that holds data of a repository that is left out, or of a source folder's own repository:
 	 * a Git folder that a {@code .git} file or link or a {@code commondir} file names, and a folder of Git objects that
-	 * an {@code objects/info/alternates} file or a link names, however many of those files lead to it. A hard link to a
-	 * denied file is copied, as nothing tells it apart from another file.
+	 * an {@code objects/info/alternates} file or a link names, however many of those files lead to it.
+	 * <p>
+	 * A folder of Git objects inside a source folder is left out too for what it holds, whether or not any Git data
+	 * names it: packs or pack indexes in its {@code pack} folder, or loose objects in folders named with two
+	 * hexadecimal digits. The {@code objects} folder of a nested repository that is copied stays, unless Git data names
+	 * it.
+	 * <p>
+	 * A Windows junction counts as a link. A launch that denies reading a path, inside a source folder or not, is
+	 * refused at a junction below a source folder that the copy would walk into. A hard link to a denied file is copied,
+	 * as nothing tells it apart from another file.
 	 *
 	 * @param source        the source project directory
 	 * @param nestedSession the owned nested session
-	 * @param denials       what {@link #findCopyDenials} found the copy to leave out
-	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          as {@link #copyProject(Path, NestedSession)} does
+	 * @param denials       what {@link #findCopyDenials} found for the launch
+	 * @throws NullPointerException    if any argument is null
+	 * @throws SessionRefusedException if the launch is refused at a junction
+	 * @throws IOException             as {@link #copyProject(Path, NestedSession)} does
 	 */
 	public void copyProject(Path source, NestedSession nestedSession, CopyDenials denials) throws IOException
 	{
@@ -2113,7 +2132,7 @@ public final class NestedSessionManager
 		Map<Path, Path> links = new LinkedHashMap<>();
 		Map<Path, Path> outsideLinks = new LinkedHashMap<>();
 		ProjectTree.copy(normalized, nullDevice,
-			leftOut::contains,
+			leftOut::contains, denials.junctionPolicy(),
 			new ProjectTree.Writer()
 			{
 				@Override
@@ -2330,16 +2349,18 @@ public final class NestedSessionManager
 	 * the workspace is left out of the copy, a folder with everything below it, so that its content is written neither
 	 * into the project nor through one of the project's links. The Git data that
 	 * {@link #copyProject(Path, NestedSession, CopyDenials)} describes is left out too. A workspace link that leads to
-	 * a left-out file is copied and leads nowhere.
+	 * a left-out file is copied and leads nowhere. A launch that denies reading a path is refused at a junction below
+	 * the workspace that the copy would walk into.
 	 *
 	 * @param source        the directory that holds the workspace files
 	 * @param nestedSession the owned nested session
 	 * @param caller        the caller's policy, or {@code null} if no policy authorizes outside writes
 	 * @param readOnlyLinks whether outside link targets are read-only for this launch
-	 * @param denials       what {@link #findCopyDenials} found the copy to leave out
-	 * @throws NullPointerException if {@code source}, {@code nestedSession} or {@code denials} are null
-	 * @throws IOException          if the source holds an entry named {@code .git} at its top level in any letter case,
-	 *                              or the workspace cannot be copied
+	 * @param denials       what {@link #findCopyDenials} found for the launch
+	 * @throws NullPointerException    if {@code source}, {@code nestedSession} or {@code denials} are null
+	 * @throws SessionRefusedException if the launch is refused at a junction
+	 * @throws IOException             if the source holds an entry named {@code .git} at its top level in any letter
+	 *                                 case, or the workspace cannot be copied
 	 */
 	public void copyWorkspace(Path source, NestedSession nestedSession, ParentPolicy caller, boolean readOnlyLinks,
 		CopyDenials denials) throws IOException
@@ -2414,6 +2435,7 @@ public final class NestedSessionManager
 					throw new IOException("Workspace files contain a symbolic-link directory");
 				if (leftOut.contains(realWorkspace.resolve(normalized.relativize(directory))))
 					return SKIP_SUBTREE;
+				denials.junctionPolicy().requireAllowed(normalized, directory, attributes);
 				Path target = destination.resolve(normalized.relativize(directory));
 				Path resolved = RealPaths.resolve(target);
 				if (Files.isSymbolicLink(target) &&

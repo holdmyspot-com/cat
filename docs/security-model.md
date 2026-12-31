@@ -1150,8 +1150,22 @@ session.
 	the folder that one of them is a copy of. For example, when the project's `.git/objects/info/alternates` names the
 	project's folder `store`, the copy has no `store`. CAT refuses such a launch when a file that names these folders is
 	larger than 1,048,576 bytes, and names the file.
+- A repository anywhere, also one outside the project and workspace, can keep its objects in a folder inside them, so
+	no file that CAT reads need name that folder. When the launch denies a path inside the project or workspace, the
+	copies therefore also leave out each folder inside them that holds Git objects, whether or not any Git data names it.
+	A folder holds Git objects when its `pack` folder holds a `.pack` or `.idx` file whose name starts with `pack-` or
+	`loose-`, or when a folder in it that is named with two hexadecimal digits holds a file named with 38 or 62
+	hexadecimal digits. When the project or workspace is itself such a folder, the copies leave out that `pack` folder and
+	those two-digit folders. The one exception is the `objects` folder of a nested repository whose `.git` the copies
+	take, as long as none of the names above leads to it: that repository keeps its history.
+- CAT treats a Windows junction as a link. A copy that walked through a junction could reach a denied path, so when a
+	launch denies reading a path, inside the project and workspace or not, CAT refuses the launch at a junction below a
+	folder that it copies, and names the junction, unless the copies already leave the junction out. CAT refuses in the
+	same way while it packs the folders of a session request that names a path with `--deny-read`.
 - The copies still hold a hard link to a denied file, under its other name, and the history of the original repository
-	outside the session stays readable where the sandbox allows the session to read it.
+	outside the session stays readable where the sandbox allows the session to read it. CAT looks for Git objects by
+	their file names and does not look inside files, so a copy can also hold the content of a denied file in another
+	form, such as a Git bundle, an archive or an object file under another name.
 - A resume keeps the copies that the session's start made. CAT therefore refuses, before the session changes, a resume
 	that denies a path that those copies may hold: a file, folder or link at that place in the session's project or in the
 	copy of the project as the session received it, or Git data in either of them that the rule above would have left out,

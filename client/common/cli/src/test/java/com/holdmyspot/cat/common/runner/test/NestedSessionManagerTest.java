@@ -44,6 +44,7 @@ import com.holdmyspot.cat.common.secrets.NestedSessionManagerSecrets;
 import com.holdmyspot.cat.common.secrets.ProcessHandleLivenessSecrets;
 import com.holdmyspot.cat.common.test.ChildJvm;
 import com.holdmyspot.cat.common.test.FakeProcessHandle;
+import com.holdmyspot.cat.common.test.WindowsJunctions;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.EOFException;
@@ -1961,7 +1962,7 @@ public final class NestedSessionManagerTest
 		NestedSession nestedSession = manager.create("harness");
 		Path copy = nestedSession.directory().resolve("project");
 		CopyDenials denials = manager.findCopyDenials(nestedSession, project, workspace, deniedReads,
-			gitEnvironment(root), Yielding.executableFiles());
+			!deniedReads.isEmpty(), gitEnvironment(root), Yielding.executableFiles());
 		manager.copyProject(project, nestedSession, denials);
 		if (workspace != null)
 			manager.copyWorkspace(workspace, nestedSession, null, false, denials);
@@ -2393,7 +2394,7 @@ public final class NestedSessionManagerTest
 				HostAccess.NONE, false, List.of());
 			List<Path> deniedReads = List.of(root, project, workspace, secret, drafts, overlaid);
 
-			CopyDenials denials = manager.findCopyDenials(nestedSession, project, workspace, deniedReads,
+			CopyDenials denials = manager.findCopyDenials(nestedSession, project, workspace, deniedReads, true,
 				gitEnvironment(root), Yielding.executableFiles());
 			manager.copyProject(project, nestedSession, denials);
 			manager.copyWorkspace(workspace, nestedSession, caller, false, denials);
@@ -2915,7 +2916,7 @@ public final class NestedSessionManagerTest
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
-			CopyDenials denials = manager.findCopyDenials(nestedSession, project, null, List.of(key),
+			CopyDenials denials = manager.findCopyDenials(nestedSession, project, null, List.of(key), true,
 				gitEnvironment(root), Yielding.executableFiles());
 			Files.delete(key);
 			Files.createSymbolicLink(key, outside);
@@ -3148,8 +3149,9 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
-	 * Verifies that the copies of a launch that denies a path inside the project hold no object store that Git data
-	 * names, also when the store is no repository.
+	 * Verifies that the copies of a launch that denies a path inside the project hold no folder of Git objects that Git
+	 * data names, also when it is the folder of a nested repository that the copies would otherwise keep with its
+	 * history.
 	 *
 	 * @param way how the store is named
 	 * @throws IOException if the filesystem operation fails
@@ -3163,44 +3165,49 @@ public final class NestedSessionManagerTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
 			Path project = Files.createDirectories(root.resolve("project"));
 			Path key = Files.writeString(project.resolve("key.txt"), WITHHELD_CONTENT);
-			Path store = writeObjectStore(root.resolve("donor"), project.resolve("store"));
+			Path donor = project.resolve("donor");
+			Path store = writeRepository(donor).resolve("objects");
+			Path donorKey = Files.writeString(donor.resolve("key.txt"), WITHHELD_CONTENT);
+			commit(donor, "add");
+			Files.delete(donorKey);
 			switch (way)
 			{
 				case "bare repository" ->
 				{
 					Path mirror = Files.createDirectories(project.resolve("mirror.git"));
 					new Git(mirror).run("init", "--bare", "--quiet");
-					writeAlternates(mirror, "../../store");
+					writeAlternates(mirror, "../../donor/.git/objects");
 				}
 				case ".git file" ->
 				{
 					Path repository = Files.createDirectories(project.resolve("linked"));
-					Path gitFolder = Files.createDirectories(project.resolve("stores")).resolve("linked");
+					// Outside the project, so that only the .git file leads to it
+					Path gitFolder = root.resolve("external");
 					new Git(repository).run("init", "--quiet", "--separate-git-dir=" + gitFolder);
-					Files.writeString(repository.resolve(".git"), "gitdir: ../stores/linked\n");
-					writeAlternates(gitFolder, "../../../store");
+					Files.writeString(repository.resolve(".git"), "gitdir: " + gitFolder + "\n");
+					writeAlternates(gitFolder, store.toString());
 				}
 				case "two alternates" ->
 				{
 					writeAlternates(writeRepository(project.resolve("lib")), "../../../middle");
 					Files.createDirectories(project.resolve("middle/info"));
-					Files.writeString(project.resolve("middle/info/alternates"), "../store\n");
+					Files.writeString(project.resolve("middle/info/alternates"), "../donor/.git/objects\n");
 				}
-				case "project's own .git" -> writeAlternates(writeRepository(project), "../../store");
+				case "project's own .git" -> writeAlternates(writeRepository(project), "../../donor/.git/objects");
 				case "commondir" ->
 				{
 					Files.writeString(writeRepository(project.resolve("lib")).resolve("commondir"), "../../common\n");
 					Files.createDirectories(project.resolve("common/objects/info"));
-					writeAlternates(project.resolve("common"), "../../store");
+					writeAlternates(project.resolve("common"), "../../donor/.git/objects");
 				}
 				// Git unquotes a line that starts with a quote; \157 is the letter o
 				case "quoted alternates line" ->
-					writeAlternates(writeRepository(project.resolve("lib")), "\"../../../st\\157re\"");
+					writeAlternates(writeRepository(project.resolve("lib")), "\"../../../d\\157nor/.git/objects\"");
 				case "linked objects folder" ->
 				{
 					Path gitFolder = writeRepository(project.resolve("lib"));
 					Files.move(gitFolder.resolve("objects"), root.resolve("unused-objects"));
-					Files.createSymbolicLink(gitFolder.resolve("objects"), Path.of("../../store"));
+					Files.createSymbolicLink(gitFolder.resolve("objects"), Path.of("../../donor/.git/objects"));
 				}
 				case "commondir ending in a space" ->
 				{
@@ -3215,8 +3222,8 @@ public final class NestedSessionManagerTest
 						throw new SkipException("This file system allows no name that ends in a space", e);
 					}
 					Files.writeString(gitFolder.resolve("commondir"), "../../common \n");
-					Files.createDirectory(common);
-					store = Files.move(store, common.resolve("objects"));
+					Files.createDirectories(common.resolve("objects/info"));
+					writeAlternates(common, "../../donor/.git/objects");
 				}
 				default -> throw new AssertionError(way);
 			}
@@ -3273,7 +3280,7 @@ public final class NestedSessionManagerTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
 			Path project = Files.createDirectories(root.resolve("project"));
-			Path store = writeObjectStore(root.resolve("donor"), project.resolve("store"));
+			Path store = writeObjectStore(root.resolve("donor"), project.resolve("store"), List.of());
 			writeAlternates(writeRepository(project), "../../store");
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -3288,18 +3295,304 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
-	 * Creates an object store that is no repository and holds a file of the withheld content.
+	 * Returns the folders of Git objects of a project that no Git data which CAT reads names.
 	 *
-	 * @param donor the folder of a repository that is created to write the store
-	 * @param store the store's folder, which must not exist
-	 * @return the store
-	 * @throws IOException if the store cannot be written
+	 * @return the names of the cases
 	 */
-	private static Path writeObjectStore(Path donor, Path store) throws IOException
+	@DataProvider
+	public Object[][] unnamedObjectStores()
+	{
+		return new Object[][]{{"nothing names it"}, {"alternates of a project's submodule"}, {"enclosing repository"},
+			{"never-copied repository"}, {"linked pack folder"}};
+	}
+
+	/**
+	 * Verifies that the copies of a launch that denies a path inside the project hold no folder of Git objects, also
+	 * when no Git data that CAT reads names it.
+	 *
+	 * @param way what names the folder
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "unnamedObjectStores")
+	public void leavesOutUnnamedObjectStores(String way) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path outer = Files.createDirectories(root.resolve("outer"));
+			Path project = Files.createDirectories(outer.resolve("project"));
+			Path key = Files.writeString(project.resolve("key.txt"), WITHHELD_CONTENT);
+			Path store = writeObjectStore(root.resolve("donor"), project.resolve("store"), List.of());
+			switch (way)
+			{
+				case "nothing names it" ->
+				{
+					// The store is all that the case needs
+				}
+				case "alternates of a project's submodule" ->
+				{
+					Path gitFolder = writeRepository(project).resolve("modules/sub");
+					Files.createDirectories(gitFolder.resolve("objects/info"));
+					writeAlternates(gitFolder, store.toString());
+				}
+				case "enclosing repository" -> writeAlternates(writeRepository(outer), store.toString());
+				case "never-copied repository" ->
+					writeAlternates(writeRepository(project.resolve(".cat/sessions/earlier")), store.toString());
+				case "linked pack folder" ->
+				{
+					Path packed = writeObjectStore(root.resolve("packed-donor"), project.resolve("linked-store"),
+						List.of("repack", "-a", "-d", "--quiet"));
+					Files.move(packed.resolve("pack"), project.resolve("packs"));
+					Files.createSymbolicLink(packed.resolve("pack"), Path.of("../packs"));
+				}
+				default -> throw new AssertionError(way);
+			}
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of(key));
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.exists(copy.resolve("store/pack")), "storeObjectsExist").isFalse();
+			requireThat(Files.exists(copy.resolve("packs")), "linkedPacksExist").isFalse();
+			requireNoContent(nestedSession.directory(), WITHHELD_CONTENT);
+		}
+	}
+
+	/**
+	 * Returns the Git commands that pack the objects of a repository.
+	 *
+	 * @return the commands, each as the arguments of the runs of Git
+	 */
+	@DataProvider
+	public Object[][] packingCommands()
+	{
+		List<String> maintenance = List.of("maintenance", "run", "--task=loose-objects");
+		return new Object[][]{
+			{List.of(List.of("repack", "-a", "-d", "--quiet"))},
+			// The first run packs the loose objects, and the second removes them
+			{List.of(maintenance, maintenance)}};
+	}
+
+	/**
+	 * Verifies that the copies of a launch that denies a path inside the project hold no folder whose Git objects are
+	 * all packed, whether Git's repacking or its maintenance packed them.
+	 *
+	 * @param commands the Git commands that pack the objects
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "packingCommands")
+	public void leavesOutPackedObjectStores(List<List<String>> commands) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path key = Files.writeString(project.resolve("key.txt"), WITHHELD_CONTENT);
+			Path donor = root.resolve("donor");
+			Path gitFolder = writeRepository(donor);
+			Files.writeString(donor.resolve("key.txt"), WITHHELD_CONTENT);
+			commit(donor, "add");
+			for (List<String> command : commands)
+				new Git(donor).run(command.toArray(String[]::new));
+			Path store = Files.move(gitFolder.resolve("objects"), project.resolve("store"));
+			requireThat(readTree(store).keySet().stream().filter(path -> path.toString().endsWith(".pack")).count(),
+				"packs").isEqualTo(1L);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of(key));
+
+			requireThat(Files.exists(nestedSession.directory().resolve("project/store")), "storeExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the copies of a launch that denies a path inside the project hold no Git object of a workspace that
+	 * is a folder of Git objects itself.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void leavesOutObjectsOfWorkspaceThatIsAStore() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path key = Files.writeString(project.resolve("key.txt"), WITHHELD_CONTENT);
+			Path workspace = writeObjectStore(root.resolve("donor"), root.resolve("workspace"), List.of());
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, workspace, List.of(key));
+
+			requireNoContent(nestedSession.directory(), WITHHELD_CONTENT);
+		}
+	}
+
+	/**
+	 * Verifies that the copies of a launch that denies a path inside the project hold no folder of Git objects of a
+	 * nested repository to which a junction leads another repository.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void leavesOutObjectStoreThatAJunctionNames() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path key = Files.writeString(project.resolve("key.txt"), WITHHELD_CONTENT);
+			Path donor = project.resolve("donor");
+			Path store = writeRepository(donor).resolve("objects");
+			Path donorKey = Files.writeString(donor.resolve("key.txt"), WITHHELD_CONTENT);
+			commit(donor, "add");
+			Files.delete(donorKey);
+			Path objects = writeRepository(project.resolve("lib")).resolve("objects");
+			TemporaryDirectories.deleteRecursively(objects);
+			WindowsJunctions.create(objects, store);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of(key));
+
+			requireThat(Files.exists(nestedSession.directory().resolve("project/donor/.git/objects")), "storeExists").
+				isFalse();
+			requireNoContent(nestedSession.directory(), WITHHELD_CONTENT);
+		}
+	}
+
+	/**
+	 * Returns the folders that are copied and the places of a denied path relative to them.
+	 *
+	 * @return each folder's name with each place
+	 */
+	@DataProvider
+	public Object[][] junctionPlaces()
+	{
+		return new Object[][]{{"project", "inside the project"}, {"project", "outside the sources"},
+			{"workspace", "inside the project"}, {"workspace", "outside the sources"}};
+	}
+
+	/**
+	 * Verifies that a start that denies reading a path is refused when a folder that it copies holds a junction.
+	 *
+	 * @param folder the copied folder that holds the junction
+	 * @param place  where the denied path lies
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "junctionPlaces")
+	public void refusesJunctionWhileReadingIsDenied(String folder, String place) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Path outside = Files.createDirectories(root.resolve("outside"));
+			Path outsideKey = Files.writeString(outside.resolve("key.txt"), WITHHELD_CONTENT);
+			Path junction = root.resolve(folder).resolve("linked");
+			WindowsJunctions.create(junction, outside);
+			Path denied = switch (place)
+			{
+				case "inside the project" -> Files.writeString(project.resolve("key.txt"), "key");
+				case "outside the sources" -> outsideKey;
+				default -> throw new AssertionError(place);
+			};
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> copySession(manager, root, project, workspace, List.of(denied)));
+
+			requireThat(refusal.getMessage(), "message").contains(junction.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a start that denies a path inside the project keeps the history of a nested repository that holds no
+	 * denied path, with its packed and its loose objects.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void keepsHistoryOfSafeNestedRepository() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path key = Files.writeString(project.resolve("key.txt"), WITHHELD_CONTENT);
+			Path library = project.resolve("lib");
+			writeRepository(library);
+			Files.writeString(library.resolve("packed.txt"), "packed");
+			commit(library, "packed");
+			new Git(library).run("repack", "-a", "-d", "--quiet");
+			Files.writeString(library.resolve("loose.txt"), "loose");
+			commit(library, "loose");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of(key));
+
+			Path copy = nestedSession.directory().resolve("project/lib");
+			requireThat(new Git(copy).lines("log", "--format=%s", "--name-only"), "history").
+				isEqualTo(List.of("loose", "", "loose.txt", "packed", "", "packed.txt"));
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused that denies reading a path when the session's copies hold a folder of Git objects
+	 * whose source folder no longer exists.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesResumeWhenSourceOfStoreIsGone() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			writeObjectStore(root.resolve("donor"), project.resolve("store"), List.of());
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of());
+			TemporaryDirectories.deleteRecursively(project);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> requireNotCopied(manager, nestedSession, project, project.resolve("key.txt")));
+
+			requireThat(refusal.getMessage(), "message").contains(project.resolve("key.txt").toString()).
+				contains("holds Git data at ").contains("store");
+		}
+	}
+
+	/**
+	 * Creates a folder of Git objects that is no repository and holds a file of the withheld content.
+	 *
+	 * @param donor   the folder of a repository that is created to write the objects
+	 * @param store   the folder of objects, which must not exist
+	 * @param packing the arguments of a Git command that packs the objects, or none to keep them loose
+	 * @return {@code store}
+	 * @throws IOException if the objects cannot be written
+	 */
+	private static Path writeObjectStore(Path donor, Path store, List<String> packing) throws IOException
 	{
 		Path gitFolder = writeRepository(donor);
 		Files.writeString(donor.resolve("key.txt"), WITHHELD_CONTENT);
 		commit(donor, "add");
+		if (!packing.isEmpty())
+			new Git(donor).run(packing.toArray(String[]::new));
 		return Files.move(gitFolder.resolve("objects"), store);
 	}
 

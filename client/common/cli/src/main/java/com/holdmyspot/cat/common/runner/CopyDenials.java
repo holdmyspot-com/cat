@@ -7,32 +7,36 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * What a session's copies leave out because of the paths that its launch denies reading, as
- * {@link NestedSessionManager#findCopyDenials} finds it once for a launch.
+ * What the paths that a launch denies reading change about the copies of its session: what the copies leave out, and
+ * whether they may walk into a junction. {@link NestedSessionManager#findCopyDenials} finds this once for a launch.
  */
 public final class CopyDenials
 {
 	/**
-	 * What the copies of a launch that denies nothing leave out.
+	 * The copies of a launch that denies nothing: they leave nothing out for a denial and walk into junctions.
 	 */
-	public static final CopyDenials NONE = new CopyDenials(Set.of(), Set.of());
+	public static final CopyDenials NONE = new CopyDenials(Set.of(), Set.of(), ProjectTree.JunctionPolicy.FOLLOW);
 	private final Set<Path> denied;
 	private final Set<Path> gitData;
+	private final ProjectTree.JunctionPolicy junctionPolicy;
 
 	/**
 	 * Creates the exclusions of a launch.
 	 *
-	 * @param denied  the denied paths inside the folders that the session's copies are made from, as they lie below the
-	 *                folders' real paths
-	 * @param gitData the files and folders of Git data that the copies leave out
+	 * @param denied         the denied paths inside the folders that the session's copies are made from, as they lie
+	 *                       below the folders' real paths
+	 * @param gitData        the files and folders of Git data that the copies leave out
+	 * @param junctionPolicy what the copies do at a junction
 	 * @throws NullPointerException if any argument is null or contains null
 	 */
-	CopyDenials(Set<Path> denied, Set<Path> gitData)
+	CopyDenials(Set<Path> denied, Set<Path> gitData, ProjectTree.JunctionPolicy junctionPolicy)
 	{
 		requireThat(denied, "denied").isNotNull();
 		requireThat(gitData, "gitData").isNotNull();
+		requireThat(junctionPolicy, "junctionPolicy").isNotNull();
 		this.denied = Set.copyOf(denied);
 		this.gitData = Set.copyOf(gitData);
+		this.junctionPolicy = junctionPolicy;
 	}
 
 	/**
@@ -55,5 +59,15 @@ public final class CopyDenials
 	Set<Path> gitData()
 	{
 		return gitData;
+	}
+
+	/**
+	 * Returns what the copies do at a junction.
+	 *
+	 * @return the policy
+	 */
+	ProjectTree.JunctionPolicy junctionPolicy()
+	{
+		return junctionPolicy;
 	}
 }
