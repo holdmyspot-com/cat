@@ -13790,25 +13790,41 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Returns two cases of which files of the recorded prompt test {@code formatting} Git tracks: its scenario and
+	 * workspace link, or neither. The staged project holds only the tracked ones.
+	 *
+	 * @return each case's tracked files of the test, relative to the project
+	 */
+	@DataProvider
+	public Object[][] trackedRecordedTestFiles()
+	{
+		return new Object[][]{
+			{Set.of(Path.of(".cat/tests/CLAUDE/formatting/scenario.md"),
+				Path.of(".cat/tests/CLAUDE/formatting/workspace/docs/guide.md"))},
+			{Set.of()}};
+	}
+
+	/**
 	 * Verifies that no assertion evaluator session of {@code start} can read a shared file in a test directory that the
 	 * {@code workspace/} link of a cited prompt test reaches, when the drafted prompt test drops that link and the
 	 * contract author's session returns its project without it.
 	 *
+	 * @param trackedTestFiles the files of the cited prompt test that Git tracks
 	 * @throws IOException if the project cannot be written
 	 * @throws CommandRefusedException if {@code start} is refused
 	 * @throws InterruptedException if the session wait is interrupted
 	 */
-	@Test
-	public void startHidesLinkedFixtureFromEvaluator() throws IOException, CommandRefusedException,
-		InterruptedException
+	@Test(dataProvider = "trackedRecordedTestFiles")
+	public void startHidesLinkedFixtureFromEvaluator(Set<Path> trackedTestFiles) throws IOException,
+		CommandRefusedException, InterruptedException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Path fixture = Path.of(".cat/tests/shared/guide.md");
-			// Git tracks the cited prompt test, so the staged project holds its workspace link
-			Repository repository = repositoryCitingScenario(scope, Set.of(Path.of("CLAUDE.md"), fixture,
-				Path.of(".cat/tests/CLAUDE/formatting/scenario.md"),
-				Path.of(".cat/tests/CLAUDE/formatting/workspace/docs/guide.md")));
+			Set<Path> tracked = new HashSet<>(trackedTestFiles);
+			tracked.add(Path.of("CLAUDE.md"));
+			tracked.add(fixture);
+			Repository repository = repositoryCitingScenario(scope, tracked);
 			Files.createDirectories(repository.root().resolve(fixture).getParent());
 			Files.writeString(repository.root().resolve(fixture), "Ship on Fridays.\n");
 			linkCitedWorkspaceFile(repository, ".cat/tests/shared/guide.md");
@@ -13838,39 +13854,89 @@ public final class OptimizerCoreTest
 	 * workspace file at a shared file that the {@code workspace/} link of an uncited recorded prompt test reaches,
 	 * although the contract author's session returns its project without that link.
 	 *
+	 * @param trackedTestFiles the files of the recorded prompt test that Git tracks
 	 * @throws IOException if the project cannot be written
 	 * @throws CommandRefusedException if {@code start} is refused
 	 * @throws InterruptedException if the session wait is interrupted
 	 */
-	@Test
-	public void refusalExcusesFileAtRecordedTarget() throws IOException, CommandRefusedException,
-		InterruptedException
+	@Test(dataProvider = "trackedRecordedTestFiles")
+	public void refusalExcusesFileAtRecordedTarget(Set<Path> trackedTestFiles) throws IOException,
+		CommandRefusedException, InterruptedException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Path fixture = Path.of(".cat/tests/shared/guide.md");
-			Repository repository = repository(scope, _ -> derivation(OptimizerCoreTest.class, "derivation-one-test.json",
-				output ->
-				{
-					// The unknown key keeps CAT from reading the whole proposal
-					output.put("unknown_key", 1);
-					ObjectNode test = (ObjectNode) output.get("tests").get(0);
-					// The new ID keeps the drafted test out of the recorded test's directory
-					test.put("id", "tone_choice");
-					test.putArray("workspace_files").addObject().put("path", ".cat/tests/shared/guide.md").
-						put("content", "Ship on Fridays.\n");
-				}), Set.of(Path.of("CLAUDE.md"), fixture, Path.of(".cat/tests/CLAUDE/formatting/scenario.md"),
-				Path.of(".cat/tests/CLAUDE/formatting/workspace/docs/guide.md")));
-			Files.createDirectories(repository.root().resolve(fixture).getParent());
-			Files.writeString(repository.root().resolve(fixture), "Ship on Fridays.\n");
-			linkCitedWorkspaceFile(repository, ".cat/tests/shared/guide.md");
-			repository.sessions().returnProjectsWithoutLinks();
+			Repository repository = repositoryRefusingFile(scope, trackedTestFiles, ".cat/tests/shared/guide.md");
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
 			requireThat(result.message(), "message").contains("unknown_key").
 				doesNotContain("A workspace file lands at a path that the workspace holds");
 		}
+	}
+
+	/**
+	 * Verifies that {@code start}, when it refuses a proposal that it cannot read whole, reports the collision of a
+	 * workspace file at a shared file that no {@code workspace/} link reaches, beside one that the link of a recorded
+	 * prompt test reaches.
+	 *
+	 * @param trackedTestFiles the files of the recorded prompt test that Git tracks
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(dataProvider = "trackedRecordedTestFiles")
+	public void refusalReportsFileBesideRecordedTarget(Set<Path> trackedTestFiles) throws IOException,
+		CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryRefusingFile(scope, trackedTestFiles, ".cat/tests/shared/tone.md");
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains("unknown_key").
+				contains(".cat/tests/shared/tone.md: A workspace file lands at a path that the workspace holds");
+		}
+	}
+
+	/**
+	 * Creates a repository whose contract author writes a proposal that CAT cannot read whole, with one prompt test that
+	 * cites no recorded scenario and has one workspace file. The {@code workspace/} link of the recorded prompt test
+	 * {@code formatting} reaches {@code .cat/tests/shared/guide.md}. Git tracks that file and
+	 * {@code .cat/tests/shared/tone.md}. The contract author's session returns its project without links.
+	 *
+	 * @param scope            removes the repository
+	 * @param trackedTestFiles the files of the recorded prompt test that Git tracks
+	 * @param workspaceFile    the path of the workspace file, relative to the project
+	 * @return the repository
+	 * @throws IOException if the repository cannot be written
+	 */
+	private static Repository repositoryRefusingFile(TemporaryDirectories scope, Set<Path> trackedTestFiles,
+		String workspaceFile) throws IOException
+	{
+		Path fixture = Path.of(".cat/tests/shared/guide.md");
+		Path neighbor = Path.of(".cat/tests/shared/tone.md");
+		Set<Path> tracked = new HashSet<>(trackedTestFiles);
+		tracked.add(Path.of("CLAUDE.md"));
+		tracked.add(fixture);
+		tracked.add(neighbor);
+		Repository repository = repository(scope, _ -> derivation(OptimizerCoreTest.class, "derivation-one-test.json",
+			output ->
+			{
+				// The unknown key keeps CAT from reading the whole proposal
+				output.put("unknown_key", 1);
+				ObjectNode test = (ObjectNode) output.get("tests").get(0);
+				// The new ID keeps the drafted test out of the recorded test's directory
+				test.put("id", "tone_choice");
+				test.putArray("workspace_files").addObject().put("path", workspaceFile).
+					put("content", "Ship on Fridays.\n");
+			}), tracked);
+		Files.createDirectories(repository.root().resolve(fixture).getParent());
+		Files.writeString(repository.root().resolve(fixture), "Ship on Fridays.\n");
+		Files.writeString(repository.root().resolve(neighbor), "Be calm.\n");
+		linkCitedWorkspaceFile(repository, ".cat/tests/shared/guide.md");
+		repository.sessions().returnProjectsWithoutLinks();
+		return repository;
 	}
 
 	/**
