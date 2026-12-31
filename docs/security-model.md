@@ -1095,7 +1095,8 @@ that the request was refused or failed, with the link's path.
 
 While the runner runs, it writes into the response folder by path, so a link that the asking session plants in place of
 that folder during the run receives what the runner writes. Before the runner removes and copies the turn copies of a
-completed turn, it refuses a link in place of their folder or of a folder below it.
+completed turn, it refuses a link in place of their folder, of its `artifacts` folder, or of a folder that it replaces
+there.
 
 The runner creates `transcript.jsonl` itself and refuses whatever already lies there, including a link. The server
 follows no link in place of that file when it appends to it, or in place of `receipt.json` when it reads it. Nor does
