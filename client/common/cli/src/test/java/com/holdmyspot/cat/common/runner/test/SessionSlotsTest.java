@@ -314,7 +314,7 @@ public final class SessionSlotsTest
 			writeClaimedGeneration(slot, nestedSession, generation, false);
 			slots.retain(slot);
 			Path link = slot.root().resolve(linked);
-			moveAndLink(link, cleanup.add(Files.createTempDirectory("moved-")).resolve("folder"));
+			moveAndLink(link, cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "moved-")).resolve("folder"));
 			Identity observed = new Identity(generation, Optional.of(new HarnessSession("claude", SESSION_ID)));
 
 			SessionRefusedException inspection = expectThrows(SessionRefusedException.class,
