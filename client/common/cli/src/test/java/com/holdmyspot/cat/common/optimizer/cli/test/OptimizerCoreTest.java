@@ -13900,10 +13900,35 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code start}, when it refuses a proposal that it can read whole but that leaves out a recorded
+	 * prompt test, reports no collision for a workspace file at a shared file that the {@code workspace/} link of that
+	 * test reaches.
+	 *
+	 * @param trackedTestFiles the files of the recorded prompt test that Git tracks
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if {@code start} is refused
+	 * @throws InterruptedException if the session wait is interrupted
+	 */
+	@Test(dataProvider = "trackedRecordedTestFiles")
+	public void refusalExcusesFileAtTargetOfOmittedTest(Set<Path> trackedTestFiles) throws IOException,
+		CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repositoryOmittingRecordedTest(scope, trackedTestFiles,
+				output -> addWorkspaceFile(output, ".cat/tests/shared/guide.md"));
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(result.message(), "message").contains("no item names the recorded prompt test").
+				doesNotContain("A workspace file lands at a path that the workspace holds");
+		}
+	}
+
+	/**
 	 * Creates a repository whose contract author writes a proposal that CAT cannot read whole, with one prompt test that
-	 * cites no recorded scenario and has one workspace file. The {@code workspace/} link of the recorded prompt test
-	 * {@code formatting} reaches {@code .cat/tests/shared/guide.md}. Git tracks that file and
-	 * {@code .cat/tests/shared/tone.md}. The contract author's session returns its project without links.
+	 * cites no recorded scenario and has one workspace file. It is otherwise the repository of
+	 * {@link #repositoryOmittingRecordedTest}.
 	 *
 	 * @param scope            removes the repository
 	 * @param trackedTestFiles the files of the recorded prompt test that Git tracks
@@ -13914,6 +13939,29 @@ public final class OptimizerCoreTest
 	private static Repository repositoryRefusingFile(TemporaryDirectories scope, Set<Path> trackedTestFiles,
 		String workspaceFile) throws IOException
 	{
+		return repositoryOmittingRecordedTest(scope, trackedTestFiles, output ->
+		{
+			// The unknown key keeps CAT from reading the whole proposal
+			output.put("unknown_key", 1);
+			addWorkspaceFile(output, workspaceFile);
+		});
+	}
+
+	/**
+	 * Creates a repository whose contract author writes a proposal with one prompt test that cites no recorded scenario,
+	 * so that the proposal leaves out the recorded prompt test {@code formatting}. The {@code workspace/} link of that
+	 * test reaches {@code .cat/tests/shared/guide.md}. Git tracks that file and {@code .cat/tests/shared/tone.md}. The
+	 * contract author's session returns its project without links.
+	 *
+	 * @param scope            removes the repository
+	 * @param trackedTestFiles the files of the recorded prompt test that Git tracks
+	 * @param change           changes the contract author's proposal further
+	 * @return the repository
+	 * @throws IOException if the repository cannot be written
+	 */
+	private static Repository repositoryOmittingRecordedTest(TemporaryDirectories scope, Set<Path> trackedTestFiles,
+		Consumer<ObjectNode> change) throws IOException
+	{
 		Path fixture = Path.of(".cat/tests/shared/guide.md");
 		Path neighbor = Path.of(".cat/tests/shared/tone.md");
 		Set<Path> tracked = new HashSet<>(trackedTestFiles);
@@ -13923,13 +13971,9 @@ public final class OptimizerCoreTest
 		Repository repository = repository(scope, _ -> derivation(OptimizerCoreTest.class, "derivation-one-test.json",
 			output ->
 			{
-				// The unknown key keeps CAT from reading the whole proposal
-				output.put("unknown_key", 1);
-				ObjectNode test = (ObjectNode) output.get("tests").get(0);
 				// The new ID keeps the drafted test out of the recorded test's directory
-				test.put("id", "tone_choice");
-				test.putArray("workspace_files").addObject().put("path", workspaceFile).
-					put("content", "Ship on Fridays.\n");
+				((ObjectNode) output.get("tests").get(0)).put("id", "tone_choice");
+				change.accept(output);
 			}), tracked);
 		Files.createDirectories(repository.root().resolve(fixture).getParent());
 		Files.writeString(repository.root().resolve(fixture), "Ship on Fridays.\n");
@@ -14011,9 +14055,19 @@ public final class OptimizerCoreTest
 	 */
 	private static String derivationWithWorkspaceFile(String path)
 	{
-		return derivation(OptimizerCoreTest.class, "derivation-one-test.json", output ->
-			((ObjectNode) output.get("tests").get(0)).putArray("workspace_files").addObject().put("path", path).
-				put("content", "Ship on Fridays.\n"));
+		return derivation(OptimizerCoreTest.class, "derivation-one-test.json", output -> addWorkspaceFile(output, path));
+	}
+
+	/**
+	 * Gives the first prompt test of a contract author's output one workspace file.
+	 *
+	 * @param proposal the contract author's output
+	 * @param path     the workspace file's path, relative to the project
+	 */
+	private static void addWorkspaceFile(ObjectNode proposal, String path)
+	{
+		((ObjectNode) proposal.get("tests").get(0)).putArray("workspace_files").addObject().put("path", path).
+			put("content", "Ship on Fridays.\n");
 	}
 
 	/**
