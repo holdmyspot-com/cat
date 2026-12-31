@@ -498,30 +498,52 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
-	 * Verifies that a launch whose {@code --output} is a device other than the null device publishes no request and
-	 * fails naming it.
+	 * Supplies each entry, other than a file, a folder, a link or the null device, that a forwarded launch can name.
 	 *
-	 * @throws IOException if fixture I/O fails
+	 * @return each kind of entry
 	 */
-	@Test(timeOut = 10_000)
-	public void forwardsNoLaunchWhoseOutputIsOtherDevice() throws IOException
+	@DataProvider(name = "forwardedSpecialFiles")
+	public Object[][] forwardedSpecialFiles()
+	{
+		return new Object[][]
+		{
+			{SpecialFile.OTHER_DEVICE},
+			{SpecialFile.PIPE}
+		};
+	}
+
+	/**
+	 * Verifies that a launch whose {@code --output} is a pipe, or a device other than the null device, publishes no
+	 * request and fails with the refusal of that entry, which stays.
+	 *
+	 * @param kind what lies at the output path
+	 * @throws IOException          if fixture I/O fails
+	 * @throws InterruptedException if the thread is interrupted while the fixture is created
+	 */
+	@Test(dataProvider = "forwardedSpecialFiles", timeOut = 10_000)
+	public void forwardsNoLaunchToSpecialFile(SpecialFile kind) throws IOException, InterruptedException
 	{
 		if (Platform.current().isWindows())
-			throw new SkipException("Windows has no /dev/zero");
+			throw new SkipException("Windows has no device files or named pipes in folders");
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
 				toRealPath());
-
-			IOException failure = expectThrows(IOException.class, () -> fixture.forward("harness-a",
-				outputArguments(fixture, Path.of("/dev/zero"), false), new StringReader(RECORDS),
-				new ByteArrayOutputStream(), "completed"));
-
-			requireThat(failure.getMessage(), "message").contains("/dev/zero");
-			try (Stream<Path> published = Files.list(fixture.requests))
+			try (SpecialFile.Placed entry = kind.place(fixture.root))
 			{
-				requireThat(published.toList(), "published").isEmpty();
+				IOException failure = expectThrows(IOException.class, () -> fixture.forward("harness-a",
+					outputArguments(fixture, entry.path(), false), new StringReader(RECORDS), new ByteArrayOutputStream(),
+					"completed"));
+
+				requireThat(failure.getMessage(), "message").isEqualTo("A transcript replaces only a regular file, and " +
+					entry.path() + " is neither a regular file nor a folder. Remove it, or name another path.");
+				requireThat(Files.readAttributes(entry.path(), BasicFileAttributes.class, NOFOLLOW_LINKS).isOther(),
+					"isSpecialFile").isTrue();
+				try (Stream<Path> published = Files.list(fixture.requests))
+				{
+					requireThat(published.toList(), "published").isEmpty();
+				}
 			}
 		}
 	}

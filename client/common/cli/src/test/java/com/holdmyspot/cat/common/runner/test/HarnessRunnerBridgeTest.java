@@ -517,23 +517,46 @@ public final class HarnessRunnerBridgeTest
 	}
 
 	/**
-	 * Verifies that a launch writes its transcript to no device other than the null device, and fails naming it.
+	 * Supplies each entry, other than a file, a folder, a link or the null device, that a launch can name.
 	 *
-	 * @throws IOException if fixture files cannot be created
+	 * @return each kind of entry
 	 */
-	@Test(timeOut = 10_000)
-	public void writesNoTranscriptToOtherDevice() throws IOException
+	@DataProvider(name = "specialFiles")
+	public Object[][] specialFiles()
+	{
+		return new Object[][]
+		{
+			{SpecialFile.OTHER_DEVICE},
+			{SpecialFile.PIPE}
+		};
+	}
+
+	/**
+	 * Verifies that a launch writes its transcript to no pipe and to no device other than the null device: it fails
+	 * with the refusal of that entry, which stays.
+	 *
+	 * @param kind what lies at the transcript's path
+	 * @throws IOException          if fixture files cannot be created or read
+	 * @throws InterruptedException if the thread is interrupted while the fixture is created
+	 */
+	@Test(dataProvider = "specialFiles", timeOut = 10_000)
+	public void writesNoTranscriptToSpecialFile(SpecialFile kind) throws IOException, InterruptedException
 	{
 		if (Platform.current().isWindows())
-			throw new SkipException("Windows has no /dev/zero");
+			throw new SkipException("Windows has no device files or named pipes in folders");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			try (SpecialFile.Placed entry = kind.place(root))
+			{
+				IOException failure = expectThrows(IOException.class,
+					() -> launchOneTurn(LaunchForm.ONE_SHOT, root, entry.path()));
 
-			IOException failure = expectThrows(IOException.class,
-				() -> launchOneTurn(LaunchForm.ONE_SHOT, root, Path.of("/dev/zero")));
-
-			requireThat(failure.getMessage(), "message").contains("/dev/zero");
+				requireThat(failure.getMessage(), "message").isEqualTo("A transcript replaces only a regular file, and " +
+					entry.path() + " is neither a regular file nor a folder. Remove it, or name another path.");
+				requireThat(Files.readAttributes(entry.path(), BasicFileAttributes.class, NOFOLLOW_LINKS).isOther(),
+					"isSpecialFile").isTrue();
+			}
 		}
 	}
 
@@ -743,7 +766,10 @@ public final class HarnessRunnerBridgeTest
 				() -> new LiveNestedSession(nestedSession, process, new TestHarnessRunnerScope()), manager, options,
 				JsonMapper.builder().build(), Yielding.fileReplacer(), input, new StringWriter()));
 
-			requireThat(failure.getMessage(), "message").contains("/dev/null");
+			requireThat(failure.getMessage(), "message").isEqualTo("CAT creates the bridge transcript itself, and " +
+				"something already lies there: /dev/null");
+			requireThat(Files.readAttributes(Path.of("/dev/null"), BasicFileAttributes.class, NOFOLLOW_LINKS).isOther(),
+				"isDevice").isTrue();
 		}
 	}
 
