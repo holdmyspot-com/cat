@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
@@ -428,6 +429,86 @@ public final class CodexNestedFolderSandboxTest
 					withContext(turn, "turn").isFalse();
 				requireThat(access(configuration, sandbox.profile(), project, notes), "homeAccess").
 					withContext(turn, "turn").isEqualTo("write");
+			}
+		}
+	}
+
+	/**
+	 * Returns whether a session reaches the folders of its responses through a write that its launch names, which holds
+	 * them, or through a link of its project into its response area.
+	 *
+	 * @return {@code true} for the named write, {@code false} for the project link
+	 */
+	@DataProvider
+	public static Object[][] waysToReachResponses()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that a session that starts and resumes with a write that holds the folders of its responses, or with a
+	 * link of its project into its response area, reads the responses, and that neither its permission profile nor the
+	 * mounts of bubblewrap let it write them.
+	 *
+	 * @param isNamedWrite {@code true} for a write that the launch names, {@code false} for a project link
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "waysToReachResponses")
+	public void responsesStayReadOnly(boolean isNamedWrite) throws IOException
+	{
+		// Requirement: R-I9
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-read-only-")).
+				toRealPath();
+			NestedSessionManager manager = requesterSlots(jvm, userHome).withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path folder = nestedSession.directory();
+			Path project = Files.createDirectories(folder.resolve("project"));
+			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession, userHome.resolve("artifact"),
+				1, Platform.LINUX_X64, SessionRequestAccess.Shell.POSIX).orElseThrow();
+			Path response = write(requestAccess.responses().resolve("response.json"));
+			ExtraPermissions extraPermissions = ExtraPermissions.NONE;
+			if (isNamedWrite)
+				extraPermissions = new ExtraPermissions(List.of(requestAccess.responseArea()), Set.of());
+			else
+				Files.createSymbolicLink(project.resolve("area"), requestAccess.responseArea());
+			Path programs = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-programs-")).
+				toRealPath();
+			Path bubblewrap = Files.writeString(programs.resolve("bwrap"), "");
+			requireThat(bubblewrap.toFile().setExecutable(true), "setExecutable").isTrue();
+			ParentPolicy parent = new ParentPolicy(true, List.of(userHome), List.of(userHome.resolve(".cat/nested")),
+				List.of(), List.of(), HostAccess.ALL, false, List.of());
+			ChildPolicy policy = CodexRunner.sessionPolicy(parent,
+				new ChildNeeds(folder, List.of(), List.of(), Set.of()).with(extraPermissions), requestAccess,
+				folder.resolve("home/.codex"));
+			Map<String, String> environment = environment(userHome, programs);
+			Path configuration = folder.resolve("home/config.toml");
+			Files.createDirectories(configuration.getParent());
+
+			Path retained = null;
+			for (String turn : List.of("start", "resume"))
+			{
+				CodexConnectionConfiguration.copy(folder.resolve("missing.toml"), configuration, project,
+					HarnessDependencyCaches.NONE, folder.resolve("home/tmp"), 0, requestAccess, Platform.LINUX_X64,
+					CodexParentMultiAgentState.NONE, policy, extraPermissions, retained);
+				retained = configuration;
+				SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
+					List.of(), CatDenials.NONE, List.of(), Platform.LINUX_X64, environment, requestAccess,
+					CodexRunner.appServerCommand("codex", false), policy, ReadDenials.WHOLE_FOLDERS, null);
+
+				for (Path path : List.of(requestAccess.responses(), response))
+				{
+					Path reached = path.toRealPath();
+					requireThat(access(configuration, sandbox.profile(), project, reached), "access").
+						withContext(turn, "turn").withContext(reached, "path").isEqualTo("read");
+					requireThat(isReadOnlyByMounts(sandbox, reached), "readOnlyByMounts").
+						withContext(turn, "turn").withContext(reached, "path").isTrue();
+				}
+				requireThat(isDenied(Platform.LINUX_X64, configuration, sandbox, project, response.toRealPath()), "denied").
+					withContext(turn, "turn").isFalse();
 			}
 		}
 	}

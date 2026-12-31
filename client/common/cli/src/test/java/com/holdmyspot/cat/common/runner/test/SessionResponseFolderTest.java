@@ -60,7 +60,7 @@ public final class SessionResponseFolderTest
 
 	/**
 	 * A nested session whose responses folder lies beside its requests folder keeps its responses when it is resumed,
-	 * in the folder's new place.
+	 * in the folder's new place, and a path that a response holds into the old place stays as written.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -72,12 +72,17 @@ public final class SessionResponseFolderTest
 		{
 			NestedSession nestedSession = nestedSession(cleanup);
 			Path earlier = Files.createDirectories(nestedSession.directory().resolve("responses/first"));
-			Files.writeString(earlier.resolve("response.json"), "{}", UTF_8);
+			// A response names its files by absolute path, escaped here for JSON on Windows
+			String response = """
+				{"transcript": "%s"}
+				""".formatted(earlier.resolve("transcript.jsonl").toString().replace("\\", "\\\\"));
+			Files.writeString(earlier.resolve("response.json"), response, UTF_8);
 
 			allow(nestedSession);
 			SessionRequestAccess resumed = allow(nestedSession);
 
-			requireThat(resumed.responses().resolve("first/response.json"), "response").isRegularFile();
+			Path moved = resumed.responses().resolve("first/response.json");
+			requireThat(Files.readString(moved, UTF_8), "response").isEqualTo(response);
 			requireThat(Files.exists(nestedSession.directory().resolve("responses")), "besideRequests").isFalse();
 		}
 	}

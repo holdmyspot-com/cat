@@ -1253,7 +1253,13 @@ CAT applies these rules to a new session whose own folder lies under `~/.cat/nes
 		deny rules also cover what is created there later. The folder of the sessions that it requests is denied as a
 		whole, so that the denial covers the sessions that it requests later.
 	- The sessions that it requests are bounded by the same denial of what is there when it starts or resumes.
-	- Its commands cannot write the responses to its requests, also when a write that its launch names holds them.
+	- CAT denies its commands writing the responses to its requests, also when a write that its launch names holds them.
+	- What was probed, with Claude Code 2.1.358 on x86-64 Linux under WSL2 (kernel 6.18.58.1): two sessions that were
+		started and not resumed, each allowed one session request that it did not make. One session's launch named no write,
+		and the other's named a write that held `response-area`. Their commands listed `responses`, could not append to or
+		delete its `limits.json`, create a file in it or rename it, and could not rename `response-area`. They could not read
+		a file in a session folder of the same requester, or of another requester, that was created under `~/.cat/nested`
+		after they started.
 - When the asking session has a sandbox, a new Codex session may read nothing under `~/.cat/nested` except what it
 	works with, such as its project, its home, the responses to its requests and what its links lead to. It may not read
 	the runner's records in its own folder, or the folder of the sessions that it requests. This holds whether it starts
@@ -1261,17 +1267,26 @@ CAT applies these rules to a new session whose own folder lies under `~/.cat/nes
 	- Its sandbox denies `~/.cat/nested` as a whole, so that the denial covers what is created there later, except under
 		Codex's `elevated` sandbox on native Windows. When `~/.cat/nested` or your home folder is a symbolic link, the
 		sandbox denies the folder that the link leads to.
-	- The responses to its requests are in `response-area/responses` in its own folder. Its commands can read them and
-		cannot write, delete or rename them. CAT refuses to start or continue the session when a symbolic link or a file
-		lies in place of `response-area` or `responses`, and names it.
+	- The responses to its requests are in `response-area/responses` in its own folder. CAT lets its commands read them
+		and denies their writes. CAT refuses to start or continue the session when a symbolic link or a file lies in place
+		of `response-area` or `responses`, and names it.
 	- Its commands can write the rest of `response-area`. CAT grants this because Codex's Linux sandbox shows a
 		read-only folder inside a denied one only when that folder lies in a writable one.
-	- What was probed, with Codex 0.180.0 on x86-64 Linux under WSL2 (kernel 6.18.58.1): a session started without
-		`bwrap` on `PATH` and allowed one session request, resumed once in the same way, and in another run resumed with
-		`/usr/bin/bwrap` (bubblewrap 0.9.0) on `PATH` and allowed none. At the start and after each resume, its commands
-		read the responses and could not write, delete or rename them, also from a nested user and mount namespace. They
-		could not read the files that other sessions under `~/.cat/nested` held, directly or from those namespaces, and no
-		listing of `~/.cat/nested` showed anything but the folders that lead to the session's own.
+	- What was probed, with Codex 0.180.0 on x86-64 Linux under WSL2 (kernel 6.18.58.1), in three sessions that were
+		each started and resumed once:
+		- one without `bwrap` on `PATH`, allowed one session request at its start and at its resume;
+		- one started that way and resumed with `/usr/bin/bwrap` (bubblewrap 0.9.0) on `PATH`, allowed no request after
+			the resume;
+		- one without `bwrap` on `PATH`, allowed no session request.
+
+		A session that was allowed a request at its start wrote a valid one, which CAT accepted, but no requested session
+		ran, because the probe's plugin folder held no runner. After each start and resume, another session folder of the
+		same requester and one of another requester were created under `~/.cat/nested`, with files standing for project
+		files, a response and a login key. The session's commands read `responses`. They could not create, change, delete or
+		rename files in it, rename it or rename `response-area`. From a nested user and mount namespace, they also could not
+		create, delete or rename files in it, also after they tried to remount, unmount and bind mount it. They could not
+		read the files in the two other session folders, directly or from such namespaces, or change those of the same
+		requester, and no listing of `~/.cat/nested` showed anything but the folders that lead to the session's own.
 	- On Linux without bubblewrap, the sandbox cannot show the session evidence inside a folder that it denies as a
 		whole. CAT therefore refuses to start or continue a session there whose launch names evidence under
 		`~/.cat/nested`. Install your distribution's `bubblewrap` package to run it.
@@ -1293,6 +1308,14 @@ A session that a runner starts can start sessions of its own only when its run w
 `--request-depth` bounds the levels below it. Without `--session-requests`, its launchers exit with status 2 and say
 that the run lets it request no sessions. Such a session's launchers ask the runner that started it to start the new
 session outside the session's sandbox.
+
+The responses to such a session's requests are in `response-area/responses` in the session's own folder. When you
+resume a session whose folder holds a `responses` folder directly in it, CAT moves that folder there. It does not
+rewrite the paths that the responses hold, such as `transcript`, `receipt`, `session_transcripts` and `results_copy`,
+so these still name the old folder. Read such a file at the same place under `response-area/responses`.
+
+A sandboxed session's protection of these responses was probed only on x86-64 Linux under WSL2, not on native Linux or
+native Windows. On macOS, it was not probed whether a sandboxed command can rename or replace `response-area`.
 
 The request server refuses to serve when it finds that it runs inside the session's sandbox. It exits with status 2 and
 a message that begins "CAT cannot start the request server:" and names each cause that it finds:

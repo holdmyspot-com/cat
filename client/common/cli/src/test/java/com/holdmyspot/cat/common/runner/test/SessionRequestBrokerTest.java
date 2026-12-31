@@ -5298,6 +5298,65 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that the broker accepts no suspension whose acknowledgement lies behind a link in place of the runner's
+	 * transcript. The fixture replaces the transcript after the bridge wrote it, when the scripted runner exits.
+	 *
+	 * @throws IOException if a streamed runner cannot be started or its results cannot be read
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesSuspensionThroughLinkedTranscript() throws IOException
+	{
+		// Requirement: R-L16
+		try (Fixture fixture = new Fixture())
+		{
+			AtomicReference<Exception> runnerFailure = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (harness, options, _) ->
+				{
+					FakeHarnessCli child = startGuardedBridge(fixture, harness, options, new CopyOnWriteArrayList<>(),
+						runnerFailure, "resumed reply");
+					Path transcript = Path.of(options.get(options.indexOf("--output") + 1));
+					child.whenExited(() -> replaceWithLink(transcript));
+					return child;
+				}))
+			{
+				IOException failure = expectThrows(IOException.class, () -> SessionRequestForwarder.serve(
+					SessionRequestForwarder.Route.RUN, UUID.randomUUID(), "test command", "claude", fixture.root,
+					List.of("--project", fixture.project.toString(), "--results",
+						fixture.root.resolve("linked-results").toString(), "--model", "haiku", "--effort", "low",
+						"--session-transcripts"),
+					new StringReader("{\"type\":\"turn\",\"prompt\":\"derive\"}\n" +
+						"{\"type\":\"suspend\",\"completed_turns\":1}\n"), new StringWriter(), fixture.requests, () ->
+					{
+						broker.scan();
+						Thread.yield();
+					}));
+
+				requireThat(failure.getMessage(), "failure").contains("did not retain its suspended session");
+			}
+		}
+	}
+
+	/**
+	 * Moves a file aside and leaves a link to it at its path.
+	 *
+	 * @param file the file
+	 * @throws UncheckedIOException if the file cannot be moved or linked
+	 */
+	private static void replaceWithLink(Path file)
+	{
+		try
+		{
+			Path moved = Files.move(file, file.resolveSibling("moved-" + file.getFileName()));
+			Files.createSymbolicLink(file, moved);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
 	 * Writes the one-turn evidence left by an ended runner, then gives up the slot.
 	 *
 	 * @param fixture the requesting session that owns the slots

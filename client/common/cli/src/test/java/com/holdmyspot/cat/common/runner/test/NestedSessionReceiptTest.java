@@ -338,6 +338,55 @@ public final class NestedSessionReceiptTest
 	}
 
 	/**
+	 * Supplies each place below the folder of the responses that a link can lie in.
+	 *
+	 * @return the link's path in the folder of the responses
+	 */
+	@DataProvider
+	public Object[][] linksBelowResponses()
+	{
+		return new Object[][]{{"first"}, {"first/response.json"}};
+	}
+
+	/**
+	 * Verifies that a receipt reads no response through a link that lies in place of a request's folder or of its
+	 * response, and that the refusal names the link.
+	 *
+	 * @param linked the link's path in the folder of the responses
+	 * @throws IOException if fixture I/O fails
+	 */
+	// Requirement: R-I323
+	@Test(dataProvider = "linksBelowResponses")
+	public void refusesLinkedResponse(String linked) throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "receipt-"));
+			NestedSession nestedSession = new NestedSessionManager(fileLocks, root,
+				Clock.systemUTC(), Yielding.fileReplacer()).create("harness");
+			Path response = Files.writeString(nestedSession.directory().resolve("artifacts/response.txt"),
+				"completed response");
+			Path outside = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "outside-"));
+			Path child = Files.createDirectories(outside.resolve("first")).resolve("response.json");
+			ObjectNode result = scope.json().createObjectNode().put("id", "first").put("harness", "harness").
+				put("status", "completed").put("session_id", "outside-session");
+			scope.json().writeValue(child.toFile(), result);
+			Path link = nestedSession.directory().resolve("response-area/responses").resolve(linked);
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, outside.resolve(linked));
+			Path receipt = root.resolve("receipt.json");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> NestedSessionReceipt.write(scope.json(), Yielding.fileReplacer(), receipt, nestedSession, response,
+					List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains(link.toString());
+			requireThat(Files.exists(receipt), "receiptWritten").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies a nested session whose responses folder also holds the limits file still gets a receipt that lists only
 	 * its requested sessions.
 	 *

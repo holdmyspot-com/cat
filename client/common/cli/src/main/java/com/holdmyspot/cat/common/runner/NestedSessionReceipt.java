@@ -67,7 +67,7 @@ public final class NestedSessionReceipt
 	 * @param rawResult the harness response, retained in the nested session if it is outside the nested session
 	 * @param sessionTranscripts the copies of the harness's native session transcripts
 	 * @throws SessionRefusedException if a link lies where the responses of the sessions that the nested session
-	 *                                 requested, or their response area, belong
+	 *                                 requested, their response area, a request's folder or its response belongs
 	 * @throws IOException             if retained evidence cannot be verified, copied, or written, or a harness response
 	 *                                 outside the nested session is a link
 	 */
@@ -148,34 +148,7 @@ public final class NestedSessionReceipt
 				"receipt: " + linkedResponses.get());
 		}
 		if (Files.isDirectory(responses))
-		{
-			ArrayNode sessions = receipt.putArray(REQUESTED_SESSIONS);
-			try (DirectoryStream<Path> directories = Files.newDirectoryStream(responses))
-			{
-				for (Path directory : directories)
-				{
-					String requestId = directory.getFileName().toString();
-					boolean isControlResponse = requestId.startsWith(WorktreeRequest.PREFIX) ||
-						requestId.startsWith(DiscardRequest.PREFIX) || requestId.startsWith(RetainedTrialRequest.PREFIX) ||
-						requestId.startsWith(SandboxCheckRequest.PREFIX) || requestId.startsWith(SandboxStatusRequest.PREFIX);
-					if (!Files.isDirectory(directory) || isControlResponse)
-						continue;
-					Path responsePath = directory.resolve("response.json").toAbsolutePath().normalize();
-					if (!responsePath.startsWith(base) || !Files.isRegularFile(responsePath))
-						throw new IOException("Requested-session response is not retained in its nested session: " + responsePath);
-					JsonNode resultDocument = json.readTree(responsePath.toFile());
-					ObjectNode entry = sessions.addObject();
-					for (String field : List.of("id", "harness", "status", "session_id"))
-					{
-						JsonNode fieldValue = resultDocument.path(field);
-						if (!fieldValue.isString())
-							throw new IOException("Requested-session response has no text " + field + ": " + responsePath);
-						entry.put(field, fieldValue.asString());
-					}
-					entry.put("response", relative(base, responsePath, "response"));
-				}
-			}
-		}
+			addRequestedSessions(json, base, responses, receipt.putArray(REQUESTED_SESSIONS));
 		Path temporary = Files.createTempFile(parent, ".harness-receipt-", ".json");
 		try
 		{
@@ -293,6 +266,68 @@ public final class NestedSessionReceipt
 		}
 		Path rawResult = portablePath(receipt.path(RAW_RESULT), RAW_RESULT, base, source);
 		return HarnessEvaluationResult.retained(project, rawResult, sessionTranscripts);
+	}
+
+	/**
+	 * Adds to a receipt's list each requested session whose response lies in the folder of the responses.
+	 *
+	 * @param json      the operation-owned JSON mapper
+	 * @param base      the retained session folder
+	 * @param responses the folder of the responses, which no link replaces
+	 * @param sessions  the receipt's list of requested sessions
+	 * @throws SessionRefusedException if a link lies where a request's folder or its response belongs
+	 * @throws IOException             if a response is not retained in the session folder, cannot be read or lacks a
+	 *                                 text field that the receipt records
+	 */
+	private static void addRequestedSessions(JsonMapper json, Path base, Path responses, ArrayNode sessions)
+		throws IOException
+	{
+		try (DirectoryStream<Path> directories = Files.newDirectoryStream(responses))
+		{
+			for (Path directory : directories)
+			{
+				String requestId = directory.getFileName().toString();
+				boolean isControlResponse = requestId.startsWith(WorktreeRequest.PREFIX) ||
+					requestId.startsWith(DiscardRequest.PREFIX) || requestId.startsWith(RetainedTrialRequest.PREFIX) ||
+					requestId.startsWith(SandboxCheckRequest.PREFIX) || requestId.startsWith(SandboxStatusRequest.PREFIX);
+				if (isControlResponse)
+					continue;
+				requireNoLinkedResponse(directory);
+				if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
+					continue;
+				Path responsePath = directory.resolve("response.json").toAbsolutePath().normalize();
+				requireNoLinkedResponse(responsePath);
+				if (!responsePath.startsWith(base) || !Files.isRegularFile(responsePath, LinkOption.NOFOLLOW_LINKS))
+					throw new IOException("Requested-session response is not retained in its nested session: " + responsePath);
+				JsonNode resultDocument;
+				try (InputStream content = Files.newInputStream(responsePath, LinkOption.NOFOLLOW_LINKS))
+				{
+					resultDocument = json.readTree(content);
+				}
+				ObjectNode entry = sessions.addObject();
+				for (String field : List.of("id", "harness", "status", "session_id"))
+				{
+					JsonNode fieldValue = resultDocument.path(field);
+					if (!fieldValue.isString())
+						throw new IOException("Requested-session response has no text " + field + ": " + responsePath);
+					entry.put(field, fieldValue.asString());
+				}
+				entry.put("response", relative(base, responsePath, "response"));
+			}
+		}
+	}
+
+	/**
+	 * Refuses a link where the response to a request belongs.
+	 *
+	 * @param entry the request's folder or its response, which need not exist
+	 * @throws SessionRefusedException if {@code entry} is a link
+	 * @throws IOException             if the entry's attributes cannot be read
+	 */
+	private static void requireNoLinkedResponse(Path entry) throws IOException
+	{
+		if (RealPaths.isLink(entry))
+			throw new SessionRefusedException("CAT follows no link in place of a response, so it wrote no receipt: " + entry);
 	}
 
 	/**

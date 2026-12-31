@@ -19,6 +19,8 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.BufferedReader;
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -2177,7 +2179,9 @@ public final class SessionRequestBroker implements Closeable
 		if (!SessionSlots.isRetained(slot) || !Files.isRegularFile(transcript, LinkOption.NOFOLLOW_LINKS))
 			throw new IOException("Requested runner did not retain its suspended session");
 		String last;
-		try (BufferedReader lines = Files.newBufferedReader(transcript, StandardCharsets.UTF_8))
+		// The check above does not hold when the file is opened, so the opening follows no link either
+		try (InputStream content = Files.newInputStream(transcript, LinkOption.NOFOLLOW_LINKS);
+			BufferedReader lines = new BufferedReader(new InputStreamReader(content, StandardCharsets.UTF_8.newDecoder())))
 		{
 			last = lines.readLine();
 			for (String line = lines.readLine(); line != null; line = lines.readLine())

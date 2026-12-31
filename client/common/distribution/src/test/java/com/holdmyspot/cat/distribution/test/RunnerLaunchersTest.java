@@ -501,9 +501,10 @@ public final class RunnerLaunchersTest
 	/**
 	 * Verifies that the bundled rule on running a harness tells a session inside a nested session, which no
 	 * instructions of its own tell, everything it needs to request a session: which command environment variable names
-	 * the {@code request-session} launcher, where its runner states how many sessions it allows and has accepted and how
-	 * deep they may nest, what each launcher's exit status means, which inputs a request refuses, which response field
-	 * names the native transcripts, and that a refusal's reason names the options of the nested session's caller.
+	 * the {@code request-session} launcher, in which file and folder its runner states how many sessions it allows and
+	 * has accepted and how deep they may nest, what each launcher's exit status means, which inputs a request refuses,
+	 * which response field names the native transcripts, and that a refusal's reason names the options of the nested
+	 * session's caller.
 	 *
 	 * @throws IOException if the rule cannot be read
 	 */
@@ -515,7 +516,9 @@ public final class RunnerLaunchersTest
 		String rule = read(rules.getFirst()).replaceAll("\\s+", " ");
 		requireThat(rule, "rule").
 			contains("`CAT_REQUEST_SESSION` holds the absolute path of the `request-session` launcher").
-			contains("`limits.json`").contains("`requests_allowed`").contains("`requests_used`").
+			contains("`limits.json` in the `response-area/responses` folder beside the folder that " +
+				"`CAT_SESSION_REQUESTS` names").
+			contains("`requests_allowed`").contains("`requests_used`").
 			contains("`depth_remaining`").
 			contains("`2` when this nested session's runner refused the launch").
 			contains("`2` when this nested session's runner refused the request, `3` when the wait ended first").

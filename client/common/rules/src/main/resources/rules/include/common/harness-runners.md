@@ -110,10 +110,10 @@ session to start it outside this session's sandbox, and waits until it ends.
 
 Each launch and each session request, except a launch with `--resume`, counts against the sessions that this nested
 session may request. Before your first one, read
-`limits.json` in the `responses` folder beside the folder that `CAT_SESSION_REQUESTS` names. Its `requests_allowed`
-field gives how many sessions this nested session may request, `requests_used` how many its runner has accepted, and
-`depth_remaining` how many levels below the sessions that you request may request sessions in turn. When
-`requests_used` has reached `requests_allowed`, which is `0` when this nested session's caller allows none or CAT
+`limits.json` in the `response-area/responses` folder beside the folder that `CAT_SESSION_REQUESTS` names. Its
+`requests_allowed` field gives how many sessions this nested session may request, `requests_used` how many its runner
+has accepted, and `depth_remaining` how many levels below the sessions that you request may request sessions in turn.
+When `requests_used` has reached `requests_allowed`, which is `0` when this nested session's caller allows none or CAT
 withheld the requests that its caller allows, its runner refuses every further request that does not resume a session:
 do not make one, and report that this nested session may request no further session. When `limits.json` has a
 `withheld_requests_reason` field, CAT withheld the requests: include that field's text in your report.

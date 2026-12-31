@@ -1644,10 +1644,9 @@ public final class CodexRunner
 	 * @param appServer        the command that starts the app-server
 	 * @return the session's sandbox
 	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} are null
-	 * @throws IOException          if the session runs on Linux without bubblewrap, and either its evidence lies inside
-	 *                              a directory that it is denied or it may request sessions while its folder lies below
-	 *                              the folder of requested sessions; if an evidence path does not exist, a denied
-	 *                              directory cannot be listed, or the configuration cannot be updated
+	 * @throws IOException          if the session runs on Linux without bubblewrap and its evidence lies inside a
+	 *                              directory that it is denied, an evidence path does not exist, a denied directory
+	 *                              cannot be listed, or the configuration cannot be updated
 	 */
 	public static SessionSandbox sessionSandbox(Path configuration, NestedSessionManager manager,
 		NestedSession nestedSession,
