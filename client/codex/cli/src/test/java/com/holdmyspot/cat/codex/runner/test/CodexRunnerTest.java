@@ -2002,6 +2002,93 @@ public final class CodexRunnerTest
 	}
 
 	/**
+	 * Verifies that evidence whose path reaches a hidden folder, or a folder that the caller denies the session reading,
+	 * through {@code ..} after a symbolic link gets no permission, although removing {@code ..} with the name before it
+	 * would give a path outside both.
+	 *
+	 * @param platform the session's platform
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "platformsThatHideOrDenyFolders")
+	public void grantsNoEvidencePastLinkIntoDenial(Platform platform) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path claudeFolder = cleanup.add(Files.createTempDirectory(temporary, "cat-claude-")).toRealPath();
+			Path backup = Files.writeString(Files.createDirectory(claudeFolder.resolve("backups")).resolve("claude.json"),
+				"{}");
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path report = Files.writeString(held.resolve("report.md"), "report");
+			Path base = cleanup.add(Files.createTempDirectory(temporary, "cat-caller-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path secret = Files.writeString(denied.resolve("secret.md"), "secret");
+			Path toClaude = Files.createSymbolicLink(held.resolve("to-claude"),
+				Files.createDirectory(claudeFolder.resolve("below")));
+			Path toBase = Files.createSymbolicLink(held.resolve("to-base"), Files.createDirectory(base.resolve("below")));
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
+				nestedSession.directory().resolve("tmp"), 0, platform);
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
+				List.of(toClaude.resolve("../backups/claude.json"), toBase.resolve("../private/secret.md"), report),
+				List.of(denied), platform, Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString(),
+					"CLAUDE_CONFIG_DIR", claudeFolder.toString()), null, CodexRunner.appServerCommand("codex", false));
+
+			requireThat(effectiveAccess(configuration, sandbox, backup), "backup").isEqualTo("");
+			requireThat(effectiveAccess(configuration, sandbox, secret), "secret").isEqualTo("");
+			requireThat(effectiveAccess(configuration, sandbox, denied), "denied").isEqualTo("deny");
+			requireThat(effectiveAccess(configuration, sandbox, report), "report").isEqualTo("read");
+			requireThat(sandbox.command(), "command").doesNotContain(backup.toString()).
+				doesNotContain(secret.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a denial that the caller names through {@code ..} after a symbolic link denies the folder that the
+	 * path reaches.
+	 *
+	 * @param platform the session's platform
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "platformsThatHideOrDenyFolders")
+	public void deniesFolderNamedPastLink(Platform platform) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path base = cleanup.add(Files.createTempDirectory(temporary, "cat-caller-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path toBase = Files.createSymbolicLink(held.resolve("to-base"), Files.createDirectory(base.resolve("below")));
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
+				nestedSession.directory().resolve("tmp"), 0, platform);
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
+				List.of(toBase.resolve("../private")), platform,
+				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
+				CodexRunner.appServerCommand("codex", false));
+
+			requireThat(effectiveAccess(configuration, sandbox, denied), "denied").isEqualTo("deny");
+		}
+	}
+
+	/**
 	 * Returns a platform of each kind of sandbox with the way in which its sandbox denies reads.
 	 *
 	 * @return one row per platform

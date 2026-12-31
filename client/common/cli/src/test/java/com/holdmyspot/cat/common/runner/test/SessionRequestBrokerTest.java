@@ -3071,15 +3071,17 @@ public final class SessionRequestBrokerTest
 	/**
 	 * Returns the evidence that a request names relative to a folder that holds a denied folder.
 	 *
-	 * @return for each case, the evidence relative to that folder, and the path from the evidence to the denied folder
+	 * @return for each case, the evidence relative to that folder, the path from the evidence to the denied folder, and
+	 *   whether the request's {@code --deny-read} names its file through {@code ..} after a symbolic link
 	 */
 	@DataProvider
 	public static Object[][] reallowedEvidence()
 	{
 		return new Object[][]
 		{
-			{"", "held/"},
-			{"held", ""}
+			{"", "held/", false},
+			{"held", "", false},
+			{"", "held/", true}
 		};
 	}
 
@@ -3088,12 +3090,13 @@ public final class SessionRequestBrokerTest
 	 * re-allows reading inside a folder that it denies, and lacks the denied file beside it and the re-allowed file that
 	 * the request's {@code --deny-read} names.
 	 *
-	 * @param given    the evidence, relative to the folder that holds the denied folder
-	 * @param toDenied the path from the evidence to the denied folder
+	 * @param given       the evidence, relative to the folder that holds the denied folder
+	 * @param toDenied    the path from the evidence to the denied folder
+	 * @param throughLink whether {@code --deny-read} names the file through {@code ..} after a symbolic link
 	 * @throws IOException if fixture or request I/O fails
 	 */
 	@Test(dataProvider = "reallowedEvidence", timeOut = 30_000)
-	public void keepsReallowedEvidence(String given, String toDenied) throws IOException
+	public void keepsReallowedEvidence(String given, String toDenied, boolean throughLink) throws IOException
 	{
 		try (Fixture fixture = new Fixture())
 		{
@@ -3101,9 +3104,15 @@ public final class SessionRequestBrokerTest
 			Path held = source.resolve("held");
 			ParentPolicy policy = new ParentPolicy(true, List.of(fixture.root.toRealPath()), List.of(), List.of(held),
 				List.of(held.resolve("shown.txt"), held.resolve("named.txt")), HostAccess.ALL, false, List.of());
+			Path named = held.resolve("named.txt");
+			if (throughLink)
+			{
+				Path elsewhere = Files.createDirectory(fixture.root.toRealPath().resolve("elsewhere"));
+				Path link = Files.createSymbolicLink(elsewhere.resolve("link"), Files.createDirectories(held));
+				named = link.resolve("../held/named.txt");
+			}
 			fixture.writeEvidenceRequest("first", source.resolve(given),
-				List.of(toDenied + "shown.txt", toDenied + "secret.txt", toDenied + "named.txt"),
-				List.of(held.resolve("named.txt")));
+				List.of(toDenied + "shown.txt", toDenied + "secret.txt", toDenied + "named.txt"), List.of(named));
 			AtomicReference<List<String>> copied = new AtomicReference<>();
 			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,

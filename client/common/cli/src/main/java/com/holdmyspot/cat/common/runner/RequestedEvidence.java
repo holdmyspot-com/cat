@@ -45,7 +45,7 @@ final class RequestedEvidence
 		requireThat(policies, "policies").isNotNull();
 
 		List<Path> named = RealPaths.resolveAll(namedDenials.stream().
-			map(denial -> denial.toAbsolutePath().normalize()).
+			map(Path::toAbsolutePath).
 			toList());
 		List<Predicate<Path>> denials = new ArrayList<>();
 		denials.add(path -> RealPaths.isInsideAny(path, named));
@@ -53,7 +53,7 @@ final class RequestedEvidence
 			denials.add(policy.readCoverage());
 		List<Path> reached = new ArrayList<>();
 		for (Path original : originals)
-			reached.add(RealPaths.resolve(original.normalize()));
+			reached.add(RealPaths.resolve(original));
 
 		Path evidence = Path.of(RequestArchive.READ_ONLY_EVIDENCE);
 		return entry ->

@@ -169,6 +169,45 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 	}
 
 	/**
+	 * Verifies that evidence whose path reaches a hidden folder, or a folder that the caller denies the session reading,
+	 * through {@code ..} after a symbolic link stays denied, although removing {@code ..} with the name before it would
+	 * give a path outside both.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 */
+	@Test
+	public void grantsNoEvidencePastLinkIntoDenial() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(scope.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			Path claudeFolder = cleanup.add(Files.createTempDirectory(temporary, "cat-claude-")).toRealPath();
+			Path backup = Files.writeString(Files.createDirectory(claudeFolder.resolve("backups")).resolve("claude.json"),
+				"{}");
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path report = Files.writeString(held.resolve("report.md"), "report");
+			Path base = cleanup.add(Files.createTempDirectory(temporary, "cat-caller-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path secret = Files.writeString(denied.resolve("secret.md"), "secret");
+			Path toClaude = Files.createSymbolicLink(held.resolve("to-claude"),
+				Files.createDirectory(claudeFolder.resolve("below")));
+			Path toBase = Files.createSymbolicLink(held.resolve("to-base"), Files.createDirectory(base.resolve("below")));
+
+			Launch launch = launch(scope, manager, claudeFolder, held, List.of(denied), CatDenials.NONE,
+				List.of(toClaude.resolve("../backups/claude.json"), toBase.resolve("../private/secret.md"), report));
+
+			requireDenied(launch, backup);
+			requireDenied(launch, secret);
+			requireReadable(launch, report);
+		}
+	}
+
+	/**
 	 * Writes the settings of a new nested session of a sandboxed launch.
 	 *
 	 * @param scope        the runner's scope

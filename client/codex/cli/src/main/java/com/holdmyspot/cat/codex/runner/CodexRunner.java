@@ -1778,8 +1778,10 @@ public final class CodexRunner
 		ParentPolicy bound = ParentPolicy.UNSANDBOXED;
 		if (policy != null)
 			bound = policy.asParentPolicy();
-		// A grant of evidence would replace or outrank the denial of the same path, or of a folder around it
-		List<Path> evidence = withoutDeniedPaths(readOnlyEvidence, evidenceDenials);
+		// Every check and the grant use the file that reading the evidence reaches: removing ".." with the name before it
+		// would give another file where that name is a link. A grant of evidence would replace or outrank the denial of
+		// the same path, or of a folder around it
+		List<Path> evidence = withoutDeniedPaths(realPaths(readOnlyEvidence), evidenceDenials);
 		if (denials != ReadDenials.NONE)
 		{
 			evidence = LaunchDenials.of(deniedReads, catDenials, bound, nestedSession.directory().toAbsolutePath()).
@@ -1953,7 +1955,7 @@ public final class CodexRunner
 		// A grant of evidence would replace or outrank the denial of the same path, or of a folder around it
 		LaunchDenials launchDenials = LaunchDenials.of(deniedReads, CatDenials.NONE, ParentPolicy.UNSANDBOXED,
 			nestedSession.directory().toAbsolutePath());
-		List<Path> evidence = RealPaths.findOutside(launchDenials.uncovered(readOnlyEvidence),
+		List<Path> evidence = RealPaths.findOutside(launchDenials.uncovered(realPaths(readOnlyEvidence)),
 			findPrivatePaths(nestedSession, platform, environment, requestAccess, null));
 		List<Path> sessionReadOnly = sessionReadOnly(nestedSession, evidence, requestAccess, linkTargets, List.of());
 		return CodexConnectionConfiguration.addSessionProfile(configuration, sessionReadOnly,
@@ -2451,7 +2453,7 @@ public final class CodexRunner
 	 */
 	private static List<Path> realPaths(List<Path> paths) throws IOException
 	{
-		return RealPaths.resolveAll(paths.stream().map(path -> path.toAbsolutePath().normalize()).toList());
+		return RealPaths.resolveAll(paths.stream().map(Path::toAbsolutePath).toList());
 	}
 
 	/**
@@ -2469,7 +2471,7 @@ public final class CodexRunner
 		List<Path> result = new ArrayList<>();
 		for (Path path : paths)
 		{
-			if (!denied.contains(RealPaths.resolve(path.toAbsolutePath().normalize())))
+			if (!denied.contains(RealPaths.resolve(path.toAbsolutePath())))
 				result.add(path);
 		}
 		return result;

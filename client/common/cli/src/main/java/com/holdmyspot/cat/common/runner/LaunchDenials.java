@@ -156,7 +156,7 @@ public final class LaunchDenials
 	public boolean covers(Path path) throws IOException
 	{
 		requireThat(path, "path").isNotNull();
-		Path resolved = RealPaths.resolve(path.toAbsolutePath().normalize());
+		Path resolved = RealPaths.resolve(path.toAbsolutePath());
 		return findNamedDenialOf(resolved).isPresent() || findPolicyDenialOf(resolved).isPresent();
 	}
 
@@ -192,7 +192,7 @@ public final class LaunchDenials
 	public Optional<Path> findOverlapping(Path path) throws IOException
 	{
 		requireThat(path, "path").isNotNull();
-		Path resolved = RealPaths.resolve(path.toAbsolutePath().normalize());
+		Path resolved = RealPaths.resolve(path.toAbsolutePath());
 		return findNamedDenialOf(resolved).
 			or(() -> findPolicyDenialOf(resolved)).
 			or(() -> Stream.concat(namedDenials.stream(), policyDenials.stream()).
@@ -214,7 +214,7 @@ public final class LaunchDenials
 		requireThat(writes, "writes").isNotNull();
 		for (Path write : writes)
 		{
-			Path resolved = RealPaths.resolve(write.toAbsolutePath().normalize());
+			Path resolved = RealPaths.resolve(write.toAbsolutePath());
 			Optional<Path> named = findNamedDenialOf(resolved);
 			if (named.isPresent())
 				throw refusal(write, named.get(), "--deny-read denies it reading", "stop denying " + named.get());
@@ -291,6 +291,6 @@ public final class LaunchDenials
 	 */
 	private static List<Path> resolve(List<Path> paths) throws IOException
 	{
-		return RealPaths.resolveAll(paths.stream().map(path -> path.toAbsolutePath().normalize()).toList());
+		return RealPaths.resolveAll(paths.stream().map(Path::toAbsolutePath).toList());
 	}
 }

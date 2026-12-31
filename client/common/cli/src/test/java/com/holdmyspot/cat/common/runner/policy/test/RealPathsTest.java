@@ -52,7 +52,8 @@ public final class RealPathsTest
 
 	/**
 	 * Verifies that only the paths that reach neither one of the given files and folders nor anything below one of them
-	 * are found outside them, also when a symbolic link leads a path into a folder or names the folder.
+	 * are found outside them, also when a symbolic link leads a path into a folder or names the folder, or a {@code ..}
+	 * name follows a symbolic link into a folder.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -68,9 +69,13 @@ public final class RealPathsTest
 			Path linkToFolder = Files.createSymbolicLink(root.resolve("link-to-folder"), folder);
 			Path sibling = Files.createFile(root.resolve("folder-sibling"));
 			Path missing = root.resolve("missing");
+			Path linkBelow = Files.createSymbolicLink(root.resolve("link-below"),
+				Files.createDirectory(folder.resolve("below")));
+			// Reaches "inside", although removing ".." with the name before it would give a path outside the folder
+			Path pastLink = linkBelow.resolve("../inside");
 
-			requireThat(RealPaths.findOutside(List.of(folder, inside, linkInside, sibling, missing), List.of(linkToFolder)),
-				"outside").isEqualTo(List.of(sibling, missing));
+			requireThat(RealPaths.findOutside(List.of(folder, inside, linkInside, pastLink, sibling, missing),
+				List.of(linkToFolder)), "outside").isEqualTo(List.of(sibling, missing));
 		}
 	}
 }

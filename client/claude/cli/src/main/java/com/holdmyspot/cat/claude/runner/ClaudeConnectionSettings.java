@@ -908,7 +908,10 @@ public final class ClaudeConnectionSettings
 		// else denies it reading. The launch denials above decide what the caller's denied reads leave of the evidence
 		List<Path> concealed = new ArrayList<>(hidden);
 		concealed.removeAll(sessionRoots);
-		List<Path> readable = new ArrayList<>(RealPaths.findOutside(launchDenials.uncovered(readOnlyEvidence), concealed));
+		// Every check and the grant use the file that reading the evidence reaches: removing ".." with the name before it
+		// would give another file where that name is a link
+		List<Path> evidence = RealPaths.resolveAll(readOnlyEvidence.stream().map(Path::toAbsolutePath).toList());
+		List<Path> readable = new ArrayList<>(RealPaths.findOutside(launchDenials.uncovered(evidence), concealed));
 		readable.addAll(grantedTargets);
 		if (sandboxed && requestAccess != null)
 			readable.add(requestAccess.responses());
@@ -917,9 +920,7 @@ public final class ClaudeConnectionSettings
 		List<Path> leftReadable = new ArrayList<>(readable);
 		leftReadable.addAll(policy.writeRoots());
 		ChildPolicy sandboxPolicy = policy.leavingReadable(leftReadable);
-		List<Path> unwritable = new ArrayList<>();
-		for (Path directory : ClaudeRunner.evidenceDirectories(readOnlyEvidence))
-			unwritable.add(RealPaths.resolve(directory.toAbsolutePath().normalize()));
+		List<Path> unwritable = new ArrayList<>(ClaudeRunner.evidenceDirectories(evidence));
 		for (Path directory : deniedWrites)
 			unwritable.add(RealPaths.resolve(directory.toAbsolutePath().normalize()));
 		List<Path> unwritableInSandbox = new ArrayList<>(unwritable);

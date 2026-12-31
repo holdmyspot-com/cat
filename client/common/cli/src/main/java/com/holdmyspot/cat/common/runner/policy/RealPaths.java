@@ -212,11 +212,11 @@ public final class RealPaths
 		requireThat(folders, "folders").isNotNull();
 		List<Path> resolvedFolders = new ArrayList<>();
 		for (Path folder : folders)
-			resolvedFolders.add(resolve(folder.toAbsolutePath().normalize()));
+			resolvedFolders.add(resolve(folder.toAbsolutePath()));
 		List<Path> result = new ArrayList<>();
 		for (Path path : paths)
 		{
-			if (!isInsideAny(resolve(path.toAbsolutePath().normalize()), resolvedFolders))
+			if (!isInsideAny(resolve(path.toAbsolutePath()), resolvedFolders))
 				result.add(path);
 		}
 		return List.copyOf(result);
