@@ -557,6 +557,43 @@ public final class TarGzExtractorTest
 	}
 
 	/**
+	 * Supplies link targets that pass below a regular file, {@code file.txt}: by one name, by two, and through
+	 * {@code alias}, a link to the file.
+	 *
+	 * @return the targets
+	 */
+	@DataProvider
+	public Object[][] targetsBelowFile()
+	{
+		return new Object[][]
+			{
+				{"file.txt/x"},
+				{"file.txt/x/y"},
+				{"alias/x/y"}
+			};
+	}
+
+	/**
+	 * Verifies that a link whose target passes below a regular file extracts, since such a target names nothing.
+	 *
+	 * @param target the link's target
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "targetsBelowFile")
+	public void linkBelowFileExtracts(String target) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path extracted = target(cleanup, "tar-below-file-");
+
+			extract(archive(directory(TOP), file(TOP + "/file.txt", 1), link(TOP + "/alias", "file.txt"),
+				link(TOP + "/dangling", target)), extracted);
+
+			requireThat(Files.isSymbolicLink(extracted.resolve(TOP + "/dangling")), "isSymbolicLink").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that a PAX record whose declared length overflows when it is added to the record's position is refused
 	 * as malformed.
 	 *
