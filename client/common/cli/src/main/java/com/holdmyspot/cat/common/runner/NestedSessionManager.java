@@ -17,6 +17,7 @@ import static java.nio.file.attribute.PosixFilePermission.OWNER_WRITE;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.ExclusiveFileLock;
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
@@ -105,6 +106,14 @@ public final class NestedSessionManager
 	static final int MAXIMUM_MANIFEST_BYTES = 1_048_576;
 	static final String ARTIFACTS_DIRECTORY = "artifacts";
 	/**
+	 * The folder of a nested session that holds its project.
+	 */
+	private static final String PROJECT_DIRECTORY = "project";
+	/**
+	 * The folder of a nested session that holds the copy of its project that its file changes are compared with.
+	 */
+	private static final String INITIAL_PROJECT_DIRECTORY = "initial-project";
+	/**
 	 * The folder of a nested session that holds the files that its manager replaces while a harness runs. It exists
 	 * before any file does, so that a sandbox that denies the entries beside the harness's own folders, which can name
 	 * only the entries that exist when it starts, covers those files too.
@@ -126,6 +135,18 @@ public final class NestedSessionManager
 	 * nested session's folder, with {@code /} between names.
 	 */
 	private static final String HIDDEN_FILES_FILE = "hidden-files.json";
+	/**
+	 * The file of a nested session's control folder that names the denied paths that the copy of its project left out,
+	 * as a JSON object with a {@code format_version} of {@code 1} and the array {@code paths}. Each path is relative to
+	 * the project's source folder, with {@code /} between names. A resume does not count what the session holds at such a
+	 * place as a copy of the source.
+	 */
+	private static final String LEFT_OUT_PROJECT_FILE = "left-out-project-paths.json";
+	/**
+	 * The file that names the denied paths that the copy of the workspace left out, in the form of
+	 * {@link #LEFT_OUT_PROJECT_FILE}, with each path relative to the workspace's source folder.
+	 */
+	private static final String LEFT_OUT_WORKSPACE_FILE = "left-out-workspace-paths.json";
 	static final String TURN_CHECKPOINT_READY = "ready";
 	private static final String TURN_CHECKPOINT_IN_PROGRESS = "turn_in_progress";
 	static final String TURN_REPLY_FILE_PREFIX = "turn-";
@@ -907,7 +928,7 @@ public final class NestedSessionManager
 	 */
 	public NestedSession reopen(String harness, String slotId) throws IOException
 	{
-		return reopen(harness, slotId, false);
+		return reopen(harness, slotId, false, _ -> {});
 	}
 
 	/**
@@ -916,12 +937,15 @@ public final class NestedSessionManager
 	 * @param harness       the nested session's harness
 	 * @param slotId        the nested session's identifier
 	 * @param deniesReading whether the launch that reopens the session denies reading a path
+	 * @param requirement   what the nested session must still meet, checked after every other check and before the
+	 *                      nested session changes
 	 * @return the reopened nested session
 	 * @throws SessionRefusedException if {@code deniesReading} and the session's folder is not the one that it was
 	 *                                 created in, or the session records none
-	 * @throws IOException             as {@link #reopen(String, String)} describes
+	 * @throws IOException             as {@link #reopen(String, String)} describes, or if {@code requirement} throws it
 	 */
-	private NestedSession reopen(String harness, String slotId, boolean deniesReading) throws IOException
+	private NestedSession reopen(String harness, String slotId, boolean deniesReading, ResumeRequirement requirement)
+		throws IOException
 	{
 		try
 		{
@@ -953,6 +977,7 @@ public final class NestedSessionManager
 						throw new IOException("The nested session is still owned by a live process: " + slotId);
 					if (isHarnessProcessAlive(manifest))
 						throw new IOException("The nested session's harness process is still alive: " + slotId);
+					requirement.require(nestedSession);
 					ProcessHandle owner = ProcessHandle.current();
 					String ownerStart = ownerStart(owner, directory);
 					writeManifest(new Manifest(manifest.harness(), manifest.id(), "running", "initializing",
@@ -1029,6 +1054,9 @@ public final class NestedSessionManager
 	 * @param harnessSessionId the harness session that the nested session must record
 	 * @param deniesReading    whether the launch that resumes the session denies reading a path, as
 	 *                         {@link LaunchDenials#deniesReading} decides
+	 * @param requirement      what the nested session must still meet, such as
+	 *                         {@link #requireDeniedNotCopied}; it is checked while no other runner can change the nested
+	 *                         session, and a failure leaves the nested session unchanged
 	 * @return the reopened nested session
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code harness} is blank
@@ -1036,11 +1064,14 @@ public final class NestedSessionManager
 	 * @throws SessionRefusedException  if {@code deniesReading} and the session's folder is not the one that it was
 	 *                                  created in, or the session records none, or if a startup permit's slot holds a
 	 *                                  symbolic link in place of the harness folder
-	 * @throws IOException              if the nested session cannot be reopened, or it records another harness session
+	 * @throws IOException              if the nested session cannot be reopened, it records another harness session, or
+	 *                                  {@code requirement} throws it
 	 */
-	public NestedSession resume(String harness, String harnessSessionId, boolean deniesReading) throws IOException
+	public NestedSession resume(String harness, String harnessSessionId, boolean deniesReading,
+		ResumeRequirement requirement) throws IOException
 	{
 		requireThat(harnessSessionId, "harnessSessionId").isNotNull();
+		requireThat(requirement, "requirement").isNotNull();
 		if (fixedSlotId == null)
 			throw new IllegalStateException("Only the nested session of a slot can be resumed");
 		NestedSession nestedSession = new NestedSession(harness, fixedSlotId,
@@ -1054,7 +1085,120 @@ public final class NestedSessionManager
 					", not " + harnessSessionId);
 			}
 		}
-		return reopen(harness, fixedSlotId, deniesReading);
+		return reopen(harness, fixedSlotId, deniesReading, requirement);
+	}
+
+	/**
+	 * Refuses to resume a nested session whose copies hold a path that the resume denies reading. The copies are its
+	 * project and the copy that its file changes are compared with. They hold a path if a file or folder is at its place
+	 * in one of them, or the history or index of a Git repository in one of them names it. A denied path counts when it
+	 * lies inside the project or workspace, or inside the folder that one of them is a copy of, as
+	 * {@link #withFolderOrigins(Map)} names it. Content that the session holds at another path, such as a renamed copy,
+	 * is not found.
+	 * <p>
+	 * For a path that the session's start left out, a file that the session has since made at its place, and what the
+	 * project's own repository records of it, do not count; the history of a repository in a folder of the project does.
+	 * A denial of the {@code .git} folder or of a session state folder of a source folder does not count, because no copy
+	 * takes them from the source.
+	 *
+	 * @param nestedSession the nested session, which no runner changes during this method
+	 * @param project       the folder that the nested session's project was copied from
+	 * @param workspace     the folder that its workspace was copied from, or null if it has none
+	 * @param deniedReads   the files and folders that the resume denies the session reading
+	 * @param environment   the runner's process environment, for Git
+	 * @param executables   the runner's executable-file services, for Git
+	 * @throws NullPointerException    if any of the arguments other than {@code workspace} is null
+	 * @throws SessionRefusedException if the copies hold a denied path, or a repository in them cannot be read
+	 * @throws IOException             if a path or the record of what the start left out cannot be read
+	 */
+	public void requireDeniedNotCopied(NestedSession nestedSession, Path project, Path workspace,
+		Collection<Path> deniedReads, Map<String, String> environment, ExecutableFiles executables) throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(project, "project").isNotNull();
+		requireThat(deniedReads, "deniedReads").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(executables, "executables").isNotNull();
+
+		Path folder = nestedSession.directory();
+		Path control = folder.resolve(CONTROL_DIRECTORY);
+		List<CopiedSource> sources = new ArrayList<>(findCopiedSources(project, control.resolve(LEFT_OUT_PROJECT_FILE)));
+		if (workspace != null)
+			sources.addAll(findCopiedSources(workspace, control.resolve(LEFT_OUT_WORKSPACE_FILE)));
+		List<Path> neverCopied = new ArrayList<>(findSessionRoots(root.toRealPath()));
+		for (CopiedSource source : sources)
+		{
+			neverCopied.add(source.folder().resolve(".git"));
+			for (Path state : SESSION_STATE_FOLDERS)
+				neverCopied.add(source.folder().resolve(state));
+		}
+
+		SessionCopies copies = new SessionCopies(folder,
+			List.of(folder.resolve(PROJECT_DIRECTORY), folder.resolve(INITIAL_PROJECT_DIRECTORY)), environment,
+			executables);
+		for (Path denied : deniedReads)
+		{
+			Path real = RealPaths.resolve(denied);
+			if (neverCopied.stream().anyMatch(real::startsWith))
+				continue;
+			for (CopiedSource source : sources)
+			{
+				if (isBelow(real, source.folder()))
+					requireNotHeld(copies, source, real, denied);
+			}
+		}
+	}
+
+	/**
+	 * Returns the folders whose layout the copies of one source folder have: the source folder and, if it is itself a
+	 * copy, its original.
+	 *
+	 * @param source the source folder
+	 * @param record the record of the denied paths that the copy of the source folder left out
+	 * @return the folders
+	 * @throws IOException if a folder cannot be resolved or the record cannot be read
+	 */
+	private List<CopiedSource> findCopiedSources(Path source, Path record) throws IOException
+	{
+		List<Path> leftOut = readPathRecord(record, "left-out paths").stream().map(Path::of).toList();
+		List<CopiedSource> sources = new ArrayList<>();
+		sources.add(new CopiedSource(RealPaths.resolve(source), leftOut));
+		Path original = folderOrigins.get(source);
+		if (original != null)
+			sources.add(new CopiedSource(RealPaths.resolve(original), leftOut));
+		return sources;
+	}
+
+	/**
+	 * Refuses a resume that denies reading a path inside a source folder that the session's copies hold.
+	 *
+	 * @param copies the session's copies
+	 * @param source the source folder
+	 * @param real   the denied path's real path, which lies inside the source folder
+	 * @param denied the denied path as the resume names it
+	 * @throws SessionRefusedException if the copies hold the path, or cannot be read
+	 */
+	private static void requireNotHeld(SessionCopies copies, CopiedSource source, Path real, Path denied)
+		throws SessionRefusedException
+	{
+		Path relative = source.folder().relativize(real);
+		boolean leftOutByStart = source.leftOut().stream().anyMatch(relative::startsWith);
+		Optional<String> holder;
+		try
+		{
+			holder = copies.findHolder(relative, leftOutByStart);
+		}
+		catch (IOException e)
+		{
+			throw new SessionRefusedException("Cannot tell whether the session already holds " + denied +
+				", which the resume denies it reading. Start a new session instead of resuming this one.", e);
+		}
+		if (holder.isPresent())
+		{
+			throw new SessionRefusedException("The resume denies the session reading " + denied +
+				", but the session already holds it in " + holder.get() +
+				". Start a new session instead of resuming this one.");
+		}
 	}
 
 	/**
@@ -1689,14 +1833,16 @@ public final class NestedSessionManager
 		Path normalized = source.toAbsolutePath().normalize();
 		if (Files.isSymbolicLink(normalized) || !Files.isDirectory(normalized, NOFOLLOW_LINKS))
 			throw new IOException("Project source is not a real directory");
-		Path destination = nestedSession.directory().resolve("project");
+		Path destination = nestedSession.directory().resolve(PROJECT_DIRECTORY);
 		Path realProject = normalized.toRealPath();
 		Path gitMetadata = realProject.resolve(".git");
 		List<Path> sessionRoots = findSessionRoots(root.toRealPath());
 		Set<Path> leftOut = new HashSet<>(sessionRoots);
 		for (Path folder : SESSION_STATE_FOLDERS)
 			leftOut.add(realProject.resolve(folder));
-		leftOut.addAll(findDeniedBelow(realProject, deniedReads));
+		List<Path> denied = findDeniedBelow(realProject, deniedReads);
+		leftOut.addAll(denied);
+		recordLeftOut(nestedSession, LEFT_OUT_PROJECT_FILE, realProject, denied);
 		if (skipGitignored)
 			leftOut.addAll(IgnoredProjectFiles.list(realProject));
 		Map<Path, Path> links = new LinkedHashMap<>();
@@ -1986,10 +2132,12 @@ public final class NestedSessionManager
 			throw new IOException("CAT creates the session project's Git repository itself, but the workspace holds " +
 				gitEntry.get() + ". Remove or rename that entry, then launch again.");
 		}
-		Path destination = nestedSession.directory().resolve("project").toAbsolutePath().normalize();
+		Path destination = nestedSession.directory().resolve(PROJECT_DIRECTORY).toAbsolutePath().normalize();
 		Path realDestination = destination.toRealPath();
 		Path realWorkspace = normalized.toRealPath();
-		Set<Path> leftOut = new HashSet<>(findDeniedBelow(realWorkspace, deniedReads));
+		List<Path> denied = findDeniedBelow(realWorkspace, deniedReads);
+		recordLeftOut(nestedSession, LEFT_OUT_WORKSPACE_FILE, realWorkspace, denied);
+		Set<Path> leftOut = new HashSet<>(denied);
 		List<WorkspaceMutation> mutations = new ArrayList<>();
 		List<WorkspaceFileUpdate> updates = new ArrayList<>();
 		Set<Path> missingDirectories = new HashSet<>();
@@ -2099,10 +2247,42 @@ public final class NestedSessionManager
 		for (Path denied : deniedReads)
 		{
 			Path real = RealPaths.resolve(denied);
-			if (real.startsWith(realFolder) && !real.equals(realFolder))
+			if (isBelow(real, realFolder))
 				below.add(real);
 		}
 		return below;
+	}
+
+	/**
+	 * Indicates whether a path lies inside a folder.
+	 *
+	 * @param path   the path, in the form of {@code folder}
+	 * @param folder the folder
+	 * @return {@code true} if the path lies inside the folder and is not the folder itself
+	 */
+	private static boolean isBelow(Path path, Path folder)
+	{
+		return path.startsWith(folder) && !path.equals(folder);
+	}
+
+	/**
+	 * Records the denied paths that the copy of a source folder leaves out, so that a resume does not take what the
+	 * session holds at those places for the source's files. Writes nothing if the copy leaves none out.
+	 *
+	 * @param nestedSession the nested session
+	 * @param file          the name of the record in the session's control folder
+	 * @param source        the real path of the source folder
+	 * @param denied        the real paths, inside the source folder, that the copy leaves out
+	 * @throws IOException if the record cannot be written
+	 */
+	private void recordLeftOut(NestedSession nestedSession, String file, Path source, List<Path> denied)
+		throws IOException
+	{
+		if (denied.isEmpty())
+			return;
+		Path control = Files.createDirectories(nestedSession.directory().resolve(CONTROL_DIRECTORY));
+		writePathRecord(control.resolve(file),
+			denied.stream().map(path -> PortablePaths.text(source.relativize(path))).toList());
 	}
 
 	/**
@@ -2174,6 +2354,44 @@ public final class NestedSessionManager
 			OutputStream output = Files.newOutputStream(target, WRITE, TRUNCATE_EXISTING, NOFOLLOW_LINKS))
 		{
 			input.transferTo(output);
+		}
+	}
+
+	/**
+	 * What a nested session must meet before a runner takes it over to continue its harness session.
+	 */
+	@FunctionalInterface
+	public interface ResumeRequirement
+	{
+		/**
+		 * Refuses a nested session that does not meet the requirement.
+		 *
+		 * @param nestedSession the nested session, which no other runner can change during this method
+		 * @throws IOException if the nested session does not meet the requirement, or cannot be checked
+		 */
+		void require(NestedSession nestedSession) throws IOException;
+	}
+
+	/**
+	 * A folder whose files the copies of a nested session hold at the same relative paths.
+	 *
+	 * @param folder  the folder's real path
+	 * @param leftOut the denied paths, relative to the folder, that the session's start left out of the copies
+	 */
+	private record CopiedSource(Path folder, List<Path> leftOut)
+	{
+		/**
+		 * Creates a copied folder.
+		 *
+		 * @param folder  the folder's real path
+		 * @param leftOut the denied paths, relative to the folder, that the session's start left out of the copies
+		 * @throws NullPointerException if any argument is null
+		 */
+		CopiedSource
+		{
+			requireThat(folder, "folder").isNotNull();
+			requireThat(leftOut, "leftOut").isNotNull();
+			leftOut = List.copyOf(leftOut);
 		}
 	}
 
@@ -2312,8 +2530,8 @@ public final class NestedSessionManager
 	public void snapshotProject(NestedSession nestedSession) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
-		Path source = nestedSession.directory().resolve("project");
-		Path destination = nestedSession.directory().resolve("initial-project");
+		Path source = nestedSession.directory().resolve(PROJECT_DIRECTORY);
+		Path destination = nestedSession.directory().resolve(INITIAL_PROJECT_DIRECTORY);
 		Files.walkFileTree(source, new SimpleFileVisitor<>()
 		{
 			@Override
@@ -2355,7 +2573,7 @@ public final class NestedSessionManager
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(sourceFolders, "sourceFolders").isNotNull();
 		requireThat(files, "files").isNotNull();
-		Path project = nestedSession.directory().resolve("project");
+		Path project = nestedSession.directory().resolve(PROJECT_DIRECTORY);
 		Set<Path> copies = new LinkedHashSet<>();
 		for (Path file : files)
 		{
@@ -2428,7 +2646,7 @@ public final class NestedSessionManager
 		requireThat(sourceFolders, "sourceFolders").isNotNull();
 		requireThat(files, "files").isNotNull();
 		requireThat(keptFiles, "keptFiles").isNotNull();
-		Path project = nestedSession.directory().resolve("project").toRealPath();
+		Path project = nestedSession.directory().resolve(PROJECT_DIRECTORY).toRealPath();
 		List<Path> folders = new ArrayList<>(sourceFolders);
 		String recordedProject = readManifest(nestedSession).projectPath();
 		if (!recordedProject.isEmpty())
@@ -2442,7 +2660,7 @@ public final class NestedSessionManager
 		}
 		Set<Path> names = findCopyNames(folders, files);
 
-		Path snapshot = nestedSession.directory().resolve("initial-project");
+		Path snapshot = nestedSession.directory().resolve(INITIAL_PROJECT_DIRECTORY);
 		if (Files.isDirectory(snapshot))
 		{
 			Path snapshotRoot = snapshot.toRealPath();
@@ -2590,16 +2808,11 @@ public final class NestedSessionManager
 		requireThat(files, "files").isNotNull();
 		Path folder = nestedSession.directory().toRealPath();
 		Path record = folder.resolve(CONTROL_DIRECTORY).resolve(HIDDEN_FILES_FILE);
-		Set<String> paths = readHiddenFiles(record);
+		Set<String> paths = readPathRecord(record, "hidden files");
 		for (Path file : files)
 			paths.add(PortablePaths.text(folder.relativize(file.toRealPath())));
 
-		JsonMapper json = JsonMapper.builder().build();
-		ObjectNode content = json.createObjectNode().put("format_version", 1);
-		ArrayNode recorded = content.putArray("paths");
-		for (String path : paths)
-			recorded.add(path);
-		writeAtomically(record, json.writeValueAsString(content));
+		writePathRecord(record, paths);
 
 		List<Path> hidden = new ArrayList<>();
 		for (String path : paths)
@@ -3021,13 +3234,14 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Reads the paths that a record of hidden files names.
+	 * Reads a record of paths, as {@link #writePathRecord(Path, Collection)} writes it.
 	 *
-	 * @param record the record's file
+	 * @param record  the record's file
+	 * @param subject what the record names, for a failure's message
 	 * @return the paths, in the record's order, or an empty set if the file does not exist
 	 * @throws IOException if the file cannot be read or is not such a record
 	 */
-	private static Set<String> readHiddenFiles(Path record) throws IOException
+	private static Set<String> readPathRecord(Path record, String subject) throws IOException
 	{
 		Set<String> paths = new LinkedHashSet<>();
 		if (Files.notExists(record))
@@ -3039,21 +3253,38 @@ public final class NestedSessionManager
 		}
 		catch (JacksonException e)
 		{
-			throw new IOException("The record of hidden files is not JSON: " + record, e);
+			throw new IOException("The record of " + subject + " is not JSON: " + record, e);
 		}
 
 		JsonNode version = content.path("format_version");
 		boolean isRecord = content.size() == 2 && version.isInt() && version.intValue() == 1 &&
 			content.path("paths").isArray();
 		if (!isRecord)
-			throw new IOException("The record of hidden files is malformed or unsupported: " + record);
+			throw new IOException("The record of " + subject + " is malformed or unsupported: " + record);
 		for (JsonNode path : content.path("paths"))
 		{
 			if (!path.isString())
-				throw new IOException("The record of hidden files holds a path that is not a string: " + record);
+				throw new IOException("The record of " + subject + " holds a path that is not a string: " + record);
 			paths.add(path.stringValue());
 		}
 		return paths;
+	}
+
+	/**
+	 * Writes a record of paths: a JSON object with a {@code format_version} of {@code 1} and the array {@code paths}.
+	 *
+	 * @param record the record's file
+	 * @param paths  the paths, relative to the folder that the record's description names, with {@code /} between names
+	 * @throws IOException if the file cannot be written
+	 */
+	private void writePathRecord(Path record, Collection<String> paths) throws IOException
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		ObjectNode content = json.createObjectNode().put("format_version", 1);
+		ArrayNode recorded = content.putArray("paths");
+		for (String path : paths)
+			recorded.add(path);
+		writeAtomically(record, json.writeValueAsString(content));
 	}
 
 	/**

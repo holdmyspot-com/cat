@@ -5328,7 +5328,7 @@ public final class SessionRequestBrokerTest
 						Files.createDirectories(nested.directory().resolve("initial-project"));
 					}
 					else
-						nested = manager.resume(harness, parsed.resumeSlot(), false);
+						nested = manager.resume(harness, parsed.resumeSlot(), false, _ -> {});
 					return new LiveNestedSession(nested, nativeHarness, new TestHarnessRunnerScope());
 				}, manager, parsed, fixture.json, Yielding.fileReplacer(),
 					input, new StringWriter());

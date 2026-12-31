@@ -1124,7 +1124,18 @@ session.
 	project and workspace are copies that its request carries, so a denied path inside the original project or workspace
 	also denies, and leaves out, the same path of that copy. A denial of the whole project or workspace, or of a folder
 	that holds it, leaves nothing out of that folder's copy. A file of the session's login is copied or left out as
-	[Login](#login) describes. A resume keeps the copies that the session's start made.
+	[Login](#login) describes.
+- A Git repository in a folder of the project or workspace is the exception: it is copied with its `.git` folder, so
+	its history can still hold the content of a denied path inside it. A resume that denies such a path is refused, also
+	when the start denied it.
+- A resume keeps the copies that the session's start made. CAT therefore refuses, before the session changes, a resume
+	that denies a path that those copies already hold: a file or folder at that place in the session's project or in the
+	copy of the project as the session received it, or a path that the history or index of a Git repository in either of
+	them names, such as a file that was committed and then deleted. The refusal names the denied path and says to start a
+	new session. A resume that denies what the start left out, or a path that the copies do not hold, goes ahead, also
+	when the session has since made its own file where the start left one out. The check looks at the denied path's own
+	place only, so it does not find content that the session holds under another name, such as a renamed copy, or
+	elsewhere, such as in its conversation.
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
 - Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a

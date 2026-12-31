@@ -552,14 +552,23 @@ public final class ClaudeRunner
 		}
 		Path artifactRoot = artifactCheck.check(artifact);
 		boolean resumes = resumedSession != null;
+		// The session's copies leave out what the launch denies it reading. The login's own files are left to
+		// removeProjectCopies, which keeps a key that the helper reads by a relative path
+		List<Path> leftOut = new ArrayList<>(deniedReads);
+		leftOut.removeAll(authentication.deniedFiles());
 		NestedSession nestedSession;
 		if (resumes)
 		{
 			ParentPolicy caller = ParentPolicy.UNSANDBOXED;
 			if (bound != null)
 				caller = bound.asParentPolicy();
-			nestedSession = manager.resume(HARNESS_ID, resumedSession,
-				LaunchDenials.deniesReading(deniedReads, catDenials, caller));
+			try (AbstractHarnessRunnerScope checkScope = new MainHarnessRunnerScope(environment, waiting))
+			{
+				nestedSession = manager.resume(HARNESS_ID, resumedSession,
+					LaunchDenials.deniesReading(deniedReads, catDenials, caller),
+					session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, environment,
+						checkScope.executableFiles()));
+			}
 		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
@@ -576,10 +585,6 @@ public final class ClaudeRunner
 			// A resumed nested session keeps the project that its start copied, as its session left it
 			if (!resumes)
 			{
-				// The copies leave out what the launch denies the session reading. The login's own files are left to
-				// removeProjectCopies, which keeps a key that the helper reads by a relative path
-				List<Path> leftOut = new ArrayList<>(deniedReads);
-				leftOut.removeAll(authentication.deniedFiles());
 				manager.copyProject(project, nestedSession, leftOut);
 				if (workspace != null)
 				{

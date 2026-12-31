@@ -2039,10 +2039,91 @@ public final class CodexHarnessHomeLaunchTest
 			}
 			Launch.endOwner(sessionDirectory);
 			launch.resumedSession = THREAD;
+			// A file of the session's own at a path whose source file its start left out
+			Path ownFile = Files.writeString(sessionDirectory.resolve("project/project-denied.txt"), "the session's own");
 
 			launch.start(launch.fakeCodex(true), workspace).close();
 
+			requireThat(ownFile, "ownFile").isRegularFile();
 			requireDeniedContentLeftOut(sessionDirectory);
+		}
+	}
+
+	/**
+	 * Verifies that a resume that denies reading a file or folder, of the project or of the workspace, that the session's
+	 * copies hold is refused with a {@link SessionRefusedException} that names it, and changes nothing of the session.
+	 *
+	 * @throws IOException if a fixture cannot be created or the start fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesDenialOfCopiedPaths() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = launch.root.resolve("workspace");
+			List<Path> denied = writeDeniedFiles(launch.project, workspace);
+			Path sessionDirectory = startResumable(launch, workspace);
+			Path manifest = sessionDirectory.resolve("control/session.json");
+			String recorded = Files.readString(manifest);
+
+			for (Path path : denied)
+			{
+				launch.deniedReads = List.of(path);
+
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> launch.start(launch.fakeCodex(true), workspace).close());
+
+				requireThat(refusal.getMessage(), "message").contains(path.toString()).contains("Start a new session");
+			}
+			requireThat(Files.readString(manifest), "manifest").isEqualTo(recorded);
+		}
+	}
+
+	/**
+	 * Verifies that a resume that denies reading a file that the session's copies hold only in the history of the
+	 * session project's Git repository is refused.
+	 *
+	 * @throws IOException if a fixture cannot be created or the start fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesDenialOfPathInHistory() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path notes = Files.writeString(launch.project.resolve("notes.txt"), "notes");
+			Path sessionDirectory = startResumable(launch, workspace);
+			Files.delete(sessionDirectory.resolve("project/notes.txt"));
+			Files.delete(sessionDirectory.resolve("initial-project/notes.txt"));
+			launch.deniedReads = List.of(notes);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace).close());
+
+			requireThat(refusal.getMessage(), "message").contains(notes.toString()).contains("Git history");
+		}
+	}
+
+	/**
+	 * Verifies that a resume may add denials of paths that the session's copies do not hold: a file that the project
+	 * gained after the start, a path that names nothing, and a file outside the project and the workspace.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeAcceptsDenialOfUncopiedPaths() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			startResumable(launch, workspace);
+			launch.deniedReads = List.of(Files.writeString(launch.project.resolve("later.txt"), "later"),
+				workspace.resolve("missing.txt"), Files.writeString(launch.root.resolve("outside.txt"), "outside"));
+
+			launch.start(launch.fakeCodex(true), workspace).close();
 		}
 	}
 
@@ -2726,6 +2807,27 @@ public final class CodexHarnessHomeLaunchTest
 		requireThat(Files.exists(project.resolveSibling("initial-project").resolve(key)), "initialCopyExists").isFalse();
 		Git git = new Git(project);
 		expectThrows(IOException.class, () -> git.run("show", "HEAD:" + key));
+	}
+
+	/**
+	 * Starts a session that a later start of the fixture resumes.
+	 *
+	 * @param launch    the fixture, which has a slot
+	 * @param workspace the session's workspace
+	 * @return the session's directory
+	 * @throws IOException if the session cannot start
+	 */
+	private static Path startResumable(Launch launch, Path workspace) throws IOException
+	{
+		Path sessionDirectory;
+		try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+		{
+			launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+			sessionDirectory = session.nestedSession().directory();
+		}
+		Launch.endOwner(sessionDirectory);
+		launch.resumedSession = THREAD;
+		return sessionDirectory;
 	}
 
 	/**

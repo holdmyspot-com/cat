@@ -496,10 +496,22 @@ public final class CodexRunner
 		artifact = artifactCheck.check(artifact);
 		executable = checkedExecutable(executable, environment, bound);
 		boolean resumes = resumedSession != null;
+		// The session's copies leave out what the launch denies it reading. The login's own files are left to
+		// removeProjectCopies, which keeps a key that the token command reads by a relative path
+		List<Path> leftOut = new ArrayList<>(deniedReads);
+		leftOut.removeAll(login.secretFiles());
+		leftOut.removeAll(login.folderLoginFiles());
 		NestedSession nestedSession;
 		if (resumes)
-			nestedSession = manager.resume(HARNESS_ID, resumedSession,
-				LaunchDenials.deniesReading(deniedReads, catDenials, bound.asParentPolicy()));
+		{
+			try (AbstractHarnessRunnerScope checkScope = new MainHarnessRunnerScope(environment, waiting))
+			{
+				nestedSession = manager.resume(HARNESS_ID, resumedSession,
+					LaunchDenials.deniesReading(deniedReads, catDenials, bound.asParentPolicy()),
+					session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, environment,
+						checkScope.executableFiles()));
+			}
+		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
 		NestedSessionLock lock = null;
@@ -518,11 +530,6 @@ public final class CodexRunner
 			// A resumed nested session keeps the project that its start copied, as its thread left it
 			if (!resumes)
 			{
-				// The copies leave out what the launch denies the session reading. The login's own files are left to
-				// removeProjectCopies, which keeps a key that the token command reads by a relative path
-				List<Path> leftOut = new ArrayList<>(deniedReads);
-				leftOut.removeAll(login.secretFiles());
-				leftOut.removeAll(login.folderLoginFiles());
 				manager.copyProject(project, nestedSession, leftOut);
 				if (workspace != null)
 					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks, leftOut);

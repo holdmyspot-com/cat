@@ -126,16 +126,7 @@ public final class HarnessProjectRepository
 		Identity identity = identity(hostName, hostEmail);
 		Path root = project.toRealPath();
 		List<Path> hidden = findContained(root, hiddenFiles);
-		Path gitHome = sessionFolder.resolve("git-home");
-		Files.createDirectories(gitHome);
-		Map<String, String> environment = environment(parentEnvironment, gitHome);
-		Git git = new Git(project, environment, builder ->
-		{
-			// ProcessBuilder would search this process's PATH for the program, not the PATH that Git runs with
-			List<String> command = builder.command();
-			command.set(0, Platform.current().findProgram(command.getFirst(), builder.environment()));
-			return executables.run(builder);
-		});
+		Git git = git(project, sessionFolder, parentEnvironment, executables);
 		git.run("init", "--quiet");
 		// Before any file is added, so that the baseline commit cannot hold the directory
 		if (stubDirectory != null)
@@ -157,6 +148,31 @@ public final class HarnessProjectRepository
 		}
 		// After the baseline commit, so that it holds the fixture's own files below the CAT session directories
 		exclude(project, SessionIgnore.ENTRY + "\n");
+	}
+
+	/**
+	 * Returns access to a repository in a nested session's folder that runs Git with the session's isolated Git home and
+	 * without the programs that the repository names.
+	 *
+	 * @param repository        the repository's working folder
+	 * @param sessionFolder     the nested session's folder, in which the Git home is created if it is missing
+	 * @param parentEnvironment the environment resolved by the production entry point
+	 * @param executables       the runner's executable-file services
+	 * @return the access
+	 * @throws IOException if the Git home cannot be created
+	 */
+	static Git git(Path repository, Path sessionFolder, Map<String, String> parentEnvironment,
+		ExecutableFiles executables) throws IOException
+	{
+		Path gitHome = sessionFolder.resolve("git-home");
+		Files.createDirectories(gitHome);
+		return new Git(repository, environment(parentEnvironment, gitHome), builder ->
+		{
+			// ProcessBuilder would search this process's PATH for the program, not the PATH that Git runs with
+			List<String> command = builder.command();
+			command.set(0, Platform.current().findProgram(command.getFirst(), builder.environment()));
+			return executables.run(builder);
+		});
 	}
 
 	/**

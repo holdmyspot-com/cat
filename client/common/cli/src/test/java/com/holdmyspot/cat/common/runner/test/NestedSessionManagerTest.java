@@ -18,7 +18,9 @@ import static org.testng.Assert.expectThrows;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
+import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
@@ -51,6 +53,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -1875,6 +1878,89 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Creates a repository that has a commit with a file and a later commit without it.
+	 *
+	 * @param repository the empty folder of the repository
+	 * @param file       the file's name
+	 * @throws IOException if the repository cannot be written
+	 */
+	private static void writeRemovedFile(Path repository, String file) throws IOException
+	{
+		new Git(repository).run("init", "--quiet");
+		Files.writeString(repository.resolve(file), "removed");
+		commit(repository, "add");
+		Files.delete(repository.resolve(file));
+		commit(repository, "remove");
+	}
+
+	/**
+	 * Commits every file of a repository's working tree.
+	 *
+	 * @param repository the repository's folder
+	 * @param message    the commit message
+	 * @throws IOException if the commit fails
+	 */
+	private static void commit(Path repository, String message) throws IOException
+	{
+		Git git = new Git(repository);
+		git.run("add", "--all", "--force");
+		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+			"--quiet", "--message", message);
+	}
+
+	/**
+	 * Creates a session whose copies hold a project, as a runner's start does.
+	 *
+	 * @param manager     the manager
+	 * @param root        the folder of the test's files
+	 * @param project     the project
+	 * @param deniedReads the paths that the start denies reading
+	 * @return the nested session
+	 * @throws IOException if the session cannot be created
+	 */
+	private static NestedSession copySession(NestedSessionManager manager, Path root, Path project,
+		List<Path> deniedReads) throws IOException
+	{
+		NestedSession nestedSession = manager.create("harness");
+		Path copy = nestedSession.directory().resolve("project");
+		manager.copyProject(project, nestedSession, deniedReads);
+		manager.snapshotProject(nestedSession);
+		HarnessProjectRepository.initialize(project, copy, nestedSession.directory(), gitEnvironment(root),
+			Yielding.executableFiles(), null, List.of());
+		return nestedSession;
+	}
+
+	/**
+	 * Requires, as a runner's resume does, that the copies of a session do not hold a path that the resume denies
+	 * reading.
+	 *
+	 * @param manager       the manager
+	 * @param root          the folder of the test's files
+	 * @param nestedSession the nested session
+	 * @param project       the folder that the session's project was copied from
+	 * @param denied        the path that the resume denies reading
+	 * @throws IOException if the copies hold the path or cannot be read
+	 */
+	private static void requireNotCopied(NestedSessionManager manager, Path root, NestedSession nestedSession,
+		Path project, Path denied) throws IOException
+	{
+		manager.requireDeniedNotCopied(nestedSession, project, null, List.of(denied), gitEnvironment(root),
+			Yielding.executableFiles());
+	}
+
+	/**
+	 * Returns the environment that Git runs with for a session, which names no configuration of the machine.
+	 *
+	 * @param root the folder of the test's files
+	 * @return the environment
+	 */
+	private static Map<String, String> gitEnvironment(Path root)
+	{
+		return Map.of("PATH", System.getenv("PATH"), "HOME", root.resolve("home").toString(),
+			"GIT_CONFIG_GLOBAL", root.resolve("host.gitconfig").toString(), "GIT_CONFIG_NOSYSTEM", "1");
+	}
+
+	/**
 	 * Creates a Git work tree whose ignore file ignores a folder and a file that exist beside a source file.
 	 *
 	 * @param cleanup the cleanup that removes the work tree
@@ -2278,6 +2364,116 @@ public final class NestedSessionManagerTest
 					isEqualTo(List.of("added.txt", "kept.txt", "tree"));
 			}
 			requireThat(Files.readString(notes), "notes").isEqualTo("notes");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused that denies reading a path that the session's copies hold: in the session
+	 * project, only in its first copy, only in the history of the session project's Git repository, or only in the
+	 * history of a repository that the project holds in a folder. It is not refused for a path that no copy holds, for
+	 * the whole project, for a path outside it, or for the Git folder and the session state that no copy takes from the
+	 * project.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesDeniedPathsThatCopiesHold() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			for (String name : List.of("held.txt", "first-copy.txt", "history.txt"))
+				Files.writeString(project.resolve(name), name);
+			writeRemovedFile(Files.createDirectories(project.resolve("nested")), "removed.txt");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = copySession(manager, root, project, List.of());
+			Path copy = nestedSession.directory().resolve("project");
+			Path firstCopy = nestedSession.directory().resolve("initial-project");
+			Files.delete(copy.resolve("first-copy.txt"));
+			Files.delete(copy.resolve("history.txt"));
+			Files.delete(firstCopy.resolve("history.txt"));
+			Files.createDirectories(copy.resolve(".cat/sessions"));
+			Files.writeString(copy.resolve(".cat/sessions/own.txt"), "own");
+
+			Map<Path, String> holders = Map.of(project.resolve("held.txt"), copy.resolve("held.txt").toString(),
+				project.resolve("first-copy.txt"), firstCopy.resolve("first-copy.txt").toString(),
+				project.resolve("history.txt"), "the Git history of " + copy,
+				project.resolve("nested/removed.txt"), "the Git history of " + copy.resolve("nested"));
+			for (Map.Entry<Path, String> entry : holders.entrySet())
+			{
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> requireNotCopied(manager, root, nestedSession, project, entry.getKey()));
+				requireThat(refusal.getMessage(), "message").contains(entry.getKey().toString()).
+					contains(entry.getValue()).contains("Start a new session");
+			}
+			for (String uncopied : List.of("project/missing.txt", "project", "outside.txt", "project/.git",
+				"project/.cat/sessions"))
+				requireNotCopied(manager, root, nestedSession, project, root.resolve(uncopied));
+		}
+	}
+
+	/**
+	 * Verifies that a resume is not refused for a path that the session's start left out, also when the session has
+	 * since made and committed a file of its own there and the project has moved, and that it is refused for a path that
+	 * the start did not leave out.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void acceptsDenialsThatTheStartApplied() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.writeString(Files.createDirectories(project.resolve("keys")).resolve("secret.txt"), "secret");
+			Files.writeString(project.resolve("kept.txt"), "kept");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = copySession(manager, root, project,
+				List.of(project.resolve("keys/secret.txt")));
+			Path copy = nestedSession.directory().resolve("project");
+			Files.writeString(Files.createDirectories(copy.resolve("keys")).resolve("secret.txt"), "the session's own");
+			commit(copy, "own");
+			requireThat(Files.readString(nestedSession.directory().resolve("control/left-out-project-paths.json")),
+				"record").isEqualTo("{\"format_version\":1,\"paths\":[\"keys/secret.txt\"]}");
+			Path moved = Files.move(project, root.resolve("moved"));
+
+			requireNotCopied(manager, root, nestedSession, moved, moved.resolve("keys/secret.txt"));
+			expectThrows(SessionRefusedException.class,
+				() -> requireNotCopied(manager, root, nestedSession, moved, moved.resolve("kept.txt")));
+		}
+	}
+
+	/**
+	 * Verifies that a resume of a requested session is refused when a denial names, in the folder that its project is a
+	 * copy of, a path that the session's copies hold.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesDenialNamingOriginalFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path original = Files.createDirectories(root.resolve("original"));
+			Path project = Files.createDirectories(root.resolve("request-copy"));
+			Files.writeString(original.resolve("held.txt"), "held");
+			Files.writeString(project.resolve("held.txt"), "held");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer()).withFolderOrigins(Map.of(project, original));
+			NestedSession nestedSession = copySession(manager, root, project, List.of());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> requireNotCopied(manager, root, nestedSession, project, original.resolve("held.txt")));
+
+			requireThat(refusal.getMessage(), "message").contains(original.resolve("held.txt").toString());
 		}
 	}
 
@@ -3509,8 +3705,8 @@ public final class NestedSessionManagerTest
 			NestedSessionManager later = manager(jvm, root, Clock.systemUTC()).withFixedSlotId("s-1");
 
 			IOException other = expectThrows(IOException.class,
-				() -> later.resume("harness", "0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b", false));
-			NestedSession resumed = later.resume("harness", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true);
+				() -> later.resume("harness", "0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b", false, _ -> {}));
+			NestedSession resumed = later.resume("harness", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true, _ -> {});
 
 			requireThat(other.getMessage(), "other").contains("0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b");
 			requireThat(resumed.directory(), "directory").isEqualTo(nestedSession.directory());
@@ -3543,13 +3739,13 @@ public final class NestedSessionManagerTest
 			NestedSessionManager later = manager(jvm, results, Clock.systemUTC()).withFixedSlotId("s-1");
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true));
+				() -> later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true, _ -> {}));
 
 			requireThat(refusal.getMessage(), "message").contains(nestedSession.directory().toString()).
 				contains(stored.resolve("s-1").toString());
 			requireThat(Files.readString(manifest), "manifest").isEqualTo(before);
 
-			NestedSession resumed = later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", false);
+			NestedSession resumed = later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", false, _ -> {});
 
 			requireThat(resumed.directory(), "directory").isEqualTo(stored.resolve("s-1"));
 		}
@@ -3575,7 +3771,7 @@ public final class NestedSessionManagerTest
 			NestedSessionManager later = manager(jvm, root, Clock.systemUTC()).withFixedSlotId("s-1");
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true));
+				() -> later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true, _ -> {}));
 
 			requireThat(refusal.getMessage(), "message").contains(nestedSession.directory().toString());
 		}
@@ -3622,7 +3818,7 @@ public final class NestedSessionManagerTest
 			Path moved = Files.move(results, root.resolve("moved"));
 			NestedSessionManager later = manager(jvm, moved, Clock.systemUTC()).withFixedSlotId("s-1");
 
-			NestedSession resumed = later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true);
+			NestedSession resumed = later.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", true, _ -> {});
 
 			requireThat(resumed.directory(), "directory").isEqualTo(moved.resolve("claude/s-1"));
 		}
@@ -3683,7 +3879,7 @@ public final class NestedSessionManagerTest
 			NestedSessionManager manager = openPermitted(jvm, slot, "s-1");
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> manager.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", false));
+				() -> manager.resume("claude", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", false, _ -> {}));
 
 			requireThat(refusal.getMessage(), "message").contains(link.toString());
 			requireThat(Files.readString(manifest), "manifest").isEqualTo(before);
