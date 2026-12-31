@@ -1528,16 +1528,20 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Refuses a launch that names as unreadable a file that a checked command reads by a relative path in a folder that
-	 * the session's project is copied from, or a folder that holds such a file. The session's copy of the folder holds no
-	 * file that {@code --deny-read} names, so the command could not read its key.
+	 * Refuses a launch whose copies leave out a file that a checked command reads by a relative path in a folder that
+	 * the session's project is copied from, or a folder that holds such a file, because the command could not read its
+	 * key there. The copies leave out each path that {@code --deny-read} names, and each login file that the launch of a
+	 * requesting session denies.
 	 *
-	 * @param sourceFolders the folders that the session's project is copied from
-	 * @param namedReads    the files and folders that the launch's caller names as unreadable
+	 * @param sourceFolders       the folders that the session's project is copied from
+	 * @param namedReads          the files and folders that {@code --deny-read} names
+	 * @param requesterLoginFiles the login and key files that the launch of a requesting session denies and that no
+	 *                            {@code --deny-read} names
 	 * @throws SessionRefusedException if a command reads such a file
 	 * @throws IOException             if a file cannot be read, or a symbolic link in a path cannot be followed
 	 */
-	void requireKeysCopied(List<Path> sourceFolders, List<Path> namedReads) throws IOException
+	void requireKeysCopied(List<Path> sourceFolders, List<Path> namedReads, List<Path> requesterLoginFiles)
+		throws IOException
 	{
 		for (Path sourceFolder : sourceFolders)
 		{
@@ -1556,6 +1560,16 @@ public final class ClaudeAuthentication
 						" denies the session reading it. A session's copy of its project never holds a file that " +
 						"--deny-read names, so the helper could not read it. Remove --deny-read " + denied +
 						", or name the key by an absolute path outside the project.");
+				}
+				for (Path denied : requesterLoginFiles)
+				{
+					if (!leadsTo(denied, file))
+						continue;
+					throw new SessionRefusedException("CAT does not start the session: the apiKeyHelper reads its key from " +
+						file + " by a path relative to the session's project, and CAT denies the session reading " + denied +
+						", a login or key file of the session that requests this one. A session's copy of its project never " +
+						"holds such a file, so the helper could not read it. Name the key by an absolute path outside the " +
+						"project.");
 				}
 			}
 		}

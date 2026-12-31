@@ -3848,9 +3848,11 @@ public final class SessionRequestBroker implements Closeable
 		 * for the CAT plugin that the parent's commands run, as {@link #resultsAccess(Path, Path, String, Platform, Map)}
 		 * does, and, while the parent's request depth leaves a level below the child, lets the child request as many
 		 * sessions as the parent, one level less deep; otherwise it may request none. A resume adds the parent's current
-		 * denials to those fixed at the child's start. The child, of either harness, takes its credential from the
-		 * source home of the parent's own launch, never from the nested session's isolated
-		 * home, as passed on from the parent runner rather than chosen by the requesting session.
+		 * denials to those fixed at the child's start. A login or key file that CAT denies the parent, and that no
+		 * {@code --deny-read} names, reaches the child as such a file rather than as a path of {@code --deny-read}, as
+		 * {@value RunnerArguments#CAT_LOGIN_DENY_READ_OPTION} describes. The child, of either harness, takes its credential
+		 * from the source home of the parent's own launch, never from the nested session's isolated home, as passed on from
+		 * the parent runner rather than chosen by the requesting session.
 		 *
 		 * @param request       the request
 		 * @param resultsFolder the request's results folder
@@ -3878,6 +3880,11 @@ public final class SessionRequestBroker implements Closeable
 					option = RunnerArguments.CAT_FOLDER_DENY_READ_OPTION;
 				else if (options.catDenials().paths().contains(denied))
 					option = RunnerArguments.CAT_DENY_READ_OPTION;
+				else if (options.catDenials().loginFiles().contains(denied) ||
+					options.catDenials().requesterLoginFiles().contains(denied))
+				{
+					option = RunnerArguments.CAT_LOGIN_DENY_READ_OPTION;
+				}
 				arguments.addAll(List.of(option, denied.toString()));
 			}
 			ResultsAccess results = resultsAccess(options.resultsFolder(), catPlugin, request.harness(),

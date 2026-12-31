@@ -5384,8 +5384,8 @@ public final class NestedSessionManagerTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
 			List<String> fixed = List.of("--project", "/source", "--deny-read", "/secret",
-				RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, "/results", RunnerArguments.RESULT_PROJECT_LINKS_OPTION,
-				"test_revision_draft", RunnerArguments.READ_ONLY_LINKS_OPTION);
+				RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, "/results", RunnerArguments.CAT_LOGIN_DENY_READ_OPTION, "/login",
+				RunnerArguments.RESULT_PROJECT_LINKS_OPTION, "test_revision_draft", RunnerArguments.READ_ONLY_LINKS_OPTION);
 			List<String> start = new ArrayList<>(fixed);
 			start.addAll(List.of("--model", "model-a"));
 			String harness = "codex";
@@ -5436,7 +5436,8 @@ public final class NestedSessionManagerTest
 
 			List<String> hidden = new ArrayList<>(own);
 			hidden.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, "/responses",
-				RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, "/results"));
+				RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, "/results", RunnerArguments.CAT_LOGIN_DENY_READ_OPTION,
+				"/login"));
 			List<String> hiddenExpected = new ArrayList<>(fixed);
 			hiddenExpected.addAll(hidden);
 			requireThat(List.of(NestedSessionLaunch.resumedArguments(json, harness, hidden.toArray(String[]::new))),

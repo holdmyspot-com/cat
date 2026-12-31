@@ -166,7 +166,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 */
 	private static final Set<String> VALUE_OPTIONS = Set.of("--artifact", "--project", "--results", "--model",
 		"--effort", "--output", "--receipt", "--deny-read", RunnerArguments.CAT_DENY_READ_OPTION,
-		RunnerArguments.CAT_FOLDER_DENY_READ_OPTION,
+		RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, RunnerArguments.CAT_LOGIN_DENY_READ_OPTION,
 		"--read-only-evidence", "--workspace", "--plugin", "--input",
 		"--session-requests", "--request-depth", "--capacity-wait", "--policy-bound",
 		ExtraPermissions.OPTION, Conversation.OPTION, "--turn-copy", TrialPluginInput.ID_OPTION,
@@ -501,6 +501,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 				options.denyReadForCat(Path.of(value));
 			else if (option.equals(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION))
 				options.denyReadForCatFolder(Path.of(value));
+			else if (option.equals(RunnerArguments.CAT_LOGIN_DENY_READ_OPTION))
+				options.denyReadForCatLogin(Path.of(value));
 			else if (option.equals(RunnerArguments.INHERITED_DENY_READ_OPTION))
 			{
 				inheritsDeniedReads = true;
@@ -1709,6 +1711,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		Set<Path> all = new LinkedHashSet<>(deniedReads);
 		List<Path> catPaths = new ArrayList<>(catDenials.paths());
 		List<Path> loginFiles = new ArrayList<>(catDenials.loginFiles());
+		List<Path> requesterLoginFiles = new ArrayList<>(catDenials.requesterLoginFiles());
 		for (Entry<Path, Path> origin : folderOrigins.entrySet())
 		{
 			Path copy = origin.getKey();
@@ -1728,9 +1731,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 					catPaths.add(deniedCopy);
 				if (isNewDenial && catDenials.loginFiles().contains(denied))
 					loginFiles.add(deniedCopy);
+				if (isNewDenial && catDenials.requesterLoginFiles().contains(denied))
+					requesterLoginFiles.add(deniedCopy);
 			}
 		}
-		return withDenials(List.copyOf(all), new CatDenials(catPaths, catDenials.folders(), loginFiles));
+		return withDenials(List.copyOf(all),
+			new CatDenials(catPaths, catDenials.folders(), loginFiles, requesterLoginFiles));
 	}
 
 	/**
@@ -1906,6 +1912,10 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		 * The denied reads that {@code --cat-folder-deny-read} names.
 		 */
 		private final Set<Path> catFolderReads = new LinkedHashSet<>();
+		/**
+		 * The denied reads that {@code --cat-login-deny-read} names.
+		 */
+		private final Set<Path> catLoginReads = new LinkedHashSet<>();
 		private final List<Path> readOnlyEvidence = new ArrayList<>();
 		private Path workspace;
 		private final List<TrialPluginInput> plugins = new ArrayList<>();
@@ -1956,17 +1966,33 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		}
 
 		/**
+		 * Records a login or key file that CAT denied the session that requested this one.
+		 *
+		 * @param path the denied file
+		 */
+		private void denyReadForCatLogin(Path path)
+		{
+			deniedReads.add(path);
+			catLoginReads.add(path);
+		}
+
+		/**
 		 * Returns the denied reads that only CAT's options name.
 		 *
 		 * @return the denials
 		 */
 		private CatDenials catDenials()
 		{
+			List<Path> requesterLoginFiles = new ArrayList<>(catLoginReads);
+			requesterLoginFiles.removeAll(namedDeniedReads);
 			List<Path> paths = new ArrayList<>(catReads);
 			paths.removeAll(namedDeniedReads);
+			// A session request can name a login file with --cat-deny-read, which must not stop it being a launch denial
+			paths.removeAll(requesterLoginFiles);
 			List<Path> folders = new ArrayList<>(catFolderReads);
 			folders.removeAll(namedDeniedReads);
-			return new CatDenials(paths, folders);
+			folders.removeAll(requesterLoginFiles);
+			return new CatDenials(paths, folders, List.of(), requesterLoginFiles);
 		}
 	}
 }

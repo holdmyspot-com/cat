@@ -992,9 +992,32 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Verifies that {@code --cat-login-deny-read} denies reading what it names as a login file of the requesting
+	 * session's launch, also where {@code --cat-deny-read} names it too, and that a path that {@code --deny-read} also
+	 * names counts as named.
+	 */
+	@Test
+	public void parsesRequesterLoginDeniedRead()
+	{
+		HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(RunnerArguments.CAT_LOGIN_DENY_READ_OPTION,
+			absolute("login"), RunnerArguments.CAT_DENY_READ_OPTION, absolute("login"),
+			RunnerArguments.CAT_LOGIN_DENY_READ_OPTION, absolute("named-login"), "--deny-read", absolute("named-login")),
+			"harness", SESSION);
+
+		requireThat(result.deniedReads(), "deniedReads").
+			containsExactly(List.of(path("login"), path("named-login")));
+		requireThat(result.catDenials().requesterLoginFiles(), "requesterLoginFiles").
+			containsExactly(List.of(path("login")));
+		requireThat(result.catDenials().paths(), "catPaths").isEmpty();
+		requireThat(result.catDenials().findNamed(result.deniedReads()), "named").
+			containsExactly(List.of(path("named-login")));
+	}
+
+	/**
 	 * Verifies that a denied path inside the folder that the launch's project or workspace is a copy of also denies the
-	 * same path of the copy where the copy holds it, as one of CAT's denials when only CAT denies the original, and that
-	 * a denial of the whole original folder denies nothing more.
+	 * same path of the copy where the copy holds it, as one of CAT's denials when only CAT denies the original, as a
+	 * requester's login file when the original is one, and that a denial of the whole original folder denies nothing
+	 * more.
 	 *
 	 * @throws IOException if the folders cannot be created
 	 */
@@ -1008,7 +1031,7 @@ public final class HarnessRunnerOptionsTest
 			Path copy = Files.createDirectories(root.resolve("copy/project"));
 			Path originalWorkspace = Files.createDirectories(root.resolve("original/workspace"));
 			Path workspace = Files.createDirectories(root.resolve("copy/workspace"));
-			for (Path file : List.of(copy.resolve("named.txt"), copy.resolve("hidden.txt"),
+			for (Path file : List.of(copy.resolve("named.txt"), copy.resolve("hidden.txt"), copy.resolve("login.key"),
 				workspace.resolve("notes.txt")))
 				Files.writeString(file, "content");
 			List<Path> named = List.of(original.resolve("named.txt"), original.resolve("absent-from-copy.txt"),
@@ -1021,17 +1044,22 @@ public final class HarnessRunnerOptionsTest
 				options.addAll(List.of("--deny-read", denied.toString()));
 			for (Path denied : cat)
 				options.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, denied.toString()));
+			Path login = original.resolve("login.key");
+			options.addAll(List.of(RunnerArguments.CAT_LOGIN_DENY_READ_OPTION, login.toString()));
 
 			HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(options.toArray(String[]::new)), "harness",
 				SESSION);
 
 			List<Path> expected = new ArrayList<>(named);
 			expected.addAll(cat);
-			expected.addAll(List.of(copy.resolve("named.txt"), copy.resolve("hidden.txt"),
+			expected.add(login);
+			expected.addAll(List.of(copy.resolve("named.txt"), copy.resolve("hidden.txt"), copy.resolve("login.key"),
 				workspace.resolve("notes.txt")));
 			requireThat(result.deniedReads(), "deniedReads").containsExactly(expected);
 			requireThat(result.catDenials().paths(), "catPaths").
 				containsExactly(List.of(original.resolve("hidden.txt"), original, copy.resolve("hidden.txt")));
+			requireThat(result.catDenials().requesterLoginFiles(), "requesterLoginFiles").
+				containsExactly(List.of(login, copy.resolve("login.key")));
 		}
 	}
 

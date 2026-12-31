@@ -43,6 +43,13 @@ public final class RunnerArguments
 	 */
 	public static final String CAT_FOLDER_DENY_READ_OPTION = "--cat-folder-deny-read";
 	/**
+	 * The broker-only option that denies the session reading a login or key file that CAT denied the session that
+	 * requested it, and that no {@code --deny-read} named there. The session's copies leave the file out. By itself, it
+	 * makes those copies leave Git data out only if the file lies inside a folder that they are made from, whereas
+	 * {@code --deny-read} does so wherever its path is. The broker alone names it.
+	 */
+	public static final String CAT_LOGIN_DENY_READ_OPTION = "--cat-login-deny-read";
+	/**
 	 * The launch option that resumes a harness session that an interrupted nested session of the launch's server
 	 * recorded.
 	 */

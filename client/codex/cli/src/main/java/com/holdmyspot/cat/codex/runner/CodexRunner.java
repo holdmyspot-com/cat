@@ -505,6 +505,8 @@ public final class CodexRunner
 		Set<Path> copiedLoginFiles = new HashSet<>(login.secretFiles());
 		copiedLoginFiles.addAll(login.folderLoginFiles());
 		namedReads.forEach(copiedLoginFiles::remove);
+		// The copies never hold a login file that the requesting session's launch denies, as they hold no named path
+		catDenials.requesterLoginFiles().forEach(copiedLoginFiles::remove);
 		List<Path> leftOut = new ArrayList<>(deniedReads);
 		leftOut.removeAll(copiedLoginFiles);
 		// CAT denies the session only the login files that exist

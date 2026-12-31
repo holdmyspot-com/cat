@@ -1133,8 +1133,13 @@ session.
 - A login file or key file that the launch names with `--deny-read` is left out like any other file. When the
 	`apiKeyHelper` of a Claude Code session reads its key by a path relative to the project, CAT then refuses the launch,
 	naming the file, because the helper could not read it. A login file that only CAT denies is copied or left out as
-	[Login](#login) describes. A requested session receives each read denial of its requester's launch as its own
-	`--deny-read`, so this holds for a key file that the requester's launch denied.
+	[Login](#login) describes.
+- A requested session receives each read denial of its requester's launch. A path that the requester's `--deny-read`
+	names is a `--deny-read` path of the requested session. A login file or key file that only CAT denies the requester
+	stays a denial that CAT adds: unlike a `--deny-read` path, it makes the requested session filter Git data only when
+	it lies inside the requested session's project or workspace. The requested session cannot read such a file, its
+	copies leave the file out, and CAT refuses the launch when its `apiKeyHelper` reads the file by a path relative to
+	the project.
 - CAT filters Git data when the launch names a path with `--deny-read`, wherever that path lies, also outside the
 	project and workspace. It also filters when a denial that CAT adds itself covers a path inside the workspace, or a path
 	inside the project that is in neither its session state folders (`.cat/sessions`, `.claude/sessions` and
@@ -1142,9 +1147,8 @@ session.
 	also when the copies take the file, because a Git repository in one of their folders may have recorded it. For example,
 	when the project holds your home folder and that folder is a Git repository of your dotfiles, the copies leave out its
 	history. A denial of the project's or workspace's `.git`, or of a path inside it, is such a denial, although no copy
-	takes that folder: a file elsewhere, such as a copy of one of its packs, can hold the same content. A requested
-	session's launch names with `--deny-read` each login file that its requester's launch denies, so it filters too. In any
-	other launch the copies take a Git repository in one of their folders as it is.
+	takes that folder: a file elsewhere, such as a copy of one of its packs, can hold the same content. In any other
+	launch the copies take a Git repository in one of their folders as it is.
 - Git data can hold the content of a denied file, so when CAT filters, the copies leave out every `.git` in a folder of
 	the project or of the workspace, whether it is a folder, a file or a link, the Git folder that a `.git` file or link
 	names, and every bare repository, which is a folder that holds `HEAD`, `objects` and `refs`. The session then has the

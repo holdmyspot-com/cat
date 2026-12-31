@@ -146,9 +146,29 @@ public final class RequestingNestedSession implements AutoCloseable
 	public static RequestingNestedSession sandboxed(Path root, FileLocks fileLocks, int sessionRequests,
 		List<Path> readDenials, List<String> launchOptions) throws IOException
 	{
+		return sandboxed(root, fileLocks, sessionRequests, readDenials, launchOptions, List.of());
+	}
+
+	/**
+	 * Creates the nested session as {@link #sandboxed(Path, FileLocks, int, List, List)} does, with a launch of the
+	 * nested session whose login also denies it reading its files, as a runner's authentication adds them to the
+	 * launch's options.
+	 *
+	 * @param root            the folder that holds the nested session and its artifact
+	 * @param fileLocks       the file locks of the nested sessions
+	 * @param sessionRequests how many sessions the nested session allows
+	 * @param readDenials     the paths that the sandbox denies the commands reading
+	 * @param launchOptions   the further options of the nested session's own launch
+	 * @param loginFiles      the files of the nested session's own login
+	 * @return the nested session
+	 * @throws IOException if the nested session cannot be created or its broker cannot start
+	 */
+	public static RequestingNestedSession sandboxed(Path root, FileLocks fileLocks, int sessionRequests,
+		List<Path> readDenials, List<String> launchOptions, List<Path> loginFiles) throws IOException
+	{
 		return new RequestingNestedSession(root, fileLocks, sessionRequests, turn -> "reply " + turn,
 			new ParentPolicy(true, List.of(root.toAbsolutePath()), List.of(), readDenials, List.of(), HostAccess.NONE,
-				false, List.of()), launchOptions);
+				false, List.of()), launchOptions, loginFiles);
 	}
 
 	/**
@@ -163,7 +183,7 @@ public final class RequestingNestedSession implements AutoCloseable
 	public RequestingNestedSession(Path root, FileLocks fileLocks, int sessionRequests, IntFunction<String> replyForTurn)
 		throws IOException
 	{
-		this(root, fileLocks, sessionRequests, replyForTurn, null, List.of());
+		this(root, fileLocks, sessionRequests, replyForTurn, null, List.of(), List.of());
 	}
 
 	/**
@@ -180,7 +200,7 @@ public final class RequestingNestedSession implements AutoCloseable
 	public RequestingNestedSession(Path root, FileLocks fileLocks, int sessionRequests, ParentPolicy ownerPolicy)
 		throws IOException
 	{
-		this(root, fileLocks, sessionRequests, turn -> "reply " + turn, ownerPolicy, List.of());
+		this(root, fileLocks, sessionRequests, turn -> "reply " + turn, ownerPolicy, List.of(), List.of());
 		requireThat(ownerPolicy, "ownerPolicy").isNotNull();
 	}
 
@@ -194,10 +214,12 @@ public final class RequestingNestedSession implements AutoCloseable
 	 * @param ownerPolicy     the policy that the nested session's sandbox applies to its commands, or {@code null} if
 	 *                        the runner states none
 	 * @param launchOptions   the further options of the nested session's own launch
+	 * @param loginFiles      the files of the nested session's own login, which its launch also denies it reading
 	 * @throws IOException if the nested session cannot be created or its broker cannot start
 	 */
 	private RequestingNestedSession(Path root, FileLocks fileLocks, int sessionRequests,
-		IntFunction<String> replyForTurn, ParentPolicy ownerPolicy, List<String> launchOptions) throws IOException
+		IntFunction<String> replyForTurn, ParentPolicy ownerPolicy, List<String> launchOptions, List<Path> loginFiles)
+		throws IOException
 	{
 		requireThat(replyForTurn, "replyForTurn").isNotNull();
 		this.fileLocks = fileLocks;
@@ -214,7 +236,7 @@ public final class RequestingNestedSession implements AutoCloseable
 			"--results", results.toString(), "--session-requests", String.valueOf(sessionRequests)));
 		ownLaunch.addAll(launchOptions);
 		HarnessRunnerOptions options = HarnessRunnerOptions.parse(ownLaunch.toArray(String[]::new), "harness",
-			HarnessTemporaryRoot.of(root));
+			HarnessTemporaryRoot.of(root)).withDeniedReads(loginFiles);
 		this.broker = new SessionRequestBroker(nestedSession, manager, options, plugin(), ownerPolicy,
 			(harness, arguments, _) -> child(harness, arguments));
 		broker.start(MainHarnessRunnerScopeSecrets.getMainHarnessRunnerScopeAccess().heartbeatEvery(SCAN_PERIOD));

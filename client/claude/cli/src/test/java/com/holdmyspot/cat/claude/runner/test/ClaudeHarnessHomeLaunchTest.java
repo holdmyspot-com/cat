@@ -2011,6 +2011,88 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns how the requesting session's launch denies reading a file outside the requested project and workspace.
+	 *
+	 * @return for each case, whether its {@code --deny-read} names the file rather than CAT denying it as a login file,
+	 *   and whether the requested session keeps the history of a repository in a folder of its project
+	 */
+	@DataProvider
+	public static Object[][] requesterOutsideDenials()
+	{
+		return new Object[][]
+			{
+				{false, true},
+				{true, false}
+			};
+	}
+
+	/**
+	 * Verifies that a requested session keeps the history of a repository in a folder of its project when its
+	 * requester's only denial is a login file outside that project and the workspace that CAT alone denies, and leaves
+	 * the history out when the requester's {@code --deny-read} names a file there.
+	 *
+	 * @param named       whether the requester's {@code --deny-read} names the file
+	 * @param keepsHistory whether the requested session keeps the history
+	 * @throws IOException if a fixture cannot be created, or the request or the launch fails
+	 */
+	@Test(timeOut = 60_000, dataProvider = "requesterOutsideDenials")
+	public void requestedSessionFiltersByRequesterDenial(boolean named, boolean keepsHistory) throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path project = launch.root.resolve("requested-project");
+			writeRepository(project.resolve("lib"), "kept.txt", "kept");
+			Path workspace = Files.createDirectories(launch.root.resolve("requested-workspace"));
+			Path denied = SourceHomes.secret(launch.root.resolve("login.key"));
+			if (named)
+				launch.requesterOptions = List.of("--deny-read", denied.toString());
+			else
+				launch.requesterLoginFiles = List.of(denied);
+			Path sourceHome = SourceHomes.create(launch.root, "requested-home");
+			SourceHomes.settings(sourceHome, """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
+
+			List<String> requested = launch.requestedLaunch(false, List.of(), project, workspace, List.of());
+			Path sessionDirectory = launch.serveRequested(requested, sourceHome);
+
+			Path library = sessionDirectory.resolve("project/lib");
+			requireThat(Files.exists(library.resolve(".git")), "gitExists").isEqualTo(keepsHistory);
+			requireThat(Files.readString(library.resolve("kept.txt")), "kept").isEqualTo("kept");
+		}
+	}
+
+	/**
+	 * Verifies that a requested session receives neither a login file of its requester that lies in the requested
+	 * project and that CAT alone denies, nor the history of a repository that has committed it.
+	 *
+	 * @throws IOException if a fixture cannot be created, or the request or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void requestedSessionLeavesOutRequesterLogin() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path project = launch.root.resolve("requested-project");
+			Path key = SourceHomes.secret(writeRepository(project.resolve("lib"), "key.txt", WITHHELD));
+			Path workspace = Files.createDirectories(launch.root.resolve("requested-workspace"));
+			launch.requesterLoginFiles = List.of(key);
+			Path sourceHome = SourceHomes.create(launch.root, "requested-home");
+			SourceHomes.settings(sourceHome, """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(SourceHomes.secret(launch.root.resolve("keys/helper.key"))));
+
+			List<String> requested = launch.requestedLaunch(false, List.of(), project, workspace, List.of());
+			Path sessionDirectory = launch.serveRequested(requested, sourceHome);
+
+			requireNoWithheldContent(sessionDirectory.resolve("project"));
+			requireNoWithheldContent(sessionDirectory.resolve("initial-project"));
+		}
+	}
+
+	/**
 	 * Verifies that a session that a request server starts receives no content of a file or folder of the requested
 	 * project or workspace that the request's {@code --deny-read} names by its path there, and that those denials also
 	 * deny it the request's own copies of them.
@@ -2243,6 +2325,69 @@ public final class ClaudeHarnessHomeLaunchTest
 				() -> launch.start(launch.fakeClaude(), workspace));
 
 			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused that denies, as a login file of the requesting session's launch, a key file that
+	 * the session's own {@code apiKeyHelper} command also reads and that the session's copy of the project holds.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesCopiedRequesterLogin() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = SourceHomes.secret(launch.project.resolve("keys/own.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			String settings = """
+				{"apiKeyHelper": "cat %s"}
+				""";
+			launch.useSourceHome(scope, home,
+				settings.formatted(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			startResumable(launch, workspace);
+
+			launch.useSourceHome(scope, home, settings.formatted(key));
+			launch.catLoginDeniedReads = List.of(key);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("already holds it");
+		}
+	}
+
+	/**
+	 * Verifies that a requested session is refused whose {@code apiKeyHelper} command reads by a relative path in its
+	 * project a login file that its requester's launch denies: the helper would read the copy in the session's project,
+	 * which never holds that file.
+	 *
+	 * @throws IOException if a fixture cannot be created, or the request or the launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void requestedSessionRefusesRequesterKey() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			Path project = launch.root.resolve("requested-project");
+			Path key = SourceHomes.secret(project.resolve("key.txt"));
+			Path workspace = Files.createDirectories(launch.root.resolve("requested-workspace"));
+			launch.requesterLoginFiles = List.of(key);
+			Path sourceHome = SourceHomes.create(launch.root, "requested-home");
+			SourceHomes.settings(sourceHome, """
+				{"apiKeyHelper": "cat key.txt"}
+				""");
+			List<String> requested = launch.requestedLaunch(false, List.of(), project, workspace, List.of());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.serveRequested(requested, sourceHome));
+
+			requireThat(refusal.getMessage(), "message").contains("reads its key from").
+				contains("a login or key file of the session that requests this one").doesNotContain("--deny-read");
 		}
 	}
 
@@ -3228,6 +3373,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		private List<Path> catDeniedReads = List.of();
 		/**
+		 * The files that the launch of the sessions that start names with {@code --cat-login-deny-read}.
+		 */
+		private List<Path> catLoginDeniedReads = List.of();
+		/**
 		 * The folders that the launch of the sessions that start names with {@code --cat-folder-deny-read}.
 		 */
 		private List<Path> catFolders = List.of();
@@ -3239,6 +3388,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * The further options of the launch of a nested session that requests a session.
 		 */
 		private List<String> requesterOptions = List.of();
+		/**
+		 * The files of the login of a nested session that requests a session.
+		 */
+		private List<Path> requesterLoginFiles = List.of();
 		/**
 		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
 		 */
@@ -3472,6 +3625,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				commandLine.addAll(List.of("--deny-read", path.toString()));
 			for (Path path : catDeniedReads)
 				commandLine.addAll(List.of(RunnerArguments.CAT_DENY_READ_OPTION, path.toString()));
+			for (Path path : catLoginDeniedReads)
+				commandLine.addAll(List.of(RunnerArguments.CAT_LOGIN_DENY_READ_OPTION, path.toString()));
 			for (Path path : catFolders)
 				commandLine.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, path.toString()));
 			HarnessRunnerOptions options = HarnessRunnerOptions.parse(commandLine.toArray(String[]::new), "claude",
@@ -3511,7 +3666,7 @@ public final class ClaudeHarnessHomeLaunchTest
 				return served.arguments();
 			}
 			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(folder, jvm.fileLocks(), 1,
-				requesterReadDenials, requesterOptions))
+				requesterReadDenials, requesterOptions, requesterLoginFiles))
 			{
 				// The requested session reads the CAT that the requester runs
 				Files.createDirectories(requester.plugin());

@@ -2998,6 +2998,44 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that a login file that only CAT denies the requesting session reaches the runner that the broker starts
+	 * as CAT's own login denial, so that the requested session does not count it as one that its caller names, whereas a
+	 * path that the requesting session's {@code --deny-read} names, a login file included, reaches it as
+	 * {@code --deny-read}.
+	 *
+	 * @throws IOException if fixture or request I/O fails
+	 */
+	@Test(timeOut = 60_000)
+	public void keepsLoginDenialsCats() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path named = Files.writeString(fixture.root.resolve("named.txt"), "named").toRealPath();
+			Path login = Files.writeString(fixture.root.resolve("login.key"), "key").toRealPath();
+			Path namedLogin = Files.writeString(fixture.root.resolve("named-login.key"), "key").toRealPath();
+			List<String> arguments;
+			try (RequestingNestedSession requester = RequestingNestedSession.sandboxed(
+				fixture.root.toRealPath().resolve("requester"), new FileLocks(), 1, List.of(),
+				List.of("--deny-read", named.toString(), "--deny-read", namedLogin.toString()),
+				List.of(login, namedLogin)))
+			{
+				Files.createDirectories(requester.plugin());
+				SessionRequestForwarder.serve("The test", "claude", Files.createDirectories(fixture.root.resolve("own")),
+					List.of("--project", fixture.project.toString(), "--results",
+						fixture.root.resolve("requester-results").toString(), "--model", "haiku", "--effort", "low"),
+					new StringReader("{\"type\":\"complete\"}\n"), new StringWriter(), requester.requests(),
+					Thread::yield);
+				arguments = requester.launches().getFirst();
+			}
+
+			requireThat(optionValues(arguments, "--deny-read"), "denied").withContext(arguments, "arguments").
+				isEqualTo(List.of(named, namedLogin));
+			requireThat(optionValues(arguments, RunnerArguments.CAT_LOGIN_DENY_READ_OPTION), "loginDenied").
+				withContext(arguments, "arguments").isEqualTo(List.of(login));
+		}
+	}
+
+	/**
 	 * Returns the path of an extracted request that a requesting session may swap for a link, and the denied file below
 	 * the folder that the link leads to.
 	 *

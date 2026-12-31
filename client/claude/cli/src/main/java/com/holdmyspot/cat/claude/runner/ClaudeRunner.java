@@ -559,9 +559,11 @@ public final class ClaudeRunner
 		List<Path> sourceFolders = Stream.of(project, workspace).filter(Objects::nonNull).toList();
 		List<Path> namedReads = catDenials.findNamed(deniedReads);
 		manager.requireSourcesNotDenied(project, workspace, namedReads);
-		authentication.requireKeysCopied(sourceFolders, namedReads);
+		// The copies never hold a login file that the requesting session's launch denies, as they hold no named path
+		authentication.requireKeysCopied(sourceFolders, namedReads, catDenials.requesterLoginFiles());
 		Set<Path> copiedLoginFiles = new HashSet<>(authentication.deniedFiles());
 		namedReads.forEach(copiedLoginFiles::remove);
+		catDenials.requesterLoginFiles().forEach(copiedLoginFiles::remove);
 		List<Path> leftOut = new ArrayList<>(deniedReads);
 		leftOut.removeAll(copiedLoginFiles);
 		ParentPolicy denialBound = ParentPolicy.UNSANDBOXED;
