@@ -105,7 +105,8 @@ public final class HarnessTemporaryRoot
 	 * Returns the results folder that a command line selects.
 	 *
 	 * @param resultsFolder the {@code --results} value, or {@code null} when the command line names none
-	 * @return the normalized absolute results folder
+	 * @return the absolute results folder, which keeps each {@code .} and {@code ..} that {@code resultsFolder}
+	 *   writes
 	 * @throws InvalidArgumentsException if {@code resultsFolder} is null and there is no harness session
 	 * @throws UncheckedIOException if {@code resultsFolder} is null and the session's CAT session directory cannot be
 	 *                              opened
@@ -114,7 +115,7 @@ public final class HarnessTemporaryRoot
 	{
 		if (resultsFolder == null)
 			return defaultResultsFolder();
-		return Path.of(resultsFolder).toAbsolutePath().normalize();
+		return Path.of(resultsFolder).toAbsolutePath();
 	}
 
 	/**

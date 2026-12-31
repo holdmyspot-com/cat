@@ -1266,9 +1266,10 @@ public final class RunnerSessionsTest
 	}
 
 	/**
-	 * Provides evidence paths that go through a symbolic link and then {@code ..}.
+	 * Provides paths that go through a symbolic link and then {@code ..}.
 	 *
-	 * @return the folder that holds the link and the folder that the link names, relative to the test folder
+	 * @return the folder that holds the link, the folder that the link names and the evidence folders, relative to the
+	 *   test folder
 	 */
 	@DataProvider
 	public static Object[][] evidencePathsPastLinks()
@@ -1276,24 +1277,29 @@ public final class RunnerSessionsTest
 		return new Object[][]
 		{
 			// Following the link leaves one evidence folder and reaches another
-			{"first", "second/below"},
+			{"first", "second/below", List.of("first", "second")},
 			// Following the link leaves the evidence folders
-			{"first", "outside/below"},
+			{"first", "outside/below", List.of("first", "second")},
 			// Following the link enters an evidence folder
-			{"outside", "second/below"}
+			{"outside", "second/below", List.of("first", "second")},
+			// An evidence folder is itself named through the link
+			{"first", "second/below", List.of("outside", "first/link/..")}
 		};
 	}
 
 	/**
-	 * Verifies that the bridge maps an evidence path to the offered copy of the file that the operating system reaches
-	 * for that path, and keeps a path that reaches no evidence.
+	 * Verifies that the bridge maps a path to the offered copy of the evidence folder that holds the file that the
+	 * operating system reaches for that path, and keeps a path that reaches no evidence. The evidence folders are also
+	 * the ones that the operating system reaches for their paths.
 	 *
-	 * @param linkFolder the folder that holds the symbolic link, relative to the test folder
-	 * @param linkTarget the folder that the symbolic link names, relative to the test folder
+	 * @param linkFolder      the folder that holds the symbolic link, relative to the test folder
+	 * @param linkTarget      the folder that the symbolic link names, relative to the test folder
+	 * @param evidenceFolders the paths of the evidence folders, relative to the test folder
 	 * @throws IOException if the test files cannot be created
 	 */
 	@Test(dataProvider = "evidencePathsPastLinks")
-	public void offersFileThatEvidencePathReaches(String linkFolder, String linkTarget) throws IOException
+	public void offersFileThatEvidencePathReaches(String linkFolder, String linkTarget, List<String> evidenceFolders)
+		throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1307,6 +1313,7 @@ public final class RunnerSessionsTest
 			Path target = Files.createDirectories(root.resolve(linkTarget));
 			Path link = Files.createSymbolicLink(root.resolve(linkFolder).resolve("link"), target);
 			Path pastLink = link.resolve("../report.json");
+			List<Path> evidence = evidenceFolders.stream().map(root::resolve).toList();
 			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, root.resolve("results"), List::of,
 				false, Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
 			Bridge bridge = RunnerSessions.harnessBridge(settings, "harness-a", SessionRequestForwarder.Route.SERVER,
@@ -1315,7 +1322,7 @@ public final class RunnerSessionsTest
 			AtomicReference<UnaryOperator<Path>> offeredPaths = new AtomicReference<>();
 			try
 			{
-				bridge.serveAtOnce(List.of(), List.of(first, second), mapping ->
+				bridge.serveAtOnce(List.of(), evidence, mapping ->
 				{
 					offeredPaths.set(mapping);
 					throw new CancellationException();
@@ -1327,16 +1334,27 @@ public final class RunnerSessionsTest
 			}
 
 			UnaryOperator<Path> offered = offeredPaths.get();
-			// Windows removes ".." before it follows the link, so there the path names a file beside the link
-			Path reached = pastLink.toRealPath();
-			boolean reachesEvidence = reached.startsWith(first) || reached.startsWith(second);
-			if (reachesEvidence)
+			// Windows removes ".." before it follows the link, so the expectations come from where each path leads
+			List<Path> reachedFolders = new ArrayList<>();
+			for (Path folder : evidence)
+				reachedFolders.add(folder.toRealPath());
+			for (Path file : List.of(first.resolve("report.json"), second.resolve("report.json"),
+				root.resolve("outside/report.json")))
 			{
-				requireThat(offered.apply(reached), "offeredFile").isNotEqualTo(reached);
-				requireThat(offered.apply(pastLink), "offeredPath").isEqualTo(offered.apply(reached));
+				int entry = reachedFolders.indexOf(file.getParent());
+				if (entry == -1)
+					requireThat(offered.apply(file), "offeredFile").isEqualTo(file);
+				else
+				{
+					requireThat(offered.apply(file).toString(), "offeredFile").
+						endsWith(Path.of("read_only_evidence", String.valueOf(entry), "report.json").toString());
+				}
 			}
-			else
-				requireThat(offered.apply(pastLink), "offeredPath").isEqualTo(pastLink);
+			Path reached = pastLink.toRealPath();
+			Path expected = pastLink;
+			if (reachedFolders.contains(reached.getParent()))
+				expected = offered.apply(reached);
+			requireThat(offered.apply(pastLink), "offeredPath").isEqualTo(expected);
 		}
 	}
 

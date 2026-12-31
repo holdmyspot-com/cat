@@ -313,11 +313,10 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param harness the harness that the bridge runs, such as {@code claude} or {@code codex}
 	 * @param temporaryRoot where the nested sessions are kept when the command line names no {@code --results}
 	 * @return parsed runner options
-	 * @throws IllegalArgumentException if the command is not {@code serve}, if its options are invalid, or if it names
-	 *   no {@code --results} outside a harness session
-	 * @throws UncheckedIOException if a symbolic link cannot be followed in the path of a results folder that this
-	 *   command chooses, or, when the launch names the original of a folder, in the path of an original folder or of a
-	 *   denied read
+	 * @throws IllegalArgumentException if the command is not {@code serve}, if its options are invalid, if it names no
+	 *   {@code --results} outside a harness session, or if {@link #parse} cannot resolve its results folder
+	 * @throws UncheckedIOException if, when the launch names the original of a folder, a symbolic link cannot be
+	 *   followed in the path of an original folder or of a denied read
 	 */
 	public static HarnessRunnerOptions parseServe(String[] args, String harness, HarnessTemporaryRoot temporaryRoot)
 	{
@@ -340,11 +339,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param temporaryRoot where the nested sessions are kept when the command line names no {@code --results}
 	 * @return parsed runner options
 	 * @throws IllegalArgumentException if arguments are unsupported, incomplete or invalid, if they name
-	 *   {@code --receipt} with {@code --output /dev/null}, if they name no {@code --model} or no {@code --effort}, or if
-	 *   they name no {@code --results} outside a harness session
-	 * @throws UncheckedIOException if a symbolic link in the path of a results folder that this command chooses, or the
-	 *   null device that {@code --output} names, cannot be read, or, when the launch names the original of a folder, if a
-	 *   symbolic link cannot be followed in the path of an original folder or of a denied read
+	 *   {@code --receipt} with {@code --output /dev/null}, if they name no {@code --model} or no {@code --effort}, if
+	 *   they name no {@code --results} outside a harness session, or if a results folder that this command chooses, or
+	 *   whose path holds {@code .} or {@code ..}, cannot be resolved
+	 * @throws UncheckedIOException if the null device that {@code --output} names cannot be read, or, when the launch
+	 *   names the original of a folder, if a symbolic link cannot be followed in the path of an original folder or of a
+	 *   denied read
 	 */
 	public static HarnessRunnerOptions parse(String[] args, String harness, HarnessTemporaryRoot temporaryRoot)
 	{
@@ -607,8 +607,10 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		// the prompt optimizer names that of its session. Each passes a real path, which stays as given, so that the
 		// launch is refused if a link has since moved the folder. Any other runner chooses its results folder here.
 		boolean choosesResultsFolder = startupPermit == null && !optimizerSession;
-		if (choosesResultsFolder)
-			resultsFolder = realPath(resultsFolder);
+		// A path that holds "." or ".." is no real path, and removing ".." from it as text could name another folder
+		boolean holdsDotName = !resultsFolder.equals(resultsFolder.normalize());
+		if (choosesResultsFolder || holdsDotName)
+			resultsFolder = reachedResultsFolder(resultsFolder);
 		if (options.stubDirectory != null && options.workspace == null)
 		{
 			throw new InvalidArgumentsException(RunnerArguments.STUB_DIRECTORY_OPTION + " requires --workspace, " +
@@ -644,6 +646,32 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		catch (IOException e)
 		{
 			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Returns the folder that the operating system reaches for the path of a results folder.
+	 *
+	 * @param path the absolute path, which need not exist
+	 * @return the path that the path's links lead to, with each link followed before a later {@code ..} applies
+	 * @throws InvalidArgumentsException if the path cannot be resolved, such as when the operating system cannot follow
+	 *                                   it up to a {@code ..}, or a symbolic link leads back to itself
+	 */
+	private static Path reachedResultsFolder(Path path)
+	{
+		try
+		{
+			// RealPaths removes ".." as text after a missing name, so the operating system must first follow each ".."
+			for (int index = 0; index < path.getNameCount(); ++index)
+			{
+				if (path.getName(index).toString().equals(".."))
+					path.getRoot().resolve(path.subpath(0, index + 1)).toRealPath();
+			}
+			return RealPaths.resolve(path);
+		}
+		catch (IOException e)
+		{
+			throw new InvalidArgumentsException("The results folder " + path + " cannot be resolved: " + e);
 		}
 	}
 

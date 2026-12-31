@@ -562,6 +562,176 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Provides results folders that are named by a path through a symbolic link and then {@code ..}.
+	 *
+	 * @return the folder that the link names and the harness home, relative to the test folder
+	 */
+	@DataProvider
+	public Object[][] resultsPastLinks()
+	{
+		return new Object[][]
+		{
+			// Following the link reaches a folder that holds the harness home
+			{"holder/below", "holder/home"},
+			// Following the link reaches a folder inside the harness home
+			{"home/results/below", "home"},
+			// Only the text, read without following the link, names a folder that holds the harness home
+			{"elsewhere/below", "links/home"}
+		};
+	}
+
+	/**
+	 * Verifies that a launch is refused exactly when the folder that the operating system reaches for its results path
+	 * lies inside the harness home or holds it.
+	 *
+	 * @param linkTarget the folder that the symbolic link names, relative to the test folder
+	 * @param homeFolder the harness home, relative to the test folder
+	 * @throws IOException if the test folders cannot be created
+	 */
+	@Test(dataProvider = "resultsPastLinks")
+	public void comparesFolderThatResultsReaches(String linkTarget, String homeFolder) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("results-folder-")).toRealPath();
+			Path target = Files.createDirectories(root.resolve(linkTarget));
+			Path home = Files.createDirectories(root.resolve(homeFolder));
+			Path links = Files.createDirectories(root.resolve("links"));
+			Path results = Files.createSymbolicLink(links.resolve("link"), target).resolve("..");
+
+			String refusal = "";
+			try
+			{
+				HarnessRunnerOptions.parse(launch("--results", results.toString(), "--harness-home", home.toString()),
+					"harness", SESSION);
+			}
+			catch (InvalidArgumentsException e)
+			{
+				refusal = e.getMessage();
+			}
+
+			// Windows removes ".." before it follows the link, so there the path names the folder that holds the link
+			Path reached = results.toRealPath();
+			boolean overlapsHome = reached.startsWith(home) || home.startsWith(reached);
+			if (overlapsHome)
+				requireThat(refusal, "refusal").contains("must lie outside the results folder");
+			else
+				requireThat(refusal, "refusal").isEmpty();
+		}
+	}
+
+	/**
+	 * Provides launches whose results path goes through a symbolic link and then {@code ..}.
+	 *
+	 * @return the names that follow the {@code ..}, which need not exist, and the launch's other options
+	 */
+	@DataProvider
+	public Object[][] launchesWithResultsPastLinks()
+	{
+		return new Object[][]
+		{
+			{"", List.of()},
+			// The results folder does not exist yet
+			{"new/results", List.of()},
+			// A launch whose starter passes a real path still follows one that is not
+			{"", List.of(RunnerArguments.OPTIMIZER_SESSION_OPTION)}
+		};
+	}
+
+	/**
+	 * Verifies that a launch's results folder is the one that the operating system reaches for the path that
+	 * {@code --results} names, not the folder that the text of the path names.
+	 *
+	 * @param below   the names that follow the {@code ..}
+	 * @param options the launch's other options
+	 * @throws IOException if the test folders cannot be created
+	 */
+	@Test(dataProvider = "launchesWithResultsPastLinks")
+	public void usesFolderThatResultsPathReaches(String below, List<String> options) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("results-folder-")).toRealPath();
+			Path target = Files.createDirectories(root.resolve("elsewhere/below"));
+			Path links = Files.createDirectories(root.resolve("links"));
+			Path pastLink = Files.createSymbolicLink(links.resolve("link"), target).resolve("..");
+			List<String> arguments = new ArrayList<>(List.of("--results", pastLink.resolve(below).toString()));
+			arguments.addAll(options);
+
+			HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(arguments.toArray(String[]::new)), "harness",
+				SESSION);
+
+			requireThat(result.resultsFolder(), "resultsFolder").isEqualTo(pastLink.toRealPath().resolve(below));
+		}
+	}
+
+	/**
+	 * Provides results paths that the operating system cannot follow.
+	 *
+	 * @return the path and the start of it that cannot be followed, relative to the test folder
+	 */
+	@DataProvider
+	public Object[][] unresolvableResultsPaths()
+	{
+		return new Object[][]
+		{
+			{"missing/..", "missing/.."},
+			{"file/..", "file/.."},
+			{"loop/..", "loop/.."},
+			// Removing "missing/.." as text would also leave the "link/.." behind it unfollowed
+			{"missing/../links/link/..", "missing/.."},
+			{"loop/results", "loop"}
+		};
+	}
+
+	/**
+	 * Verifies that a launch is refused, with the reason, when the operating system cannot follow the path that
+	 * {@code --results} names, instead of using the folder that the text of the path names.
+	 *
+	 * @param resultsPath the value of {@code --results}, relative to the test folder
+	 * @param start       the start of {@code resultsPath} that cannot be followed
+	 * @throws IOException if the test files cannot be created
+	 */
+	@Test(dataProvider = "unresolvableResultsPaths")
+	public void refusesResultsPathThatCannotResolve(String resultsPath, String start) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("results-folder-")).toRealPath();
+			Files.createFile(root.resolve("file"));
+			Files.createSymbolicLink(root.resolve("loop"), root.resolve("loop"));
+			Path target = Files.createDirectories(root.resolve("elsewhere/below"));
+			Path links = Files.createDirectories(root.resolve("links"));
+			Files.createSymbolicLink(links.resolve("link"), target);
+
+			String refusal = "";
+			try
+			{
+				HarnessRunnerOptions.parse(launch("--results", root.resolve(resultsPath).toString()), "harness", SESSION);
+			}
+			catch (InvalidArgumentsException e)
+			{
+				refusal = e.getMessage();
+			}
+
+			// Windows removes ".." as text before it looks for the names, so there it can follow some of these paths
+			boolean followable = true;
+			try
+			{
+				root.resolve(start).toRealPath();
+			}
+			catch (IOException _)
+			{
+				followable = false;
+			}
+			if (followable)
+				requireThat(refusal, "refusal").isEmpty();
+			else
+				requireThat(refusal, "refusal").contains("cannot be resolved").contains(root.resolve(start).toString());
+		}
+	}
+
+	/**
 	 * Verifies that a launch is refused when it names a harness home together with an option that makes the runner write
 	 * into the session's harness home or choose its login: the folder's own plugins and login stand in their place.
 	 *
