@@ -1121,10 +1121,7 @@ public final class NestedSessionManager
 		requireThat(executables, "executables").isNotNull();
 
 		Path folder = nestedSession.directory();
-		Path control = folder.resolve(CONTROL_DIRECTORY);
-		List<CopiedSource> sources = new ArrayList<>(findCopiedSources(project, control.resolve(LEFT_OUT_PROJECT_FILE)));
-		if (workspace != null)
-			sources.addAll(findCopiedSources(workspace, control.resolve(LEFT_OUT_WORKSPACE_FILE)));
+		List<CopiedSource> sources = findCopiedSources(nestedSession, project, workspace);
 		List<Path> neverCopied = new ArrayList<>(findSessionRoots(root.toRealPath()));
 		for (CopiedSource source : sources)
 		{
@@ -1147,6 +1144,25 @@ public final class NestedSessionManager
 					requireNotHeld(copies, source, real, denied);
 			}
 		}
+	}
+
+	/**
+	 * Returns the folders whose layout a session's copies have: its project's source folders and its workspace's.
+	 *
+	 * @param nestedSession the nested session
+	 * @param project       the folder that the session's project was copied from
+	 * @param workspace     the folder that its workspace was copied from, or null if it has none
+	 * @return the folders
+	 * @throws IOException if a folder cannot be resolved or a record of what a copy left out cannot be read
+	 */
+	private List<CopiedSource> findCopiedSources(NestedSession nestedSession, Path project, Path workspace)
+		throws IOException
+	{
+		Path control = nestedSession.directory().resolve(CONTROL_DIRECTORY);
+		List<CopiedSource> sources = new ArrayList<>(findCopiedSources(project, control.resolve(LEFT_OUT_PROJECT_FILE)));
+		if (workspace != null)
+			sources.addAll(findCopiedSources(workspace, control.resolve(LEFT_OUT_WORKSPACE_FILE)));
+		return sources;
 	}
 
 	/**
@@ -1199,6 +1215,48 @@ public final class NestedSessionManager
 				", but the session already holds it in " + holder.get() +
 				". Start a new session instead of resuming this one.");
 		}
+	}
+
+	/**
+	 * Removes, from the project that a session's start copied, the {@code .git} entry of each repository in a folder of
+	 * it whose history or index names a path that the start denies reading, or that Git cannot read, with the Git folder
+	 * of that repository where it lies elsewhere in the project. The copies of the workspace's files in the project are
+	 * included. A denied path counts as {@link #requireDeniedNotCopied} counts it. A bare repository is not searched.
+	 *
+	 * @param nestedSession the nested session
+	 * @param project       the folder that the nested session's project was copied from
+	 * @param workspace     the folder that its workspace was copied from, or null if it has none
+	 * @param deniedReads   the files and folders that the start denies the session reading
+	 * @param environment   the runner's process environment, for Git
+	 * @param executables   the runner's executable-file services, for Git
+	 * @throws NullPointerException if any of the arguments other than {@code workspace} is null
+	 * @throws IOException          if a history cannot be removed
+	 */
+	public void removeDeniedNestedHistories(NestedSession nestedSession, Path project, Path workspace,
+		Collection<Path> deniedReads, Map<String, String> environment, ExecutableFiles executables) throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(project, "project").isNotNull();
+		requireThat(deniedReads, "deniedReads").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(executables, "executables").isNotNull();
+
+		Path folder = nestedSession.directory();
+		List<CopiedSource> sources = findCopiedSources(nestedSession, project, workspace);
+		SessionCopies copies = new SessionCopies(folder, List.of(folder.resolve(PROJECT_DIRECTORY)), environment,
+			executables);
+		Set<Path> unsafe = new LinkedHashSet<>();
+		for (Path denied : deniedReads)
+		{
+			Path real = RealPaths.resolve(denied);
+			for (CopiedSource source : sources)
+			{
+				if (isBelow(real, source.folder()))
+					unsafe.addAll(copies.findRecordingRepositories(source.folder().relativize(real)));
+			}
+		}
+		for (Path entry : unsafe)
+			delete(entry);
 	}
 
 	/**

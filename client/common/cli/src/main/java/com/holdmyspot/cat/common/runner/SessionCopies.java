@@ -10,9 +10,12 @@ import com.holdmyspot.cat.common.git.Git;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The copies that a nested session holds of the files that its project was made from, with the Git history of the
@@ -82,8 +85,8 @@ final class SessionCopies
 				Path repository = copy;
 				if (depth > 0)
 					repository = copy.resolve(relative.subpath(0, depth));
-				if (Files.isDirectory(repository.resolve(".git"), NOFOLLOW_LINKS) &&
-					isRecorded(repository, relative.subpath(depth, relative.getNameCount())))
+				if (Files.exists(repository.resolve(".git"), NOFOLLOW_LINKS) &&
+					isRecorded(git(repository), relative.subpath(depth, relative.getNameCount())))
 				{
 					return Optional.of("the Git history of " + repository);
 				}
@@ -93,20 +96,95 @@ final class SessionCopies
 	}
 
 	/**
-	 * Indicates whether a repository's history or index names a path.
+	 * Finds what to remove from the copies so that no repository in a folder above a path, inside a copy, records it. A
+	 * repository records the path if its history or index names it, and a repository that Git cannot read counts as
+	 * one that does.
+	 *
+	 * @param relative the path, relative to a copy
+	 * @return the {@code .git} entry of each such repository, and its Git folder where that lies elsewhere in the copy
+	 *   and does not hold the repository's working folder
+	 * @throws NullPointerException if {@code relative} is null
+	 * @throws IOException          if a path cannot be resolved
+	 */
+	Set<Path> findRecordingRepositories(Path relative) throws IOException
+	{
+		requireThat(relative, "relative").isNotNull();
+		Set<Path> found = new LinkedHashSet<>();
+		for (Path copy : copies)
+		{
+			for (int depth = 1; depth < relative.getNameCount(); ++depth)
+			{
+				Path repository = copy.resolve(relative.subpath(0, depth));
+				Path gitEntry = repository.resolve(".git");
+				if (!Files.exists(gitEntry, NOFOLLOW_LINKS))
+					continue;
+				Path gitFolder;
+				try
+				{
+					Git git = git(repository);
+					if (!isRecorded(git, relative.subpath(depth, relative.getNameCount())))
+						continue;
+					gitFolder = repository.resolve(read(git, "rev-parse", "--git-common-dir").getFirst());
+				}
+				catch (IOException _)
+				{
+					// Git cannot tell what the repository holds. A .git file whose Git folder Git cannot read goes alone
+					found.add(gitEntry);
+					continue;
+				}
+				found.add(gitEntry);
+				Path realGitFolder = gitFolder.toRealPath();
+				boolean liesInCopy = realGitFolder.startsWith(copy.toRealPath());
+				boolean holdsWorkingFolder = repository.toRealPath().startsWith(realGitFolder);
+				if (liesInCopy && !holdsWorkingFolder)
+					found.add(realGitFolder);
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * Returns the access to a repository of a copy.
 	 *
 	 * @param repository the repository's working folder
-	 * @param path       the path, relative to the working folder
+	 * @return the access
+	 * @throws IOException if Git's own folder cannot be created
+	 */
+	private Git git(Path repository) throws IOException
+	{
+		return HarnessProjectRepository.git(repository, sessionFolder, environment, executables);
+	}
+
+	/**
+	 * Indicates whether a repository's history or index names a path.
+	 *
+	 * @param git  the access to the repository
+	 * @param path the path, relative to the repository's working folder
 	 * @return {@code true} if a commit that a reference or a reference log reaches changes the path or a file below it,
 	 *   or the index holds one
 	 * @throws IOException if Git cannot read the repository
 	 */
-	private boolean isRecorded(Path repository, Path path) throws IOException
+	private static boolean isRecorded(Git git, Path path) throws IOException
 	{
-		Git git = HarnessProjectRepository.git(repository, sessionFolder, environment, executables);
 		String literalPath = ":(literal)" + PortablePaths.text(path);
-		List<String> commits = git.lines("rev-list", "--all", "--reflog", "--full-history", "--max-count=1", "--",
+		List<String> commits = read(git, "rev-list", "--all", "--reflog", "--full-history", "--max-count=1", "--",
 			literalPath);
-		return !commits.isEmpty() || !git.lines("ls-files", "--cached", "--", literalPath).isEmpty();
+		return !commits.isEmpty() || !read(git, "ls-files", "--cached", "--", literalPath).isEmpty();
+	}
+
+	/**
+	 * Runs a Git command on the repository of a working folder's own {@code .git} entry. Git would otherwise answer for
+	 * a repository that holds the folder when it does not take the entry for a repository.
+	 *
+	 * @param git     the access to the working folder
+	 * @param command the Git command and its arguments
+	 * @return the lines that the command prints
+	 * @throws IOException if the command fails
+	 */
+	private static List<String> read(Git git, String... command) throws IOException
+	{
+		List<String> arguments = new ArrayList<>(List.of("--git-dir=.git", "--work-tree=."));
+		arguments.addAll(List.of(command));
+		return git.lines(arguments.toArray(String[]::new));
 	}
 }

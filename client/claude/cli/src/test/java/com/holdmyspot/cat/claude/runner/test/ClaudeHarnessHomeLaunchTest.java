@@ -2146,6 +2146,35 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a start that denies reading files that a repository in a folder of the project, and one in a folder
+	 * of the workspace, have committed leaves no file or Git object with their content below the session's folder, keeps
+	 * the history of another such repository, and that a resume with the same denials is accepted.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void startLeavesOutNestedHistoryOfDenials() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path libraryKey = writeRepository(launch.project.resolve("lib"), "key.txt", WITHHELD);
+			writeRepository(launch.project.resolve("other"), "kept.txt", "kept");
+			Path toolKey = writeRepository(workspace.resolve("tools"), "key.txt", WITHHELD);
+			launch.deniedReads = List.of(libraryKey, toolKey);
+
+			Path sessionDirectory = startResumable(launch, workspace);
+
+			requireNoWithheldContent(sessionDirectory);
+			requireThat(new Git(sessionDirectory.resolve("project/other")).lines("log", "--format=%s"), "history").
+				isEqualTo(List.of("add"));
+			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
 	 * Verifies that a resume may add denials of paths that the session's copies do not hold: a file that the project
 	 * gained after the start, a path that names nothing, and a file outside the project and the workspace.
 	 *
@@ -2732,6 +2761,52 @@ public final class ClaudeHarnessHomeLaunchTest
 		Launch.endOwner(sessionDirectory);
 		launch.resumedSession = HARNESS_SESSION;
 		return sessionDirectory;
+	}
+
+	/**
+	 * Creates a repository with one commit, which holds one file.
+	 *
+	 * @param repository the repository's folder, which is created
+	 * @param file       the file's name
+	 * @param content    the file's content
+	 * @return the file
+	 * @throws IOException if the repository cannot be written
+	 */
+	private static Path writeRepository(Path repository, String file, String content) throws IOException
+	{
+		Git git = new Git(Files.createDirectories(repository));
+		git.run("init", "--quiet");
+		Path written = Files.writeString(repository.resolve(file), content);
+		git.run("add", "--all", "--force");
+		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+			"--quiet", "--message", "add");
+		return written;
+	}
+
+	/**
+	 * Requires that no file below a session's folder, and no object of a Git repository below it, holds the text of a
+	 * denied file.
+	 *
+	 * @param sessionDirectory the session's directory
+	 * @throws IOException if a file or a repository cannot be read
+	 */
+	private static void requireNoWithheldContent(Path sessionDirectory) throws IOException
+	{
+		List<Path> entries;
+		try (Stream<Path> walked = Files.walk(sessionDirectory))
+		{
+			entries = walked.toList();
+		}
+		for (Path entry : entries)
+		{
+			if (Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS))
+				requireThat(Files.readString(entry, ISO_8859_1), "content(" + entry + ")").doesNotContain(WITHHELD);
+			if (entry.endsWith(".git"))
+			{
+				String objects = new Git(entry.getParent()).run("cat-file", "--batch-all-objects", "--batch");
+				requireThat(objects, "objects(" + entry + ")").doesNotContain(WITHHELD);
+			}
+		}
 	}
 
 	/**

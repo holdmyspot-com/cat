@@ -1466,9 +1466,10 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>" +
 			"\n\n--deny-read <path>: a file or directory that the session, and every session that it requests, must not " +
 			"read, with everything below it. No --read-only-evidence or project link gives the session anything below it." +
-			" The session's copies of its project and of its workspace leave out such a path inside them. A resumed " +
-			"session keeps the copies that its start made, so a resume that denies a path that they already hold, in a " +
-			"file or in Git history, is refused; start a new session instead." +
+			" The session's copies of its project and of its workspace leave out such a path inside them, and the .git " +
+			"of a repository in a folder of them whose history or index names such a path, or that Git cannot read. A " +
+			"resumed session keeps the copies that its start made, so a resume that denies a path that they already " +
+			"hold, in a file or in Git history, is refused; start a new session instead." +
 			"\n--cat-deny-read <path>: a path that CAT hides for its own purposes, which the session does not read either. " +
 			"It takes nothing from what a --deny-read path denies, and the session still reads the evidence that the " +
 			"launch names below it." +

@@ -1125,9 +1125,12 @@ session.
 	also denies, and leaves out, the same path of that copy. A denial of the whole project or workspace, or of a folder
 	that holds it, leaves nothing out of that folder's copy. A file of the session's login is copied or left out as
 	[Login](#login) describes.
-- A Git repository in a folder of the project or workspace is the exception: it is copied with its `.git` folder, so
-	its history can still hold the content of a denied path inside it. A resume that denies such a path is refused, also
-	when the start denied it.
+- A Git repository in a folder of the project or workspace is copied with its `.git` folder, so that the session has
+	its history. When that history or the repository's index names a denied path inside the folder, or Git cannot read
+	the repository, the copies leave out its `.git`: the session has the folder's other files without their history, and
+	repositories in other folders keep theirs. A `.git` file is treated alike, and the copies also leave out the Git
+	folder that it names when Git can read it and it lies in the project or workspace. CAT does not search a bare
+	repository in the project or workspace, so its history can still hold the content of a denied file.
 - A resume keeps the copies that the session's start made. CAT therefore refuses, before the session changes, a resume
 	that denies a path that those copies already hold: a file or folder at that place in the session's project or in the
 	copy of the project as the session received it, or a path that the history or index of a Git repository in either of

@@ -593,6 +593,7 @@ public final class ClaudeRunner
 						caller = bound.asParentPolicy();
 					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks, leftOut);
 				}
+				manager.removeDeniedNestedHistories(nestedSession, project, workspace, leftOut, environment, executables);
 			}
 			// The session takes its login from the source home or the harness home, so its project needs no copy of that
 			// folder's login files, and a resume removes a copy that an earlier launch left. The helper reads a key that it

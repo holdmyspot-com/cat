@@ -533,6 +533,7 @@ public final class CodexRunner
 				manager.copyProject(project, nestedSession, leftOut);
 				if (workspace != null)
 					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks, leftOut);
+				manager.removeDeniedNestedHistories(nestedSession, project, workspace, leftOut, environment, executables);
 			}
 			// The session takes its login from the source home or the harness home, so its project needs no copy of that
 			// home's login files, and a resume removes a copy that an earlier launch left. The token command reads a key
