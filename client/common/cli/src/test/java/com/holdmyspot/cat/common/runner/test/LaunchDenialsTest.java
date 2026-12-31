@@ -38,15 +38,21 @@ public final class LaunchDenialsTest
 			Path secret = Files.writeString(denied.resolve("secret.md"), "secret");
 			Path link = Files.createSymbolicLink(held.resolve("link"), Files.createDirectory(base.resolve("below")));
 			Path pastLink = link.resolve("../private/secret.md");
+			// The file that removing ".." with the link's name names, which Windows reads through the path
+			Files.writeString(Files.createDirectory(held.resolve("private")).resolve("secret.md"), "held");
+			Path reached = pastLink.toRealPath();
 
 			LaunchDenials named = LaunchDenials.of(List.of(denied), CatDenials.NONE, ParentPolicy.UNSANDBOXED, session);
-			requireThat(named.covers(pastLink), "covers").isTrue();
-			requireThat(named.findOverlapping(link.resolve("..")).isPresent(), "overlaps").isTrue();
-			expectThrows(SessionRefusedException.class, () -> named.requireWritesOutside(List.of(pastLink)));
+			requireThat(named.covers(pastLink), "covers").isEqualTo(reached.equals(secret));
+			if (reached.equals(secret))
+			{
+				requireThat(named.findOverlapping(link.resolve("..")).isPresent(), "overlaps").isTrue();
+				expectThrows(SessionRefusedException.class, () -> named.requireWritesOutside(List.of(pastLink)));
+			}
 
 			LaunchDenials namedPastLink = LaunchDenials.of(List.of(link.resolve("../private")), CatDenials.NONE,
 				ParentPolicy.UNSANDBOXED, session);
-			requireThat(namedPastLink.covers(secret), "coversSecret").isTrue();
+			requireThat(namedPastLink.covers(reached), "coversReached").isTrue();
 		}
 	}
 }

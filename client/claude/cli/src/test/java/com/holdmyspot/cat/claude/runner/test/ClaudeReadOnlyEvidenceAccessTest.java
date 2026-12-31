@@ -208,6 +208,56 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 	}
 
 	/**
+	 * Verifies that evidence whose path reaches a file that the session may read through {@code ..} after a symbolic
+	 * link is readable, although removing {@code ..} with the name before it would name a file that the caller denies
+	 * the session or that the launch hides, which stays denied.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 */
+	@Test
+	public void grantsEvidenceReachedPastLink() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(scope.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			Path claudeFolder = cleanup.add(Files.createTempDirectory(temporary, "cat-claude-")).toRealPath();
+			Path backup = Files.writeString(Files.createDirectory(claudeFolder.resolve("backups")).resolve("claude.json"),
+				"{}");
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path heldReport = Files.writeString(Files.createDirectory(held.resolve("artifacts")).resolve("report.json"),
+				"{}");
+			// The results folder is denied to the session, so only a grant of the evidence lets it read these files
+			Path earlier = root.resolve("claude/earlier");
+			Path below = Files.createDirectories(earlier.resolve("below"));
+			Path report = Files.writeString(Files.createDirectory(earlier.resolve("artifacts")).resolve("report.json"),
+				"{}");
+			Path copy = Files.writeString(Files.createDirectory(earlier.resolve("backups")).resolve("claude.json"), "{}");
+			Path pastToReport = Files.createSymbolicLink(held.resolve("to-earlier"), below).
+				resolve("../artifacts/report.json");
+			Path pastToCopy = Files.createSymbolicLink(claudeFolder.resolve("to-earlier"), below).
+				resolve("../backups/claude.json");
+
+			Launch launch = launch(scope, manager, claudeFolder, held, List.of(heldReport.getParent()), CatDenials.NONE,
+				List.of(pastToReport, pastToCopy));
+
+			requireDenied(launch, heldReport);
+			requireDenied(launch, backup);
+			requireThat(launch.policy().readReallowances(), "readReallowances").doesNotContain(heldReport).
+				doesNotContain(backup);
+			// Windows removes ".." before it follows the link, so there the evidence names the files denied above
+			if (pastToReport.toRealPath().equals(report))
+				requireReadable(launch, report);
+			if (pastToCopy.toRealPath().equals(copy))
+				requireReadable(launch, copy);
+		}
+	}
+
+	/**
 	 * Writes the settings of a new nested session of a sandboxed launch.
 	 *
 	 * @param scope        the runner's scope

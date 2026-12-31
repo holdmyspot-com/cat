@@ -2032,22 +2032,98 @@ public final class CodexRunnerTest
 			Path toClaude = Files.createSymbolicLink(held.resolve("to-claude"),
 				Files.createDirectory(claudeFolder.resolve("below")));
 			Path toBase = Files.createSymbolicLink(held.resolve("to-base"), Files.createDirectory(base.resolve("below")));
+			Path pastToClaude = toClaude.resolve("../backups/claude.json");
+			Path pastToBase = toBase.resolve("../private/secret.md");
+			// The files that removing ".." with the link's name names, which Windows reads through these paths
+			Path heldBackup = Files.writeString(Files.createDirectory(held.resolve("backups")).resolve("claude.json"),
+				"{}");
+			Path heldSecret = Files.writeString(Files.createDirectory(held.resolve("private")).resolve("secret.md"),
+				"held");
 			Path configuration = nestedSession.directory().resolve("home/config.toml");
 			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
 				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
 				nestedSession.directory().resolve("tmp"), 0, platform);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
-				List.of(toClaude.resolve("../backups/claude.json"), toBase.resolve("../private/secret.md"), report),
-				List.of(denied), platform, Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString(),
+				List.of(pastToClaude, pastToBase, report), List.of(denied), platform,
+				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString(),
 					"CLAUDE_CONFIG_DIR", claudeFolder.toString()), null, CodexRunner.appServerCommand("codex", false));
 
+			for (Map.Entry<Path, Path> evidence : Map.of(heldBackup, pastToClaude, heldSecret, pastToBase).entrySet())
+			{
+				// Granted only where reading the evidence reaches it
+				String access = "";
+				if (evidence.getValue().toRealPath().equals(evidence.getKey()))
+					access = "read";
+				requireThat(effectiveAccess(configuration, sandbox, evidence.getKey()), "held").
+					withContext(evidence.getKey(), "file").isEqualTo(access);
+			}
 			requireThat(effectiveAccess(configuration, sandbox, backup), "backup").isEqualTo("");
 			requireThat(effectiveAccess(configuration, sandbox, secret), "secret").isEqualTo("");
 			requireThat(effectiveAccess(configuration, sandbox, denied), "denied").isEqualTo("deny");
 			requireThat(effectiveAccess(configuration, sandbox, report), "report").isEqualTo("read");
 			requireThat(sandbox.command(), "command").doesNotContain(backup.toString()).
 				doesNotContain(secret.toString());
+		}
+	}
+
+	/**
+	 * Verifies that evidence whose path reaches a file that the session may read through {@code ..} after a symbolic
+	 * link gets permission to read that file, although removing {@code ..} with the name before it would name a file that
+	 * the caller denies the session or that the launch hides, which gets none.
+	 *
+	 * @param platform the session's platform
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "platformsThatHideOrDenyFolders")
+	public void grantsEvidenceReachedPastLink(Platform platform) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path claudeFolder = cleanup.add(Files.createTempDirectory(temporary, "cat-claude-")).toRealPath();
+			Path backup = Files.writeString(Files.createDirectory(claudeFolder.resolve("backups")).resolve("claude.json"),
+				"{}");
+			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path heldReport = Files.writeString(Files.createDirectory(held.resolve("artifacts")).resolve("report.json"),
+				"{}");
+			// The results folder is denied to the session, so only a grant of the evidence lets it read these files
+			Path earlier = root.resolve("codex/earlier");
+			Path below = Files.createDirectories(earlier.resolve("below"));
+			Path report = Files.writeString(Files.createDirectory(earlier.resolve("artifacts")).resolve("report.json"),
+				"{}");
+			Path copy = Files.writeString(Files.createDirectory(earlier.resolve("backups")).resolve("claude.json"), "{}");
+			Path pastToReport = Files.createSymbolicLink(held.resolve("to-earlier"), below).
+				resolve("../artifacts/report.json");
+			Path pastToCopy = Files.createSymbolicLink(claudeFolder.resolve("to-earlier"), below).
+				resolve("../backups/claude.json");
+			Path configuration = nestedSession.directory().resolve("home/config.toml");
+			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
+				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
+				nestedSession.directory().resolve("tmp"), 0, platform);
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
+				List.of(pastToReport, pastToCopy), List.of(heldReport.getParent()), platform,
+				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString(),
+					"CLAUDE_CONFIG_DIR", claudeFolder.toString()), null, CodexRunner.appServerCommand("codex", false));
+
+			requireThat(effectiveAccess(configuration, sandbox, heldReport), "heldReport").isEqualTo("");
+			requireThat(effectiveAccess(configuration, sandbox, heldReport.getParent()), "heldArtifacts").
+				isEqualTo("deny");
+			requireThat(effectiveAccess(configuration, sandbox, backup), "backup").isEqualTo("");
+			requireThat(sandbox.command(), "command").doesNotContain(heldReport.toString()).
+				doesNotContain(backup.toString());
+			// Windows removes ".." before it follows the link, so there the evidence names the files denied above
+			if (pastToReport.toRealPath().equals(report))
+				requireThat(effectiveAccess(configuration, sandbox, report), "report").isEqualTo("read");
+			if (pastToCopy.toRealPath().equals(copy))
+				requireThat(effectiveAccess(configuration, sandbox, copy), "copy").isEqualTo("read");
 		}
 	}
 
@@ -2072,19 +2148,21 @@ public final class CodexRunnerTest
 			manager.snapshotProject(nestedSession);
 			Path held = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
 			Path base = cleanup.add(Files.createTempDirectory(temporary, "cat-caller-")).toRealPath();
-			Path denied = Files.createDirectory(base.resolve("private"));
+			Files.createDirectory(base.resolve("private"));
 			Path toBase = Files.createSymbolicLink(held.resolve("to-base"), Files.createDirectory(base.resolve("below")));
+			// The folder that removing ".." with the link's name names, which Windows reaches through that path
+			Files.createDirectory(held.resolve("private"));
+			Path pastLink = toBase.resolve("../private");
 			Path configuration = nestedSession.directory().resolve("home/config.toml");
 			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
 				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE,
 				nestedSession.directory().resolve("tmp"), 0, platform);
 
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
-				List.of(toBase.resolve("../private")), platform,
-				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
+				List.of(pastLink), platform, Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
 				CodexRunner.appServerCommand("codex", false));
 
-			requireThat(effectiveAccess(configuration, sandbox, denied), "denied").isEqualTo("deny");
+			requireThat(effectiveAccess(configuration, sandbox, pastLink.toRealPath()), "reached").isEqualTo("deny");
 		}
 	}
 

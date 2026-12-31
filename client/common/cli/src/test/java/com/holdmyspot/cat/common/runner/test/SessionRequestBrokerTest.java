@@ -3105,11 +3105,17 @@ public final class SessionRequestBrokerTest
 			ParentPolicy policy = new ParentPolicy(true, List.of(fixture.root.toRealPath()), List.of(), List.of(held),
 				List.of(held.resolve("shown.txt"), held.resolve("named.txt")), HostAccess.ALL, false, List.of());
 			Path named = held.resolve("named.txt");
+			List<String> expected = new ArrayList<>(List.of(toDenied + "shown.txt"));
 			if (throughLink)
 			{
 				Path elsewhere = Files.createDirectory(fixture.root.toRealPath().resolve("elsewhere"));
 				Path link = Files.createSymbolicLink(elsewhere.resolve("link"), Files.createDirectories(held));
 				named = link.resolve("../held/named.txt");
+				// Windows removes ".." before it follows the link, so there the request names the file beside the link and
+				// keeps the one in the evidence
+				Files.writeString(Files.createDirectory(elsewhere.resolve("held")).resolve("named.txt"), "beside");
+				if (!Files.isSameFile(link.resolve(".."), source))
+					expected.addFirst(toDenied + "named.txt");
 			}
 			fixture.writeEvidenceRequest("first", source.resolve(given),
 				List.of(toDenied + "shown.txt", toDenied + "secret.txt", toDenied + "named.txt"), List.of(named));
@@ -3133,8 +3139,7 @@ public final class SessionRequestBrokerTest
 			{
 				broker.scan();
 				JsonNode response = fixture.await("first");
-				requireThat(copied.get(), "copied").withContext(response, "response").
-					isEqualTo(List.of(toDenied + "shown.txt"));
+				requireThat(copied.get(), "copied").withContext(response, "response").isEqualTo(expected);
 			}
 		}
 	}

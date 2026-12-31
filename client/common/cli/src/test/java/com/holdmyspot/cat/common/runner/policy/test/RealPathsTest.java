@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.testng.annotations.Test;
 
@@ -71,11 +72,17 @@ public final class RealPathsTest
 			Path missing = root.resolve("missing");
 			Path linkBelow = Files.createSymbolicLink(root.resolve("link-below"),
 				Files.createDirectory(folder.resolve("below")));
-			// Reaches "inside", although removing ".." with the name before it would give a path outside the folder
+			// Reaches "inside", although removing ".." with the name before it would give the file beside the folder
 			Path pastLink = linkBelow.resolve("../inside");
+			Path besideFolder = Files.createFile(root.resolve("inside"));
+			List<Path> outside = new ArrayList<>();
+			// Windows removes ".." before it follows the link, so there the path names the file beside the folder
+			if (Files.isSameFile(pastLink, besideFolder))
+				outside.add(pastLink);
+			outside.addAll(List.of(sibling, missing));
 
 			requireThat(RealPaths.findOutside(List.of(folder, inside, linkInside, pastLink, sibling, missing),
-				List.of(linkToFolder)), "outside").isEqualTo(List.of(sibling, missing));
+				List.of(linkToFolder)), "outside").isEqualTo(outside);
 		}
 	}
 }
