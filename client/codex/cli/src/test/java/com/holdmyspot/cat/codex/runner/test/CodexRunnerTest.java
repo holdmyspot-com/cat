@@ -1787,10 +1787,11 @@ public final class CodexRunnerTest
 	 *
 	 * @param platform the session's platform: on Linux, the command of the app-server is wrapped in bubblewrap; on macOS,
 	 *   only the permission profile denies a read
+	 * @param denials  how that platform's sandbox denies a folder
 	 * @throws IOException if the fixture cannot be created
 	 */
-	@Test(dataProvider = "platformsThatHideOrDenyFolders")
-	public void deniesEvidenceThatCallerDenies(Platform platform) throws IOException
+	@Test(dataProvider = "platformsAndTheirReadDenials")
+	public void deniesEvidenceThatCallerDenies(Platform platform, ReadDenials denials) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1814,13 +1815,14 @@ public final class CodexRunnerTest
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession,
 				List.of(alias, rubric, report), List.of(answers, rubric), platform,
 				Map.of("PATH", bubblewrapFolder(cleanup, temporary).toString()), null,
-				CodexRunner.appServerCommand("codex", false));
+				CodexRunner.appServerCommand("codex", false), null, denials);
 
 			requireThat(effectiveAccess(configuration, sandbox, answers), "answers").isEqualTo("deny");
 			requireThat(effectiveAccess(configuration, sandbox, rubric), "rubric").isEqualTo("deny");
 			requireThat(effectiveAccess(configuration, sandbox, report), "report").isEqualTo("read");
+			requireThat(effectiveAccess(configuration, sandbox, alias), "alias").isEqualTo("");
 			requireThat(sandbox.command(), "command").doesNotContain(answers.toString()).
-				doesNotContain(rubric.toString());
+				doesNotContain(rubric.toString()).doesNotContain(alias.toString());
 		}
 	}
 
@@ -1997,6 +1999,22 @@ public final class CodexRunnerTest
 			requireThat(sandbox.command(), "command").doesNotContain(backup.toString()).
 				doesNotContain(olderBackups.toString());
 		}
+	}
+
+	/**
+	 * Returns a platform of each kind of sandbox with the way in which its sandbox denies reads.
+	 *
+	 * @return one row per platform
+	 */
+	@DataProvider
+	public Object[][] platformsAndTheirReadDenials()
+	{
+		return new Object[][]
+		{
+			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS},
+			{Platform.MACOS_ARM64, ReadDenials.WHOLE_FOLDERS},
+			{Platform.WINDOWS_X64, ReadDenials.BESIDE_THE_CHAIN}
+		};
 	}
 
 	/**
