@@ -13572,7 +13572,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `AssertionCheckRun` and proposal derivation.
 - **Tests first:** one failing test for (a); reproduce (b) before changing anything for it.
 - **Exit:** the tests fail before the change and pass after it.
-- **Status:** not started.
+- **Status:** (a) done 2026-12-31: `start` refuses the colliding workspace file. Remaining:
+  - (b) reproduced 2026-12-31: `start` refuses a recorded test whose workspace link goes through a linked file or
+    folder ("the link's target X does not exist"), because the link-free project that the request server returns is
+    passed to the check. Likely fix: resolve the link against the staged project.
+  - (c) `start` presents a proposal that `approve` then refuses when a workspace file collides with a derived prompt
+    source that Git ignores, because the campaign's copy of the project gets that source only when the proposal is
+    presented.
 
 ### WI-483 — The Windows tests of linked response folders pass
 
