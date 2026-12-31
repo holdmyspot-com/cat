@@ -3454,6 +3454,168 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that the copies of a launch that denies a path inside the project hold no file that is named as Git names
+	 * the packs and pack indexes of its repositories, in a folder of the project or of the workspace that is not named
+	 * {@code pack}, and that they keep a file whose name differs from such a name.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void leavesOutPackFilesInOtherFolders() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Path key = Files.writeString(project.resolve("key.txt"), "key");
+			String sha1 = "0123456789abcdef0123456789abcdef01234567";
+			String sha256 = "0123456789abcdef".repeat(4);
+			// Git's names for a pack and its index, with a SHA-1 or a SHA-256 ID, which a file system that ignores case
+			// matches in either case
+			List<String> packNames = List.of("pack-" + sha1 + ".pack", "pack-" + sha1 + ".idx", "pack-" + sha256 + ".pack",
+				"pack-" + sha256 + ".idx", "PACK-ABCDEF0123456789ABCDEF0123456789ABCDEF01.PACK");
+			// Each differs from such a name in the number of its digits, a character that is no digit, its start or its end
+			List<String> otherNames = List.of("pack-" + sha1.substring(1) + ".pack", "pack-" + sha1 + "0.pack",
+				"pack-" + sha256.substring(1) + ".idx", "pack-g" + sha1.substring(1) + ".pack", "old-pack-" + sha1 + ".pack",
+				"pack-" + sha1 + ".rev", "pack-" + sha1 + ".pack.txt");
+			writeFiles(project.resolve("backup"), packNames, WITHHELD_CONTENT);
+			writeFiles(workspace.resolve("archive"), packNames, WITHHELD_CONTENT);
+			writeFiles(project.resolve("backup"), otherNames, "kept");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, workspace, List.of(key));
+
+			for (String folder : List.of("project", "initial-project"))
+			{
+				Path copy = nestedSession.directory().resolve(folder);
+				for (String name : packNames)
+				{
+					for (String held : List.of("backup/" + name, "archive/" + name))
+						requireThat(Files.exists(copy.resolve(held)), "exists(" + folder + "/" + held + ")").isFalse();
+				}
+				for (String name : otherNames)
+				{
+					requireThat(Files.readString(copy.resolve("backup").resolve(name)), "content(" + name + ")").
+						isEqualTo("kept");
+				}
+			}
+			requireNoContent(nestedSession.directory(), WITHHELD_CONTENT);
+		}
+	}
+
+	/**
+	 * Verifies that the copies of a launch that denies no read keep the files that are named as Git names the files of a
+	 * pack.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void keepsPackFilesWithoutDenial() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			List<String> names = List.of("pack-" + "a".repeat(40) + ".pack", "pack-" + "a".repeat(64) + ".idx");
+			writeFiles(project.resolve("backup"), names, "packed");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of());
+
+			for (String folder : List.of("project", "initial-project"))
+			{
+				for (String name : names)
+				{
+					Path held = nestedSession.directory().resolve(folder).resolve("backup").resolve(name);
+					requireThat(Files.readString(held), "content(" + held + ")").isEqualTo("packed");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the copies of a launch that denies a path inside the project hold neither a link that is named as Git
+	 * names the files of a pack nor the file that it leads to.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void leavesOutTargetOfPackFileLink() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path key = Files.writeString(project.resolve("key.txt"), "key");
+			Files.writeString(project.resolve("data.bin"), WITHHELD_CONTENT);
+			String link = "backup/pack-" + "a".repeat(40) + ".pack";
+			Files.createDirectories(project.resolve("backup"));
+			Files.createSymbolicLink(project.resolve(link), Path.of("../data.bin"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of(key));
+
+			for (String folder : List.of("project", "initial-project"))
+			{
+				Path copy = nestedSession.directory().resolve(folder);
+				requireThat(Files.exists(copy.resolve(link), NOFOLLOW_LINKS), "linkExists(" + folder + ")").isFalse();
+				requireThat(Files.exists(copy.resolve("data.bin")), "targetExists(" + folder + ")").isFalse();
+			}
+			requireNoContent(nestedSession.directory(), WITHHELD_CONTENT);
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused that denies reading a path when the session's copies hold a file that is named as
+	 * Git names the files of a pack, in a folder that is not named {@code pack}.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesDenialThatAPackFileMayHold() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			String name = "pack-" + "a".repeat(40) + ".pack";
+			writeFiles(project.resolve("backup"), List.of(name), "packed");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = copySession(manager, root, project, null, List.of());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> requireNotCopied(manager, nestedSession, project, project.resolve("key.txt")));
+
+			requireThat(refusal.getMessage(), "message").contains(project.resolve("key.txt").toString()).
+				contains("holds Git data at ").contains(name);
+		}
+	}
+
+	/**
+	 * Writes files of the same content in a folder.
+	 *
+	 * @param folder  the folder, which is created if it is missing
+	 * @param names   the names of the files
+	 * @param content the content of each file
+	 * @throws IOException if the files cannot be written
+	 */
+	private static void writeFiles(Path folder, List<String> names, String content) throws IOException
+	{
+		Files.createDirectories(folder);
+		for (String name : names)
+			Files.writeString(folder.resolve(name), content);
+	}
+
+	/**
 	 * Verifies that the copies of a launch that denies a path inside the project hold no Git object of a workspace that
 	 * is a folder of Git objects itself.
 	 *

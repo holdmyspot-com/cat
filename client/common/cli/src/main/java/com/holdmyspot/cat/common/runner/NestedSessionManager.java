@@ -2084,6 +2084,10 @@ public final class NestedSessionManager
 	 * hexadecimal digits. The {@code objects} folder of a nested repository that is copied stays, unless Git data names
 	 * it.
 	 * <p>
+	 * A file or link inside a source folder and outside a {@code pack} folder is also left out when its name is
+	 * {@code pack-}, 40 or 64 hexadecimal digits, and {@code .pack} or {@code .idx}, compared ignoring case. What such a
+	 * link leads to inside a source folder is left out with it.
+	 * <p>
 	 * A Windows junction counts as a link. A launch that denies reading a path, inside a source folder or not, is
 	 * refused at a junction below a source folder that the copy would walk into. A hard link to a denied file is copied,
 	 * as nothing tells it apart from another file.

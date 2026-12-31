@@ -47,6 +47,9 @@ import java.util.stream.Stream;
  * pack indexes in its {@code pack} folder, or loose objects in folders named with two hexadecimal digits. The
  * {@code objects} folder of a nested repository that is safe to copy stays, unless Git data names it. A Windows
  * junction counts as a link.
+ * <p>
+ * Outside a {@code pack} folder, each file or link that is named as Git names a repository's pack or pack index after
+ * the pack's ID is also left out, such as {@code backup/pack-0123456789012345678901234567890123456789.pack}.
  */
 final class NestedGitData
 {
@@ -80,6 +83,13 @@ final class NestedGitData
 	 */
 	private static final Pattern OBJECT_FILE = Pattern.compile(
 		"pack/(?:pack|loose)-.*\\.(?:pack|idx)|[0-9a-f]{2}/(?:[0-9a-f]{38}|[0-9a-f]{62})", CASE_INSENSITIVE);
+	/**
+	 * The name that Git gives a pack or pack index of a repository: {@code pack-}, the pack's ID of 40 (SHA-1) or 64
+	 * (SHA-256) hexadecimal digits, and {@code .pack} or {@code .idx}. A file or link with this name is left out also
+	 * outside a {@code pack} folder. Case is ignored, as for {@link #OBJECT_FILE}.
+	 */
+	private static final Pattern HASH_NAMED_PACK_FILE = Pattern.compile(
+		"pack-(?:[0-9a-f]{40}|[0-9a-f]{64})\\.(?:pack|idx)", CASE_INSENSITIVE);
 	private final List<SourceFolder> folders;
 	private final Set<Path> deniedRelative;
 	private final ConfigCheck configCheck;
@@ -285,6 +295,22 @@ final class NestedGitData
 		Optional<Path> objects = findObjectFolder(entry);
 		if (objects.isPresent())
 			leaveOutStore(root, objects.get(), entry);
+		else if (HASH_NAMED_PACK_FILE.matcher(entry.getFileName().toString()).matches())
+			leaveOutPackFile(entry);
+	}
+
+	/**
+	 * Leaves out a file or link that has a pack file's name and lies outside a {@code pack} folder, together with what
+	 * such a link leads to.
+	 *
+	 * @param entry the file or link
+	 * @throws IOException if a link in the path that the entry leads to cannot be followed
+	 */
+	private void leaveOutPackFile(Path entry) throws IOException
+	{
+		metData.add(entry);
+		if (RealPaths.isLink(entry))
+			leaveOutNamed(entry.getParent(), entry.getFileName().toString());
 	}
 
 	/**
