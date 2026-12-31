@@ -498,7 +498,8 @@ public final class CodexRunner
 		artifact = artifactCheck.check(artifact);
 		executable = checkedExecutable(executable, environment, bound);
 		// The session's copies leave out what the launch denies it reading. The login's own files that no --deny-read
-		// names are left to removeProjectCopies, which keeps a key that the token command reads by a relative path
+		// names are left to removeProjectCopies, which keeps a key that the token command reads by a relative path. Git
+		// data can still record such a file, so one inside a source folder makes the copies leave Git data out
 		List<Path> namedReads = catDenials.findNamed(deniedReads);
 		manager.requireSourcesNotDenied(project, workspace, namedReads);
 		Set<Path> copiedLoginFiles = new HashSet<>(login.secretFiles());
@@ -506,13 +507,17 @@ public final class CodexRunner
 		namedReads.forEach(copiedLoginFiles::remove);
 		List<Path> leftOut = new ArrayList<>(deniedReads);
 		leftOut.removeAll(copiedLoginFiles);
+		// CAT denies the session only the login files that exist
+		List<Path> deniedLoginFiles = copiedLoginFiles.stream().filter(file -> Files.exists(file, NOFOLLOW_LINKS)).
+			toList();
 		boolean deniesReading = LaunchDenials.deniesReading(deniedReads, catDenials, bound.asParentPolicy());
 		NestedSession nestedSession;
 		boolean resumes = resumedSession != null;
 		if (resumes)
 		{
 			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading,
-				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads));
+				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads,
+					deniedLoginFiles));
 		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
@@ -533,7 +538,7 @@ public final class CodexRunner
 			if (!resumes)
 			{
 				CopyDenials copyDenials = manager.findCopyDenials(project, workspace, leftOut, namedReads,
-					deniesReading);
+					deniedLoginFiles, deniesReading);
 				manager.copyProject(project, nestedSession, copyDenials);
 				if (workspace != null)
 					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks, copyDenials);

@@ -2188,6 +2188,90 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a start whose login reads a key file that a repository in a folder of the project has committed, and
+	 * that no {@code --deny-read} names, leaves no file or Git object with the key below the session's folder.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void startLeavesOutHistoryOfLoginFile() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = SourceHomes.ownerOnly(writeRepository(launch.project.resolve("lib"), "key.txt", WITHHELD));
+			launch.useSourceHome(scope, SourceHomes.create(launch.root, "helper-home"), """
+				{"apiKeyHelper": "cat %s"}
+				""".formatted(key));
+
+			Path sessionDirectory = startResumable(launch, workspace);
+
+			requireNoWithheldContent(sessionDirectory);
+			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
+	 * Verifies that a start whose only login file lies outside the project and the workspace keeps the history of a
+	 * repository in a folder of the project, and that a resume is refused whose login then reads a key file that this
+	 * repository has committed.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesHistoryOfLoginFile() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = SourceHomes.ownerOnly(writeRepository(launch.project.resolve("lib"), "key.txt", WITHHELD));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			String settings = """
+				{"apiKeyHelper": "cat %s"}
+				""";
+			launch.useSourceHome(scope, home,
+				settings.formatted(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			Path sessionDirectory = startResumable(launch, workspace);
+			requireThat(Files.exists(sessionDirectory.resolve("project/lib/.git")), "gitExists").isTrue();
+
+			launch.useSourceHome(scope, home, settings.formatted(key));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Verifies that a start whose only {@code --deny-read} names a file outside the project and the workspace leaves out
+	 * the history of a repository in a folder of the project.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void startLeavesOutHistoryOfOutsideDenial() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			writeRepository(launch.project.resolve("lib"), "kept.txt", "kept");
+			launch.deniedReads = List.of(Files.writeString(launch.root.resolve("outside.txt"), "outside"));
+
+			Path sessionDirectory = startResumable(launch, workspace);
+
+			Path library = sessionDirectory.resolve("project/lib");
+			requireThat(Files.exists(library.resolve(".git")), "gitExists").isFalse();
+			requireThat(Files.readString(library.resolve("kept.txt")), "kept").isEqualTo("kept");
+		}
+	}
+
+	/**
 	 * Verifies that a session neither starts nor resumes when the launch denies reading a key file that its
 	 * {@code apiKeyHelper} command names by a relative path in the project: the helper reads the copy in the session's
 	 * project, which never holds a denied file.

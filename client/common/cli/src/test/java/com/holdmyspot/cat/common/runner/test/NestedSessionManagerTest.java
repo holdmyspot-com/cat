@@ -1983,7 +1983,7 @@ public final class NestedSessionManagerTest
 		NestedSession nestedSession = manager.create("harness");
 		Path copy = nestedSession.directory().resolve("project");
 		CopyDenials denials = manager.findCopyDenials(project, workspace, deniedReads, namedReads,
-			!deniedReads.isEmpty());
+			List.of(), !deniedReads.isEmpty());
 		manager.copyProject(project, nestedSession, denials);
 		if (workspace != null)
 			manager.copyWorkspace(workspace, nestedSession, null, false, denials);
@@ -2006,7 +2006,7 @@ public final class NestedSessionManagerTest
 	private static void requireNotCopied(NestedSessionManager manager, NestedSession nestedSession, Path project,
 		Path denied) throws IOException
 	{
-		manager.requireDeniedNotCopied(nestedSession, project, null, List.of(denied), List.of(denied));
+		manager.requireDeniedNotCopied(nestedSession, project, null, List.of(denied), List.of(denied), List.of());
 	}
 
 	/**
@@ -2415,7 +2415,8 @@ public final class NestedSessionManagerTest
 				HostAccess.NONE, false, List.of());
 			List<Path> deniedReads = List.of(root, project, workspace, secret, drafts, overlaid);
 
-			CopyDenials denials = manager.findCopyDenials(project, workspace, deniedReads, deniedReads, true);
+			CopyDenials denials = manager.findCopyDenials(project, workspace, deniedReads, deniedReads, List.of(),
+				true);
 			manager.copyProject(project, nestedSession, denials);
 			manager.copyWorkspace(workspace, nestedSession, caller, false, denials);
 
@@ -2580,7 +2581,7 @@ public final class NestedSessionManagerTest
 					requireThat(Files.exists(copy.resolve(removed)), "exists(" + removed + ")").isFalse();
 				requireThat(Files.readString(copy.resolve("clean/visible.txt")), "visible").isEqualTo("visible");
 			}
-			manager.requireDeniedNotCopied(nestedSession, project, workspace, denied, denied);
+			manager.requireDeniedNotCopied(nestedSession, project, workspace, denied, denied, List.of());
 		}
 	}
 
@@ -2725,7 +2726,8 @@ public final class NestedSessionManagerTest
 			NestedSession nestedSession = copySession(manager, root, project, null, List.of(denied));
 
 			requireNoContent(nestedSession.directory(), WITHHELD_CONTENT);
-			manager.requireDeniedNotCopied(nestedSession, project, null, List.of(denied), List.of(denied));
+			manager.requireDeniedNotCopied(nestedSession, project, null, List.of(denied), List.of(denied),
+				List.of());
 		}
 	}
 
@@ -3072,7 +3074,7 @@ public final class NestedSessionManagerTest
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
-			CopyDenials denials = manager.findCopyDenials(project, null, List.of(key), List.of(key), true);
+			CopyDenials denials = manager.findCopyDenials(project, null, List.of(key), List.of(key), List.of(), true);
 			Files.delete(key);
 			Files.createSymbolicLink(key, outside);
 
@@ -3211,7 +3213,7 @@ public final class NestedSessionManagerTest
 				for (String removed : List.of(pack + ".pack", pack + ".idx", "store"))
 					requireThat(Files.exists(copy.resolve(removed)), "exists(" + removed + ")").isFalse();
 			}
-			manager.requireDeniedNotCopied(nestedSession, project, workspace, denied, denied);
+			manager.requireDeniedNotCopied(nestedSession, project, workspace, denied, denied, List.of());
 		}
 	}
 
@@ -3241,7 +3243,7 @@ public final class NestedSessionManagerTest
 			{
 				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 					() -> manager.requireDeniedNotCopied(nestedSession, project, workspace, List.of(denied),
-						List.of(denied)));
+						List.of(denied), List.of()));
 
 				requireThat(refusal.getMessage(), "message").contains(denied.toString()).
 					contains("Git data at " + firstCopy.resolve(pack + ".idx"));
@@ -3394,7 +3396,8 @@ public final class NestedSessionManagerTest
 			NestedSession nestedSession = copySession(manager, root, project, workspace, List.of());
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> manager.requireDeniedNotCopied(nestedSession, project, workspace, List.of(key), List.of(key)));
+				() -> manager.requireDeniedNotCopied(nestedSession, project, workspace, List.of(key), List.of(key),
+					List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("already holds it");
 		}

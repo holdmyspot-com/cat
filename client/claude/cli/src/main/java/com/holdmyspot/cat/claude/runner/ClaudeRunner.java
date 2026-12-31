@@ -554,7 +554,8 @@ public final class ClaudeRunner
 		}
 		Path artifactRoot = artifactCheck.check(artifact);
 		// The session's copies leave out what the launch denies it reading. The login's own files that no --deny-read
-		// names are left to removeProjectCopies, which keeps a key that the helper reads by a relative path
+		// names are left to removeProjectCopies, which keeps a key that the helper reads by a relative path. Git data can
+		// still record such a file, so one inside a source folder makes the copies leave Git data out
 		List<Path> sourceFolders = Stream.of(project, workspace).filter(Objects::nonNull).toList();
 		List<Path> namedReads = catDenials.findNamed(deniedReads);
 		manager.requireSourcesNotDenied(project, workspace, namedReads);
@@ -572,7 +573,8 @@ public final class ClaudeRunner
 		if (resumes)
 		{
 			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading,
-				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads));
+				session -> manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads,
+					copiedLoginFiles));
 		}
 		else
 			nestedSession = manager.create(HARNESS_ID);
@@ -589,7 +591,7 @@ public final class ClaudeRunner
 			if (!resumes)
 			{
 				CopyDenials copyDenials = manager.findCopyDenials(project, workspace, leftOut, namedReads,
-					deniesReading);
+					copiedLoginFiles, deniesReading);
 				manager.copyProject(project, nestedSession, copyDenials);
 				if (workspace != null)
 				{

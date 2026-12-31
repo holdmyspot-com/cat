@@ -2279,6 +2279,83 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a start whose login reads a file that a repository in a folder of the project has committed, and that
+	 * no {@code --deny-read} names, leaves no file or Git object with its content in the session's project or in the copy
+	 * that the session's file changes are compared with.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void startLeavesOutHistoryOfLoginFile() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			launch.sourceHome = writeHomeRepository(launch.project.resolve("lib"));
+
+			Path sessionDirectory = startResumable(launch, workspace);
+
+			requireNoWithheldContent(sessionDirectory.resolve("project"));
+			requireNoWithheldContent(sessionDirectory.resolve("initial-project"));
+			launch.start(launch.fakeCodex(true), workspace).close();
+		}
+	}
+
+	/**
+	 * Verifies that a start whose only login files lie outside the project and the workspace keeps the history of a
+	 * repository in a folder of the project, and that a resume is refused whose login then reads a file that this
+	 * repository has committed.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesHistoryOfLoginFile() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path insideHome = writeHomeRepository(launch.project.resolve("lib"));
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.apiKeyLogin(launch.sourceHome.resolve(".codex"));
+			Path sessionDirectory = startResumable(launch, workspace);
+			requireThat(Files.exists(sessionDirectory.resolve("project/lib/.git")), "gitExists").isTrue();
+
+			launch.sourceHome = insideHome;
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(insideHome.resolve(".codex/auth.json").toString()).
+				contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Verifies that a start whose only {@code --deny-read} names a file outside the project and the workspace leaves out
+	 * the history of a repository in a folder of the project.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void startLeavesOutHistoryOfOutsideDenial() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			writeRepository(launch.project.resolve("lib"), "kept.txt", "kept");
+			launch.deniedReads = List.of(Files.writeString(launch.root.resolve("outside.txt"), "outside"));
+
+			Path sessionDirectory = startResumable(launch, workspace);
+
+			Path library = sessionDirectory.resolve("project/lib");
+			requireThat(Files.exists(library.resolve(".git")), "gitExists").isFalse();
+			requireThat(Files.readString(library.resolve("kept.txt")), "kept").isEqualTo("kept");
+		}
+	}
+
+	/**
 	 * Verifies that a resume may add denials of paths that the session's copies do not hold: a file that the project
 	 * gained after the start, a path that names nothing, and a file outside the project and the workspace.
 	 *
@@ -3020,6 +3097,21 @@ public final class CodexHarnessHomeLaunchTest
 		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 			"--quiet", "--message", "add");
 		return written;
+	}
+
+	/**
+	 * Creates a home folder whose Codex login holds the withheld text, inside a new repository that has committed it.
+	 *
+	 * @param home the home folder, which is created
+	 * @return the home folder
+	 * @throws IOException if the repository cannot be written
+	 */
+	private static Path writeHomeRepository(Path home) throws IOException
+	{
+		Path login = CodexSourceHomes.apiKeyLogin(home.resolve(".codex"));
+		Files.writeString(login, Files.readString(login).replace(CodexSourceHomes.SECRET, WITHHELD));
+		writeRepository(home, "kept.txt", "kept");
+		return home;
 	}
 
 	/**

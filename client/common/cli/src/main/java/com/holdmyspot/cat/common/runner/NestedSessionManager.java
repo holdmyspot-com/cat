@@ -1140,10 +1140,12 @@ public final class NestedSessionManager
 	/**
 	 * Finds what the denials of a launch change about its copies. The copies leave out the denied paths inside the
 	 * folders that the project and the workspace are copied from. The launch also filters Git data if
-	 * {@code namedReads} holds a path, inside a source folder or not, or if it denies a path inside a source folder that
-	 * is not ignored: the copies then leave out the Git data that
+	 * {@code namedReads} holds a path, inside a source folder or not, or if a path in {@code deniedReads} or
+	 * {@code loginFiles} lies inside a source folder and is not ignored: the copies then leave out the Git data that
 	 * {@link #copyProject(Path, NestedSession, CopyDenials)} describes, because it may hold the content of a denied
-	 * path. A launch that denies reading a path, inside a source folder or not, has its copies refused at a junction.
+	 * path. A file in {@code loginFiles} decides only whether the launch filters Git data: the copies leave it out only
+	 * if {@code deniedReads} holds it too. A launch that denies reading a path, inside a source folder or not, has its
+	 * copies refused at a junction.
 	 * <p>
 	 * A denied path lies inside a source folder if it does so as it is written or by the real path that its links lead
 	 * to, below the source folder or the folder that the source folder is a copy of. A denial that lies in a session
@@ -1154,9 +1156,11 @@ public final class NestedSessionManager
 	 *
 	 * @param project       the folder that the session's project is copied from
 	 * @param workspace     the folder that its workspace is copied from, or null if it has none
-	 * @param deniedReads   the files and folders that the launch denies the session reading
+	 * @param deniedReads   the files and folders that the launch denies the session reading and its copies leave out
 	 * @param namedReads    the files and folders that the launch's caller names as unreadable, which excludes the
 	 *                      denials that CAT adds itself
+	 * @param loginFiles    the login and key files that CAT denies the session reading and that the launch's caller
+	 *                      does not name
 	 * @param deniesReading indicates whether the launch denies reading a path, as {@link LaunchDenials#deniesReading}
 	 *                      decides
 	 * @return what the denials change about the copies
@@ -1167,11 +1171,12 @@ public final class NestedSessionManager
 	 *                                 searched
 	 */
 	public CopyDenials findCopyDenials(Path project, Path workspace, Collection<Path> deniedReads,
-		Collection<Path> namedReads, boolean deniesReading) throws IOException
+		Collection<Path> namedReads, Collection<Path> loginFiles, boolean deniesReading) throws IOException
 	{
 		requireThat(project, "project").isNotNull();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		requireThat(namedReads, "namedReads").isNotNull();
+		requireThat(loginFiles, "loginFiles").isNotNull();
 
 		List<SourceFolder> folders = new ArrayList<>(List.of(findProjectSource(project)));
 		if (workspace != null)
@@ -1180,23 +1185,16 @@ public final class NestedSessionManager
 		Set<Path> deniedRelative = new HashSet<>();
 		for (Path path : deniedReads)
 		{
-			for (Path form : List.of(path.toAbsolutePath().normalize(), RealPaths.resolve(path)))
+			for (SourceFolder folder : folders)
 			{
-				for (SourceFolder folder : folders)
+				for (Path relative : findDeniedPlaces(path, folder))
 				{
-					Optional<Path> relative = folder.findRelative(form);
-					if (relative.isEmpty())
-						continue;
-					Path inside = folder.real().resolve(relative.get());
-					if (folder.isDenialIgnored(inside))
-						continue;
-					denied.add(inside);
-					deniedRelative.add(relative.get());
+					denied.add(folder.real().resolve(relative));
+					deniedRelative.add(relative);
 				}
 			}
 		}
-		// Git data can hold the content of a file wherever that file lies, so a named path outside the sources counts
-		boolean filtersGitData = !namedReads.isEmpty() || !denied.isEmpty();
+		boolean filtersGitData = !denied.isEmpty() || findGitFilteringDenial(namedReads, loginFiles, folders).isPresent();
 		if (filtersGitData)
 		{
 			return new CopyDenials(denied, NestedGitData.find(folders, deniedRelative),
@@ -1205,6 +1203,54 @@ public final class NestedSessionManager
 		if (deniesReading)
 			return new CopyDenials(Set.of(), Set.of(), ProjectTree.JunctionPolicy.REFUSE, false);
 		return CopyDenials.NONE;
+	}
+
+	/**
+	 * Returns where a denied path lies inside a source folder, as it is written or by its real path, without the places
+	 * whose denial is ignored for that folder.
+	 *
+	 * @param denied the path
+	 * @param source the source folder
+	 * @return the places, relative to the source folder
+	 * @throws IOException if a symbolic link in a path cannot be followed
+	 */
+	private static Set<Path> findDeniedPlaces(Path denied, SourceFolder source) throws IOException
+	{
+		Set<Path> places = new HashSet<>();
+		for (Path form : List.of(denied.toAbsolutePath().normalize(), RealPaths.resolve(denied)))
+		{
+			Optional<Path> relative = source.findRelative(form);
+			if (relative.isPresent() && !source.isDenialIgnored(source.real().resolve(relative.get())))
+				places.add(relative.get());
+		}
+		return places;
+	}
+
+	/**
+	 * Returns a denial that makes a launch filter Git data whether or not its copies leave anything out: the first path
+	 * that its caller names, wherever it lies, because Git data can hold the content of a file wherever that file lies,
+	 * or else the first login file that lies inside a source folder.
+	 *
+	 * @param namedReads the files and folders that the launch's caller names as unreadable
+	 * @param loginFiles the denied login and key files that the caller does not name
+	 * @param sources    the folders that the session's copies are made from
+	 * @return the denial as the launch names it, or empty if there is none
+	 * @throws IOException if a symbolic link in a path cannot be followed
+	 */
+	private static Optional<Path> findGitFilteringDenial(Collection<Path> namedReads, Collection<Path> loginFiles,
+		List<SourceFolder> sources) throws IOException
+	{
+		if (!namedReads.isEmpty())
+			return Optional.of(namedReads.iterator().next());
+		for (Path file : loginFiles)
+		{
+			for (SourceFolder source : sources)
+			{
+				if (!findDeniedPlaces(file, source).isEmpty())
+					return Optional.of(file);
+			}
+		}
+		return Optional.empty();
 	}
 
 	/**
@@ -1286,7 +1332,9 @@ public final class NestedSessionManager
 	 * on the copies.
 	 * <p>
 	 * Git data in the copies of a session whose start filtered no Git data may record a path in {@code namedReads},
-	 * inside a source folder or not, so such a session is refused if its copies hold any.
+	 * inside a source folder or not, or a file in {@code loginFiles} that lies inside a source folder and is not
+	 * ignored, so a resume that denies reading such a path is refused if the copies of such a session hold any. A copy
+	 * of a file in {@code loginFiles} itself does not refuse a resume.
 	 * <p>
 	 * A path that the session's start left out does not count, whatever the session has since made at its place. Content
 	 * that the session holds at another path, such as a renamed copy or a file that the session added to its own
@@ -1298,18 +1346,21 @@ public final class NestedSessionManager
 	 * @param deniedReads   the files and folders that the resume denies the session reading
 	 * @param namedReads    the files and folders that the resume's caller names as unreadable, which excludes the
 	 *                      denials that CAT adds itself
+	 * @param loginFiles    the login and key files that CAT denies the session reading and that the resume's caller
+	 *                      does not name
 	 * @throws NullPointerException    if any of the arguments other than {@code workspace} is null
 	 * @throws SessionRefusedException if the copies hold a denied path or Git data that may record one, or cannot be
 	 *                                 searched
 	 * @throws IOException             if a path or the record of what the start left out cannot be read
 	 */
 	public void requireDeniedNotCopied(NestedSession nestedSession, Path project, Path workspace,
-		Collection<Path> deniedReads, Collection<Path> namedReads) throws IOException
+		Collection<Path> deniedReads, Collection<Path> namedReads, Collection<Path> loginFiles) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(project, "project").isNotNull();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		requireThat(namedReads, "namedReads").isNotNull();
+		requireThat(loginFiles, "loginFiles").isNotNull();
 
 		Path folder = nestedSession.directory();
 		List<Path> copies = Stream.of(PROJECT_DIRECTORY, INITIAL_PROJECT_DIRECTORY).map(folder::resolve).
@@ -1323,7 +1374,8 @@ public final class NestedSessionManager
 			sources.add(findWorkspaceSource(workspace));
 			addNewlyDenied(newlyDenied, sources.getLast(), control.resolve(LEFT_OUT_WORKSPACE_FILE), deniedReads);
 		}
-		boolean mayHoldGitData = !namedReads.isEmpty() &&
+		Optional<Path> filtering = findGitFilteringDenial(namedReads, loginFiles, sources);
+		boolean mayHoldGitData = filtering.isPresent() &&
 			!Files.exists(control.resolve(FILTERED_GIT_DATA_FILE), NOFOLLOW_LINKS);
 		if (newlyDenied.isEmpty() && !mayHoldGitData)
 			return;
@@ -1339,7 +1391,7 @@ public final class NestedSessionManager
 			}
 		}
 		// The denial that a refusal names
-		Path refused = newlyDenied.values().stream().findFirst().orElseGet(() -> namedReads.iterator().next());
+		Path refused = newlyDenied.values().stream().findFirst().orElseGet(filtering::orElseThrow);
 		requireNoGitData(copies, refused, newlyDenied.keySet());
 		requireNoNamedData(sources, copies, refused, newlyDenied.keySet());
 	}
