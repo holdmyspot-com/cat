@@ -576,6 +576,76 @@ public final class CodexNestedFolderSandboxTest
 	}
 
 	/**
+	 * Returns each operating system with how Codex denies reads there and whether a session there that may request
+	 * sessions may write its response area.
+	 *
+	 * @return the combinations
+	 */
+	@DataProvider
+	public static Object[][] responseAreaWrites()
+	{
+		return new Object[][]
+		{
+			{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, true},
+			{Platform.MACOS_ARM64, ReadDenials.WHOLE_FOLDERS, false},
+			{Platform.WINDOWS_X64, ReadDenials.BESIDE_THE_CHAIN, false}
+		};
+	}
+
+	/**
+	 * Verifies that the permission profile of a session that may request sessions lets its commands write the response
+	 * area only on Linux, and lets them read but not write the responses on every operating system.
+	 *
+	 * @param platform       the session's platform
+	 * @param denials        how Codex denies reads there
+	 * @param isAreaWritable {@code true} if the profile lets the commands write the response area
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "responseAreaWrites")
+	public void responseAreaIsWritableOnlyOnLinux(Platform platform, ReadDenials denials, boolean isAreaWritable)
+		throws IOException
+	{
+		// Requirement: R-I9
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-area-")).
+				toRealPath();
+			NestedSessionManager manager = requesterSlots(jvm, userHome).withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("codex");
+			manager.snapshotProject(nestedSession);
+			Path folder = nestedSession.directory();
+			Path project = Files.createDirectories(folder.resolve("project"));
+			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession, userHome.resolve("artifact"),
+				1, platform, SessionRequestAccess.Shell.POSIX).orElseThrow();
+			Path response = write(requestAccess.responses().resolve("response.json"));
+			ParentPolicy parent = new ParentPolicy(true, List.of(userHome), List.of(userHome.resolve(".cat/nested")),
+				List.of(), List.of(), HostAccess.ALL, false, List.of());
+			ChildPolicy policy = CodexRunner.sessionPolicy(parent, new ChildNeeds(folder, List.of(), List.of(), Set.of()),
+				requestAccess, folder.resolve("home/.codex"));
+			Path configuration = folder.resolve("home/config.toml");
+			configure(configuration, project, requestAccess, platform, policy);
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
+				CatDenials.NONE, List.of(), platform, environment(userHome, userHome.resolve("programs")), requestAccess,
+				CodexRunner.appServerCommand("codex", false), policy, denials, null);
+
+			Path reachedProject = project.toRealPath();
+			String areaAccess = access(configuration, sandbox.profile(), reachedProject,
+				requestAccess.responseArea().toRealPath());
+			requireThat(areaAccess.equals("write"), "isAreaWritable").withContext(areaAccess, "areaAccess").
+				isEqualTo(isAreaWritable);
+			for (Path path : List.of(requestAccess.responses(), response))
+			{
+				requireThat(access(configuration, sandbox.profile(), reachedProject, path.toRealPath()), "access").
+					withContext(path, "path").isEqualTo("read");
+			}
+			requireThat(isDenied(platform, configuration, sandbox, reachedProject, response.toRealPath()), "denied").
+				isFalse();
+		}
+	}
+
+	/**
 	 * Writes a session's configuration as a runner does before it computes the session's sandbox.
 	 *
 	 * @param configuration the configuration to write

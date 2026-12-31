@@ -1270,8 +1270,9 @@ CAT applies these rules to a new session whose own folder lies under `~/.cat/nes
 	- The responses to its requests are in `response-area/responses` in its own folder. CAT lets its commands read them
 		and denies their writes. CAT refuses to start or continue the session when a symbolic link or a file lies in place
 		of `response-area` or `responses`, and names it.
-	- Its commands can write the rest of `response-area`. CAT grants this because Codex's Linux sandbox shows a
-		read-only folder inside a denied one only when that folder lies in a writable one.
+	- On Linux, its commands can also write the rest of `response-area`. CAT grants this because Codex's Linux sandbox
+		shows a read-only folder inside a denied one only when that folder lies in a writable one. On other operating
+		systems, CAT grants no write there.
 	- What was probed, with Codex 0.180.0 on x86-64 Linux under WSL2 (kernel 6.18.58.1), in three sessions that were
 		each started and resumed once:
 		- one without `bwrap` on `PATH`, allowed one session request at its start and at its resume;

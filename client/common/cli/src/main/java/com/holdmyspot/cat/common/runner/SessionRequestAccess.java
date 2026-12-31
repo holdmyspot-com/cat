@@ -465,8 +465,8 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	}
 
 	/**
-	 * Returns the response area, the directory that holds the responses directory and that a harness's sandbox may let
-	 * the session's commands write.
+	 * Returns the response area, the directory that holds the responses directory and that a harness's sandbox may, on
+	 * Linux, let the session's commands write.
 	 *
 	 * @return the directory
 	 */

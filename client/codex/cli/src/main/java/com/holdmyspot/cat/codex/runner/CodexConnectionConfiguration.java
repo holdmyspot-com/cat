@@ -909,8 +909,10 @@ public final class CodexConnectionConfiguration
 			commandEnvironment.putAll(requestAccess.environment());
 			writable.add(requestAccess.requests());
 			// Codex's Linux sandbox shows a read-only folder inside a denied one only below a folder that the profile lets
-			// the session write, so the response area is writable and the responses in it are not
-			writable.add(requestAccess.responseArea());
+			// the session write. No other platform needs that grant, so only on Linux may the session's commands write the
+			// response area; they may not write the responses in it on any platform
+			if (platform.isLinux())
+				writable.add(requestAccess.responseArea());
 			unwritable.add(requestAccess.responses());
 		}
 		for (Entry<String, String> variable : commandEnvironment.entrySet())
@@ -1165,10 +1167,11 @@ public final class CodexConnectionConfiguration
 	 * @param codexFolder        the session's Codex folder, inside or equal to {@code isolatedHome}, whose
 	 *                           configuration, hooks and plugins stay read-only to the commands
 	 * @param writable           the other directories that the session may write: the verified shared dependency caches
-	 *                           and the extra writes that its launch asks for, which the policy keeps, and the nested
-	 *                           session's requests directory and response area when the session may request sessions
-	 * @param unwritable         the directories inside {@code writable} ones that the session may only read: the nested
-	 *                           session's responses directory when the session may request sessions
+	 *                           and the extra writes that its launch asks for, which the policy keeps, and, when the
+	 *                           session may request sessions, the nested session's requests directory and on Linux its
+	 *                           response area
+	 * @param unwritable         the directories that the session may only read, even inside a {@code writable} one: the
+	 *                           nested session's responses directory when the session may request sessions
 	 * @param temporaryDirectory the fresh harness temporary directory owned by the runner
 	 * @param project            the copied project that the isolated session runs in
 	 * @param platform           the platform that the session runs on

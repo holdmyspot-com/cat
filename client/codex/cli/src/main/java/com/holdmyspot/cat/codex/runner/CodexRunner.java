@@ -2106,8 +2106,8 @@ public final class CodexRunner
 	 * denied each other file and directory under a denied directory that holds any of {@code readOnlyEvidence} by its own
 	 * path. The runner starts no such session without bubblewrap, as {@link #sessionSandbox(Path, NestedSessionManager,
 	 * NestedSession, List, List, Platform, Map, SessionRequestAccess, List)} describes. The responses of a session that
-	 * may request sessions need no such listing: they lie below its response area, which the session may write, so
-	 * Codex's sandbox shows them although the result names a whole directory that holds them.
+	 * may request sessions need no such listing: they lie below its response area, which on Linux the session may write,
+	 * so Codex's sandbox shows them although the result names a whole directory that holds them.
 	 * <p>
 	 * A symbolic link can give one folder two names, such as a home folder that is reached through a link, or
 	 * {@code ~/.cat/nested} as a link to another folder. The method therefore compares the denied directories with the
@@ -2281,7 +2281,7 @@ public final class CodexRunner
 	/**
 	 * Returns the read-only evidence that a denial of a whole directory that holds it would hide from the session. What
 	 * lies below the response area of a session that may request sessions, such as the responses to its requests, is not
-	 * such evidence: Codex's Linux sandbox shows it, because the session may write the response area.
+	 * such evidence: Codex's Linux sandbox shows it, because on Linux the session may write the response area.
 	 *
 	 * @param readOnlyEvidence the directories and files that the session reads
 	 * @param requestAccess    the session's access to requested sessions, or {@code null} if it may request none
