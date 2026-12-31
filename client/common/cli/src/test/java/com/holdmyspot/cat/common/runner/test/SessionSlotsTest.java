@@ -176,6 +176,36 @@ public final class SessionSlotsTest
 	}
 
 	/**
+	 * Verifies that a slot whose nested session has a link in place of its {@code control} folder does not count the
+	 * session that the link leads to as its own, and that releasing the slot leaves the files of that session.
+	 *
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 30_000)
+	public void leavesSessionThatControlLinkNames() throws IOException, InterruptedException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.end();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots other = new SessionSlots(cleanup.add(Files.createTempDirectory("other-slots-")), 1, liveness);
+			NestedSession otherSession = interruptedSession(jvm, other.acquire(false), SESSION_ID);
+			SessionSlots.Slot slot = slots.acquire(false);
+			Path session = Files.createDirectories(slot.root().resolve("claude").resolve(slot.slotId()));
+			Files.createSymbolicLink(session.resolve("control"), otherSession.directory().resolve("control"));
+
+			requireThat(SessionSlots.isRetained(slot), "retained").isFalse();
+			slots.release(slot);
+
+			requireThat(Files.isRegularFile(NestedSessionManager.manifestFile(otherSession.directory())),
+				"otherManifest").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that the held-out part has slots of its own, in a directory of their own.
 	 *
 	 * @throws IOException          if the filesystem operation fails

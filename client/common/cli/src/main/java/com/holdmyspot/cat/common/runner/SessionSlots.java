@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialResponse.HarnessSession;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Identity;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Status;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.SlotSessionFolder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -54,8 +55,9 @@ import tools.jackson.databind.json.JsonMapper;
  * handed on while a process that its previous session recorded in its nested session's manifest remains alive: CAT
  * stops each such process, and if one stays alive, the slot waits. The manifest records only the runner's process and
  * the harness process, not the processes below them. A session folder without a manifest records no process, so
- * emptying the slot removes it without stopping anything; a manifest that cannot be read or is malformed keeps the slot
- * from being emptied.
+ * emptying the slot removes it without stopping anything, and CAT treats one with a link in place of its
+ * {@code control} folder the same way. A manifest that cannot be read or is malformed keeps the slot from being
+ * emptied.
  * <p>
  * Emptying a slot removes what is in its directory and keeps the directory at its path. A session whose settings deny
  * a sibling slot's directory checks that directory and then mounts over it, and a directory that was deleted between
@@ -163,6 +165,22 @@ public final class SessionSlots
 			requireThat(root, "root").isNotNull();
 			requireThat(slotId, "slotId").isNotNull();
 			requireThat(number, "number").isPositive();
+		}
+
+		/**
+		 * Returns the folder of the slot's nested session of a harness.
+		 *
+		 * @param harness the harness of the nested session
+		 * @return the folder, which may not exist
+		 * @throws NullPointerException     if {@code harness} is null
+		 * @throws IllegalArgumentException if {@code harness} is blank
+		 */
+		SlotSessionFolder sessionFolder(String harness)
+		{
+			Path artifacts = Path.of(NestedSessionManager.ARTIFACTS_DIRECTORY);
+			return new SlotSessionFolder(root, harness, slotId, List.of(
+				Path.of(NestedSessionManager.CONTROL_DIRECTORY), artifacts,
+				artifacts.resolve(NestedSession.SESSION_TRANSCRIPTS), RetainedTrialPrefix.SNAPSHOT_DIRECTORY));
 		}
 	}
 
@@ -636,8 +654,7 @@ public final class SessionSlots
 			if (!RetainedTrialSuccessor.matches(JSON, slot.root(), request, successor))
 				return unsafe;
 			HarnessSession session = successor.session().orElseThrow();
-			Path nested = slot.root().resolve(session.harness()).resolve(slot.slotId());
-			RetainedTrialPrefix.publish(nested, directory, turns);
+			slot.sessionFolder(session.harness()).copy(nested -> RetainedTrialPrefix.publish(nested, directory, turns));
 			return current;
 		}
 		finally
@@ -1301,7 +1318,7 @@ public final class SessionSlots
 	/**
 	 * Returns the manifests of the nested sessions below a slot, which are at
 	 * {@code <harness>/<id>/control/session.json}. A session folder without a manifest records no process and is left
-	 * out.
+	 * out, as is one with a link in place of its {@code control} folder, which CAT does not follow.
 	 *
 	 * @param root the slot's directory
 	 * @return the manifests
@@ -1326,6 +1343,10 @@ public final class SessionSlots
 							!sessionFolder.getFileName().toString().startsWith(SLOT_ID))
 							continue;
 						Path manifest = NestedSessionManager.manifestFile(sessionFolder);
+						// A requested session could plant a link in place of its control folder that leads to another session's
+						// manifest, whose processes CAT would then stop and whose manifest emptying the slot would delete
+						if (!Files.isDirectory(manifest.getParent(), LinkOption.NOFOLLOW_LINKS))
+							continue;
 						// A session folder without a manifest records no process; emptying the slot removes it
 						if (!Files.exists(manifest, LinkOption.NOFOLLOW_LINKS))
 							continue;

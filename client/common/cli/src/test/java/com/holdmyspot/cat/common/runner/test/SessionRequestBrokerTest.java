@@ -146,6 +146,14 @@ public final class SessionRequestBrokerTest
 	 */
 	private static final String ORIGINAL_REQUEST_FILE = "launch-request.json";
 	/**
+	 * The harness session that another session, whose folder a requested session links to, records.
+	 */
+	private static final String OTHER_SESSION = "7d2f9b14-6c3e-4a58-b1d9-4e8a0c5f3b62";
+	/**
+	 * The name and the contents of the files of that other session.
+	 */
+	private static final String OTHER_CONTENT = "other-session-content";
+	/**
 	 * Creates the test.
 	 */
 	public SessionRequestBrokerTest()
@@ -209,7 +217,7 @@ public final class SessionRequestBrokerTest
 					if (exit != 75)
 					{
 						NestedSessionManager manager = new NestedSessionManager(fileLocks, Path.of(option(options, "--results")),
-							Clock.systemUTC(), Yielding.fileReplacer());
+							Clock.systemUTC(), Yielding.fileReplacer()).withFixedSlotId(option(options, "--slot-id"));
 						NestedSession nestedSession = manager.create("claude");
 						manager.recordHarnessSession(nestedSession, CHILD_SESSION);
 						Files.writeString(Files.createDirectories(nestedSession.sessionTranscripts()).resolve("native.jsonl"),
@@ -257,6 +265,261 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Supplies each folder that a requested session can replace with a link, and when it does.
+	 *
+	 * @return the replaced folder relative to the folder of the slots, empty for that folder itself, the moment of the
+	 *   replacement, and whether the link leads to nothing
+	 */
+	@DataProvider
+	public Object[][] plantedLinks()
+	{
+		// The folders on the way to the requested session's folder
+		List<String> towardsSession = List.of("", "d1", "d1/claude", "d1/claude/s-1");
+		// The folders of the session that the server reads through
+		List<String> insideSession = List.of("d1/claude/s-1/control", "d1/claude/s-1/artifacts",
+			"d1/claude/s-1/artifacts/session-transcripts", "d1/claude/s-1/retained-turn");
+		List<Object[]> cases = new ArrayList<>();
+		for (LinkedAt moment : LinkedAt.values())
+		{
+			for (String folder : towardsSession)
+				cases.add(new Object[]{folder, moment, false});
+			for (String folder : insideSession)
+				cases.add(new Object[]{folder, moment, false});
+		}
+		for (String folder : towardsSession)
+			cases.add(new Object[]{folder, LinkedAt.CHILD_RUNS, true});
+		return cases.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a request whose session replaces a folder of its slot with a link is answered with the reason, that
+	 * the response holds nothing of the folder that the link leads to, and that the folder stays as it was.
+	 *
+	 * @param replaced the replaced folder, relative to the folder of the slots, or empty for that folder itself
+	 * @param moment   when the folder is replaced
+	 * @param dangling indicates whether the link leads to nothing
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits for the requested session to start
+	 */
+	@Test(dataProvider = "plantedLinks", timeOut = 30_000)
+	public void refusesPlantedSessionLink(String replaced, LinkedAt moment, boolean dangling)
+		throws IOException, InterruptedException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture("--session-requests", "2", "--max-concurrency", "1"))
+		{
+			Path otherSlots = fixture.root.resolve("other-slots");
+			writeNestedSession(fileLocks, otherSlots.resolve("d1"), "s-1", OTHER_SESSION, OTHER_CONTENT);
+			Map<String, String> otherContents = treeContents(otherSlots);
+			Path otherFolder = otherSlots.resolve(replaced);
+			if (dangling)
+				otherFolder = fixture.root.resolve("absent");
+			Path target = otherFolder;
+			AtomicReference<Path> link = new AtomicReference<>();
+			AtomicBoolean launched = new AtomicBoolean();
+			CountDownLatch started = new CountDownLatch(1);
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+					Consumer<String> whileRunning = exitOnCompleteRecord(fixture.json, child);
+					int exit = HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
+					// The second request only shows that the first one gave its slot back
+					if (launched.compareAndSet(false, true))
+					{
+						Path slot = Path.of(option(options, "--results"));
+						link.set(slot.getParent().resolve(replaced));
+						Path aside = fixture.root.resolve("aside");
+						if (moment == LinkedAt.CHILD_RUNS)
+						{
+							writeCompletedSession(fixture, fileLocks, options);
+							Consumer<String> replaceAtEnd = line ->
+							{
+								if (fixture.json.readTree(line).path("type").asString().equals("complete"))
+									replaceWithLink(link.get(), target, aside);
+							};
+							whileRunning = replaceAtEnd.andThen(whileRunning);
+							exit = 0;
+						}
+						else
+							replaceWithLink(link.get(), target, aside);
+						if (moment == LinkedAt.BROKER_STOPS)
+						{
+							whileRunning = _ ->
+							{
+							};
+							started.countDown();
+						}
+					}
+					FakeHarnessCli process = new FakeHarnessCli(whileRunning, exit);
+					child.set(process);
+					return process;
+				}))
+			{
+				fixture.request("first");
+				broker.scan();
+				if (moment == LinkedAt.BROKER_STOPS)
+					requireThat(started.await(10, TimeUnit.SECONDS), "started").isTrue();
+				else
+				{
+					fixture.await("first");
+					fixture.request("second");
+					broker.scan();
+					fixture.await("second");
+				}
+			}
+
+			requireThat(treeContents(otherSlots), "otherSlots").isEqualTo(otherContents);
+			requireNothingOfOtherSession(fixture.responses.resolve("first"));
+			JsonNode response = fixture.await("first");
+			String status = "refused";
+			if (moment == LinkedAt.BROKER_STOPS)
+				status = "stopped";
+			requireThat(response.path("status").asString(), "status").withContext(response, "response").isEqualTo(status);
+			requireThat(response.path("reason").asString(), "reason").contains("CAT follows no link").
+				contains(link.get().toString());
+			requireThat(response.path("session_id").asString(), "sessionId").isEmpty();
+		}
+	}
+
+	/**
+	 * Supplies whether the requested session made its own nested session.
+	 *
+	 * @return whether the slot holds the slot's own session beside the others
+	 */
+	@DataProvider
+	public Object[][] ownSessions()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that the server takes a requested session's results only from the folder that bears the slot's session
+	 * ID, never from another folder beside it.
+	 *
+	 * @param hasOwnSession indicates whether the requested session made the slot's own session
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(dataProvider = "ownSessions", timeOut = 30_000)
+	public void takesOnlyTheSlotsSessionFolder(boolean hasOwnSession) throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture())
+		{
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					Path slot = Path.of(option(options, "--results"));
+					// Several other folders, since the order in which a filesystem lists them varies
+					for (String other : List.of("s-0", "s-2", "s-3", "s-4", "s-5", "s-6", "s-7", "s-8"))
+						writeNestedSession(fileLocks, slot, other, OTHER_SESSION, OTHER_CONTENT);
+					int exit = HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
+					if (hasOwnSession)
+					{
+						writeCompletedSession(fixture, fileLocks, options);
+						exit = 0;
+					}
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), exit);
+					child.set(process);
+					return process;
+				}))
+			{
+				fixture.request("first");
+				broker.scan();
+				JsonNode response = fixture.await("first");
+
+				String sessionId = "";
+				if (hasOwnSession)
+					sessionId = CHILD_SESSION;
+				requireThat(response.path("session_id").asString(), "sessionId").withContext(response, "response").
+					isEqualTo(sessionId);
+				requireNothingOfOtherSession(fixture.responses.resolve("first"));
+			}
+		}
+	}
+
+	/**
+	 * Creates a nested session in a slot's folder, as the runner of a requested session does, holding a transcript and a
+	 * project file.
+	 *
+	 * @param fileLocks the locks of the session's manager
+	 * @param slot      the slot's folder
+	 * @param slotId    the identifier of the nested session
+	 * @param sessionId the harness session that the nested session records
+	 * @param content   the name and the contents of the transcript and of the project file
+	 * @return the nested session
+	 * @throws IOException if the nested session cannot be written
+	 */
+	private static NestedSession writeNestedSession(FileLocks fileLocks, Path slot, String slotId, String sessionId,
+		String content) throws IOException
+	{
+		NestedSessionManager manager = new NestedSessionManager(fileLocks, slot, Clock.systemUTC(),
+			Yielding.fileReplacer()).withFixedSlotId(slotId);
+		NestedSession session = manager.create("claude");
+		manager.recordHarnessSession(session, sessionId);
+		Files.writeString(Files.createDirectories(session.sessionTranscripts()).resolve(content + ".jsonl"), content);
+		Files.writeString(Files.createDirectories(session.directory().resolve("project")).resolve(content), content);
+		return session;
+	}
+
+	/**
+	 * Does in its slot what the runner of a requested session that completes does.
+	 *
+	 * @param fixture   the requesting nested session
+	 * @param fileLocks the locks of the session's manager
+	 * @param options   the runner's options
+	 * @throws IOException if the nested session or its receipt cannot be written
+	 */
+	private static void writeCompletedSession(Fixture fixture, FileLocks fileLocks, List<String> options)
+		throws IOException
+	{
+		NestedSession session = writeNestedSession(fileLocks, Path.of(option(options, "--results")),
+			option(options, "--slot-id"), CHILD_SESSION, "native");
+		Path transcript = Files.writeString(Path.of(option(options, "--output")), "bridge");
+		NestedSessionReceipt.write(fixture.json, Yielding.fileReplacer(), Path.of(option(options, "--receipt")), session,
+			transcript, List.of());
+	}
+
+	/**
+	 * Puts a symbolic link in place of a folder, as a session that can write the folder's parent does.
+	 *
+	 * @param folder the folder, which need not exist
+	 * @param target what the link leads to
+	 * @param aside  where an existing folder is moved
+	 * @throws UncheckedIOException if the folder cannot be replaced
+	 */
+	private static void replaceWithLink(Path folder, Path target, Path aside)
+	{
+		try
+		{
+			if (Files.exists(folder, LinkOption.NOFOLLOW_LINKS))
+				Files.move(folder, aside);
+			else
+				Files.createDirectories(folder.getParent());
+			Files.createSymbolicLink(folder, target);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Requires that no file of a response holds anything of the other session.
+	 *
+	 * @param response the response's folder
+	 * @throws IOException if the response cannot be read
+	 */
+	private static void requireNothingOfOtherSession(Path response) throws IOException
+	{
+		Map<String, String> contents = treeContents(response);
+		requireThat(String.join("\n", contents.keySet()), "names").doesNotContain(OTHER_CONTENT);
+		requireThat(String.join("\n", contents.values()), "contents").doesNotContain(OTHER_CONTENT).
+			doesNotContain(OTHER_SESSION);
+	}
+
+	/**
 	 * Verifies that a nested session's runner starts the session that its session requests, of either harness, with the
 	 * source home of its own launch, marked as passed on so that the child does not check
 	 * them against the nested session's policy, and never with the nested session's isolated home; that a child that
@@ -294,7 +557,7 @@ public final class SessionRequestBrokerTest
 						return process;
 					}
 					NestedSessionManager manager = new NestedSessionManager(fileLocks, Path.of(option(options, "--results")),
-						Clock.systemUTC(), Yielding.fileReplacer());
+						Clock.systemUTC(), Yielding.fileReplacer()).withFixedSlotId(option(options, "--slot-id"));
 					NestedSession nestedSession = manager.create("claude");
 					manager.initialize(nestedSession, fixture.root, fixture.project, "transport", List.of("claude"),
 						evidence);
@@ -5633,7 +5896,7 @@ public final class SessionRequestBrokerTest
 		AtomicReference<FakeHarnessCli> child) throws IOException
 	{
 		NestedSession nestedSession = new NestedSessionManager(fileLocks, Path.of(option(options, "--results")),
-			Clock.systemUTC(), Yielding.fileReplacer()).create("claude");
+			Clock.systemUTC(), Yielding.fileReplacer()).withFixedSlotId(option(options, "--slot-id")).create("claude");
 		Path output = Path.of(option(options, "--output"));
 		Files.writeString(output, "");
 		AtomicInteger turns = new AtomicInteger();
@@ -6162,6 +6425,25 @@ public final class SessionRequestBrokerTest
 	private static String option(List<String> arguments, String name)
 	{
 		return arguments.get(arguments.indexOf(name) + 1);
+	}
+
+	/**
+	 * When a requested session replaces a folder of its slot with a link.
+	 */
+	private enum LinkedAt
+	{
+		/**
+		 * As the runner starts, which then refuses to run the session.
+		 */
+		RUNNER_REFUSES,
+		/**
+		 * While the session runs, which then completes.
+		 */
+		CHILD_RUNS,
+		/**
+		 * As the runner starts, which runs until the server stops it.
+		 */
+		BROKER_STOPS
 	}
 
 	/**

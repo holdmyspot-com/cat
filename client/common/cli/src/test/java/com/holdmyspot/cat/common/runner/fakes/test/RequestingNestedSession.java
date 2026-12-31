@@ -307,7 +307,7 @@ public final class RequestingNestedSession implements AutoCloseable
 	{
 		launches.add(arguments);
 		NestedSessionManager manager = new NestedSessionManager(fileLocks, Path.of(option(arguments, "--results")),
-			Clock.systemUTC(), Yielding.fileReplacer());
+			Clock.systemUTC(), Yielding.fileReplacer()).withFixedSlotId(option(arguments, "--slot-id"));
 		NestedSession child = manager.create(harness);
 		manager.recordHarnessSession(child, SESSION_ID);
 		Files.writeString(child.directory().resolve("project").resolve("result.txt"), "result");

@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
@@ -17,8 +18,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 /**
  * Resolves the paths of a sandbox policy to the files that the operating system would reach through them, so that two
- * paths that name the same file through a symbolic link or a {@code ..} name compare equal, and finds the folders whose
- * writers can change where such a link leads.
+ * paths that name the same file through a symbolic link or a {@code ..} name compare equal, finds the folders whose
+ * writers can change where such a link leads, and tells whether an entry is a link.
  */
 public final class RealPaths
 {
@@ -148,6 +149,29 @@ public final class RealPaths
 			reached = target.getRoot();
 		}
 		return List.copyOf(folders);
+	}
+
+	/**
+	 * Indicates whether an entry is a symbolic link or another kind of link, such as a Windows junction.
+	 *
+	 * @param entry the entry
+	 * @return {@code true} if the entry is a link; {@code false} if it is a file or a directory or does not exist
+	 * @throws NullPointerException if {@code entry} is null
+	 * @throws IOException          if the entry's attributes cannot be read
+	 */
+	public static boolean isLink(Path entry) throws IOException
+	{
+		requireThat(entry, "entry").isNotNull();
+		BasicFileAttributes attributes;
+		try
+		{
+			attributes = Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		}
+		catch (NoSuchFileException _)
+		{
+			return false;
+		}
+		return attributes.isSymbolicLink() || attributes.isOther();
 	}
 
 	/**

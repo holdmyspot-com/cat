@@ -1070,6 +1070,20 @@ there refuses a symbolic link in place of the slot's `claude` or `codex` folder,
 because the asking session could plant one in an emptied slot and have the requested session write outside what the
 asking session may write.
 
+CAT's request server, which runs outside the asking session's sandbox and hands the requested session's results back to
+it, takes only the folder that the slot's own session identifier names. It refuses a symbolic link, including one that
+leads to nothing, in place of the folder that holds the slots, the slot's folder, its `claude` or `codex` folder, the
+session's folder, or that folder's `control`, `artifacts`, `artifacts/session-transcripts` or `retained-turn` folder, so
+that the asking session cannot have the server hand it another session's files. The request then ends with a response
+that names the link and holds nothing from where the link leads.
+
+A check-then-use race remains while the slots lie where the asking session can write: it may put a link or another
+folder in the place of one of these folders after the server has checked it and before the server has read it. After the
+server copies the completed turns of a retained session into a response, it checks these folders for links again and
+checks that the session's folder is the one from before the copy, and it removes the copy if either check fails. These
+checks miss a folder that was swapped out and back during the copy, and can miss a new folder that was created in the
+place of a deleted one. The server does not check again after it copies the session's transcripts or results.
+
 A sandboxed session writes its own session requests, so nothing in a request loosens a launch read denial. A path that a
 requested launch names with `--deny-read`, such as a folder of held-out files, is a launch read denial of the requested
 session.

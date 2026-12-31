@@ -328,11 +328,6 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private final Map<String, String> activeLaunches = new HashMap<>();
 	/**
-	 * The results folder of each request that holds a slot, which holds its child's nested session below the child's
-	 * harness.
-	 */
-	private final Map<String, Path> childRoots = new HashMap<>();
-	/**
 	 * The slot of each request whose child sessions in it, by request identifier, until the child has ended.
 	 */
 	private final Map<String, SessionSlots.Slot> slots = new HashMap<>();
@@ -1462,7 +1457,7 @@ public final class SessionRequestBroker implements Closeable
 			if (processes.containsKey(id))
 				HarnessProcessTermination.stopRunner(processes.get(id));
 			stream.records.add(Optional.empty());
-			respond(id, harnesses.get(id), "stopped", stop, copyChildEvidence(id, stream.directory), stream.directory);
+			respondStopped(id, "stopped", stop, stream.directory);
 		}
 		for (Iterator<Map.Entry<String, Path>> entries = held.entrySet().iterator(); entries.hasNext();)
 		{
@@ -1479,9 +1474,7 @@ public final class SessionRequestBroker implements Closeable
 			cancel(id);
 			if (processes.containsKey(id))
 				HarnessProcessTermination.stopRunner(processes.get(id));
-			Path directory = entry.getValue();
-			respond(id, harnesses.get(id), "stopped", LAUNCHER_ENDED, copyChildEvidence(id, directory),
-				directory);
+			respondStopped(id, "stopped", LAUNCHER_ENDED, entry.getValue());
 		}
 	}
 
@@ -1802,8 +1795,8 @@ public final class SessionRequestBroker implements Closeable
 				RetainedTrialClaim claim = request.retainedTrialClaim().get();
 				slot = site.slots().acquireRetained(claim.requestId(), claim.identity(), claim.completedTurns()).
 					orElseThrow(() -> new SessionRefusedException("The retained trial checkpoint changed"));
-				Path nestedSession = slot.root().resolve(request.harness()).resolve(slot.slotId());
-				RetainedTrialPrefix.publish(nestedSession, directory, claim.completedTurns());
+				slot.sessionFolder(request.harness()).copy(nestedSession ->
+					RetainedTrialPrefix.publish(nestedSession, directory, claim.completedTurns()));
 			}
 			else if (request.resume().isPresent())
 			{
@@ -1835,7 +1828,6 @@ public final class SessionRequestBroker implements Closeable
 			{
 				if (stopped || cancelled.contains(id))
 					return;
-				childRoots.put(id, slot.root().resolve(request.harness()));
 				slots.put(id, slot);
 				starting.put(id, new LinkedHashSet<>());
 			}
@@ -2159,7 +2151,6 @@ public final class SessionRequestBroker implements Closeable
 	{
 		boolean succeeded = status.equals("completed") || status.equals(SUSPENDED);
 		String sessionId = "";
-		Path child;
 		SessionSlots.Slot slot;
 		synchronized (this)
 		{
@@ -2168,15 +2159,11 @@ public final class SessionRequestBroker implements Closeable
 			held.remove(id);
 			if (stopped || cancelled.contains(id))
 				return;
-			String childSlotId = copyChildEvidence(id, directory);
+			Optional<Path> session = copyChildEvidence(id, directory);
 			if (succeeded && !Files.isRegularFile(directory.resolve("receipt.json")))
 				throw new IOException("Requested runner completed without a retained-evidence receipt");
-			child = null;
-			if (!childSlotId.isEmpty())
-			{
-				child = childRoots.get(id).resolve(childSlotId);
-				sessionId = NestedSessionManager.harnessSessionId(child).orElse("");
-			}
+			if (session.isPresent())
+				sessionId = NestedSessionManager.harnessSessionId(session.get()).orElse("");
 			// A nested session whose session could not continue stays retained, so it has no copy. Before the harness
 			// reports the session's identifier, nothing names a copy.
 			if (sessionId.isEmpty() || status.equals(UNRESUMABLE))
@@ -2190,7 +2177,7 @@ public final class SessionRequestBroker implements Closeable
 		HandedOn handedOn;
 		try
 		{
-			handedOn = handOn(request, succeeded, slot, child, directory);
+			handedOn = handOn(request, succeeded, slot, directory);
 		}
 		finally
 		{
@@ -2226,20 +2213,22 @@ public final class SessionRequestBroker implements Closeable
 	 *
 	 * @param request   the verified launch request
 	 * @param succeeded indicates whether the child completed or suspended
-	 * @param slot      the child's slot, or {@code null} if the child holds none
-	 * @param child     the child's nested session in its slot
+	 * @param slot      the child's slot, which holds its nested session
 	 * @param directory the private response directory
 	 * @return what was handed on
-	 * @throws IOException          if the links of the result project cannot be recorded, the results cannot be read, or
-	 *                              the receipt does not match the results
-	 * @throws InterruptedException if the thread is interrupted while it waits for the slot's processes to end
+	 * @throws SessionRefusedException if a link lies in place of a folder of the child's nested session or of the folders
+	 *                                 that lead to it
+	 * @throws IOException             if the slot holds no folder of the child's nested session, the links of the result
+	 *                                 project cannot be recorded, the results cannot be read, or the receipt does not
+	 *                                 match the results
+	 * @throws InterruptedException    if the thread is interrupted while it waits for the slot's processes to end
 	 */
-	private HandedOn handOn(LaunchRequest request, boolean succeeded, SessionSlots.Slot slot, Path child,
-		Path directory) throws IOException, InterruptedException
+	private HandedOn handOn(LaunchRequest request, boolean succeeded, SessionSlots.Slot slot, Path directory)
+		throws IOException, InterruptedException
 	{
 		Path results = directory.resolve(RESULTS_COPY);
 		if (succeeded)
-			captureResultProjectLinks(request, child, results);
+			captureResultProjectLinks(request, slot.sessionFolder(request.harness()).require(), results);
 		// The requester waits for these results. A copy of a session that requested thousands of sessions takes
 		// minutes, so the copy's progress follows the session's last record in the transcript that the requester
 		// relays
@@ -2247,7 +2236,11 @@ public final class SessionRequestBroker implements Closeable
 		CopyProgress progress = new CopyProgress(json, CopyProgress.SERVER, site.clock(), line ->
 			appendRecord(transcript, line));
 		Optional<String> incomplete;
-		if (slot != null && !SessionSlots.isRetained(slot) && site.slots().stopProcesses(slot))
+		boolean movable = !SessionSlots.isRetained(slot) && site.slots().stopProcesses(slot);
+		// CAT would hand on another session's folder if the requester planted a link while the processes stopped, so the
+		// folder is checked after they stop
+		Path child = slot.sessionFolder(request.harness()).require();
+		if (movable)
 			incomplete = ResultsCopy.move(child, results, site.mover(), progress).incomplete();
 		else
 			incomplete = ResultsCopy.copy(child, results, progress).incomplete();
@@ -2328,36 +2321,62 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
-	 * Copies native transcripts from the child's private results folder, including when no success receipt was written.
+	 * Answers a request that stopped before its child's results were handed on, with the transcripts of the child's
+	 * nested session and the identifier of its slot's session, if the slot holds that session. When a link lies in place
+	 * of a folder of that session, the response holds neither, and its reason names the link.
 	 *
-	 * @param id the request id
+	 * @param id        the request identifier
+	 * @param status    the status of the response
+	 * @param reason    why the request stopped
 	 * @param directory the private response directory
-	 * @return the child's slot ID, or empty if capacity or startup prevented creation
-	 * @throws IOException if retained evidence cannot be inspected or copied
+	 * @throws IOException if the transcripts cannot be copied or the response cannot be written
 	 */
-	private String copyChildEvidence(String id, Path directory) throws IOException
+	private void respondStopped(String id, String status, String reason, Path directory) throws IOException
 	{
-		Path root = childRoots.get(id);
-		if (root == null || !Files.isDirectory(root))
-			return "";
-		try (DirectoryStream<Path> children = Files.newDirectoryStream(root))
+		String slotId = "";
+		String diagnostic = reason;
+		try
 		{
-			for (Path child : children)
-			{
-				if (!Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS))
-					continue;
-				Path transcripts = child.resolve("artifacts/session-transcripts");
-				Path copies = directory.resolve("session-transcripts");
-				if (Files.isDirectory(transcripts) && !Files.exists(copies))
-					copyTranscripts(transcripts, copies);
-				return child.getFileName().toString();
-			}
+			slotId = copyChildEvidence(id, directory).map(folder -> folder.getFileName().toString()).orElse("");
 		}
-		return "";
+		catch (SessionRefusedException e)
+		{
+			diagnostic += "\n" + e.getMessage();
+		}
+		respond(id, harnesses.get(id), status, diagnostic, slotId, directory);
 	}
 
 	/**
-	 * Copies transcripts from the child-owned nested session tree, which the requesting session cannot modify.
+	 * Copies native transcripts from the folder of a request's nested session in its slot, including when no success
+	 * receipt was written. Call it while holding this instance's monitor.
+	 *
+	 * @param id        the request id
+	 * @param directory the private response directory
+	 * @return the folder of the nested session, or empty if the request holds no slot, or capacity or startup prevented
+	 *         the creation of the folder
+	 * @throws SessionRefusedException if a link lies in place of a folder of the nested session or of the folders that
+	 *                                 lead to it
+	 * @throws IOException             if retained evidence cannot be inspected or copied
+	 */
+	private Optional<Path> copyChildEvidence(String id, Path directory) throws IOException
+	{
+		SessionSlots.Slot slot = slots.get(id);
+		if (slot == null)
+			return Optional.empty();
+		Optional<Path> session = slot.sessionFolder(harnesses.get(id)).find();
+		if (session.isEmpty())
+			return session;
+
+		Path transcripts = session.get().resolve("artifacts/session-transcripts");
+		Path copies = directory.resolve("session-transcripts");
+		if (Files.isDirectory(transcripts) && !Files.exists(copies))
+			copyTranscripts(transcripts, copies);
+		return session;
+	}
+
+	/**
+	 * Copies the transcripts of a requested session. The requesting session can write the slot that holds them, so a link
+	 * or special file among them is refused.
 	 *
 	 * @param source      the child's retained transcripts
 	 * @param destination the response's transcript copies
@@ -2777,16 +2796,15 @@ public final class SessionRequestBroker implements Closeable
 	private void stopRequests(long round, StopListener listener) throws IOException
 	{
 		stopRunners(round, listener);
-		for (Map.Entry<String, String> entry : harnesses.entrySet())
+		for (String id : harnesses.keySet())
 		{
-			if (admittedRounds.getOrDefault(entry.getKey(), 0L) > round)
+			if (admittedRounds.getOrDefault(id, 0L) > round)
 				continue;
-			Path directory = site.responses().resolve(entry.getKey());
+			Path directory = site.responses().resolve(id);
 			if (!Files.exists(directory.resolve("response.json")))
 			{
-				cancel(entry.getKey());
-				respond(entry.getKey(), entry.getValue(), "stopped", "The requesting turn stopped",
-					copyChildEvidence(entry.getKey(), directory), directory);
+				cancel(id);
+				respondStopped(id, "stopped", "The requesting turn stopped", directory);
 			}
 		}
 	}
@@ -2909,14 +2927,13 @@ public final class SessionRequestBroker implements Closeable
 					recordFailure(e);
 				}
 			}
-			for (Map.Entry<String, String> entry : harnesses.entrySet())
+			for (String id : harnesses.keySet())
 			{
-				Path directory = site.responses().resolve(entry.getKey());
+				Path directory = site.responses().resolve(id);
 				try
 				{
 					if (awaitsAnswer(directory))
-						respond(entry.getKey(), entry.getValue(), site.closedStatus(), site.closedReason(),
-							copyChildEvidence(entry.getKey(), directory), directory);
+						respondStopped(id, site.closedStatus(), site.closedReason(), directory);
 				}
 				catch (IOException e)
 				{

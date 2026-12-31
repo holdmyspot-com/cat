@@ -6,12 +6,11 @@ import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Optional;
 
 /**
@@ -125,7 +124,7 @@ final class WorktreeService
 		for (Path name : relative)
 		{
 			entry = entry.resolve(name);
-			if (isLink(entry))
+			if (RealPaths.isLink(entry))
 				return Optional.of(foreignCampaign(request.campaign()));
 		}
 		if (!Files.isDirectory(campaign, LinkOption.NOFOLLOW_LINKS))
@@ -169,26 +168,5 @@ final class WorktreeService
 				e.source().orElseThrow() + ", then run the command again.");
 		}
 		return Optional.empty();
-	}
-
-	/**
-	 * Indicates whether an entry is a symbolic link or another kind of link, such as a Windows junction.
-	 *
-	 * @param entry the entry
-	 * @return {@code true} if the entry is a link; {@code false} if it is a file or a directory or does not exist
-	 * @throws IOException if the entry's attributes cannot be read
-	 */
-	private static boolean isLink(Path entry) throws IOException
-	{
-		BasicFileAttributes attributes;
-		try
-		{
-			attributes = Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-		}
-		catch (NoSuchFileException _)
-		{
-			return false;
-		}
-		return attributes.isSymbolicLink() || attributes.isOther();
 	}
 }

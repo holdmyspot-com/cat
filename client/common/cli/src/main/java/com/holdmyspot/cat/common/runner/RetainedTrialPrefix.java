@@ -41,7 +41,7 @@ import tools.jackson.databind.node.ObjectNode;
 public final class RetainedTrialPrefix
 {
 	private static final Path CHECKPOINT = Path.of(NestedSessionManager.CONTROL_DIRECTORY, "turn-checkpoint.json");
-	private static final Path SNAPSHOT_DIRECTORY = Path.of("retained-turn");
+	static final Path SNAPSHOT_DIRECTORY = Path.of("retained-turn");
 	private static final String SNAPSHOT_STAGING_PREFIX = ".retained-turn-";
 	private static final Path RESPONSE_DIRECTORY = Path.of("retained-prefix");
 	private static final Path SNAPSHOT_STAMP = Path.of("snapshot.json");
