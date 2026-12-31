@@ -3,15 +3,15 @@ package com.holdmyspot.cat.common.runner;
 import com.holdmyspot.cat.common.FileReplacer;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -757,9 +757,9 @@ public final class HarnessRunnerBridge
 	 * Starts one managed session and directs its JSONL transcript and receipt to the destinations that a runner's
 	 * options request.
 	 * <p>
-	 * When the options name an output file, the transcript goes there instead of to {@code output}. When they also name
-	 * a receipt, the bridge writes a receipt that names the nested session's retained project and that transcript, then
-	 * prunes the nested session's runtime files.
+	 * When the options name an output file, the transcript goes there instead of to {@code output}, as
+	 * {@link HarnessRunnerOptions#output()} describes. When they also name a receipt, the bridge writes a receipt that
+	 * names the nested session's retained project and that transcript, then prunes the nested session's runtime files.
 	 *
 	 * @param starter starts the isolated persistent session
 	 *
@@ -777,8 +777,9 @@ public final class HarnessRunnerBridge
 	 *
 	 * @return the nested session that completed the protocol
 	 *
-	 * @throws IOException if the bridge protocol, harness, lifecycle, transcript or receipt I/O fails,
-	 *                     or the session changed a read-only copy of the target of a project link outside it
+	 * @throws IOException if the options' output file cannot take the transcript, the bridge protocol, harness,
+	 *                     lifecycle, transcript or receipt I/O fails, or the session changed a read-only copy of the
+	 *                     target of a project link outside it
 	 */
 	public static NestedSession serve(NestedSessionStarter starter, NestedSessionManager manager,
 		HarnessRunnerOptions options, JsonMapper json, FileReplacer replacer, Reader input, Writer output)
@@ -806,8 +807,9 @@ public final class HarnessRunnerBridge
 	 * @param output the bridge output when no output path is requested
 	 * @param requestedStarter starts requested child runners
 	 * @return the completed nested session
-	 * @throws IOException if bridge execution or evidence publication fails,
-	 *                     or the session changed a read-only copy of the target of a project link outside it
+	 * @throws IOException if the options' output file cannot take the transcript, bridge execution or evidence
+	 *                     publication fails, or the session changed a read-only copy of the target of a project link
+	 *                     outside it
 	 */
 	public static NestedSession serve(NestedSessionStarter starter, NestedSessionManager manager,
 		HarnessRunnerOptions options, JsonMapper json, FileReplacer replacer, Reader input, Writer output,
@@ -854,6 +856,10 @@ public final class HarnessRunnerBridge
 		ServedSession served;
 		Path parent = options.output().toAbsolutePath().getParent();
 		Files.createDirectories(parent);
+		// A request server gives the runner that it starts in a slot a response folder that holds no transcript, so
+		// anything at the path of that runner's transcript was put there by something else and stays
+		if (options.slotId() == null)
+			OutputTranscript.removeEarlier(options.output());
 		try (Writer transcript = createTranscript(options.output()))
 		{
 			served = serve(starter, manager, input, transcript, options, requestedStarter);
@@ -873,23 +879,16 @@ public final class HarnessRunnerBridge
 	}
 
 	/**
-	 * Creates a bridge transcript. The session that asked for a transcript can write the folder that holds it, so a
-	 * link left there would lead the runner to overwrite or create a file that this session may not write itself.
+	 * Creates a bridge transcript.
 	 *
-	 * @param path the transcript's path, where nothing lies yet
+	 * @param path the transcript's path, where nothing lies
 	 * @return the writer of the new, empty transcript
 	 * @throws IOException if something already lies at {@code path}, or the file cannot be created
 	 */
 	private static Writer createTranscript(Path path) throws IOException
 	{
-		try
-		{
-			return Files.newBufferedWriter(path, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
-		}
-		catch (FileAlreadyExistsException e)
-		{
-			throw new IOException("CAT creates the bridge transcript itself, and something already lies there: " + path, e);
-		}
+		return new BufferedWriter(new OutputStreamWriter(OutputTranscript.create(path),
+			StandardCharsets.UTF_8.newEncoder()));
 	}
 
 	/**

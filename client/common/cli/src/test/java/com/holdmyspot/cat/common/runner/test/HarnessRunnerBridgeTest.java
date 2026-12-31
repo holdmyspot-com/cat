@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -106,22 +107,18 @@ public final class HarnessRunnerBridgeTest
 	}
 
 	/**
-	 * What can lie where a bridge creates its transcript.
+	 * How a bridge receives a launch's turns.
 	 */
-	public enum Obstruction
+	public enum LaunchForm
 	{
 		/**
-		 * A link to a file that holds content.
+		 * The turns arrive on the runner's input.
 		 */
-		LINK_TO_FILE,
+		ONE_SHOT,
 		/**
-		 * A link whose target does not exist.
+		 * The turns arrive in a conversation folder.
 		 */
-		LINK_TO_NOTHING,
-		/**
-		 * A file that holds content.
-		 */
-		FILE
+		CONVERSATION
 	}
 
 	/**
@@ -455,24 +452,138 @@ public final class HarnessRunnerBridgeTest
 	}
 
 	/**
-	 * Supplies what can lie where a bridge creates its transcript.
+	 * Supplies each way a bridge receives a launch's turns.
+	 *
+	 * @return each launch form
+	 */
+	@DataProvider(name = "launchForms")
+	public Object[][] launchForms()
+	{
+		return new Object[][]
+		{
+			{LaunchForm.ONE_SHOT},
+			{LaunchForm.CONVERSATION}
+		};
+	}
+
+	/**
+	 * Verifies that a launch whose transcript path holds a file replaces that file with its transcript, and writes
+	 * nothing into the file itself, which keeps its content under its other name.
+	 *
+	 * @param form how the bridge receives the launch's turns
+	 * @throws IOException if the bridge or fixture I/O fails
+	 */
+	@Test(dataProvider = "launchForms", timeOut = 10_000)
+	public void replacesFileAtTranscriptPath(LaunchForm form) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			ScriptedProcess process = new ScriptedProcess(List.of(Turn.replies("done")), new ArrayList<>()))
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			Path other = Files.writeString(root.resolve("other.txt"), "kept");
+			Path transcript = Files.createLink(root.resolve("transcript.jsonl"), other);
+			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			Files.createDirectories(nestedSession.directory().resolve("project"));
+			List<String> args = new ArrayList<>(List.of("--artifact", root.resolve("artifact").toString(), "--results",
+				root.toString(), "--model", "model-a", "--effort", "effort-a", "--output", transcript.toString()));
+			String records = TURN + COMPLETE;
+			if (form == LaunchForm.CONVERSATION)
+			{
+				Path folder = Files.createDirectory(root.resolve("conversation"));
+				Files.writeString(folder.resolve("to-child.jsonl"), "{\"turn\": \"first\"}\n{\"end\": true}\n");
+				args.addAll(List.of("--conversation", folder.toString()));
+				records = "";
+			}
+			HarnessRunnerOptions options = HarnessRunnerOptions.parse(args.toArray(String[]::new), "harness",
+				HarnessTemporaryRoot.of(root));
+
+			HarnessRunnerBridge.serve(() -> new LiveNestedSession(nestedSession, process, new TestHarnessRunnerScope()),
+				manager, options, JsonMapper.builder().build(), Yielding.fileReplacer(), new StringReader(records),
+				new StringWriter());
+
+			requireThat(Files.readString(transcript), "transcript").contains("\"type\":\"completed\"");
+			requireThat(Files.readString(other), "other").isEqualTo("kept");
+		}
+	}
+
+	/**
+	 * Supplies whether the first of two launches that name one transcript starts its session.
+	 *
+	 * @return each outcome of the first launch
+	 */
+	@DataProvider(name = "firstLaunchStarts")
+	public Object[][] firstLaunchStarts()
+	{
+		return new Object[][]
+		{
+			{true},
+			{false}
+		};
+	}
+
+	/**
+	 * Verifies that a launch can name the transcript that an earlier launch left, whether that launch completed or
+	 * ended without a session.
+	 *
+	 * @param firstStarts {@code true} if the first launch starts its session
+	 * @throws IOException if the second launch or fixture I/O fails
+	 */
+	@Test(dataProvider = "firstLaunchStarts")
+	public void rerunsLaunchOverItsTranscript(boolean firstStarts) throws IOException
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			ScriptedProcess first = new ScriptedProcess(List.of(Turn.replies("one")), new ArrayList<>());
+			ScriptedProcess second = new ScriptedProcess(List.of(Turn.replies("two")), new ArrayList<>()))
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			Path transcript = root.resolve("transcript.jsonl");
+			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			HarnessRunnerOptions options = HarnessRunnerOptions.parse(new String[]{"--artifact",
+				root.resolve("artifact").toString(), "--results", root.toString(), "--model", "model-a",
+				"--effort", "effort-a", "--output", transcript.toString()}, "harness", HarnessTemporaryRoot.of(root));
+			if (firstStarts)
+			{
+				NestedSession nestedSession = manager.create("harness");
+				HarnessRunnerBridge.serve(() -> new LiveNestedSession(nestedSession, first, new TestHarnessRunnerScope()),
+					manager, options, json, Yielding.fileReplacer(), new StringReader(TURN + COMPLETE), new StringWriter());
+			}
+			else
+			{
+				expectThrows(IOException.class, () -> HarnessRunnerBridge.serve(() ->
+				{
+					throw new IOException("The harness did not start");
+				}, manager, options, json, Yielding.fileReplacer(), new StringReader(TURN + COMPLETE),
+					new StringWriter()));
+			}
+			NestedSession nestedSession = manager.create("harness");
+
+			HarnessRunnerBridge.serve(() -> new LiveNestedSession(nestedSession, second, new TestHarnessRunnerScope()),
+				manager, options, json, Yielding.fileReplacer(), new StringReader(TURN + COMPLETE), new StringWriter());
+
+			requireThat(Files.readString(transcript), "transcript").contains("\"assistant_response\":\"two\"").
+				doesNotContain("\"assistant_response\":\"one\"");
+		}
+	}
+
+	/**
+	 * Supplies what lies where a bridge must create no transcript.
 	 *
 	 * @return each obstruction
 	 */
 	@DataProvider(name = "transcriptObstructions")
 	public Object[][] transcriptObstructions()
 	{
-		return new Object[][]
-		{
-			{Obstruction.LINK_TO_FILE},
-			{Obstruction.LINK_TO_NOTHING},
-			{Obstruction.FILE}
-		};
+		return Arrays.stream(Obstruction.values()).map(obstruction -> new Object[]{obstruction}).
+			toArray(Object[][]::new);
 	}
 
 	/**
-	 * Verifies that a bridge writes no transcript where something already lies, such as a link to another file, and
-	 * fails naming that place, so that what lies there, and what a link leads to, stay as they are.
+	 * Verifies that a bridge writes no transcript through a link or in place of a folder, and fails naming that place,
+	 * so that what lies there, and what a link leads to, stay as they are.
 	 *
 	 * @param obstruction what lies where the runner's options put the transcript
 	 * @throws IOException if fixture files cannot be created or read
@@ -486,14 +597,9 @@ public final class HarnessRunnerBridgeTest
 			StringReader input = new StringReader(TURN + COMPLETE))
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
-			Path other = cleanup.add(Files.createTempDirectory("cat-other-")).resolve("other.txt");
-			if (obstruction == Obstruction.LINK_TO_FILE)
-				Files.writeString(other, "kept");
+			Path other = cleanup.add(Files.createTempDirectory("cat-other-")).resolve("other");
 			Path transcript = root.resolve("transcript.jsonl");
-			if (obstruction == Obstruction.FILE)
-				Files.writeString(transcript, "kept");
-			else
-				Files.createSymbolicLink(transcript, other);
+			obstruction.place(transcript, other);
 			NestedSessionManager manager = new NestedSessionManager(fileLocks, root, Clock.systemUTC(),
 				Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
@@ -506,12 +612,39 @@ public final class HarnessRunnerBridgeTest
 				JsonMapper.builder().build(), Yielding.fileReplacer(), input, new StringWriter()));
 
 			requireThat(failure.getMessage(), "message").contains(transcript.toString());
-			switch (obstruction)
-			{
-				case LINK_TO_FILE -> requireThat(Files.readString(other), "other").isEqualTo("kept");
-				case LINK_TO_NOTHING -> requireThat(Files.exists(other), "otherExists").isFalse();
-				case FILE -> requireThat(Files.readString(transcript), "transcript").isEqualTo("kept");
-			}
+			obstruction.requireUntouched(transcript, other);
+		}
+	}
+
+	/**
+	 * Verifies that a runner that a request server started writes no transcript where a file already lies, and fails
+	 * naming that place: the server gave it a response folder that held none, so something else put the file there.
+	 *
+	 * @throws IOException if fixture files cannot be created or read
+	 */
+	@Test
+	public void keepsFileThatRequestedRunnerFinds() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			ScriptedProcess process = new ScriptedProcess(List.of(Turn.replies("done")), new ArrayList<>());
+			StringReader input = new StringReader(TURN + COMPLETE))
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			Path transcript = Files.writeString(root.resolve("transcript.jsonl"), "kept");
+			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer()).withFixedSlotId("s-1");
+			NestedSession nestedSession = manager.create("harness");
+			HarnessRunnerOptions options = HarnessRunnerOptions.parse(new String[]{"--artifact",
+				root.resolve("artifact").toString(), "--results", root.toString(), "--model", "model-a",
+				"--effort", "effort-a", "--output", transcript.toString(), "--slot-id", "s-1"}, "harness",
+				HarnessTemporaryRoot.of(root));
+
+			IOException failure = expectThrows(IOException.class, () -> HarnessRunnerBridge.serve(
+				() -> new LiveNestedSession(nestedSession, process, new TestHarnessRunnerScope()), manager, options,
+				JsonMapper.builder().build(), Yielding.fileReplacer(), input, new StringWriter()));
+
+			requireThat(failure.getMessage(), "message").contains(transcript.toString());
+			requireThat(Files.readString(transcript), "transcript").isEqualTo("kept");
 		}
 	}
 
