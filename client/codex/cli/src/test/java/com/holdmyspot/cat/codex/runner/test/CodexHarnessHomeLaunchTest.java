@@ -31,7 +31,9 @@ import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
+import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.RequestingServedSession;
@@ -2138,6 +2140,94 @@ public final class CodexHarnessHomeLaunchTest
 				"loginServiceDenial").isNotEqualTo(Optional.empty());
 			requireThat(reported.readDenial(otherRun), "catDenial").isNotEqualTo(Optional.empty());
 			requireThat(reported.readDenial(evidence), "evidenceDenial").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * Returns whether the session that asks for a resume is itself resumed, with a further folder that it may not read,
+	 * before it asks.
+	 *
+	 * @return {@code relaunched}
+	 */
+	@DataProvider
+	public static Object[][] askingSessionRelaunched()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that the policy that a Codex session's runner reports starts a session that the asking session requests,
+	 * and resumes it. The resume succeeds both under the policy of the start and under the policy that the runner reports
+	 * when it resumes the asking session with a further {@code --cat-folder-deny-read}, although the folder that the
+	 * option names holds the content of a file of the requested session's project repository.
+	 *
+	 * @param relaunched indicates whether the asking session is resumed before it asks for the resume
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "askingSessionRelaunched", timeOut = 60_000)
+	public void reportedPolicyResumesRequested(boolean relaunched) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.sandboxed = true;
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			List<Path> callerDenials = List.of(Files.writeString(launch.root.resolve("secret.txt"), "the caller's"));
+			Path responses = Files.createDirectories(launch.root.resolve("responses"));
+			List<Path> startFolders = List.of(Files.createDirectories(responses.resolve("first")));
+			String askingSlot = NestedSessionManager.newSlotId(Clock.systemUTC());
+
+			launch.deniedReads = callerDenials;
+			launch.catFolders = startFolders;
+			launch.sessionRequests = 1;
+			launch.slot = askingSlot;
+			Path asking = startResumable(launch, workspace);
+			ChildPolicy askingPolicy = launch.reportedPolicy.boundForRequestedSession();
+
+			// The asking session's broker keeps a requested session in a slot inside the asking session's folder, and gives
+			// each runner of it the asking session's denials as options of its own. A resume receives those of the caller as
+			// --inherited-deny-read, which reaches the runner as --deny-read does
+			String requestedSlot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path requestedResults = SessionRequestAccess.requestedSlotsDirectory(
+				new NestedSession("codex", asking.getFileName().toString(), asking)).resolve(requestedSlot);
+			launch.results = requestedResults;
+			launch.slot = requestedSlot;
+			launch.sessionRequests = 0;
+			launch.resumedSession = null;
+			launch.requesterPolicy = askingPolicy;
+			Path requested = startResumable(launch, workspace);
+			String content = "the project's notes\n";
+			commitNotes(requested.resolve("project"), content);
+
+			if (relaunched)
+			{
+				Path sibling = Files.createDirectories(responses.resolve("sibling"));
+				Files.writeString(sibling.resolve("notes.txt"), content);
+				launch.results = asking.getParent().getParent();
+				launch.slot = askingSlot;
+				launch.sessionRequests = 1;
+				launch.requesterPolicy = null;
+				launch.catFolders = List.of(startFolders.getFirst(), sibling);
+				try (LiveNestedSession resumed = launch.start(launch.fakeCodex(true), workspace))
+				{
+					requireThat(resumed.nestedSession().directory(), "askingDirectory").isEqualTo(asking);
+				}
+				askingPolicy = launch.reportedPolicy.boundForRequestedSession();
+				launch.results = requestedResults;
+				launch.slot = requestedSlot;
+				launch.sessionRequests = 0;
+				launch.requesterPolicy = askingPolicy;
+			}
+			try (LiveNestedSession resumed = launch.start(launch.fakeCodex(true), workspace))
+			{
+				requireThat(resumed.nestedSession().directory(), "resumedDirectory").isEqualTo(requested);
+			}
 		}
 	}
 
