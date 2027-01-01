@@ -13595,7 +13595,10 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   `visitFile` methods after the left-out test, and correct the comments that say a walk enters a junction.
 - **Steps:** reproduce in a `debug/` session with every job check run, fix, run the same checks there, then push.
 - **Exit:** hosted Build passes on both Windows platforms.
-- **Status:** not started.
+- **Status:** partly done. The path expectation and junction fixes are merged (through `dcbc833bfa`). On that commit,
+  debug run 53065428317 ran on `windows-x64` only and 17 tests failed: 16 in the Codex command tests, because a
+  folder's 8.3 short name is read as a link that moved it, and 1 expectation of a link target in
+  `TestWorkspacesTest`. Both are being fixed. `windows-arm64` has not run.
 
 ### WI-484 — The security model says how a stopped runner is reported
 
