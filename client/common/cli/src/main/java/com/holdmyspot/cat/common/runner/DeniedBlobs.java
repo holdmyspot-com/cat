@@ -14,7 +14,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
-import java.util.regex.Pattern;
 
 import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
@@ -29,10 +28,6 @@ final class DeniedBlobs
 	 * The most files that one Git command hashes, which keeps its command line within what every platform accepts.
 	 */
 	private static final int FILES_PER_COMMAND = 50;
-	/**
-	 * An object ID under either of Git's hash algorithms, SHA-1 or SHA-256.
-	 */
-	private static final Pattern OBJECT_ID = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
 	/**
 	 * Computes the blob IDs of the denied files that exist. A denied folder stands for the regular files below it, and a
@@ -101,8 +96,9 @@ final class DeniedBlobs
 		Files.walkFileTree(target, new SimpleFileVisitor<>()
 		{
 			@Override
-			public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attributes)
+			public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attributes) throws IOException
 			{
+				deadline.remaining();
 				if (isSettled.test(target, folder))
 					return SKIP_SUBTREE;
 				return CONTINUE;
@@ -197,7 +193,8 @@ final class DeniedBlobs
 			arguments.add(file.toString());
 		List<String> ids = new ArrayList<>(files.size());
 		git.forEachLine("hash the files of " + denied, ids::add, arguments);
-		boolean listedEach = ids.size() == files.size() && ids.stream().allMatch(id -> OBJECT_ID.matcher(id).matches());
+		boolean listedEach = ids.size() == files.size() &&
+			ids.stream().allMatch(id -> SessionRepositorySearch.OBJECT_ID.matcher(id).matches());
 		if (!listedEach)
 			throw new SearchRefusal("Git did not list the content of each file of " + denied);
 		for (String id : ids)

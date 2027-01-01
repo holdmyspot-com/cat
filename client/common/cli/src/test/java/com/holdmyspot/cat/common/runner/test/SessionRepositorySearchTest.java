@@ -23,15 +23,19 @@ import com.holdmyspot.cat.common.runner.SessionRepositorySearch.Place;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -240,8 +244,9 @@ public final class SessionRepositorySearchTest
 	}
 
 	/**
-	 * Verifies that every command of a search names the repository that it reads, and that the history listing turns off
-	 * the configuration that would have it read other files.
+	 * Verifies that every command of a search names the repository that it reads, that no command follows the
+	 * replacements that the repository records for its objects, and that no command trusts a file in which the
+	 * repository records its history or index a second time.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -254,14 +259,16 @@ public final class SessionRepositorySearchTest
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-commands-"));
 			Files.createDirectories(root.resolve("project/.git"));
 			List<List<String>> commands = new ArrayList<>();
-			// Git's batch check prints "<type> <id>" for each object. A configuration listing that matches nothing exits
-			// with status 1.
+			// Git's batch check prints "<type> <id>" for each object, and "rev-parse" prints the tree of each commit. A
+			// configuration listing that matches nothing exits with status 1.
 			SessionRepositorySearch search = search(root, scripted(commands, command ->
 			{
 				if (command.contains("config"))
 					return new ScriptedGit(1, "");
 				if (command.contains("cat-file"))
 					return new ScriptedGit(0, "commit " + "1".repeat(40) + "\n");
+				if (command.contains("rev-parse"))
+					return new ScriptedGit(0, "2".repeat(40) + "\n");
 				return new ScriptedGit(0, "");
 			}), Platform.current());
 
@@ -269,9 +276,12 @@ public final class SessionRepositorySearchTest
 
 			for (List<String> command : commands)
 				requireThat(command, "command").contains("--git-dir=.git");
-			List<String> log = commands.stream().filter(command -> command.contains("log")).findFirst().orElseThrow();
-			requireThat(log, "log").containsAll(List.of("--no-mailmap", "diff.orderFile=/dev/null",
-				"core.commitGraph=false"));
+			requireThat(commandOf(commands, "rev-parse"), "rev-parse").
+				containsAll(List.of("--no-replace-objects", "core.commitGraph=false"));
+			requireThat(commandOf(commands, "ls-tree"), "ls-tree").contains("--no-replace-objects");
+			requireThat(commandOf(commands, "cat-file"), "cat-file").contains("--no-replace-objects");
+			requireThat(commandOf(commands, "ls-files"), "ls-files").
+				containsAll(List.of("--no-replace-objects", "index.threads=false"));
 		}
 	}
 
@@ -664,14 +674,16 @@ public final class SessionRepositorySearchTest
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-stop-"));
 			Files.createDirectories(root.resolve("project/.git"));
-			// "git log --raw -z" writes a header and then the path of each change, each ending with a NUL byte
-			String change = ":000000 100644 " + "0".repeat(40) + " " + "1".repeat(40) + " A\0keys/later.key\0";
+			// "git ls-tree -r -z" writes the mode, type, ID and path of each file, each ending with a NUL byte
+			String file = "100644 blob " + "3".repeat(40) + "\tkeys/later.key\0";
 			SessionRepositorySearch search = search(root, scripted(new ArrayList<>(), command ->
 			{
 				if (command.contains("cat-file"))
 					return new ScriptedGit(0, "commit " + "1".repeat(40) + "\n");
-				if (command.contains("log"))
-					return new ScriptedGit(0, change + "unreadable\0");
+				if (command.contains("rev-parse"))
+					return new ScriptedGit(0, "2".repeat(40) + "\n");
+				if (command.contains("ls-tree"))
+					return new ScriptedGit(0, file + "unreadable\0");
 				return new ScriptedGit(0, "");
 			}), Platform.current());
 
@@ -705,6 +717,278 @@ public final class SessionRepositorySearchTest
 					List.of(new Place("notes", Path.of("notes"), List.of("notes"))), List.of(), List.of(), List.of(), List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains("more than 50 entries");
+		}
+	}
+
+	/**
+	 * Verifies that the entry limit applies while Git lists a commit's tree, before Git has read the whole of it. The
+	 * last part of the tree is a tree that the repository lacks, which a listing that reads the whole tree before it
+	 * prints anything fails on.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void limitsEntriesWhileTreeIsListed() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-stream-"));
+			Path project = repositoryWithCommit(root);
+			Git git = new Git(project);
+			Path scratch = root.resolve("tree");
+			ByteArrayOutputStream notes = new ByteArrayOutputStream();
+			appendTreeEntry(notes, "40000", "counted", storeNestedTrees(git, scratch));
+			appendTreeEntry(notes, "40000", "missing", "1".repeat(40));
+			ByteArrayOutputStream rootTree = new ByteArrayOutputStream();
+			appendTreeEntry(rootTree, "40000", "notes", storeTree(git, notes, scratch));
+			git.run("commit-tree", "-m", "a tree that lacks a part", storeTree(git, rootTree, scratch));
+			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current(),
+				Clock.systemUTC(), new Limits(Duration.ofMinutes(5), 50));
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(
+					List.of(new Place("notes", Path.of("notes"), List.of("notes"))), List.of(), List.of(), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("more than 50 entries");
+		}
+	}
+
+	/**
+	 * Verifies that a search refuses a repository whose index stands for the files of a folder by one entry, which Git
+	 * expands into every file of the folder when it reads the index.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesSparseIndex() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-sparse-"));
+			Path project = repositoryWithCommit(root);
+			Git git = new Git(project);
+			write(project.resolve("notes/note.txt"), "note\n");
+			write(project.resolve("other/other.txt"), "other\n");
+			commit(git, "notes/note.txt");
+			commit(git, "other/other.txt");
+			Path configuration = project.resolve(".git/config");
+			byte[] before = Files.readAllBytes(configuration);
+			git.run("sparse-checkout", "init", "--cone", "--sparse-index");
+			git.run("sparse-checkout", "set", "other");
+			requireThat(git.run("ls-files", "--sparse", "--stage"), "index").contains("040000 ");
+			// The search refuses the extension settings that sparse-checkout writes, and Git expands the index without them
+			Files.write(configuration, before);
+			Files.delete(project.resolve(".git/config.worktree"));
+			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("sparse");
+		}
+	}
+
+	/**
+	 * Lists the forms of an index that Git writes, each of which the search reads.
+	 *
+	 * @return the form and the version number that the index then holds
+	 */
+	@DataProvider(name = "indexFormats")
+	public Object[][] indexFormats()
+	{
+		return new Object[][]
+		{
+			// What Git writes unless something asks for another form
+			{"plain", 2},
+			// An entry that a file is only meant to be added needs the flags that version 3 holds
+			{"intent_to_add", 3},
+			// Version 4 writes each name as a change to the name before it
+			{"version_4", 4},
+			// A split index keeps most entries in a second file
+			{"split", 2}
+		};
+	}
+
+	/**
+	 * Verifies that a file that only the index holds is found in each form of an index, also after an entry whose path is
+	 * longer than the length that an entry records.
+	 *
+	 * @param form    how the index is written
+	 * @param version the version number that the index then holds
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "indexFormats")
+	public void findsStagedFileInEachIndexFormat(String form, int version) throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-format-"));
+			Path project = repositoryWithCommit(root);
+			Git git = new Git(project);
+			String blob = git.run("hash-object", "-w", "--", "base.txt").strip();
+			String longPath = ("a".repeat(200) + "/").repeat(25) + "entry";
+			git.run("update-index", "--add", "--cacheinfo", "100644," + blob + "," + longPath);
+			write(project.resolve("keys/hidden.key"), SECRET);
+			git.run("add", "--force", "--", "keys/hidden.key");
+			if (form.equals("intent_to_add"))
+			{
+				write(project.resolve("new.txt"), "new\n");
+				git.run("add", "--intent-to-add", "--force", "--", "new.txt");
+			}
+			else if (form.equals("version_4"))
+				git.run("update-index", "--index-version", "4");
+			else if (form.equals("split"))
+			{
+				git.run("update-index", "--split-index");
+				try (Stream<Path> entries = Files.list(project.resolve(".git")))
+				{
+					requireThat(entries.anyMatch(entry -> entry.getFileName().toString().startsWith("sharedindex.")),
+						"hasSharedIndex").isTrue();
+				}
+			}
+			byte[] header = Files.readAllBytes(project.resolve(".git/index"));
+			requireThat(ByteBuffer.wrap(header).getInt(4), "version").isEqualTo(version);
+			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
+
+			Findings findings = search.find(List.of(place("keys/hidden.key")), List.of(), List.of(), List.of(), List.of());
+
+			requireThat(findings.staged(), "staged").
+				isEqualTo(Set.of(new HeldEntry(Path.of("keys/hidden.key"), "keys/hidden.key")));
+		}
+	}
+
+	/**
+	 * Verifies that a search is refused when an index holds more entries than the search may list, before Git reads the
+	 * index, although Git would list none of them for the searched place.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void limitsIndexEntries() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-index-"));
+			Path project = repositoryWithCommit(root);
+			Git git = new Git(project);
+			String blob = git.run("hash-object", "-w", "--", "base.txt").strip();
+			List<String> arguments = new ArrayList<>(List.of("update-index", "--add"));
+			for (int entry = 0; entry < 60; ++entry)
+			{
+				arguments.add("--cacheinfo");
+				arguments.add("100644," + blob + ",entry" + entry);
+			}
+			git.run(arguments.toArray(String[]::new));
+			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current(),
+				Clock.systemUTC(), new Limits(Duration.ofMinutes(5), 50));
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("more than 50 entries");
+		}
+	}
+
+	/**
+	 * Verifies that a search refuses a small index whose names take far more memory than the file holds: each name of a
+	 * version 4 index repeats the name before it and adds to it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void limitsExpandedIndexNames() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-names-"));
+			Path project = repositoryWithCommit(root);
+			writeGrowingIndex(project.resolve(".git/index"), 24_000);
+			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("256 MiB");
+		}
+	}
+
+	/**
+	 * Lists the configuration files that Git reads in a {@code .git} folder.
+	 *
+	 * @return the file's name
+	 */
+	@DataProvider(name = "configurationFiles")
+	public Object[][] configurationFiles()
+	{
+		return new Object[][]
+		{
+			{"config"},
+			{"config.worktree"}
+		};
+	}
+
+	/**
+	 * Verifies that a search refuses a configuration file of more than 1 MiB before Git reads its settings.
+	 *
+	 * @param file the configuration file's name
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "configurationFiles")
+	public void refusesOversizedConfiguration(String file) throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-config-"));
+			Path project = repositoryWithCommit(root);
+			Path configuration = project.resolve(".git").resolve(file);
+			Files.writeString(configuration, ("# " + "x".repeat(97) + "\n").repeat(11_000), UTF_8, CREATE, APPEND);
+			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains(configuration.toString()).contains("1 MiB");
+		}
+	}
+
+	/**
+	 * Verifies that the search's time also ends while it walks the folders of a denied folder that holds no file. The
+	 * first folder that the search asks about advances its clock past the limit.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void limitsTimeOfFolderWalk() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-walk-"));
+			Path project = repositoryWithCommit(root);
+			Path denied = Files.createDirectories(root.resolve("denied/a/b/c")).getParent().getParent().getParent();
+			ManualClock clock = new ManualClock(Instant.EPOCH);
+			List<Path> visited = new ArrayList<>();
+			String home = root.resolve("user-home").toString();
+			SessionRepositorySearch search = new SessionRepositorySearch(project,
+				Map.of("PATH", System.getenv("PATH"), "HOME", home, "USERPROFILE", home), Yielding.executableFiles(),
+				Platform.current(), clock, new Limits(Duration.ofMinutes(1), Limits.DEFAULT.entries()), (_, path) ->
+				{
+					visited.add(path);
+					clock.advance(Duration.ofMinutes(2));
+					return false;
+				});
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(), List.of(denied), List.of(), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("longer than");
+			requireThat(visited, "visited").isEqualTo(List.of(denied.toRealPath()));
 		}
 	}
 
@@ -863,6 +1147,58 @@ public final class SessionRepositorySearchTest
 	}
 
 	/**
+	 * Finds the first recorded command of a Git subcommand.
+	 *
+	 * @param commands   the recorded commands
+	 * @param subcommand the subcommand
+	 * @return the command
+	 * @throws java.util.NoSuchElementException if no command runs the subcommand
+	 */
+	private static List<String> commandOf(List<List<String>> commands, String subcommand)
+	{
+		return commands.stream().filter(command -> command.contains(subcommand)).findFirst().orElseThrow();
+	}
+
+	/**
+	 * Writes a version 4 index whose first name is {@code a} and whose every further name adds one {@code a} to the name
+	 * before it.
+	 *
+	 * @param index   the index file
+	 * @param entries the number of entries
+	 * @throws IOException if the file cannot be written
+	 */
+	private static void writeGrowingIndex(Path index, int entries) throws IOException
+	{
+		ByteArrayOutputStream content = new ByteArrayOutputStream();
+		DataOutputStream output = new DataOutputStream(content);
+		output.writeBytes("DIRC");
+		output.writeInt(4);
+		output.writeInt(entries);
+		for (int length = 1; length <= entries; ++length)
+		{
+			// The times, device and inode
+			output.write(new byte[24]);
+			output.writeInt(0100644);
+			// The owner, group, size and object ID
+			output.write(new byte[32]);
+			// The flags record a name's length up to 4095
+			output.writeShort(Math.min(length, 0xFFF));
+			// Remove nothing from the name before, and add "a"
+			output.writeByte(0);
+			output.writeBytes("a\0");
+		}
+		try
+		{
+			content.writeBytes(MessageDigest.getInstance("SHA-1").digest(content.toByteArray()));
+		}
+		catch (NoSuchAlgorithmException e)
+		{
+			throw new AssertionError("Every Java platform provides SHA-1", e);
+		}
+		Files.write(index, content.toByteArray());
+	}
+
+	/**
 	 * Creates the project's repository with one committed file.
 	 *
 	 * @param root the folder that holds the project
@@ -888,6 +1224,21 @@ public final class SessionRepositorySearchTest
 	private static void commitNestedTrees(Path project, Path scratch) throws IOException
 	{
 		Git git = new Git(project);
+		ByteArrayOutputStream rootTree = new ByteArrayOutputStream();
+		appendTreeEntry(rootTree, "40000", "notes", storeNestedTrees(git, scratch));
+		git.run("commit-tree", "-m", "nested trees", storeTree(git, rootTree, scratch));
+	}
+
+	/**
+	 * Stores a tree that holds 10,000 files, which four trees store by each naming the tree below it ten times.
+	 *
+	 * @param git     the repository, whose work tree holds {@code base.txt}
+	 * @param scratch a file in which each tree is written before Git stores it
+	 * @return the tree's ID
+	 * @throws IOException if Git fails or {@code scratch} cannot be written
+	 */
+	private static String storeNestedTrees(Git git, Path scratch) throws IOException
+	{
 		String id = git.run("hash-object", "-w", "--", "base.txt").strip();
 		String mode = "100644";
 		for (int level = 0; level < 4; ++level)
@@ -898,10 +1249,7 @@ public final class SessionRepositorySearchTest
 			id = storeTree(git, tree, scratch);
 			mode = "40000";
 		}
-
-		ByteArrayOutputStream rootTree = new ByteArrayOutputStream();
-		appendTreeEntry(rootTree, mode, "notes", id);
-		git.run("commit-tree", "-m", "nested trees", storeTree(git, rootTree, scratch));
+		return id;
 	}
 
 	/**

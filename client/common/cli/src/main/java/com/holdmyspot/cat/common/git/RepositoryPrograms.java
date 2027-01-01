@@ -77,6 +77,11 @@ final class RepositoryPrograms
 	private static final int MAXIMUM_RECORD_BYTES = 64 * 1024;
 	private static final int MAXIMUM_ERROR_BYTES = 8 * 1024;
 	/**
+	 * The most hooks that configuration may define, and the most filter entries that a repository may set, for a command
+	 * to run in it: far more than a project uses, and few enough to hold and to turn off on a command line.
+	 */
+	private static final int MAXIMUM_CONFIGURED_NAMES = 1000;
+	/**
 	 * The options of {@code git add} that have it add files although the command names no path: those that take every
 	 * changed file, alone or among other short options.
 	 */
@@ -127,7 +132,9 @@ final class RepositoryPrograms
 		// name the program that the fetch runs
 		builder.environment().put("GIT_NO_LAZY_FETCH", "1");
 		builder.environment().put("GIT_ALLOW_PROTOCOL", "");
-		boolean readsNoIndex = subcommand.equals("rev-parse") ||
+		// "rev-parse" and "ls-tree" read no file content either, and a search of a session's repository runs them once for
+		// each of many trees
+		boolean readsNoIndex = subcommand.equals("rev-parse") || subcommand.equals("ls-tree") ||
 			(subcommand.equals("check-ignore") && command.contains("--no-index"));
 		if (readsNoIndex)
 			return;
@@ -223,6 +230,11 @@ final class RepositoryPrograms
 		{
 			String entry = decode(record, folder);
 			hooks.add(entry.substring(0, entry.lastIndexOf('.')));
+			if (hooks.size() > MAXIMUM_CONFIGURED_NAMES)
+			{
+				throw new IOException("Refusing to run Git in " + folder + ": its Git configuration defines more than " +
+					MAXIMUM_CONFIGURED_NAMES + " hooks");
+			}
 		});
 		List<String> words = new ArrayList<>(hooks.size() * 2);
 		for (String hook : hooks)
@@ -644,6 +656,11 @@ final class RepositoryPrograms
 				valuesOutsideRepository.put(name, value);
 			else
 				repositoryNames.add(name);
+			if (repositoryNames.size() > MAXIMUM_CONFIGURED_NAMES)
+			{
+				throw new IOException("Refusing to run Git in " + folder + ": its configuration sets more than " +
+					MAXIMUM_CONFIGURED_NAMES + " filter entries");
+			}
 			scope = null;
 		}
 	}

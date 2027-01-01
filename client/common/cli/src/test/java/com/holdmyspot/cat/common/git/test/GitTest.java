@@ -29,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -600,6 +601,38 @@ public final class GitTest
 		IOException refusal = expectThrows(IOException.class, () -> commandAfterListing("", "hook.a=b.event\0"));
 
 		requireThat(refusal.getMessage(), "message").contains("hook.a=b");
+	}
+
+	/**
+	 * Verifies that a command does not run in a repository that configures more hooks than CAT turns off, so that their
+	 * names do not use up memory.
+	 */
+	@Test
+	public void refusesTooManyHooks()
+	{
+		String hooks = IntStream.rangeClosed(0, 1000).
+			mapToObj(number -> "hook.name" + number + ".event\0").
+			collect(Collectors.joining());
+
+		IOException refusal = expectThrows(IOException.class, () -> commandAfterListing("", hooks));
+
+		requireThat(refusal.getMessage(), "message").contains("more than 1000 hooks");
+	}
+
+	/**
+	 * Verifies that a command does not run in a repository that sets more filter entries than CAT overrides, so that
+	 * their names do not use up memory.
+	 */
+	@Test
+	public void refusesTooManyFilters()
+	{
+		String filters = IntStream.rangeClosed(0, 1000).
+			mapToObj(number -> "local\0filter.name" + number + ".smudge\nmarker\0").
+			collect(Collectors.joining());
+
+		IOException refusal = expectThrows(IOException.class, () -> commandAfterListing(filters, ""));
+
+		requireThat(refusal.getMessage(), "message").contains("more than 1000 filter entries");
 	}
 
 	/**

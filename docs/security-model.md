@@ -1336,10 +1336,14 @@ session.
 		file, such as a named pipe;
 	- `.git` holds a `commondir` file, `objects/info/alternates`, a `shallow` file, `info/grafts` or a `modules` folder,
 		with which Git reads files outside `.git` or can miss part of what the repository holds;
-	- a `config` or `config.worktree` file of the repository or of a linked worktree holds an `include`, `includeIf` or
-		`extensions` setting, none of which CAT writes;
+	- a `config` or `config.worktree` file of the repository or of a linked worktree is larger than 1 MiB, or holds an
+		`include`, `includeIf` or `extensions` setting, none of which CAT writes;
+	- the repository's configuration names more than 1,000 hooks or sets more than 1,000 filter entries;
 	- the folder of a linked worktree has no `commondir` file that leads to this `.git`, or `.git` records more than 100
 		worktrees;
+	- an index of the repository or of a linked worktree is a sparse index, which has one entry for a whole folder, as
+		`git sparse-checkout set --sparse-index` writes it, holds more than 10 million entries or more than 256 MiB of names,
+		or is not a file that CAT can read as a Git index;
 	- Git cannot read the history, an index or an object;
 	- CAT cannot create the search's empty Git home below `.cat/search-homes` in your home directory, which keeps every
 		Git configuration outside the repository from applying;

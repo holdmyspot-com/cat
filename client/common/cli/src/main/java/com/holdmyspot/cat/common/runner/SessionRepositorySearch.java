@@ -12,12 +12,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -38,10 +38,14 @@ public final class SessionRepositorySearch
 	 */
 	private static final int COMMITS_PER_COMMAND = 200;
 	/**
-	 * The header that {@code git log --raw} writes ahead of each changed path; the group is the file's new mode.
+	 * An object ID under either of Git's hash algorithms, SHA-1 or SHA-256.
 	 */
-	private static final Pattern RAW_CHANGE_HEADER = Pattern.compile(
-		":[0-7]{6} (?<mode>[0-7]{6}) [0-9a-f]+ [0-9a-f]+ [A-Z]");
+	static final Pattern OBJECT_ID = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
+	/**
+	 * One entry that {@code git ls-tree -r} writes: the mode and path of a file or of a submodule.
+	 */
+	private static final Pattern TREE_ENTRY = Pattern.compile("(?<mode>[0-7]{6}) (?:blob|commit) [0-9a-f]+\t(?<path>.*)",
+		Pattern.DOTALL);
 	/**
 	 * One entry that {@code git ls-files --stage} writes: the file's mode and its path.
 	 */
@@ -59,8 +63,9 @@ public final class SessionRepositorySearch
 	private static final Path SEARCH_HOMES = Path.of(".cat/search-homes");
 	/**
 	 * The largest block of memory that the search's Git may allocate at once, in the form of Git's
-	 * {@code GIT_ALLOC_LIMIT}. A listing's commits, trees and paths are far smaller, and Git reads a large file in parts,
-	 * so only an object that the session made to exhaust memory reaches it.
+	 * {@code GIT_ALLOC_LIMIT}, which stops Git at an object that the session made to exhaust memory. It does not bound
+	 * what Git holds in total: the search does that by having Git list one tree at a time and print each file as it
+	 * reaches it, and by refusing a configuration file or an index that would have Git hold far more than it reads.
 	 */
 	private static final String GIT_ALLOCATION_LIMIT = "512m";
 	private final Path project;
@@ -169,6 +174,7 @@ public final class SessionRepositorySearch
 				// Git lists every entry of an index that it is given no path for
 				if (!places.isEmpty())
 				{
+					SearchableIndex.requirePlainIndexes(project, gitFolders, limits.entries(), deadline);
 					for (String gitFolder : gitFolders)
 						findStaged(git, gitFolder, places, findings.staged());
 				}
@@ -251,8 +257,10 @@ public final class SessionRepositorySearch
 	private void findStaged(SearchGit git, String gitFolder, Collection<Place> places, Set<HeldEntry> staged)
 		throws IOException
 	{
-		List<String> arguments = new ArrayList<>(List.of("--git-dir=" + gitFolder, "--work-tree=.", "ls-files", "--stage",
-			"-z"));
+		// With more than one thread, Git reads entries from the positions that the index records, which can differ from
+		// those at which CAT's check of the index read them
+		List<String> arguments = new ArrayList<>(List.of("-c", "index.threads=false", "--git-dir=" + gitFolder,
+			"--work-tree=.", "--no-replace-objects", "ls-files", "--stage", "-z"));
 		appendPlaces(arguments, places);
 		git.forEachNulRecord("list the index of " + gitFolder + " of the session's project", record ->
 		{
@@ -265,7 +273,7 @@ public final class SessionRepositorySearch
 
 	/**
 	 * Lists every object of the store, finds the content of the denied files among its blobs, and finds the files that
-	 * its commits changed at the places.
+	 * the trees of its commits hold at the places.
 	 *
 	 * @param git        runs Git on the project
 	 * @param places     the places to list
@@ -277,6 +285,7 @@ public final class SessionRepositorySearch
 		throws IOException
 	{
 		List<String> commits = new ArrayList<>(COMMITS_PER_COMMAND);
+		Set<String> listedTrees = new HashSet<>();
 		git.forEachLine("list the objects of the session's project", line ->
 		{
 			Matcher object = OBJECT_LINE.matcher(line);
@@ -291,53 +300,88 @@ public final class SessionRepositorySearch
 				commits.add(object.group("id"));
 				if (commits.size() == COMMITS_PER_COMMAND)
 				{
-					findChanges(git, commits, places, findings.committed());
+					findCommitted(git, commits, places, listedTrees, findings.committed());
 					commits.clear();
 				}
 			}
-		}, List.of("--git-dir=.git", "--work-tree=.", "cat-file", "--batch-all-objects", "--unordered", "--buffer",
-			"--batch-check=%(objecttype) %(objectname)"));
+		}, List.of("--git-dir=.git", "--work-tree=.", "--no-replace-objects", "cat-file", "--batch-all-objects",
+			"--unordered", "--buffer", "--batch-check=%(objecttype) %(objectname)"));
 		if (!commits.isEmpty())
-			findChanges(git, commits, places, findings.committed());
+			findCommitted(git, commits, places, listedTrees, findings.committed());
 	}
 
 	/**
-	 * Finds the files that commits changed at the places.
+	 * Finds the files that the trees of commits hold at the places. A tree that an earlier commit holds too is not listed
+	 * again.
+	 *
+	 * @param git         runs Git on the project
+	 * @param commits     the IDs of the commits
+	 * @param places      the places to list
+	 * @param listedTrees the IDs of the trees that have been listed, which receives those that this method lists
+	 * @param committed   receives the first regular file, under each place that covers it
+	 * @throws IOException if the commits' trees cannot be listed, or one holds a file at a place
+	 */
+	private void findCommitted(SearchGit git, List<String> commits, Collection<Place> places, Set<String> listedTrees,
+		Set<HeldEntry> committed) throws IOException
+	{
+		for (String tree : findTrees(git, commits))
+		{
+			if (listedTrees.add(tree))
+				listTree(git, tree, places, committed);
+		}
+	}
+
+	/**
+	 * Finds the tree of each commit.
+	 *
+	 * @param git     runs Git on the project
+	 * @param commits the IDs of the commits
+	 * @return the ID of each commit's tree, in the order of the commits
+	 * @throws IOException if Git cannot name the tree of each commit
+	 */
+	private static List<String> findTrees(SearchGit git, List<String> commits) throws IOException
+	{
+		// A commit graph, which the session can write, would give Git another tree for a commit
+		List<String> arguments = new ArrayList<>(List.of("-c", "core.commitGraph=false", "--git-dir=.git", "--work-tree=.",
+			"--no-replace-objects", "rev-parse"));
+		for (String commit : commits)
+			arguments.add(commit + "^{tree}");
+		List<String> trees = new ArrayList<>(commits.size());
+		git.forEachLine("find the trees of the commits of the session's project", trees::add, arguments);
+		boolean listedEach = trees.size() == commits.size() &&
+			trees.stream().allMatch(tree -> OBJECT_ID.matcher(tree).matches());
+		if (!listedEach)
+			throw refuseUnlisted(".git");
+		return trees;
+	}
+
+	/**
+	 * Finds the files that a tree holds at the places. Git prints each file as it reaches it, so the search ends a
+	 * listing that holds more than it may, such as one of trees that reuse each other, before Git has read all of it.
 	 *
 	 * @param git       runs Git on the project
-	 * @param commits   the IDs of the commits
+	 * @param tree      the ID of the tree
 	 * @param places    the places to list
 	 * @param committed receives the first regular file, under each place that covers it
-	 * @throws IOException if the commits cannot be listed, or one holds a file at a place
+	 * @throws IOException if the tree cannot be listed, or it holds a file at a place
 	 */
-	private void findChanges(SearchGit git, List<String> commits, Collection<Place> places, Set<HeldEntry> committed)
+	private void listTree(SearchGit git, String tree, Collection<Place> places, Set<HeldEntry> committed)
 		throws IOException
 	{
-		// The options keep the repository's configuration from having Git follow renames, rewrite authors, or read a file
-		// that orders the changes
-		List<String> arguments = new ArrayList<>(List.of("-c", "log.follow=false", "-c", "diff.orderFile=/dev/null", "-c",
-			"core.commitGraph=false", "--git-dir=.git", "--work-tree=.", "--no-replace-objects", "log", "--no-walk",
-			"--root", "--diff-merges=separate", "--no-renames", "--no-relative", "--no-mailmap", "--no-show-signature",
-			"--no-color", "--raw", "--no-abbrev", "--format=", "-z"));
-		arguments.addAll(commits);
-		appendPlaces(arguments, places);
-		// Git writes a header and then a path for each change
-		AtomicReference<String> pendingMode = new AtomicReference<>();
+		List<String> arguments = new ArrayList<>(List.of("--git-dir=.git", "--work-tree=.", "--no-replace-objects",
+			"ls-tree", "-r", "-z", tree));
+		// "ls-tree" cannot ignore the letter case of names, so where the platform does, it lists the whole tree
+		if (!ignoresCase)
+			appendPlaces(arguments, places);
 		git.forEachNulRecord("list the commits of the session's project", record ->
 		{
-			String mode = pendingMode.getAndSet(null);
-			if (mode == null)
-			{
-				Matcher header = RAW_CHANGE_HEADER.matcher(record);
-				if (!header.matches())
-					throw refuseUnlisted(".git");
-				pendingMode.set(header.group("mode"));
-			}
-			else
-				addRegularFile(committed, mode, record, ".git", places);
+			Matcher entry = TREE_ENTRY.matcher(record);
+			if (!entry.matches())
+				throw refuseUnlisted(".git");
+			String file = entry.group("path");
+			if (places.stream().anyMatch(place -> covers(place.path(), file)))
+				addRegularFile(committed, entry.group("mode"), file, ".git", places);
 		}, arguments);
-		if (pendingMode.get() != null)
-			throw refuseUnlisted(".git");
 	}
 
 	/**

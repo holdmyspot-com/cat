@@ -43,6 +43,11 @@ final class SearchableRepository
 	 */
 	private static final int MAXIMUM_WORKTREES = 100;
 	/**
+	 * The largest configuration file that Git reads for a search, in bytes, which is 1 MiB: far more than a repository's
+	 * settings take, and little enough for Git to hold.
+	 */
+	private static final int MAXIMUM_CONFIGURATION_BYTES = 1024 * 1024;
+	/**
 	 * The longest {@code commondir} file that is read: it holds one path.
 	 */
 	private static final int MAXIMUM_COMMONDIR_BYTES = 4096;
@@ -86,12 +91,14 @@ final class SearchableRepository
 	/**
 	 * Requires that no configuration file of the repository holds a setting with which Git reads other files or
 	 * interprets the repository differently: {@code include.*}, {@code includeIf.*} or {@code extensions.*}. CAT's setup
-	 * of a session project's repository writes none of them. Git reads only the names of the settings to check them.
+	 * of a session project's repository writes none of them. Git reads only the names of the settings to check them, and
+	 * no file of more than 1 MiB.
 	 *
 	 * @param git        runs Git for the search
 	 * @param project    the session's project folder
 	 * @param gitFolders the Git folders that {@link #findGitFolders} found in the project
-	 * @throws SearchRefusal if a configuration file holds such a setting, or Git cannot list its settings
+	 * @throws SearchRefusal if a configuration file is larger than 1 MiB or holds such a setting, or Git cannot list its
+	 *                       settings
 	 * @throws IOException   if Git cannot be run
 	 */
 	static void requireOwnSettings(SearchGit git, Path project, List<String> gitFolders) throws IOException
@@ -103,6 +110,8 @@ final class SearchableRepository
 				Path file = project.resolve(gitFolder).resolve(name).toAbsolutePath();
 				if (Files.notExists(file, NOFOLLOW_LINKS))
 					continue;
+				if (Files.size(file) > MAXIMUM_CONFIGURATION_BYTES)
+					throw new SearchRefusal(file + " is larger than 1 MiB, which is the most that CAT lets Git read of it");
 				git.forEachSettingName(file, setting -> requireOwnSetting(file, setting));
 			}
 		}
