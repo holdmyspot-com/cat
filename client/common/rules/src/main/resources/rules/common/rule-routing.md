@@ -11,7 +11,8 @@ agents: ["main", "subagents"]
 	Name an event in the area's entry when agents otherwise miss it, such as work handed over by another agent, a script
 	that waits, or a background command.
 - Choose a route from the decision that a task asks for, not from a word that the task contains.
-- Complete each required read before the task action it governs and before any task-specific commentary.
+- Complete each required read before the task action it governs and before any task-specific commentary, without
+	delaying the update that tells the user that their message arrived and what it decided, requested and asked.
 - Reuse a rule while its full text remains available, and check its conditions again as the task changes.
 
 ## Guidance
@@ -89,7 +90,10 @@ than the task's source language, topic, or a remembered rule label, selects the 
 
 A task-specific response that states an intended inspection, plan, implementation, test, or conclusion is task-bearing
 for this route. Before the required reads, do not announce such work; either perform the required reads first or give no
-task-specific commentary. A generic progress acknowledgement that does not name or commit to a task action is allowed.
+task-specific commentary. Two kinds of text need no index or rule read first: a generic progress acknowledgement that
+does not name or commit to a task action, and a progress update that says what a message from the user decided,
+requested or asked. For each question in that message, the update gives an answer that you can already give, or names
+what the answer needs and says when you will give it. When a required read governs the answer, give the second form.
 
 When a trigger applies, reuse the full rule or index if it is still available in your context and current. Otherwise
 lazy load it. After compaction or handoff, a record that someone read a rule does not supply its guidance. Recheck

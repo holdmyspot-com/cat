@@ -182,8 +182,8 @@ acceptable.
 Give an answer once, complete, after your last tool call. Do every check that the answer depends on, such as a tool call
 or a status read, before you write it. Do not write a draft answer and then a fuller version of it after more tool
 calls. Text between tool calls is limited to short status lines and never holds the answer, except for a question that
-the user asked during work: answer it briefly in a progress update, then repeat the complete answer in the reply that
-ends the turn.
+the user asked during work: answer it briefly in a progress update, then name the question and give the
+complete answer at the start of the reply that ends the turn.
 
 Defining a term does not make it acceptable. Before using a project term in a reply, decide whether the reader needs
 the term at all, and prefer the plain description it stands for. Do not use a generic word as the name of a project
