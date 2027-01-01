@@ -3491,7 +3491,7 @@ public final class RequestServerTest
 					new PrintWriter(new StringWriter(), true), new PrintWriter(new StringWriter(), true));
 
 				requireThat(status, "status").isEqualTo(1);
-				JsonNode response = fixture.json.readTree(unansweredDirectory.resolve("response.json").toFile());
+				JsonNode response = fixture.json.readTree(Files.readString(unansweredDirectory.resolve("response.json")));
 				requireThat(response.path("status").asString(), "status").isEqualTo("failed");
 				requireThat(response.path("reason").asString(), "reason").contains("The request server ended").
 					contains("Launch again");
@@ -3500,12 +3500,13 @@ public final class RequestServerTest
 				requireThat(response.path("partial_results").asBoolean(false), "holdsPartialResults").isTrue();
 				requireThat(response.path("reason").asString(), "reason").
 					contains("Partial results remain in " + unansweredDirectory);
-				JsonNode turns = fixture.json.readTree(turnsOnlyDirectory.resolve("response.json").toFile());
+				JsonNode turns = fixture.json.readTree(Files.readString(turnsOnlyDirectory.resolve("response.json")));
 				requireThat(turns.path("partial_results").asBoolean(false), "holdsTurnCopy").isTrue();
 				requireThat(turns.path("reason").asString(), "turnsReason").
 					contains("Partial results remain in " + turnsOnlyDirectory);
 				requireThat(Files.readString(turnEvidence), "turnEvidence").isEqualTo("turn");
-				JsonNode withoutResults = fixture.json.readTree(untouchedDirectory.resolve("response.json").toFile());
+				JsonNode withoutResults = fixture.json.readTree(
+					Files.readString(untouchedDirectory.resolve("response.json")));
 				requireThat(withoutResults.has("partial_results"), "namesPartialResults").isFalse();
 				requireThat(withoutResults.path("reason").asString(), "reasonWithoutResults").
 					doesNotContain("Partial results");
@@ -4483,7 +4484,7 @@ public final class RequestServerTest
 					contains(link.get().toString());
 				if (comparisonFails)
 					requireThat(failure.getMessage(), "failure").contains("the comparison ended early");
-				JsonNode response = fixture.json.readTree(link.get().resolve("response.json").toFile());
+				JsonNode response = fixture.json.readTree(Files.readString(link.get().resolve("response.json")));
 				requireThat(response.path("status").asString(), "status").withContext(response, "response").
 					isEqualTo(status);
 			}
