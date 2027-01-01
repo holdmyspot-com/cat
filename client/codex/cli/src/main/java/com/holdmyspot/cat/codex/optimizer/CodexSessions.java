@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.TokenStreamLocation;
@@ -69,6 +70,12 @@ public final class CodexSessions extends RunnerSessions
 	{
 		CodexSessionsSecrets.setCodexSessionsAccess(new CodexSessionsAccess()
 		{
+			@Override
+			public Bridge newProductionBridge(RunnerSessions.Settings settings, Consumer<String> linkNotices)
+			{
+				return productionBridge(settings, linkNotices);
+			}
+
 			@Override
 			public CodexSessions newCodexSessions(RunnerSessions.Settings settings, Bridge bridge)
 			{
@@ -543,9 +550,21 @@ public final class CodexSessions extends RunnerSessions
 	 */
 	private static Bridge productionBridge(Settings settings)
 	{
+		return productionBridge(settings, new PrintWriter(System.err, true, UTF_8)::println);
+	}
+
+	/**
+	 * Creates the bridge through the production Codex launch route.
+	 *
+	 * @param settings    how the runner is configured
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
+	 * @return the runner bridge
+	 * @throws NullPointerException if any argument is null
+	 */
+	private static Bridge productionBridge(Settings settings, Consumer<String> linkNotices)
+	{
 		requireThat(settings, "settings").isNotNull();
 		return productionBridge(settings, HARNESS_ID, CodexRunnerCli.MARKERS.running(settings.environment()),
-			CodexInstalledCopies.in(settings.configurationDirectory()),
-			new PrintWriter(System.err, true, UTF_8)::println);
+			CodexInstalledCopies.in(settings.configurationDirectory()), linkNotices);
 	}
 }

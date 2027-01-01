@@ -20,13 +20,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.StringJoiner;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -62,6 +65,15 @@ public final class SessionDirectory
 			{
 				return SessionDirectory.open(projectRoot, sessionId, harness, configurationDirectory, now, json, waiting,
 					git);
+			}
+
+			@Override
+			public SessionDirectory open(Path projectRoot, String sessionId, SessionHarness harness,
+				Path configurationDirectory, Instant now, JsonMapper json, Waiting waiting, SessionIgnore.GitQueries git,
+				Consumer<Path> afterMarkerCreate) throws IOException
+			{
+				return SessionDirectory.open(projectRoot, sessionId, harness, configurationDirectory, now, json, waiting,
+					git, afterMarkerCreate);
 			}
 
 			@Override
@@ -114,6 +126,11 @@ public final class SessionDirectory
 	private final JsonMapper json;
 	private final LinkFreeFolder files;
 	private final Optional<SessionIgnore.IgnoreNotice> ignoreNotice;
+	/**
+	 * The message of each refusal to write through a link that stopped a write whose failure the caller reports only on
+	 * standard error. {@link #linkNotice()} shows them to the user.
+	 */
+	private final Set<String> refusals = new LinkedHashSet<>();
 
 	/**
 	 * Creates a CAT session directory value.
@@ -144,6 +161,7 @@ public final class SessionDirectory
 	 * marker is not overwritten, except that first uses at the same moment may replace each other's.
 	 * <p>
 	 * A link where the directory, {@code temp/} or the marker belongs is removed, and {@link #linkNotice()} names it.
+	 * A call that removes a link and then fails names the link in the failure's message.
 	 * <p>
 	 * When this call creates the directory, it also adds the CAT session directories to the project's
 	 * {@code .gitignore} through {@link SessionIgnore#ensure(Path, FileReplacer)}, and {@link #ignoreNotice()}
@@ -194,6 +212,35 @@ public final class SessionDirectory
 		Path configurationDirectory, Instant now, JsonMapper json, Waiting waiting, SessionIgnore.GitQueries git)
 		throws IOException
 	{
+		return open(projectRoot, sessionId, harness, configurationDirectory, now, json, waiting, git, _ -> {});
+	}
+
+	/**
+	 * Returns a session's CAT session directory, as
+	 * {@link #open(Path, String, SessionHarness, Path, Instant, JsonMapper, Waiting, SessionIgnore.GitQueries)} does,
+	 * running an action after it creates the empty marker.
+	 *
+	 * @param projectRoot            the session's project
+	 * @param sessionId              the harness's session ID, a UUID in canonical form
+	 * @param harness                the harness whose session owns the directory
+	 * @param configurationDirectory the harness's configuration directory
+	 * @param now                    the current time, which a new marker records
+	 * @param json                   the JSON mapper that writes and reads markers
+	 * @param waiting                how a write waits between its attempts to replace a file that another process holds
+	 *                               open
+	 * @param git                    answers what Git ignores in the project, asked only when this call creates the
+	 *                               directory
+	 * @param afterMarkerCreate      receives the path of the empty marker that was created
+	 * @return the CAT session directory
+	 * @throws NullPointerException         if any argument is null
+	 * @throws IOException                  if {@code sessionId} is not a UUID in canonical form, or if the directory or
+	 *                                      marker cannot be created
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} are links
+	 */
+	static SessionDirectory open(Path projectRoot, String sessionId, SessionHarness harness,
+		Path configurationDirectory, Instant now, JsonMapper json, Waiting waiting, SessionIgnore.GitQueries git,
+		Consumer<Path> afterMarkerCreate) throws IOException
+	{
 		requireThat(projectRoot, "projectRoot").isNotNull();
 		requireThat(sessionId, "sessionId").isNotNull();
 		requireThat(harness, "harness").isNotNull();
@@ -202,21 +249,50 @@ public final class SessionDirectory
 		requireThat(json, "json").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
 		requireThat(git, "git").isNotNull();
+		requireThat(afterMarkerCreate, "afterMarkerCreate").isNotNull();
 		if (!isSessionId(sessionId))
 			throw new IOException("The session ID is not a UUID in canonical form: " + sessionId);
 		Path project = projectRoot.toAbsolutePath().normalize();
 		Path directory = root(project).resolve(sessionId);
 		boolean created = Files.notExists(directory, LinkOption.NOFOLLOW_LINKS);
 		LinkFreeFolder files = new LinkFreeFolder(project, waiting);
-		files.createFolder(directory.resolve(TEMP));
-		files.createIfMissing(directory.resolve(MARKER),
-			json.writeValueAsBytes(markerContent(sessionId, harness, configurationDirectory, now)));
+		try
+		{
+			files.createFolder(directory.resolve(TEMP));
+			files.createIfMissing(directory.resolve(MARKER),
+				json.writeValueAsBytes(markerContent(sessionId, harness, configurationDirectory, now)), afterMarkerCreate,
+				_ -> {});
+		}
+		catch (IOException e)
+		{
+			// The caller receives no session to ask for the removed links, so the failure names them
+			throw withLinkNotice(e, files);
+		}
 		Optional<SessionIgnore.IgnoreNotice> ignoreNotice;
 		if (created)
 			ignoreNotice = SessionIgnore.ensure(project, git, FileReplacer.retrying(waiting));
 		else
 			ignoreNotice = Optional.empty();
 		return new SessionDirectory(project, directory, sessionId, json, files, ignoreNotice);
+	}
+
+	/**
+	 * Returns the failure of an open, naming in its message the links that the open removed before it failed.
+	 *
+	 * @param failure why the open failed
+	 * @param files   the access that removed the links
+	 * @return {@code failure} if no link was removed, and otherwise a failure that keeps {@code failure} as its cause
+	 *   and stays a {@link LinkRefusedException} if {@code failure} is one
+	 */
+	private static IOException withLinkNotice(IOException failure, LinkFreeFolder files)
+	{
+		Optional<String> notice = linkNotice(files);
+		if (notice.isEmpty())
+			return failure;
+		if (failure instanceof LinkRefusedException)
+			return new LinkRefusedException(failure.getMessage() + "\n" + notice.get(), failure);
+		// A file system's failure message can be a path alone, and an interrupted write's is null, so its type is named
+		return new IOException(failure + "\n" + notice.get(), failure);
 	}
 
 	/**
@@ -310,13 +386,33 @@ public final class SessionDirectory
 	}
 
 	/**
-	 * Returns the notice for the user about the links that opening this directory and writing its files removed.
+	 * Returns the notice for the user about links that stood where CAT keeps the session's files: each link that was
+	 * removed so that a file could be written, and each refusal to write through a link that stopped the copy of a rule
+	 * or the list of relative rule references.
 	 *
-	 * @return the notice, which names each removed link, or empty if none was removed
+	 * @return the notice, which names each of those links, or empty if there was none
 	 */
 	public Optional<String> linkNotice()
 	{
-		return linkNotice(files);
+		StringJoiner notice = new StringJoiner("\n");
+		linkNotice(files).ifPresent(notice::add);
+		refusals.forEach(notice::add);
+		if (notice.length() == 0)
+			return Optional.empty();
+		return Optional.of(notice.toString());
+	}
+
+	/**
+	 * Adds the failure of a write to {@link #linkNotice()} if it is a refusal to write through a link. A caller that
+	 * reports the failure only on standard error, which the user does not see, passes it here, so that the user learns of
+	 * the link.
+	 *
+	 * @param failure the failure of the write
+	 */
+	void noteRefusedLink(Exception failure)
+	{
+		if (failure instanceof LinkRefusedException)
+			refusals.add(failure.getMessage());
 	}
 
 	/**
@@ -884,10 +980,11 @@ public final class SessionDirectory
 			{
 				gone = isGone(session, now);
 			}
-			catch (IOException e)
+			// A session can write any content into its marker, so a failure to read one keeps only that directory
+			catch (IOException | RuntimeException e)
 			{
 				error.println("CAT kept the CAT session directory " + session + " because it could not look for the " +
-					"session's transcript: " + e.getMessage());
+					"session's transcript: " + e);
 				continue;
 			}
 			if (!gone || !removeWorktrees(session, worktrees, error))

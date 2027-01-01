@@ -396,7 +396,7 @@ public final class SessionIgnoreTest
 			Files.write(gitignore, new byte[]{'#', (byte) 0xe9, '\n'});
 			boolean posix = project.getFileSystem().supportedFileAttributeViews().contains("posix");
 			if (posix)
-				Files.setPosixFilePermissions(gitignore, PosixFilePermissions.fromString("rw-r-----"));
+				Files.setPosixFilePermissions(gitignore, PosixFilePermissions.fromString("rw-------"));
 
 			open(project, GitProjects.NOT_IGNORING);
 
@@ -404,7 +404,7 @@ public final class SessionIgnoreTest
 			if (posix)
 			{
 				requireThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(gitignore)), "permissions").
-					isEqualTo("rw-r-----");
+					isEqualTo("rw-------");
 			}
 		}
 	}

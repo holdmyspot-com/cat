@@ -7,11 +7,12 @@ import com.holdmyspot.cat.common.Waiting;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.function.Consumer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Exposes how {@link SessionDirectory} opens a session's directory from given Git answers, and how it writes a rules
- * file, to the tests of CAT's modules.
+ * Exposes how {@link SessionDirectory} opens a session's directory from given Git answers and writes its marker and its
+ * rules file step by step, to the tests of CAT's modules.
  */
 public interface SessionDirectoryAccess
 {
@@ -36,6 +37,31 @@ public interface SessionDirectoryAccess
 	 */
 	SessionDirectory open(Path projectRoot, String sessionId, SessionHarness harness, Path configurationDirectory,
 		Instant now, JsonMapper json, Waiting waiting, SessionIgnore.GitQueries git) throws IOException;
+
+	/**
+	 * Returns a session's CAT session directory, as
+	 * {@link #open(Path, String, SessionHarness, Path, Instant, JsonMapper, Waiting, SessionIgnore.GitQueries)} does,
+	 * running an action after it creates the empty marker.
+	 *
+	 * @param projectRoot            the session's project
+	 * @param sessionId              the harness's session ID, a UUID in canonical form
+	 * @param harness                the harness whose session owns the directory
+	 * @param configurationDirectory the harness's configuration directory
+	 * @param now                    the current time, which a new marker records
+	 * @param json                   the JSON mapper that writes and reads markers
+	 * @param waiting                how a write waits between its attempts to replace a file that another process holds
+	 *                               open
+	 * @param git                    answers what Git ignores in the project, asked only when this call creates the
+	 *                               directory
+	 * @param afterMarkerCreate      receives the path of the empty marker that was created
+	 * @return the CAT session directory
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if {@code sessionId} is not a UUID in canonical form, or if the directory or marker
+	 *                              cannot be created
+	 */
+	SessionDirectory open(Path projectRoot, String sessionId, SessionHarness harness, Path configurationDirectory,
+		Instant now, JsonMapper json, Waiting waiting, SessionIgnore.GitQueries git, Consumer<Path> afterMarkerCreate)
+		throws IOException;
 
 	/**
 	 * Writes a session's rules file, as {@link SessionDirectory#writeRulesFile(String)} does, running one action between

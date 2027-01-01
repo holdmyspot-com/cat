@@ -173,6 +173,48 @@ public final class SessionDirectoryLinkTest
 	}
 
 	/**
+	 * Verifies that opening a session that removes a link and then fails names the removed link in the failure's
+	 * message.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "folderLinks")
+	public void failedOpenNamesRemovedLinks(FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-session-link-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path directory = Files.createDirectories(project.resolve(".cat/sessions/" + SESSION_ID));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path temp = directory.resolve("temp");
+			link.create(temp, outside);
+			String failure = "";
+
+			try
+			{
+				// An interrupted thread cannot write the marker's content
+				SessionDirectorySecrets.getSessionDirectoryAccess().open(project, SESSION_ID, HARNESS_A,
+					project.resolve("configuration"), Instant.parse("2026-01-01T00:00:00Z"), JsonMapper.builder().build(),
+					Yielding.waiting(), GitProjects.IGNORING, _ -> Thread.currentThread().interrupt());
+			}
+			catch (IOException e)
+			{
+				failure = String.valueOf(e.getMessage());
+			}
+			finally
+			{
+				// Cleared so that the interrupt reaches nothing else that runs on this thread
+				Thread.interrupted();
+			}
+
+			requireThat(failure, "failure").
+				contains("CAT removed a link at " + temp + " and left what it led to unchanged.");
+		}
+	}
+
+	/**
 	 * Verifies that opening a session of a project whose {@code .cat} or {@code .cat/sessions} is a link is refused by
 	 * name, and creates nothing where the link leads.
 	 *

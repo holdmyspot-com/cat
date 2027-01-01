@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.LinkFreeFolder;
+import com.holdmyspot.cat.common.LinkRefusedException;
 import com.holdmyspot.cat.common.LinkedSessionFolderException;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -12,12 +13,14 @@ import com.holdmyspot.cat.common.secrets.LinkFreeFolderSecrets;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.channels.ClosedByInterruptException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
@@ -61,6 +64,34 @@ public final class LinkFreeFolderTest
 	public Object[][] folderLinks()
 	{
 		return new Object[][]{{FolderLink.SYMBOLIC_LINK}, {FolderLink.JUNCTION}};
+	}
+
+	/**
+	 * Returns the ways in which entries are reached.
+	 *
+	 * @return {@code false} for the way of the platform, and {@code true} for reaching every entry by path
+	 */
+	@DataProvider
+	public Object[][] entryAccesses()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Returns each way in which entries are reached, with each kind of link to a folder.
+	 *
+	 * @return whether every entry is reached by path, and the kind of link
+	 */
+	@DataProvider
+	public Object[][] entryAccessesAndLinks()
+	{
+		return new Object[][]
+		{
+			{false, FolderLink.SYMBOLIC_LINK},
+			{false, FolderLink.JUNCTION},
+			{true, FolderLink.SYMBOLIC_LINK},
+			{true, FolderLink.JUNCTION}
+		};
 	}
 
 	/**
@@ -350,7 +381,8 @@ public final class LinkFreeFolderTest
 
 	/**
 	 * Verifies that a session's folder that is swapped for a link after an empty file is created leaves the file in the
-	 * folder that was checked, and creates nothing where the link leads.
+	 * folder that was checked, and creates nothing where the link leads. Windows moves no folder that holds an open file,
+	 * so there the swap is refused.
 	 *
 	 * @param link the kind of link
 	 * @throws IOException if the test filesystem cannot be used
@@ -367,17 +399,23 @@ public final class LinkFreeFolderTest
 			Path moved = root.resolve("moved");
 			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
 
+			Exception refusal = null;
 			try
 			{
 				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createEmptyIfMissing(folder, session.resolve("record"),
 					() -> link.swapIn(session, moved, outside));
-				requireRegularFile(moved.resolve("record"), "");
 			}
-			catch (IOException e)
+			catch (UncheckedIOException e)
 			{
-				// Windows names a file by its path, which no longer holds the file
-				if (!Platform.current().isWindows())
-					throw e;
+				refusal = e;
+			}
+
+			if (Platform.current().isWindows())
+				requireSwapRefusedByWindows(refusal);
+			else
+			{
+				requireThat(refusal, "refusal").isNull();
+				requireRegularFile(moved.resolve("record"), "");
 			}
 			requireEmpty(outside);
 		}
@@ -442,13 +480,13 @@ public final class LinkFreeFolderTest
 
 	/**
 	 * Verifies that where entries are reached by path, a session's folder that is swapped for a link after the empty
-	 * file is created gives the link's target no file.
+	 * file is created gives the link's target no file. Windows moves no folder that holds an open file, so there the swap
+	 * is refused; elsewhere CAT refuses the link.
 	 *
 	 * @param link the kind of link
-	 * @throws IOException if the write is refused
+	 * @throws IOException if the test filesystem cannot be used
 	 */
-	@Test(dataProvider = "folderLinks", expectedExceptions = IOException.class,
-		expectedExceptionsMessageRegExp = ".* is a link, and CAT writes nothing through it")
+	@Test(dataProvider = "folderLinks")
 	public void byPathRefusesSwappedFolder(FolderLink link) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -460,15 +498,25 @@ public final class LinkFreeFolderTest
 			Path moved = root.resolve("moved");
 			LinkFreeFolder folder = LinkFreeFolderSecrets.getLinkFreeFolderAccess().newByPath(project, Yielding.waiting());
 
+			Exception refusal = null;
 			try
 			{
 				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, session.resolve("session.json"),
 					"ours".getBytes(UTF_8), _ -> link.swapIn(session, moved, outside), _ -> {});
 			}
-			finally
+			catch (IOException | UncheckedIOException e)
 			{
-				requireEmpty(outside);
+				refusal = e;
 			}
+
+			if (Platform.current().isWindows())
+				requireSwapRefusedByWindows(refusal);
+			else
+			{
+				requireThat(refusal, "refusal").isInstanceOf(LinkRefusedException.class);
+				requireThat(refusal.getMessage(), "message").endsWith(" is a link, and CAT writes nothing through it");
+			}
+			requireEmpty(outside);
 		}
 	}
 
@@ -478,7 +526,7 @@ public final class LinkFreeFolderTest
 	 *
 	 * @throws IOException if the write is refused
 	 */
-	@Test(expectedExceptions = IOException.class,
+	@Test(expectedExceptions = LinkRefusedException.class,
 		expectedExceptionsMessageRegExp = ".* is a link, and CAT writes nothing through it")
 	public void byPathRefusesSwappedFile() throws IOException
 	{
@@ -499,6 +547,131 @@ public final class LinkFreeFolderTest
 			{
 				requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a session's folder that is swapped for a link before it is opened is refused, and that nothing is
+	 * created where the link leads.
+	 *
+	 * @param byPath indicates whether every entry is reached by path
+	 * @param link   the kind of link
+	 * @throws IOException if the link is refused
+	 */
+	@Test(dataProvider = "entryAccessesAndLinks", expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT writes nothing through it")
+	public void folderSwappedBeforeOpenIsRefused(boolean byPath, FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path moved = root.resolve("moved");
+			LinkFreeFolder folder = newFolder(project, byPath);
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createFolder(folder, session.resolve("temp"), opened ->
+				{
+					if (opened.equals(session))
+						link.swapIn(session, moved, outside);
+				});
+			}
+			finally
+			{
+				requireEmpty(outside);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a folder that is gone after it was created, as when a link took its place and was removed again, is
+	 * refused.
+	 *
+	 * @param byPath indicates whether every entry is reached by path
+	 * @throws IOException if the folder is refused
+	 */
+	@Test(dataProvider = "entryAccesses", expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is missing after it was created, and CAT writes nothing into it")
+	public void folderDeletedAfterCreationIsRefused(boolean byPath) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = project.resolve(SESSION);
+			LinkFreeFolder folder = newFolder(project, byPath);
+
+			LinkFreeFolderSecrets.getLinkFreeFolderAccess().createFolder(folder, session, opened ->
+			{
+				if (opened.equals(session))
+					delete(session);
+			});
+		}
+	}
+
+	/**
+	 * Verifies that a file that is swapped for a link before it is read is refused, and that the file that the link leads
+	 * to stays as it was.
+	 *
+	 * @param byPath indicates whether every entry is reached by path
+	 * @throws IOException if the link is refused
+	 */
+	@Test(dataProvider = "entryAccesses", expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT writes nothing through it")
+	public void fileSwappedBeforeReadIsRefused(boolean byPath) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path file = Files.writeString(session.resolve("rules.md"), "earlier", UTF_8);
+			Path outside = Files.writeString(root.resolve("outside.md"), "theirs", UTF_8);
+			LinkFreeFolder folder = newFolder(project, byPath);
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().rewrite(folder, file,
+					_ -> Optional.of("ours".getBytes(UTF_8)), () -> swapForFileLink(file, outside), _ -> {});
+			}
+			finally
+			{
+				requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a new file that is swapped for a second name of an outside file, before a changed file gets its
+	 * content, does not change who may read or write the outside file.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void rewriteKeepsModeOfHardLinkedFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			if (!root.getFileSystem().supportedFileAttributeViews().contains("posix"))
+				throw new SkipException("The file system holds no POSIX permissions");
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path file = Files.writeString(session.resolve("rules.md"), "earlier", UTF_8);
+			Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+			Path outside = Files.writeString(root.resolve("outside.md"), "theirs", UTF_8);
+			Files.setPosixFilePermissions(outside, PosixFilePermissions.fromString("rw-------"));
+			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
+
+			LinkFreeFolderSecrets.getLinkFreeFolderAccess().rewrite(folder, file,
+				_ -> Optional.of("ours".getBytes(UTF_8)), () -> {}, created -> swapForHardLink(created, outside));
+
+			requireThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(outside)), "permissions").
+				isEqualTo("rw-------");
+			requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
 		}
 	}
 
@@ -561,6 +734,69 @@ public final class LinkFreeFolderTest
 		{
 			throw new UncheckedIOException(e);
 		}
+	}
+
+	/**
+	 * Replaces a file with a second name of another file.
+	 *
+	 * @param file   the file
+	 * @param target the file that gets a second name
+	 * @throws UncheckedIOException if the file cannot be replaced
+	 */
+	private static void swapForHardLink(Path file, Path target)
+	{
+		try
+		{
+			Files.delete(file);
+			Files.createLink(file, target);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Deletes an empty folder.
+	 *
+	 * @param folder the folder
+	 * @throws UncheckedIOException if the folder cannot be deleted
+	 */
+	private static void delete(Path folder)
+	{
+		try
+		{
+			Files.delete(folder);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Creates the access to a project's files.
+	 *
+	 * @param project the project folder
+	 * @param byPath  indicates whether the access reaches every entry by path
+	 * @return the access
+	 */
+	private static LinkFreeFolder newFolder(Path project, boolean byPath)
+	{
+		if (byPath)
+			return LinkFreeFolderSecrets.getLinkFreeFolderAccess().newByPath(project, Yielding.waiting());
+		return new LinkFreeFolder(project, Yielding.waiting());
+	}
+
+	/**
+	 * Checks that Windows refused to move a folder that held an open file.
+	 *
+	 * @param failure how the write during which the move was attempted failed, or {@code null} if it did not fail
+	 */
+	private static void requireSwapRefusedByWindows(Exception failure)
+	{
+		requireThat(failure, "failure").isInstanceOf(UncheckedIOException.class);
+		requireThat(failure.getCause(), "cause").isInstanceOf(AccessDeniedException.class);
 	}
 
 	/**

@@ -133,6 +133,7 @@ public record RelativeRuleReference(Path rule, int line, String reference, Strin
 		catch (IOException e)
 		{
 			error.println("CAT could not update the list of relative rule references in " + listFile + ": " + e);
+			session.noteRefusedLink(e);
 		}
 		if (references.isEmpty())
 			return "";

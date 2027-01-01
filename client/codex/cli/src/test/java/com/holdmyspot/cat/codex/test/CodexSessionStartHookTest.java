@@ -14,6 +14,7 @@ import com.holdmyspot.cat.codex.secrets.CodexSubagentStartHookSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.WritablePathEntries;
@@ -1186,6 +1187,63 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
+	 * Verifies that an event that fails with an unchecked exception stops the turn, tells the user the exception, and
+	 * reports the failure to the host.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportsUncheckedFailure() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			SessionIgnore.GitQueries failingGit = new SessionIgnore.GitQueries()
+			{
+				@Override
+				public int checkIgnore(Path directory, String path)
+				{
+					throw new IllegalStateException("Git failed unexpectedly");
+				}
+
+				@Override
+				public List<String> isInsideWorkTree(Path directory)
+				{
+					throw new IllegalStateException("Git failed unexpectedly");
+				}
+			};
+
+			HookResult result = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString()), project, failingGit);
+
+			assertStopped(result, "uncheckedFailure");
+			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").
+				isEqualTo("CAT SessionStart failed: java.lang.IllegalStateException: Git failed unexpectedly");
+			requireThat(result.error(), "error").contains("CAT SessionStart: ").contains("Git failed unexpectedly");
+		}
+	}
+
+	/**
+	 * Verifies that an event whose environment CAT cannot use tells the user why.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void tellsUserWhyEnvironmentIsUnusable() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-"));
+
+			HookResult result = invoke("{}", Map.of("CAT_INSTALL_DIR", project.toString()), project);
+
+			assertStopped(result, "missingInstallDirectory");
+			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").
+				startsWith("CAT SessionStart failed: ").contains("Codex PLUGIN_ROOT is not set");
+		}
+	}
+
+	/**
 	 * Verifies invalid project roots and unsafe or oversized rule files fail safely.
 	 */
 	@Test
@@ -1550,10 +1608,11 @@ public final class CodexSessionStartHookTest
 	 * @param input the hook input
 	 * @param environment the process environment
 	 * @param project the folder that the session started in
-	 * @param git the kind of Git work tree that the project is
+	 * @param git answers what Git ignores in the project
 	 * @return the captured standard streams
 	 */
-	private static HookResult invoke(String input, Map<String, String> environment, Path project, GitProjects git)
+	private static HookResult invoke(String input, Map<String, String> environment, Path project,
+		SessionIgnore.GitQueries git)
 	{
 		assert input != null;
 		assert environment != null;
@@ -1588,10 +1647,10 @@ public final class CodexSessionStartHookTest
 	 *
 	 * @param input the hook input
 	 * @param environment the process environment
-	 * @param git the kind of Git work tree that the project is
+	 * @param git answers what Git ignores in the project
 	 * @return the captured standard streams
 	 */
-	private static HookResult invokeAsGiven(String input, Map<String, String> environment, GitProjects git)
+	private static HookResult invokeAsGiven(String input, Map<String, String> environment, SessionIgnore.GitQueries git)
 	{
 		assert input != null;
 		assert environment != null;

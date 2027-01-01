@@ -9,6 +9,7 @@ import com.holdmyspot.cat.claude.secrets.ClaudeSubagentStartHookSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.WritablePathEntries;
@@ -198,13 +199,17 @@ public final class ClaudeSessionStartHookTest
 				"CAT_INSTALL_DIR", conflictingPlugin.toString()), project);
 			HookResult unsupported = invoke(cwdInput(project), Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(),
 				"CAT_PROJECT_DIR", project.toString()), project);
+			HookResult subagent = invokeSubagent(cwdInput(project), Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(),
+				"CAT_INSTALL_DIR", conflictingPlugin.toString()), project);
 
 			requireThat(completeContext(matching), "matchingContext").contains("rule");
 			requireThat(matching.error(), "matchingError").isEmpty();
-			requireThat(conflicting.output(), "conflictingOutput").isEqualTo("{}\n");
+			requireRulesNotLoaded(subagent, "SubagentStart", "CAT_INSTALL_DIR conflicts with Claude CLAUDE_PLUGIN_ROOT");
+			requireRulesNotLoaded(conflicting, "SessionStart",
+				"CAT_INSTALL_DIR conflicts with Claude CLAUDE_PLUGIN_ROOT");
 			requireThat(conflicting.error(), "conflictingError").
 				contains("CAT_INSTALL_DIR conflicts with Claude CLAUDE_PLUGIN_ROOT");
-			requireThat(unsupported.output(), "unsupportedOutput").isEqualTo("{}\n");
+			requireRulesNotLoaded(unsupported, "SessionStart", "CAT_PROJECT_DIR conflicts with Claude CLAUDE_PLUGIN_ROOT");
 			requireThat(unsupported.error(), "unsupportedError").
 				contains("CAT_PROJECT_DIR conflicts with Claude CLAUDE_PLUGIN_ROOT");
 		}
@@ -820,7 +825,7 @@ public final class ClaudeSessionStartHookTest
 			HookResult result = invoke("{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" +
 				SESSION_ID.toUpperCase(Locale.ROOT) + "\"}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), project);
 
-			requireThat(result.output(), "output").isEqualTo("{}\n");
+			requireRulesNotLoaded(result, "SessionStart", "not a UUID in canonical form");
 			requireThat(result.error(), "error").contains("not a UUID in canonical form");
 			requireThat(Files.exists(project.resolve(".cat/sessions")), "sessionsRootExists").isFalse();
 		}
@@ -1027,7 +1032,7 @@ public final class ClaudeSessionStartHookTest
 			HookResult result = invokeAsGiven("{\"cwd\":" + jsonString(elsewhere) + ",\"session_id\":\"" + SESSION_ID +
 				"\"}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(), "CLAUDE_CONFIG_DIR", configuration.toString()));
 
-			requireThat(result.output(), "output").isEqualTo("{}\n");
+			requireRulesNotLoaded(result, "SessionStart", configuration.toString());
 			requireThat(result.error(), "error").contains(SESSION_ID).contains(configuration.toString());
 			requireThat(Files.exists(elsewhere.resolve(".cat")), "elsewhereCatExists").isFalse();
 		}
@@ -1422,7 +1427,7 @@ public final class ClaudeSessionStartHookTest
 			HookResult result = invoke(cwdInput(project), Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(),
 				"CLAUDE_PROJECT_DIR", project.resolve("missing").toString()), project);
 
-			requireThat(result.output(), "output").isEqualTo("{}\n");
+			requireRulesNotLoaded(result, "SessionStart", "CLAUDE_PROJECT_DIR is not a directory");
 			requireThat(result.error(), "error").contains("CLAUDE_PROJECT_DIR is not a directory");
 			requireThat(Files.exists(project.resolve(".cat")), "projectCatExists").isFalse();
 		}
@@ -1452,7 +1457,8 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
-	 * Verifies malformed input and unavailable installation directories fail without emitting context.
+	 * Verifies that malformed input and unavailable installation directories fail the event, which tells the user why and
+	 * the agent that CAT's rules were not loaded.
 	 */
 	@Test
 	public void failsSafelyForInvalidSessionStart() throws IOException
@@ -1463,8 +1469,8 @@ public final class ClaudeSessionStartHookTest
 			HookResult malformed = invoke("{", Map.of("CLAUDE_PLUGIN_ROOT", project.toString()), project);
 			HookResult missingInstallDirectory = invoke("{}", Map.of("CAT_INSTALL_DIR", project.toString()), project);
 
-			requireThat(malformed.output(), "malformedOutput").isEqualTo("{}\n");
-			requireThat(missingInstallDirectory.output(), "missingInstallDirectoryOutput").isEqualTo("{}\n");
+			requireRulesNotLoaded(malformed, "SessionStart", "Unexpected end-of-input");
+			requireRulesNotLoaded(missingInstallDirectory, "SessionStart", "Claude CLAUDE_PLUGIN_ROOT is not set");
 			requireThat(malformed.error(), "malformedError").contains("CAT SessionStart:");
 			requireThat(missingInstallDirectory.error(), "missingInstallDirectoryError").
 				contains("Claude CLAUDE_PLUGIN_ROOT is not set");
@@ -1513,9 +1519,9 @@ public final class ClaudeSessionStartHookTest
 			Files.writeString(rules.resolve("large.md"), "x".repeat(1_048_577));
 			HookResult oversizedRule = invoke("{}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), project);
 
-			requireThat(invalidProject.output(), "invalidProjectOutput").isEqualTo("{}\n");
-			requireThat(unsafeRule.output(), "unsafeRuleOutput").isEqualTo("{}\n");
-			requireThat(oversizedRule.output(), "oversizedRuleOutput").isEqualTo("{}\n");
+			requireRulesNotLoaded(invalidProject, "SessionStart", "CLAUDE_PROJECT_DIR is not a directory");
+			requireRulesNotLoaded(unsafeRule, "SessionStart", "CAT rule must be a regular file, not a symbolic link");
+			requireRulesNotLoaded(oversizedRule, "SessionStart", "CAT rule is too large");
 			requireThat(invalidProject.error(), "invalidProjectError").contains("CLAUDE_PROJECT_DIR is not a directory");
 			requireThat(unsafeRule.error(), "unsafeRuleError").
 				contains("CAT rule must be a regular file, not a symbolic link").
@@ -1538,10 +1544,46 @@ public final class ClaudeSessionStartHookTest
 			HookResult arguments = invoke(new String[]{"unexpected"}, "{}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()),
 				project);
 
-			requireThat(oversized.output(), "oversizedOutput").isEqualTo("{}\n");
-			requireThat(arguments.output(), "argumentsOutput").isEqualTo("{}\n");
+			requireRulesNotLoaded(oversized, "SessionStart", "input is too large");
+			requireRulesNotLoaded(arguments, "SessionStart", "accepts no arguments");
 			requireThat(oversized.error(), "oversizedError").contains("input is too large");
 			requireThat(arguments.error(), "argumentsError").contains("accepts no arguments");
+		}
+	}
+
+	/**
+	 * Verifies that an event that fails with an unchecked exception tells the user the exception, tells the agent that
+	 * CAT's rules were not loaded, and reports the failure to the host.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportsUncheckedFailure() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			SessionIgnore.GitQueries failingGit = new SessionIgnore.GitQueries()
+			{
+				@Override
+				public int checkIgnore(Path directory, String path)
+				{
+					throw new IllegalStateException("Git failed unexpectedly");
+				}
+
+				@Override
+				public List<String> isInsideWorkTree(Path directory)
+				{
+					throw new IllegalStateException("Git failed unexpectedly");
+				}
+			};
+
+			HookResult result = invoke(new String[0], cwdInput(project), Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()),
+				project, failingGit);
+
+			requireRulesNotLoaded(result, "SessionStart", "java.lang.IllegalStateException: Git failed unexpectedly");
+			requireThat(result.error(), "error").contains("CAT SessionStart: ").contains("Git failed unexpectedly");
 		}
 	}
 
@@ -1655,18 +1697,18 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
-	 * Runs the SessionStart hook with supplied arguments and a kind of Git work tree, and captures its standard streams.
+	 * Runs the SessionStart hook with supplied arguments and answers about Git, and captures its standard streams.
 	 *
 	 * @param args the command-line arguments
 	 * @param input the hook input
 	 * @param environment the process environment
 	 * @param workingDirectory the process working directory
-	 * @param git the kind of Git work tree that the project is
+	 * @param git answers what Git ignores in the project
 	 * @return the captured standard streams
 	 * @throws IOException if a home folder for the hook cannot be created
 	 */
 	private static HookResult invoke(String[] args, String input, Map<String, String> environment, Path workingDirectory,
-		GitProjects git) throws IOException
+		SessionIgnore.GitQueries git) throws IOException
 	{
 		assert args != null;
 		assert input != null;
@@ -1838,6 +1880,30 @@ public final class ClaudeSessionStartHookTest
 		{
 			JsonNode envelope = scope.json().readTree(result.output());
 			return envelope.at("/hookSpecificOutput/additionalContext").asString();
+		}
+	}
+
+	/**
+	 * Checks the response of an event that failed: its {@code systemMessage} tells the user why, and its
+	 * {@code additionalContext} tells the agent that CAT's rules were not loaded.
+	 *
+	 * @param result    the captured hook result
+	 * @param eventName the hook event
+	 * @param cause     text of why the event failed
+	 * @throws IOException if the result is not JSON
+	 */
+	private static void requireRulesNotLoaded(HookResult result, String eventName, String cause) throws IOException
+	{
+		try (ToolScope scope = new TestToolScope())
+		{
+			JsonNode response = scope.json().readTree(result.output());
+			requireThat(response.at("/hookSpecificOutput/hookEventName").asString(""), "hookEventName").
+				isEqualTo(eventName);
+			requireThat(response.at("/hookSpecificOutput/additionalContext").asString(""), "additionalContext").
+				isEqualTo("CAT's rules were not loaded into this conversation, so none of them apply. CAT showed the " +
+					"user why.");
+			requireThat(response.path("systemMessage").asString(""), "systemMessage").
+				startsWith("CAT " + eventName + " failed: ").contains(cause);
 		}
 	}
 

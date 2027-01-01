@@ -1591,6 +1591,34 @@ public final class ProjectRuleLoaderTest
 	}
 
 	/**
+	 * Verifies that when a link that CAT refuses to write through stops the copy of a rule, the notice for the user
+	 * names the link.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void noticesRefusedLinkThatStopsCopy() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toRealPath();
+			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toRealPath();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path outside = cleanup.add(Files.createTempDirectory("cat-outside-"));
+			SessionDirectory session = openSession(project);
+			Path sessions = project.resolve(".cat/sessions");
+			FolderLink.SYMBOLIC_LINK.swapIn(sessions, outside.resolve("moved"),
+				Files.createDirectory(outside.resolve("target")));
+			write(project, ".cat/rules/common/java.md", "---\npaths: [\"*.java\"]\n---\nJava guidance\n");
+
+			new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa", session);
+
+			requireThat(session.linkNotice().orElse(""), "linkNotice").
+				contains(sessions + " is a link, and CAT writes nothing through it.");
+		}
+	}
+
+	/**
 	 * Verifies a rule's copy names the copies of the rules that it refers to, whether it names them from the project
 	 * directory or relative to its own directory, and that the copies of those rules exist even when they refer to each
 	 * other.

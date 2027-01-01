@@ -4,6 +4,7 @@ import static com.holdmyspot.cat.codex.CodexPluginInfo.HARNESS_ID;
 
 import com.holdmyspot.cat.codex.optimizer.CodexRuleVariables;
 import com.holdmyspot.cat.common.HomeProject;
+import com.holdmyspot.cat.common.HookFailure;
 import com.holdmyspot.cat.common.HookScope;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
@@ -16,7 +17,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -28,7 +28,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.function.Function;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -96,8 +95,11 @@ final class CodexRuleInjectionHook
 	 * session's {@link SessionDirectory#relativeRuleReferencesFile()} lists every such reference. When an event created
 	 * its agent's CAT session directory, the {@code systemMessage} also tells the user that CAT added the CAT session
 	 * directories to the project's {@code .gitignore}, or could not and why. At every event, the
-	 * {@code systemMessage} names each link that the hook removed from the agent's CAT session directory, also when the
-	 * hook fails after it opened that directory.
+	 * {@code systemMessage} names the links that {@link SessionDirectory#linkNotice()} names.
+	 * <p>
+	 * A hook that fails, for whatever reason, returns {@code continue} false, a {@code stopReason} that says that CAT
+	 * could not load its rules, and a {@code systemMessage} that states the cause, and the links that the notice names
+	 * if the hook had opened the session's directory.
 	 * <p>
 	 * When the SessionStart input's {@code source} is {@code compact}, the pointer instead says that the compaction
 	 * removed the rules from the conversation and that the agent must read the whole file again before any other tool
@@ -204,14 +206,15 @@ final class CodexRuleInjectionHook
 				output.write(json.writeValueAsBytes(response));
 				output.write('\n');
 			}
-			catch (IOException | IllegalArgumentException | JacksonException e)
+			catch (IOException | RuntimeException e)
 			{
 				writeFailure(scope.json(), eventName, directory, output, error, e);
 			}
 		}
-		catch (IOException e)
+		catch (IOException | RuntimeException e)
 		{
-			writeScopeFailure(eventName, output, error, e);
+			// No scope exists to supply the mapper
+			writeFailure(JsonMapper.builder().build(), eventName, null, output, error, e);
 		}
 	}
 
@@ -270,11 +273,11 @@ final class CodexRuleInjectionHook
 	}
 
 	/**
-	 * Reports a hook failure and writes the harness failure response through the invocation-owned mapper.
+	 * Reports a hook failure and writes the harness failure response.
 	 *
-	 * @param json      the invocation-owned JSON mapper
+	 * @param json      the JSON mapper that writes the response
 	 * @param eventName the Codex hook event name
-	 * @param directory the event's CAT session directory, whose removed links the response names, or {@code null} if the
+	 * @param directory the event's CAT session directory, whose link notice the response holds, or {@code null} if the
 	 *   event failed before it opened one
 	 * @param output    the harness hook output
 	 * @param error     diagnostics for the host
@@ -283,9 +286,10 @@ final class CodexRuleInjectionHook
 	private static void writeFailure(JsonMapper json, String eventName, SessionDirectory directory, OutputStream output,
 		PrintStream error, Exception failure)
 	{
-		error.println("CAT " + eventName + ": " + failure.getMessage());
+		String cause = HookFailure.describe(failure);
+		error.println("CAT " + eventName + ": " + cause);
 		StringJoiner message = new StringJoiner("\n\n");
-		message.add("CAT " + eventName + " failed: " + failure.getMessage());
+		message.add("CAT " + eventName + " failed: " + cause);
 		if (directory != null)
 			directory.linkNotice().ifPresent(message::add);
 		try
@@ -293,30 +297,6 @@ final class CodexRuleInjectionHook
 			output.write(json.writeValueAsBytes(Map.of("continue", false, "stopReason",
 				"CAT could not load its " + eventName + " rules.", "systemMessage", message.toString())));
 			output.write('\n');
-		}
-		catch (IOException responseFailure)
-		{
-			error.println("CAT " + eventName + ": Unable to return the failure response: " +
-				responseFailure.getMessage());
-		}
-	}
-
-	/**
-	 * Reports a failure that prevented hook-scope construction and writes Codex's mandatory stop response.
-	 *
-	 * @param eventName the Codex hook event name
-	 * @param output the harness hook output
-	 * @param error diagnostics for the host
-	 * @param failure the scope-construction failure
-	 */
-	private static void writeScopeFailure(String eventName, OutputStream output, PrintStream error, IOException failure)
-	{
-		error.println("CAT " + eventName + ": " + failure.getMessage());
-		try
-		{
-			String response = "{\"continue\":false,\"stopReason\":\"CAT could not load its rules.\"," +
-				"\"systemMessage\":\"CAT hook scope failed.\"}\n";
-			output.write(response.getBytes(StandardCharsets.UTF_8));
 		}
 		catch (IOException responseFailure)
 		{

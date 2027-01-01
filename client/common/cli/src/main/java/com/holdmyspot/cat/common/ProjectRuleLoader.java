@@ -1900,10 +1900,12 @@ public final class ProjectRuleLoader
 				}
 				catch (IOException | RuntimeException e)
 				{
+					session.noteRefusedLink(e);
 					Optional<IOException> folderFailure = folderFailure();
 					if (folderFailure.isPresent())
 					{
 						folderUnusable = true;
+						session.noteRefusedLink(folderFailure.get());
 						error.println("CAT: Cannot write the rule copies to " + folder +
 							", so the context names the rules themselves: " + describe(folderFailure.get()));
 					}

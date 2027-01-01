@@ -2,10 +2,9 @@ package com.holdmyspot.cat.claude;
 
 import static com.holdmyspot.cat.claude.ClaudePluginInfo.HARNESS_ID;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import com.holdmyspot.cat.claude.optimizer.ClaudeRuleVariables;
 import com.holdmyspot.cat.common.HomeProject;
+import com.holdmyspot.cat.common.HookFailure;
 import com.holdmyspot.cat.common.HookScope;
 import com.holdmyspot.cat.common.LinkRefusedException;
 import com.holdmyspot.cat.common.Platform;
@@ -27,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -94,8 +92,11 @@ final class ClaudeRuleInjectionHook
 	 * {@link SessionDirectory#relativeRuleReferencesFile()} lists every such reference. When the event created the
 	 * session's CAT session directory, the {@code systemMessage} also tells the user that CAT added the CAT session
 	 * directories to the project's {@code .gitignore}, or could not and why. At either event, the
-	 * {@code systemMessage} names each link that the hook removed from the CAT session directory. A hook that fails after
-	 * it opened that directory names those links too, and a link that it refused to write through.
+	 * {@code systemMessage} names the links that {@link SessionDirectory#linkNotice()} names.
+	 * <p>
+	 * When the hook fails for any other reason than the refusals below, its {@code systemMessage} states the cause, and
+	 * the links that the notice names if the hook had opened the session's directory, and its
+	 * {@code additionalContext} tells the agent that CAT's rules were not loaded.
 	 * <p>
 	 * A session whose project directory is the user's home folder or contains it, which {@link HomeProject} refuses as
 	 * a CAT project, gets no rules and no CAT session directory. Because the hook cannot stop the session, it reports
@@ -118,36 +119,30 @@ final class ClaudeRuleInjectionHook
 	{
 		try (HookScope scope = ClaudeHookScope.open(environment, waiting, git))
 		{
-			JsonMapper json = scope.json();
-			if (args.length != 0)
-				throw new IllegalArgumentException(eventName + " accepts no arguments");
-			JsonNode event = scope.readEvent(eventName, input);
-			Path projectDir = ClaudeHookScope.projectDir(scope, event, environment);
-			Optional<SessionDirectory> opened =
-				openSession(scope, eventName, event, projectDir, environment, output, error);
-			if (opened.isEmpty())
-				return;
-			SessionDirectory session = opened.get();
+			// Null until the directory is open; the report of a later failure names the links removed from it
+			SessionDirectory session = null;
 			try
 			{
+				if (args.length != 0)
+					throw new IllegalArgumentException(eventName + " accepts no arguments");
+				JsonNode event = scope.readEvent(eventName, input);
+				Path projectDir = ClaudeHookScope.projectDir(scope, event, environment);
+				Optional<SessionDirectory> opened =
+					openSession(scope, eventName, event, projectDir, environment, output, error);
+				if (opened.isEmpty())
+					return;
+				session = opened.get();
 				loadRules(scope, eventName, event, projectDir, session, output, error);
 			}
-			catch (IOException | IllegalArgumentException | JacksonException e)
+			catch (IOException | RuntimeException e)
 			{
-				reportFailure(json, eventName, session, e, output, error);
+				reportFailure(scope.json(), eventName, session, e, output, error);
 			}
 		}
-		catch (IOException | IllegalArgumentException | JacksonException e)
+		catch (IOException | RuntimeException e)
 		{
-			error.println("CAT " + eventName + ": " + e.getMessage());
-			try
-			{
-				output.write("{}\n".getBytes(UTF_8));
-			}
-			catch (IOException _)
-			{
-				// The host owns the output stream and no recovery is possible.
-			}
+			// No scope exists to supply the mapper
+			reportFailure(JsonMapper.builder().build(), eventName, null, e, output, error);
 		}
 	}
 
@@ -213,31 +208,40 @@ final class ClaudeRuleInjectionHook
 	}
 
 	/**
-	 * Reports a failure of an event that had opened its CAT session directory: to the host, and through the response's
-	 * {@code systemMessage} to the user about the links that the hook removed from that directory or refused to write
-	 * through.
+	 * Reports a failure of an event: to the host; to the agent, through the response's {@code additionalContext}, that
+	 * CAT's rules were not loaded; and to the user, through the response's {@code systemMessage}, the cause and the
+	 * links that {@link SessionDirectory#linkNotice()} names. A response that cannot be written is reported to the host.
 	 *
 	 * @param json      the JSON mapper that writes the response
 	 * @param eventName the Claude hook event name
-	 * @param session   the session's CAT session directory
+	 * @param session   the session's CAT session directory, or {@code null} if the hook had not opened it
 	 * @param failure   why the event failed
-	 * @param output    receives the response, an empty object when no link was removed or refused
+	 * @param output    receives the response
 	 * @param error     receives the failure
-	 * @throws IOException if the response cannot be written
 	 */
 	private static void reportFailure(JsonMapper json, String eventName, SessionDirectory session, Exception failure,
-		OutputStream output, PrintStream error) throws IOException
+		OutputStream output, PrintStream error)
 	{
-		error.println("CAT " + eventName + ": " + failure.getMessage());
+		String cause = HookFailure.describe(failure);
+		error.println("CAT " + eventName + ": " + cause);
 		List<String> notices = new ArrayList<>();
-		session.linkNotice().ifPresent(notices::add);
-		if (failure instanceof LinkRefusedException)
-			notices.add(failure.getMessage());
+		notices.add("CAT " + eventName + " failed: " + cause);
+		if (session != null)
+			session.linkNotice().ifPresent(notices::add);
 		Map<String, Object> response = new LinkedHashMap<>();
-		if (!notices.isEmpty())
-			response.put("systemMessage", String.join("\n\n", notices));
-		output.write(json.writeValueAsBytes(response));
-		output.write('\n');
+		response.put("hookSpecificOutput", Map.of("hookEventName", eventName, "additionalContext",
+			"CAT's rules were not loaded into this conversation, so none of them apply. CAT showed the user why."));
+		response.put("systemMessage", String.join("\n\n", notices));
+		try
+		{
+			output.write(json.writeValueAsBytes(response));
+			output.write('\n');
+		}
+		catch (IOException e)
+		{
+			// The host owns the output stream, so only standard error can still say what failed
+			error.println("CAT " + eventName + ": could not write the response: " + e.getMessage());
+		}
 	}
 
 	/**

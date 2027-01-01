@@ -350,6 +350,38 @@ public final class SessionSweepTest
 	}
 
 	/**
+	 * Verifies a session whose marker names a configuration directory that is not a path, because it contains a NUL
+	 * character, keeps its directory, is reported on standard error, and does not stop the sweep from removing another
+	 * gone session's directory.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void unusableMarkerKeepsOnlyItsSession() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-sweep-"));
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path configuration = root.resolve("configuration");
+			SessionDirectory unusable = open(project, OTHER, HARNESS_A, configuration, OLD);
+			Files.writeString(unusable.marker(), "{\"configuration_directory\": \"\\u0000\", \"created_at\": \"" + OLD +
+				"\", \"transcripts\": [\"transcript\"]}\n", UTF_8);
+			SessionDirectory gone = open(project, "66666666-6666-4666-8666-666666666666", HARNESS_A,
+				configuration, OLD);
+			SessionDirectory current = open(project, CURRENT, HARNESS_A, configuration, NOW);
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+
+			current.sweep(NOW, new PrintStream(error, true, UTF_8));
+
+			requireThat(unusable.marker(), "unusableMarker").isRegularFile();
+			requireThat(Files.exists(gone.directory()), "goneExists").isFalse();
+			requireThat(error.toString(UTF_8), "error").contains(unusable.directory().toString());
+		}
+	}
+
+	/**
 	 * Opens a CAT session directory whose marker records a given creation time.
 	 *
 	 * @param project the project

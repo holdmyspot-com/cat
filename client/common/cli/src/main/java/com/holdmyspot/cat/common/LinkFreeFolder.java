@@ -37,6 +37,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Creates folders and writes files below a project folder without writing through a link. A session that runs in a
@@ -49,7 +50,8 @@ import java.util.function.Consumer;
  * {@code .cat/sessions} is refused with {@link LinkedSessionFolderException}. Any other link where a folder or a
  * file belongs is removed, what it leads to stays unchanged, and {@link #removedLinks()} names it. A write creates a
  * new file and moves it over the target, so a target that is a second name of another file is replaced without being
- * written to, and a process that reads the target sees its previous or new content, never part of it.
+ * written to, and a process that reads the target sees its previous or new content, never part of it. An operation that
+ * finds that another process swapped a link in after the check fails with {@link LinkRefusedException}.
  * <p>
  * Where the file system can reach entries relative to an open folder, as on Linux, files are created, moved and named
  * relative to the folders that were checked, so a folder that another process swaps for a link after the check receives
@@ -101,6 +103,19 @@ public final class LinkFreeFolder
 			public LinkFreeFolder newByPath(Path projectRoot, Waiting waiting)
 			{
 				return byPath(projectRoot, waiting);
+			}
+
+			@Override
+			public void createFolder(LinkFreeFolder folder, Path created, Consumer<Path> beforeOpen) throws IOException
+			{
+				folder.createFolder(created, beforeOpen);
+			}
+
+			@Override
+			public boolean rewrite(LinkFreeFolder folder, Path file, Function<byte[], Optional<byte[]>> change,
+				Runnable afterCheck, Consumer<Path> afterCreate) throws IOException
+			{
+				return folder.rewrite(file, change::apply, afterCheck, afterCreate);
 			}
 		});
 	}
@@ -214,8 +229,24 @@ public final class LinkFreeFolder
 	 */
 	public void createFolder(Path folder) throws IOException
 	{
+		createFolder(folder, _ -> {});
+	}
+
+	/**
+	 * Creates a folder as {@link #createFolder(Path)} does, running an action before each folder below the project is
+	 * opened.
+	 *
+	 * @param folder     a folder below the project
+	 * @param beforeOpen receives the path of each folder that is about to be opened
+	 * @throws NullPointerException         if any argument is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} are links
+	 * @throws IOException                  if the folder cannot be created
+	 */
+	void createFolder(Path folder, Consumer<Path> beforeOpen) throws IOException
+	{
 		requireThat(folder, "folder").isNotNull();
-		openCreating(folder).close();
+		requireThat(beforeOpen, "beforeOpen").isNotNull();
+		openCreating(folder, beforeOpen).close();
 	}
 
 	/**
@@ -255,7 +286,7 @@ public final class LinkFreeFolder
 			Path name = file.getFileName();
 			removeIfLink(folder, name, file);
 			afterCheck.run();
-			replace(folder, name, content, afterCreate, null);
+			replace(folder, name, content, _ -> afterCreate.run(), null);
 		}
 	}
 
@@ -367,15 +398,15 @@ public final class LinkFreeFolder
 		{
 			Path name = file.getFileName();
 			removeIfLink(folder, name, file);
-			if (!holds(folder, name, content))
-				replace(folder, name, content, () -> {}, null);
+			if (!holds(folder, name, file, content))
+				replace(folder, name, content, _ -> {}, null);
 		}
 	}
 
 	/**
-	 * Changes a file without writing into it: moves a new file with the changed content and the file's permissions over
-	 * it. A file that is missing is read as empty. A link, and any other entry that is not a regular file, stays as it
-	 * is.
+	 * Changes a file without writing into it: moves a new file with the changed content and the file's permissions, less
+	 * those that the process's umask takes away, over it. A file that is missing is read as empty. A link, and any other
+	 * entry that is not a regular file, stays as it is.
 	 * <p>
 	 * A change that another process makes to the file between its read and the move is lost.
 	 *
@@ -389,8 +420,29 @@ public final class LinkFreeFolder
 	 */
 	boolean rewrite(Path file, ContentChange change) throws IOException
 	{
+		return rewrite(file, change, () -> {}, _ -> {});
+	}
+
+	/**
+	 * Changes a file as {@link #rewrite(Path, ContentChange)} does, running one action between the check of the entry
+	 * and its read, and another between the creation of the new empty file and the check of it.
+	 *
+	 * @param file        a file below the project, whose content fits in memory
+	 * @param change      receives the file's content after it was read
+	 * @param afterCheck  the action that runs after the entry is checked
+	 * @param afterCreate receives the path of the empty file that was created
+	 * @return {@code true} if the file was replaced
+	 * @throws NullPointerException         if any argument is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} are links
+	 * @throws IOException                  if the entry is not a regular file, if {@code change} throws it, or if the
+	 *                                      file cannot be read or replaced
+	 */
+	boolean rewrite(Path file, ContentChange change, Runnable afterCheck, Consumer<Path> afterCreate) throws IOException
+	{
 		requireThat(file, "file").isNotNull();
 		requireThat(change, "change").isNotNull();
+		requireThat(afterCheck, "afterCheck").isNotNull();
+		requireThat(afterCreate, "afterCreate").isNotNull();
 		try (Folder folder = openCreating(file.getParent()))
 		{
 			Path name = file.getFileName();
@@ -405,7 +457,8 @@ public final class LinkFreeFolder
 				Optional<PosixFileAttributeView> posix = folder.posix(name);
 				if (posix.isPresent())
 					permissions = posix.get().readAttributes().permissions();
-				try (SeekableByteChannel channel = folder.read(name))
+				afterCheck.run();
+				try (SeekableByteChannel channel = openToRead(folder, name, file))
 				{
 					content = Channels.newInputStream(channel).readAllBytes();
 				}
@@ -413,7 +466,7 @@ public final class LinkFreeFolder
 			Optional<byte[]> changed = change.apply(content);
 			if (changed.isEmpty())
 				return false;
-			replace(folder, name, changed.get(), () -> {}, permissions);
+			replace(folder, name, changed.get(), afterCreate, permissions);
 			return true;
 		}
 	}
@@ -449,13 +502,28 @@ public final class LinkFreeFolder
 	 */
 	private Folder openCreating(Path folder) throws IOException
 	{
+		return openCreating(folder, _ -> {});
+	}
+
+	/**
+	 * Opens a folder as {@link #openCreating(Path)} does, running an action before each folder below the project is
+	 * opened.
+	 *
+	 * @param folder     the project folder or a folder below it
+	 * @param beforeOpen receives the path of each folder that is about to be opened
+	 * @return the open folder
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} are links
+	 * @throws IOException                  if a part is not a folder or cannot be created or opened
+	 */
+	private Folder openCreating(Path folder, Consumer<Path> beforeOpen) throws IOException
+	{
 		Path normalized = folder.toAbsolutePath().normalize();
 		assert that(normalized.startsWith(projectRoot), "isInProject").isTrue().elseThrow();
 		if (normalized.equals(projectRoot))
 			return openProject();
-		try (Folder parent = openCreating(normalized.getParent()))
+		try (Folder parent = openCreating(normalized.getParent(), beforeOpen))
 		{
-			return openChild(parent, normalized);
+			return openChild(parent, normalized, beforeOpen);
 		}
 	}
 
@@ -492,14 +560,17 @@ public final class LinkFreeFolder
 	/**
 	 * Opens one part of a path, creating it if it is missing.
 	 *
-	 * @param parent the folder that holds the part
-	 * @param named  the part's path below the project folder as the constructor received it
+	 * @param parent     the folder that holds the part
+	 * @param named      the part's path below the project folder as the constructor received it
+	 * @param beforeOpen receives {@code named} before the folder is opened
 	 * @return the open folder
 	 * @throws LinkedSessionFolderException if a link stands at the part and the part is {@code .cat} or
 	 *                                      {@code .cat/sessions}
+	 * @throws LinkRefusedException         if a link is swapped in, or a folder that was just created is missing, when
+	 *                                      the part is opened
 	 * @throws IOException                  if the part is not a folder or cannot be created or opened
 	 */
-	private Folder openChild(Folder parent, Path named) throws IOException
+	private Folder openChild(Folder parent, Path named, Consumer<Path> beforeOpen) throws IOException
 	{
 		Path name = named.getFileName();
 		if (SESSIONS_FOLDER.startsWith(projectRoot.relativize(named)) && isLink(parent, name))
@@ -521,7 +592,40 @@ public final class LinkFreeFolder
 		// is the one that Files.createDirectories throws when something else stands where a folder belongs
 		else if (!found.get().isDirectory())
 			throw new FileAlreadyExistsException(named.toString(), null, "is not a folder");
-		return parent.open(name);
+		beforeOpen.accept(named);
+		try
+		{
+			return parent.open(name);
+		}
+		catch (NoSuchFileException e)
+		{
+			rejectSwappedLink(parent, name, named, e);
+			if (found.isEmpty())
+				throw new LinkRefusedException(named + " is missing after it was created, and CAT writes nothing into it", e);
+			throw e;
+		}
+		catch (IOException e)
+		{
+			rejectSwappedLink(parent, name, named, e);
+			throw e;
+		}
+	}
+
+	/**
+	 * Rejects a part that cannot be opened because another process replaced it with a link after it was checked or
+	 * created.
+	 *
+	 * @param parent  the folder that holds the part
+	 * @param name    the part's name
+	 * @param named   the part's path below the project folder as the constructor received it
+	 * @param failure the failure to open the part
+	 * @throws LinkRefusedException if a link stands at the part
+	 * @throws IOException          if the part cannot be read
+	 */
+	private static void rejectSwappedLink(Folder parent, Path name, Path named, IOException failure) throws IOException
+	{
+		if (isLink(parent, name))
+			throw new LinkRefusedException(named + " is a link, and CAT writes nothing through it", failure);
 	}
 
 	/**
@@ -564,25 +668,27 @@ public final class LinkFreeFolder
 	 * @param folder      the folder
 	 * @param name        the entry's name
 	 * @param content     the file's content
-	 * @param afterCreate runs after the empty file is created
+	 * @param afterCreate receives the path of the empty file that was created
 	 * @param permissions the new file's permissions, or {@code null} for the default ones
 	 * @throws IOException if the file cannot be written
 	 */
-	private static void replace(Folder folder, Path name, byte[] content, Runnable afterCreate,
+	private static void replace(Folder folder, Path name, byte[] content, Consumer<Path> afterCreate,
 		Set<PosixFilePermission> permissions) throws IOException
 	{
+		// Given when the file is created, because setting them afterwards by name would change whatever another process
+		// put under the name, which can be a second name of a file outside the project. The umask can only take bits away,
+		// so the new file is never more open than the one that it replaces
+		FileAttribute<?>[] attributes = new FileAttribute<?>[0];
+		if (permissions != null)
+			attributes = new FileAttribute<?>[]{PosixFilePermissions.asFileAttribute(permissions)};
 		Path partial = partialName(folder);
 		try
 		{
-			try (SeekableByteChannel channel = folder.create(partial))
+			try (SeekableByteChannel channel = folder.create(partial, attributes))
 			{
-				afterCreate.run();
+				afterCreate.accept(folder.path().resolve(partial));
 				// Checked while the empty file is open and before it holds anything
 				folder.requireNoLink(partial);
-				// Set before the content is written, so that the file is never more open than the one that it replaces.
-				// Permissions given at creation would lose the bits that the process's umask takes away
-				if (permissions != null)
-					folder.posix(partial).orElseThrow().setPermissions(permissions);
 				writeAll(channel, content);
 				folder.move(partial, name);
 			}
@@ -713,19 +819,45 @@ public final class LinkFreeFolder
 	 *
 	 * @param folder  the folder that holds the entry
 	 * @param name    the entry's name
+	 * @param named   the entry's path below the project folder as the constructor received it
 	 * @param content the content
 	 * @return {@code true} if the entry is a regular file that holds {@code content}
-	 * @throws IOException if the file cannot be read
+	 * @throws LinkRefusedException if the entry becomes a link before it is read
+	 * @throws IOException          if the file cannot be read
 	 */
-	private static boolean holds(Folder folder, Path name, byte[] content) throws IOException
+	private static boolean holds(Folder folder, Path name, Path named, byte[] content) throws IOException
 	{
 		Optional<BasicFileAttributes> found = folder.attributes(name);
 		// Only a regular file is read, because opening a named pipe blocks until another process opens it
 		if (found.isEmpty() || !found.get().isRegularFile() || found.get().size() != content.length)
 			return false;
-		try (SeekableByteChannel channel = folder.read(name))
+		try (SeekableByteChannel channel = openToRead(folder, name, named))
 		{
 			return Arrays.equals(Channels.newInputStream(channel).readNBytes(content.length), content);
+		}
+	}
+
+	/**
+	 * Opens a file for reading, unless it is a link.
+	 *
+	 * @param folder the folder that holds the file
+	 * @param name   the file's name
+	 * @param named  the file's path below the project folder as the constructor received it
+	 * @return the open file
+	 * @throws LinkRefusedException if the file is a link
+	 * @throws IOException          if the file cannot be opened
+	 */
+	private static SeekableByteChannel openToRead(Folder folder, Path name, Path named) throws IOException
+	{
+		try
+		{
+			return folder.read(name);
+		}
+		catch (IOException e)
+		{
+			if (isLink(folder, name))
+				throw new LinkRefusedException(named + " is a link, and CAT writes nothing through it", e);
+			throw e;
 		}
 	}
 
@@ -806,7 +938,8 @@ public final class LinkFreeFolder
 		 * Checks that an entry that was just created was not created through a link.
 		 *
 		 * @param name the entry's name
-		 * @throws IOException if the entry's path passes a link below the project, or no entry is at the path
+		 * @throws LinkRefusedException if the entry's path passes a link below the project, or no entry is at the path
+		 * @throws IOException          if the path cannot be read
 		 */
 		void requireNoLink(Path name) throws IOException;
 
@@ -1002,7 +1135,7 @@ public final class LinkFreeFolder
 			// the test of the parts. The entry is then missing here, because it was created where the link led. A ZIP file
 			// system is not tested: it holds no link, and it lists a new file only once the file is closed
 			if (entry.getFileSystem().equals(FileSystems.getDefault()) && !Files.exists(entry, NOFOLLOW_LINKS))
-				throw new IOException(entry + " is missing after it was created, and CAT writes nothing into it");
+				throw new LinkRefusedException(entry + " is missing after it was created, and CAT writes nothing into it");
 		}
 
 		@Override

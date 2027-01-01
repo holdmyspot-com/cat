@@ -262,6 +262,34 @@ public final class RelativeRuleReferenceTest
 	}
 
 	/**
+	 * Verifies that when a link that CAT refuses to write through stops the update of the list of relative rule
+	 * references, the notice for the user names the link.
+	 *
+	 * @throws IOException if the rules cannot be written
+	 */
+	@Test
+	public void noticesRefusedLinkThatStopsList() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path project = root.resolve("project");
+			write(project, ".cat/rules/include/x.md", "X guidance");
+			write(project, ".cat/rules/include/team.md", "# Team\n\nLoad `x.md`.\n");
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			SessionDirectory session = openSession(project);
+			Path sessions = project.resolve(".cat/sessions");
+			FolderLink.SYMBOLIC_LINK.swapIn(sessions, root.resolve("moved"), outside);
+
+			RelativeRuleReference.sessionWarning(null, project, session,
+				new PrintStream(new ByteArrayOutputStream(), true, UTF_8));
+
+			requireThat(session.linkNotice().orElse(""), "linkNotice").
+				contains(sessions + " is a link, and CAT writes nothing through it.");
+		}
+	}
+
+	/**
 	 * Opens a session's CAT session directory in a project.
 	 *
 	 * @param project the project

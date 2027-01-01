@@ -844,6 +844,35 @@ public final class CodexRunPartTest
 	}
 
 	/**
+	 * Verifies that when the thread's session {@code temp} folder is a link, {@code run-part} names the removed link on
+	 * standard error and not in the command's output.
+	 *
+	 * @throws IOException if the temporary folders cannot be created
+	 */
+	@Test
+	public void removedLinkIsNamedOnStandardError() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-")).toRealPath();
+			Path codexHome = Files.createDirectories(temporary.resolve("codex-home"));
+			Path project = Files.createDirectories(temporary.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(".cat/sessions").resolve(THREAD_ID));
+			Path outside = Files.createDirectory(temporary.resolve("outside"));
+			Path link = Files.createSymbolicLink(session.resolve("temp"), outside);
+
+			Call call = runPart(new String[]{"--project", project.toString()}, script("printf 'out\\n'",
+				"Write-Output out"), OUTSIDE_PROJECT, Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", THREAD_ID,
+				"CODEX_HOME", codexHome.toString()));
+
+			requireThat(call.error(), "error").contains("CAT removed a link at " + link);
+			requireThat(call.output(), "output").startsWith("out" + EOL + "[End of ").
+				doesNotContain("CAT removed a link");
+			requireThat(Files.isSymbolicLink(link), "isSymbolicLink").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that when reading the Codex home's {@code sessions} folder is denied, the output cannot be saved for
 	 * the reason {@code AccessDeniedException: <folder>}, while a {@code --project} that names a project holding the
 	 * thread's CAT session directory saves the output there without reading that folder.

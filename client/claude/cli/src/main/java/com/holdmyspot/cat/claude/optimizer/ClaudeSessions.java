@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -64,6 +65,12 @@ public final class ClaudeSessions extends RunnerSessions
 	{
 		ClaudeSessionsSecrets.setClaudeSessionsAccess(new ClaudeSessionsAccess()
 		{
+			@Override
+			public Bridge newProductionBridge(RunnerSessions.Settings settings, Consumer<String> linkNotices)
+			{
+				return productionBridge(settings, linkNotices);
+			}
+
 			@Override
 			public ClaudeSessions newClaudeSessions(RunnerSessions.Settings settings, Bridge bridge)
 			{
@@ -791,9 +798,21 @@ public final class ClaudeSessions extends RunnerSessions
 	 */
 	private static Bridge productionBridge(Settings settings)
 	{
+		return productionBridge(settings, new PrintWriter(System.err, true, UTF_8)::println);
+	}
+
+	/**
+	 * Creates the bridge through the production Claude launch route.
+	 *
+	 * @param settings    how the runner is configured
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
+	 * @return the runner bridge
+	 * @throws NullPointerException if any argument is null
+	 */
+	private static Bridge productionBridge(Settings settings, Consumer<String> linkNotices)
+	{
 		requireThat(settings, "settings").isNotNull();
 		return productionBridge(settings, HARNESS_ID, ClaudeRunnerCli.MARKERS.running(settings.environment()),
-			ClaudeInstalledCopies.in(settings.configurationDirectory()),
-			new PrintWriter(System.err, true, UTF_8)::println);
+			ClaudeInstalledCopies.in(settings.configurationDirectory()), linkNotices);
 	}
 }

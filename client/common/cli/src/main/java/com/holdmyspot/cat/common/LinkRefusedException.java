@@ -4,8 +4,9 @@ import java.io.IOException;
 import java.io.Serial;
 
 /**
- * Reports that a link stands where CAT was about to write, and that CAT neither writes through it nor removes it. The
- * message names the link and is meant for the user.
+ * Reports that a link stands, or has stood, where CAT was about to write, and that CAT neither writes through it nor
+ * removes it. The message names the link, or the entry that a link took CAT's write away from, and is meant for the
+ * user.
  */
 public class LinkRefusedException extends IOException
 {
@@ -20,5 +21,16 @@ public class LinkRefusedException extends IOException
 	LinkRefusedException(String message)
 	{
 		super(message);
+	}
+
+	/**
+	 * Creates the exception for a link that a failed operation revealed.
+	 *
+	 * @param message what stands where, for the user
+	 * @param cause   the failure of the operation
+	 */
+	LinkRefusedException(String message, Throwable cause)
+	{
+		super(message, cause);
 	}
 }
