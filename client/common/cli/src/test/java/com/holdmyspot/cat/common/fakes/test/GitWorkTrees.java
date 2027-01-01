@@ -91,6 +91,34 @@ public final class GitWorkTrees
 	}
 
 	/**
+	 * Stores in a repository a commit that carries a signature, without a program that signs. The commit's message is
+	 * {@code signed}, its parent is the repository's head and its files are the head's. No reference points to it.
+	 *
+	 * @param project the repository's work tree
+	 * @return the commit's hash
+	 * @throws IOException if the commit cannot be stored
+	 */
+	public static String storeSignedCommit(Path project) throws IOException
+	{
+		Git git = inTestRepository(project);
+		String tree = git.lines("rev-parse", "HEAD^{tree}").getFirst();
+		String parent = git.lines("rev-parse", "HEAD").getFirst();
+		Path commit = Files.writeString(project.resolve(".git/signed-commit"), """
+			tree %s
+			parent %s
+			author Test <test@example.com> 1700000000 +0000
+			committer Test <test@example.com> 1700000000 +0000
+			gpgsig -----BEGIN PGP SIGNATURE-----
+			\s
+			 c2lnbmF0dXJl
+			 -----END PGP SIGNATURE-----
+
+			signed
+			""".formatted(tree, parent), UTF_8);
+		return git.lines("hash-object", "-t", "commit", "-w", commit.toString()).getFirst();
+	}
+
+	/**
 	 * Returns the path of every file that a work tree's {@code HEAD} commit holds.
 	 *
 	 * @param workTree the work tree

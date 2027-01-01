@@ -37,9 +37,9 @@ import java.util.concurrent.Future;
  * {@code update-index}, {@code worktree} and {@code write-tree}. Before the subcommand, only the options {@code -c},
  * {@code --literal-pathspecs}, {@code --git-dir=}, {@code --work-tree=.} and {@code --no-replace-objects} are accepted.
  * Any other command fails before Git starts. No command opens an editor, so a {@code commit} without a message fails. A
- * {@code commit} is not signed, and one with nothing staged records an empty commit. A {@code show} checks no
- * signature, and neither it nor a {@code diff} converts a file's content for display. A {@code clone} reads only a
- * repository in a local folder.
+ * {@code commit} is not signed, and one with nothing staged records an empty commit. A {@code show} prints a commit in
+ * Git's "medium" format, whatever format the configuration sets, and checks no signature, and neither it nor a
+ * {@code diff} converts a file's content for display. A {@code clone} reads only a repository in a local folder.
  * <p>
  * Before a command that can run a hook, Git lists the hooks that configuration defines, and before one that reads file
  * content, the filters of the repository. The command fails if configuration defines a hook whose name holds {@code =},

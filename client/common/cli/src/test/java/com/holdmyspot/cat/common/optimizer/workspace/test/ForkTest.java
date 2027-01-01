@@ -826,6 +826,42 @@ public final class ForkTest
 	}
 
 	/**
+	 * Verifies that creating a fork starts no program that checks a signature when the base records {@code .gitignore}
+	 * as a submodule that names a signed commit, and the configuration's default format prints the result of that
+	 * check. The base is refused as changed, because a repository at another commit lies in the submodule's folder.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void forkingRunsNoCheckOfIgnoreFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			Path base = repository(root);
+			Git unrestricted = GitWorkTrees.inTestRepository(base);
+			String signed = GitWorkTrees.storeSignedCommit(base);
+			unrestricted.run("rm", "--quiet", "--cached", ".gitignore");
+			unrestricted.run("update-index", "--add", "--cacheinfo", "160000," + signed + ",.gitignore");
+			new Git(base).run("commit", "--quiet", "--allow-empty", "-m", "record a submodule");
+			Files.delete(ignoreFile(base));
+			Files.delete(base.resolve("ignored.md"));
+			GitWorkTrees.recordFiles(GitWorkTrees.create(ignoreFile(base)));
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(base);
+			git.run("config", "gpg.program", programs.writeProgram(root.resolve("verifier"), "verifier").toString());
+			git.run("config", "format.pretty", "format:%GG");
+			Path campaign = base.resolve(CAMPAIGNS + "/c1");
+
+			IOException refusal = expectThrows(IOException.class,
+				() -> Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR));
+
+			requireThat(refusal.getMessage(), "message").contains(".gitignore");
+			requireThat(programs.ran(), "ran").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that no filter of a submodule runs when a symbolic link replaces the submodule's folder, and that creating
 	 * a fork is refused with a message that names the submodule's path. Depending on its version, Git either enters the
 	 * linked folder and reports the link as a changed type, or refuses to report the status at all.

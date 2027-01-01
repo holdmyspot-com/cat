@@ -100,10 +100,11 @@ enum AllowedSubcommand
 	REV_PARSE("rev-parse"),
 	/**
 	 * Starts text converters ({@code --no-textconv}) and the program that checks a signature
-	 * ({@code --no-show-signature}). With {@code --ext-diff}, which CAT does not pass, it would start external diff
-	 * programs.
+	 * ({@code --no-show-signature}). A format that the repository configures can also start that program, through a
+	 * placeholder such as {@code %GG}: {@code --format=medium}. With {@code --ext-diff}, which CAT does not pass, it
+	 * would start external diff programs.
 	 */
-	SHOW("show", "--no-textconv", "--no-show-signature"),
+	SHOW("show", "--no-textconv", "--no-show-signature", "--format=medium"),
 	/**
 	 * Starts filters, which are replaced, and a submodule's programs: {@code --ignore-submodules=dirty} and
 	 * {@code status.submoduleSummary=false}.

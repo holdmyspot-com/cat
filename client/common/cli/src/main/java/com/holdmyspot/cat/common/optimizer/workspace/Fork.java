@@ -507,14 +507,15 @@ public final class Fork implements ForkView
 	private static boolean isOnlyIgnoreLines(Git git, Path base, String entry) throws IOException
 	{
 		ForkGit.IgnoreFileChange change = ForkGit.ignoreFileChange(entry);
-		if (change == ForkGit.IgnoreFileChange.NONE)
+		Path file = base.resolve(SessionIgnore.FILE_NAME);
+		if (change == ForkGit.IgnoreFileChange.NONE || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
 			return false;
+		// The file check comes before "show": status also reports " M" where the index records a submodule and the path is
+		// a folder holding a repository at another commit, and "show" would then print that commit
 		String before = "";
 		if (change == ForkGit.IgnoreFileChange.UNSTAGED)
 			before = new String(git.bytes("show", ":" + SessionIgnore.FILE_NAME), UTF_8);
-		Path file = base.resolve(SessionIgnore.FILE_NAME);
-		return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) &&
-			SessionIgnore.isAppended(before, Files.readString(file, UTF_8));
+		return SessionIgnore.isAppended(before, Files.readString(file, UTF_8));
 	}
 
 	/**

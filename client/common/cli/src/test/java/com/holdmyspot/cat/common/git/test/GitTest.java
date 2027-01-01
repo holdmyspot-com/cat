@@ -1050,11 +1050,38 @@ public final class GitTest
 			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
 			Path project = GitWorkTrees.create(root.resolve("project"));
 			GitWorkTrees.recordFiles(project);
-			recordSignedCommit(project, root);
+			GitWorkTrees.inTestRepository(project).run("update-ref", "HEAD", GitWorkTrees.storeSignedCommit(project));
 			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
 			Git git = new Git(project);
 			git.run("config", "gpg.program", programs.writeProgram(root.resolve("verifier"), "verifier").toString());
 			git.run("config", "log.showSignature", "true");
+
+			String output = git.run("show", "HEAD");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(output, "output").contains("signed");
+		}
+	}
+
+	/**
+	 * Verifies that showing a signed commit starts no program that checks the signature, although the default format
+	 * that the repository's configuration names prints the result of that check.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void showIgnoresConfiguredFormat() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			GitWorkTrees.recordFiles(project);
+			GitWorkTrees.inTestRepository(project).run("update-ref", "HEAD", GitWorkTrees.storeSignedCommit(project));
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(project);
+			git.run("config", "gpg.program", programs.writeProgram(root.resolve("verifier"), "verifier").toString());
+			git.run("config", "format.pretty", "format:%GG");
 
 			String output = git.run("show", "HEAD");
 
@@ -1205,35 +1232,6 @@ public final class GitTest
 		git.run("add", "module", ".gitmodules");
 		git.run("commit", "--quiet", "-m", "add module");
 		return project;
-	}
-
-	/**
-	 * Gives a repository's head a further commit, with the message {@code signed}, that carries a signature, without a
-	 * program that signs.
-	 *
-	 * @param project the repository's work tree
-	 * @param root    the folder that receives the files that this method needs
-	 * @throws IOException if the commit cannot be recorded
-	 */
-	private static void recordSignedCommit(Path project, Path root) throws IOException
-	{
-		Git git = Git.inCatRepository(project, isolatedEnvironment(root), CodeLoadingVariables::start);
-		String tree = git.lines("rev-parse", "HEAD^{tree}").getFirst();
-		String parent = git.lines("rev-parse", "HEAD").getFirst();
-		Path commit = Files.writeString(root.resolve("commit"), """
-			tree %s
-			parent %s
-			author Test <test@example.com> 1700000000 +0000
-			committer Test <test@example.com> 1700000000 +0000
-			gpgsig -----BEGIN PGP SIGNATURE-----
-			\s
-			 c2lnbmF0dXJl
-			 -----END PGP SIGNATURE-----
-
-			signed
-			""".formatted(tree, parent), UTF_8);
-		String signed = git.lines("hash-object", "-t", "commit", "-w", commit.toString()).getFirst();
-		git.run("update-ref", "HEAD", signed);
 	}
 
 	/**
