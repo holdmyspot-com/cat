@@ -54,8 +54,8 @@ Your team’s own rules stay in the repository, where you can improve them throu
 
 ## Try it on one project
 
-**CAT is free for non-commercial use.** Try it on the project you work on today. When the same workflow needs to support
-a team, see Pricing (docs/PRICING.md) for commercial plans and features.
+**CAT is free during beta, including for teams and commercial use.** Try it on the project you work on today. See
+[Pricing](https://holdmyspot.com/cat/pricing.html) for what the beta includes and the plans that will follow it.
 
 ## Get Started
 
@@ -83,5 +83,5 @@ Start or resume a session. CAT then injects its default rules and your project's
 - [Add project rules and separate common from harness-specific guidance](docs/project-rules.md)
 - [CAT's bundled default rules](docs/default-rules.md)
 - [Build and test CAT](docs/contributing.md)
-- [Pricing](docs/PRICING.md)
+- [Pricing](https://holdmyspot.com/cat/pricing.html)
 - [License](LICENSE.md)
