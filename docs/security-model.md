@@ -1319,6 +1319,15 @@ session.
 	session was given does not count: content that is also in the copy of the project as the session received it, or in a
 	file outside its own folder that a launch let it read.
 
+	The read denials of the sandbox of the session that asks for the resume count too, as they stand at the time of the
+	resume. CAT records them at the start and at each resume. When one keeps the session from reading a path that some
+	earlier launch did not, CAT refuses the resume if the session's project, or the copy of it as the session received it,
+	holds a file or link at a place that is newly denied, or Git data that may record one, or if the object store holds
+	the content of a newly denied file. What that sandbox allows again inside such a denial does not count. For these
+	denials CAT looks in no commit or index for a file at their place, so it does not find a file whose content has
+	changed since the session committed it. For example, you add a read denial of the project's `notes.txt` to your
+	settings after the session started, and the start committed that file: the resume is refused.
+
 	CAT refuses a resume that it searches when it cannot tell what the repository holds, names what failed, and says that the session
 	can be resumed once that is repaired. The refusal names a denied path only as the launch or the settings name it,
 	never an entry below a denied folder. This happens when:

@@ -3245,6 +3245,91 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns the places of a file that the asking session's sandbox denies only at a resume.
+	 *
+	 * @return for each case, whether the file lies in the session's project, rather than outside it
+	 */
+	@DataProvider
+	public static Object[][] newPolicyDenials()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that a resume is refused whose asking session's sandbox newly denies reading a file that the session
+	 * holds, either as the copy that its start made or as content that it committed to its project's repository.
+	 *
+	 * @param inProject indicates whether the file lies in the project, rather than outside it
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "newPolicyDenials", timeOut = 60_000)
+	public void resumeRefusesNewPolicyDenial(boolean inProject) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path folder = launch.root;
+			if (inProject)
+				folder = launch.project;
+			Path secret = Files.writeString(folder.resolve("late.secret"), "the late secret\n");
+			launch.confine();
+			launch.sandboxBound = launch.boundDenying(List.of());
+			Path project = startResumable(launch, workspace).resolve("project");
+			if (!inProject)
+			{
+				Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
+				Git git = new Git(project);
+				git.run("add", "--", "notes.txt");
+				commit(git, "--message", "notes");
+			}
+
+			launch.sandboxBound = launch.boundDenying(List.of(secret));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			String held = "holds its content in its project's repository";
+			if (inProject)
+				held = "already holds it in";
+			requireThat(refusal.getMessage(), "message").contains(secret.toString()).contains(held);
+		}
+	}
+
+	/**
+	 * Verifies that a resume is accepted whose asking session's sandbox denies what it denied at the start, although
+	 * the session committed the same content, and newly denies a folder in which it still allows a file that the
+	 * session's project repository holds.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeAcceptsKeptAndReallowedPolicyReads() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path kept = Files.writeString(launch.root.resolve("kept.secret"), "the kept secret\n");
+			Path folder = Files.createDirectories(launch.project.resolve("data"));
+			Path allowed = Files.writeString(folder.resolve("allowed.txt"), "the allowed data\n");
+			launch.confine();
+			launch.sandboxBound = launch.boundDenying(List.of(kept));
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(kept));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			commit(git, "--message", "notes");
+
+			Path late = Files.writeString(launch.root.resolve("late.secret"), "the late secret\n");
+			launch.sandboxBound = new ChildPolicy(List.of(launch.root), List.of(), List.of(kept, folder, late),
+				List.of(allowed), Set.of(Launch.GATEWAY_HOST), false);
+			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
 	 * Returns the ways in which the record of what a session's start denied can be lost.
 	 *
 	 * @return for each case, whether the record is deleted, rather than overwritten with text that is not a record

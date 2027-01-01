@@ -533,10 +533,13 @@ public final class CodexRunner
 			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading, session ->
 			{
 				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, deniedLoginFiles);
-				List<Path> opened = LaunchDenials.of(deniedReads, catDenials, bound.asParentPolicy(),
-					session.directory().toAbsolutePath()).findOpened(session.directory(), readOnlyEvidence, List.of());
+				LaunchDenials resumeDenials = LaunchDenials.of(deniedReads, catDenials, bound.asParentPolicy(),
+					session.directory().toAbsolutePath());
+				List<Path> opened = resumeDenials.findOpened(session.directory(), readOnlyEvidence, List.of());
+				manager.requireNewPolicyReadsNotCopied(session, project, workspace, resumeDenials, opened, enforcesReads);
 				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials,
-					catDenials.paths(), opened, enforcesReads, environment, ExecutableFiles.retrying(waiting));
+					catDenials.paths(), opened, resumeDenials, enforcesReads, environment,
+					ExecutableFiles.retrying(waiting));
 			});
 		}
 		else
@@ -648,15 +651,23 @@ public final class CodexRunner
 			// Before Codex reads anything, so that a later resume knows what this launch let the session read
 			List<Path> launchReads = new ArrayList<>(namedReads);
 			launchReads.addAll(loginDenials);
-			List<Path> opened = LaunchDenials.of(deniedReads, catDenials, bound.asParentPolicy(),
-				nestedSession.directory().toAbsolutePath()).findOpened(nestedSession.directory(), readOnlyEvidence,
-				linkTargets);
+			LaunchDenials recordedDenials = LaunchDenials.of(deniedReads, catDenials, bound.asParentPolicy(),
+				nestedSession.directory().toAbsolutePath());
+			launchReads.addAll(recordedDenials.findPolicyReads());
+			List<Path> opened = recordedDenials.findOpened(nestedSession.directory(), readOnlyEvidence, linkTargets);
+			List<Path> reallowed = recordedDenials.findReallowedReads();
 			// Codex's sandbox denies only a file that exists
 			List<Path> catHidden = catDenials.paths().stream().filter(file -> Files.exists(file, NOFOLLOW_LINKS)).toList();
 			if (resumes)
-				manager.narrowRecordedDenials(nestedSession, List.of(), launchReads, catHidden, opened, enforcesReads);
+			{
+				manager.narrowRecordedDenials(nestedSession, List.of(), launchReads, catHidden, opened, reallowed,
+					enforcesReads);
+			}
 			else
-				manager.recordDeniedAtStart(nestedSession, List.of(), launchReads, catHidden, opened, enforcesReads);
+			{
+				manager.recordDeniedAtStart(nestedSession, List.of(), launchReads, catHidden, opened, reallowed,
+					enforcesReads);
+			}
 			List<Path> writableTargets = new ArrayList<>();
 			List<Path> readOnlyTargets = new ArrayList<>();
 			for (Path linkTarget : linkTargets)

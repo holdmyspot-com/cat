@@ -206,6 +206,29 @@ public final class LaunchDenials
 	}
 
 	/**
+	 * Returns the paths that the asking session's sandbox denies reading, apart from those inside a path that it allows
+	 * again.
+	 *
+	 * @return the real paths
+	 */
+	public List<Path> findPolicyReads()
+	{
+		return policyDenials.stream().filter(denial -> !RealPaths.isInsideAny(denial, policyReallowances)).toList();
+	}
+
+	/**
+	 * Returns the paths that the asking session's sandbox allows below a folder that it denies, apart from those that
+	 * the launch's {@code --deny-read} covers.
+	 *
+	 * @return the real paths
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	public List<Path> findReallowedReads() throws IOException
+	{
+		return uncovered(policyReallowances);
+	}
+
+	/**
 	 * Returns the files and folders that a launch lets the session read even below a folder that it denies: the session's
 	 * own folder, the evidence that these denials do not keep from the session, and the link targets that the launch
 	 * grants.

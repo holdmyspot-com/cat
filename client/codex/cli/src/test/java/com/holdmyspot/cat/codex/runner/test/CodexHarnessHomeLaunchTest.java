@@ -1651,6 +1651,106 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns the places of a file that the asking session's sandbox denies only at a resume.
+	 *
+	 * @return for each case, whether the file lies in the session's project, rather than outside it
+	 */
+	@DataProvider
+	public static Object[][] newPolicyDenials()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that a resume is refused whose asking session's sandbox newly denies reading a file that the session
+	 * holds, either as the copy that its start made or as content that it committed to its project's repository.
+	 *
+	 * @param inProject indicates whether the file lies in the project, rather than outside it
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "newPolicyDenials", timeOut = 60_000)
+	public void resumeRefusesNewPolicyDenial(boolean inProject) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path folder = launch.root;
+			if (inProject)
+				folder = launch.project;
+			Path secret = Files.writeString(folder.resolve("late.secret"), "the late secret\n");
+			Path project = startResumable(launch, workspace).resolve("project");
+			if (!inProject)
+			{
+				Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
+				Git git = new Git(project);
+				git.run("add", "--", "notes.txt");
+				git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+					"--quiet", "--message", "notes");
+			}
+
+			launch.policyDenials = List.of(secret);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			String held = "holds its content in its project's repository";
+			if (inProject)
+				held = "already holds it in";
+			requireThat(refusal.getMessage(), "message").contains(secret.toString()).contains(held);
+		}
+	}
+
+	/**
+	 * Verifies that a resume is accepted whose asking session's sandbox denies what it denied at the start, although
+	 * the session committed the same content, and newly denies a folder in which it still allows a file that the
+	 * session's project repository holds.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeAcceptsKeptAndReallowedPolicyReads() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path kept = Files.writeString(launch.root.resolve("kept.secret"), "the kept secret\n");
+			Path folder = Files.createDirectories(launch.project.resolve("data"));
+			Path allowed = Files.writeString(folder.resolve("allowed.txt"), "the allowed data\n");
+			launch.policyDenials = List.of(kept);
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(kept));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+				"--quiet", "--message", "notes");
+
+			Path late = Files.writeString(launch.root.resolve("late.secret"), "the late secret\n");
+			launch.policyDenials = List.of(kept, folder, late);
+			launch.policyReallowances = List.of(allowed);
+			launch.start(launch.fakeCodex(true), workspace).close();
+		}
+	}
+
+	/**
 	 * Verifies that a resume is refused that denies a file of the session's project that the start left out of the
 	 * project but that the workspace supplied.
 	 *
@@ -4664,6 +4764,10 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private List<Path> policyDenials = List.of();
 		/**
+		 * The files and folders that the same sandbox allows below a folder that it denies.
+		 */
+		private List<Path> policyReallowances = List.of();
+		/**
 		 * The read-only evidence of the sessions that start.
 		 */
 		private List<Path> readOnlyEvidence = List.of();
@@ -4825,8 +4929,8 @@ public final class CodexHarnessHomeLaunchTest
 				options = options.withDeniedReads(runnerLoginFiles);
 			commandLineDenials = options.deniedReads();
 			login = authentication.open(environment);
-			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), policyDenials, List.of(), login.modelHosts(),
-				false).withParentWrites(parentWrites);
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), policyDenials, policyReallowances,
+				login.modelHosts(), false).withParentWrites(parentWrites);
 			boolean usesHarnessHome = sandboxedInHarnessHome;
 			if (!sandboxed)
 			{
