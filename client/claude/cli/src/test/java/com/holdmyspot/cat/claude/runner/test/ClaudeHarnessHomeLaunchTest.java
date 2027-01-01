@@ -2456,6 +2456,72 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume goes ahead whose {@code --deny-read} newly names the folder of a key file whose copy the
+	 * start removed, after the session has committed its own file at that place. The resume searches the repository for
+	 * the folder, and what it finds there is the session's own.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeKeepsRemovedKeyUnderNewDenial() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.confine();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = SourceHomes.secret(launch.project.resolve("keys/hidden.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			Path project = startResumable(launch, workspace).resolve("project");
+			Git git = holdOwnFile(project, "keys/hidden.key", "commit");
+			// A folder that a copy still holds, even an empty one, refuses the resume that denies it
+			Files.delete(project.resolve("keys/hidden.key"));
+			Files.delete(project.resolve("keys"));
+			Files.deleteIfExists(project.resolveSibling("initial-project").resolve("keys"));
+			launch.deniedReads = List.of(key.getParent());
+
+			launch.start(launch.fakeClaude(), workspace).close();
+
+			requireThat(git.run("show", "HEAD:keys/hidden.key"), "committed").contains("the session's own file");
+		}
+	}
+
+	/**
+	 * Verifies that a resume goes ahead whose {@code --deny-read} newly names a folder that holds a file which the start
+	 * already denied and which cannot be read. The search of the folder needs only the content of the files that the
+	 * start did not deny.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSkipsUnreadableDeniedFile() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.confine();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path notes = Files.createDirectories(launch.root.resolve("notes"));
+			Files.writeString(notes.resolve("readable.txt"), "the source's notes");
+			Path unreadable = Files.writeString(notes.resolve("unreadable.txt"), "the source's private notes");
+			Files.setPosixFilePermissions(unreadable, Set.of());
+			if (Files.isReadable(unreadable))
+			{
+				requireThat(Files.getPosixFilePermissions(unreadable), "unreadableMode").isEmpty();
+				throw new SkipException("This user reads what a mode grants no read access to");
+			}
+			launch.deniedReads = List.of(unreadable);
+			startResumable(launch, workspace);
+			launch.deniedReads = List.of(notes);
+
+			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
 	 * Verifies that a sandboxed resume is refused whose login names by its absolute path a key file that a session
 	 * without a sandbox, started with the file's relative path, committed to its project repository, although no copy of
 	 * the session holds the file any more.

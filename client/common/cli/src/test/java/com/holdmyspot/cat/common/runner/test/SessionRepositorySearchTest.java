@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.runner.SessionRepositorySearch.HeldEntry;
 import com.holdmyspot.cat.common.runner.SessionRepositorySearch.Limits;
 import com.holdmyspot.cat.common.runner.SessionRepositorySearch.Place;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
+import com.holdmyspot.cat.common.test.WindowsJunctions;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -96,6 +97,8 @@ public final class SessionRepositorySearchTest
 			}
 			},
 			{"pipe", (EntryCreator) (repository, _) -> createPipe(repository.resolve("pipe"))},
+			{"junction", (EntryCreator) (repository, root) ->
+				WindowsJunctions.create(repository.resolve("junction"), Files.createDirectory(root.resolve("outside")))},
 			{"commondir", (EntryCreator) (repository, _) ->
 				Files.writeString(repository.resolve("commondir"), "../other\n", UTF_8)},
 			{"objects/info/alternates", (EntryCreator) (repository, root) ->

@@ -1202,6 +1202,77 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume goes ahead whose {@code --deny-read} newly names the folder of a key file whose copy the
+	 * start removed, after the session has committed its own file at that place. The resume searches the repository for
+	 * the folder, and what it finds there is the session's own.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeKeepsRemovedKeyUnderNewDenial() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.sandboxed = true;
+			launch.loginService = service;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			Path keys = Files.createDirectories(launch.project.resolve("keys"));
+			Path key = CodexSourceHomes.secret(keys.resolve("hidden.key"));
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"),
+				tokenConfiguration(key.toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "keys/hidden.key");
+			// A folder that a copy still holds, even an empty one, refuses the resume that denies it
+			Files.delete(project.resolve("keys/hidden.key"));
+			Files.delete(project.resolve("keys"));
+			Files.deleteIfExists(project.resolveSibling("initial-project").resolve("keys"));
+			launch.deniedReads = List.of(keys);
+
+			try (LiveNestedSession _ = launch.start(launch.fakeCodex(true), workspace))
+			{
+				requireThat(new Git(project).run("show", "HEAD:keys/hidden.key"), "committed").
+					contains("committed own file");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a resume goes ahead whose {@code --deny-read} newly names a folder that holds a file which the start
+	 * already denied and which cannot be read. The search of the folder needs only the content of the files that the
+	 * start did not deny.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSkipsUnreadableDeniedFile() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path notes = Files.createDirectories(launch.root.resolve("notes"));
+			Files.writeString(notes.resolve("readable.txt"), "the source's notes");
+			Path unreadable = Files.writeString(notes.resolve("unreadable.txt"), "the source's private notes");
+			Files.setPosixFilePermissions(unreadable, Set.of());
+			if (Files.isReadable(unreadable))
+			{
+				requireThat(Files.getPosixFilePermissions(unreadable), "unreadableMode").isEmpty();
+				throw new SkipException("This user reads what a mode grants no read access to");
+			}
+			launch.deniedReads = List.of(unreadable);
+			startResumable(launch, workspace);
+			launch.deniedReads = List.of(notes);
+
+			launch.start(launch.fakeCodex(true), workspace).close();
+		}
+	}
+
+	/**
 	 * Verifies that a resume goes ahead whose {@code --deny-read} names the folder of a file that the start's
 	 * {@code --deny-read} left out, also when the session has since committed and staged its own file at that file's
 	 * place. The test removes the folder from both copies, because a folder in a copy at a newly denied place refuses
