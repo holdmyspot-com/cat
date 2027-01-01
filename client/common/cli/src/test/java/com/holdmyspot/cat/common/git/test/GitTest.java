@@ -21,6 +21,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -213,7 +214,9 @@ public final class GitTest
 
 			git.run("init", "--quiet");
 
-			requireThat(observed.get(), "environment").isEqualTo(Map.of("GIT_CONFIG_NOSYSTEM", "1"));
+			// GIT_EDITOR is the one variable that Git adds, so that no command starts an editor
+			requireThat(observed.get(), "environment").
+				isEqualTo(Map.of("GIT_CONFIG_NOSYSTEM", "1", "GIT_EDITOR", ":"));
 		}
 	}
 
@@ -240,10 +243,11 @@ public final class GitTest
 
 			try (Git.ProgramChoice _ = Git.useProgram(chosen))
 			{
-				expectThrows(IOException.class, () -> git.status("version"));
-				Thread.ofVirtual().start(() -> expectThrows(IOException.class, () -> git.status("version"))).join();
+				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"));
+				Thread.ofVirtual().start(() ->
+				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"))).join();
 			}
-			expectThrows(IOException.class, () -> git.status("version"));
+			expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"));
 
 			requireThat(started, "started").isEqualTo(List.of(chosen.toString(), chosen.toString(), "git"));
 		}
@@ -553,7 +557,6 @@ public final class GitTest
 		return new Object[][]
 		{
 			{new String[]{"config", "--list"}},
-			{new String[]{"version"}},
 			{new String[]{"rev-parse", "--git-dir"}},
 			{new String[]{"check-ignore", "--no-index", "file.txt"}}
 		};
@@ -865,7 +868,8 @@ public final class GitTest
 			Path file = Files.writeString(folder.resolve("old.md"), "old", UTF_8);
 			GitWorkTrees.recordFiles(project);
 			Git git = new Git(project);
-			git.run("rm", "--quiet", "-r", "module");
+			Git.inCatRepository(project, isolatedEnvironment(root), CodeLoadingVariables::start).
+				run("rm", "--quiet", "-r", "module");
 			Files.deleteIfExists(file);
 			Path submodule = GitWorkTrees.create(folder);
 			Files.writeString(submodule.resolve("part.md"), "part", UTF_8);
@@ -881,6 +885,278 @@ public final class GitTest
 			requireThat(git.lines("diff", "--name-only", "HEAD~1", "HEAD", "--", "."), "committedFiles").
 				contains("module/old.md");
 		}
+	}
+
+	/**
+	 * Verifies that a command that CAT does not run on a repository that it did not create is refused before any Git
+	 * process starts, so that no program that the command or the repository would have started runs.
+	 *
+	 * @param arguments the command's arguments
+	 * @throws IOException if Git fails
+	 */
+	@Test(dataProvider = "unlistedCommands", expectedExceptions = UnsupportedOperationException.class)
+	public void refusesUnlistedSubcommand(String[] arguments) throws IOException
+	{
+		Git git = new Git(Path.of("repository"), Map.of(), builder ->
+		{
+			throw new AssertionError("Git started: " + builder.command());
+		});
+
+		git.status(arguments);
+	}
+
+	/**
+	 * Returns commands that CAT does not run on a repository that it did not create.
+	 *
+	 * @return the arguments of each command
+	 */
+	@DataProvider
+	public static Object[][] unlistedCommands()
+	{
+		return new Object[][]
+			{
+				{new String[]{"merge", "HEAD"}},
+				// A name that a repository can define as an alias, which runs any command
+				{new String[]{"publish"}},
+				// "--namespace" takes the next word as its value, so the subcommand is "merge"
+				{new String[]{"--namespace", "status", "merge"}},
+				{new String[]{"-c", "a.b=c"}},
+				{new String[0]}
+			};
+	}
+
+	/**
+	 * Verifies that a diff shows the change and starts no external diff program that the repository's configuration
+	 * names, neither for all files nor for the files that an attribute selects.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void diffRunsNoExternalProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Path plain = Files.writeString(project.resolve("plain.txt"), "old\n", UTF_8);
+			Path selected = Files.writeString(project.resolve("selected.marker"), "old\n", UTF_8);
+			GitWorkTrees.recordFiles(project);
+			Files.writeString(plain, "changed plain\n", UTF_8);
+			Files.writeString(selected, "changed selected\n", UTF_8);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(project);
+			git.run("config", "diff.external", programs.command("external"));
+			git.run("config", "diff.marker.command", programs.command("driver"));
+			MarkerPrograms.addAttributes(project, "*.marker diff=marker");
+
+			String output = git.run("diff", "HEAD");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(output, "output").contains("+changed plain").contains("+changed selected");
+		}
+	}
+
+	/**
+	 * Verifies that a commit starts no signing program, although the repository's configuration asks for signatures.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void commitRunsNoSigningProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(project);
+			git.run("config", "commit.gpgSign", "true");
+			git.run("config", "gpg.program", programs.writeProgram(root.resolve("signer"), "signer").toString());
+
+			int status = git.status("commit", "--quiet", "--allow-empty", "--message", "unsigned");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(status, "status").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Verifies that a commit that names no message fails for lack of one, without starting the editor that the
+	 * repository's configuration names or, with the configuration that shows the change in the editor, its text
+	 * converter.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void commitWithoutMessageRunsNoProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Files.writeString(project.resolve("selected.marker"), "content\n", UTF_8);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(project);
+			git.run("config", "core.editor", programs.command("editor"));
+			git.run("config", "commit.verbose", "true");
+			git.run("config", "diff.marker.textconv", programs.copyingCommand("converter"));
+			MarkerPrograms.addAttributes(project, "*.marker diff=marker");
+			git.run("add", "--all");
+
+			int status = git.status("commit");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(status, "status").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Verifies that showing a commit starts no text converter that the repository's configuration names.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void showRunsNoTextConverter() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Files.writeString(project.resolve("selected.marker"), "content\n", UTF_8);
+			GitWorkTrees.recordFiles(project);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(project);
+			git.run("config", "diff.marker.textconv", programs.copyingCommand("converter"));
+			MarkerPrograms.addAttributes(project, "*.marker diff=marker");
+
+			String output = git.run("show", "HEAD");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(output, "output").contains("+content");
+		}
+	}
+
+	/**
+	 * Verifies that showing a signed commit starts no program that checks the signature, although the repository's
+	 * configuration asks for the check.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void showRunsNoSignatureCheck() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			GitWorkTrees.recordFiles(project);
+			recordSignedCommit(project, root);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(project);
+			git.run("config", "gpg.program", programs.writeProgram(root.resolve("verifier"), "verifier").toString());
+			git.run("config", "log.showSignature", "true");
+
+			String output = git.run("show", "HEAD");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(output, "output").contains("signed");
+		}
+	}
+
+	/**
+	 * Verifies that a command that replaces the work tree's files leaves a submodule's files alone, although the
+	 * repository's configuration has Git enter submodules, so no filter of the submodule runs.
+	 *
+	 * @param arguments the command's subcommand and arguments
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test(dataProvider = "commandsThatReplaceFiles")
+	public void entersNoSubmodule(String[] arguments) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = projectWithSubmodule(root);
+			Path submodule = project.resolve("module");
+			Path part = Files.writeString(submodule.resolve("part.md"), "newer part", UTF_8);
+			GitWorkTrees.recordFiles(submodule);
+			// Records the submodule's new commit, which Git's default restrictions leave unstaged
+			Git unrestricted = Git.inCatRepository(project, isolatedEnvironment(root), CodeLoadingVariables::start);
+			unrestricted.run("add", "module");
+			unrestricted.run("commit", "--quiet", "-m", "update module");
+			Git git = new Git(project);
+			git.run("config", "submodule.recurse", "true");
+			git.run("config", "submodule.module.url", "./module");
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsFilter(submodule, "nested", "*.md");
+
+			git.run(arguments);
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(Files.readString(part), "part").isEqualTo("newer part");
+		}
+	}
+
+	/**
+	 * Returns commands that set the work tree's files to those of the previous commit.
+	 *
+	 * @return the arguments of each command
+	 */
+	@DataProvider
+	public static Object[][] commandsThatReplaceFiles()
+	{
+		return new Object[][]
+			{
+				{new String[]{"reset", "--quiet", "--hard", "HEAD~1"}},
+				{new String[]{"checkout", "--quiet", "--detach", "HEAD~1"}},
+				{new String[]{"read-tree", "--reset", "-u", "HEAD~1"}}
+			};
+	}
+
+	/**
+	 * Verifies that a command that would describe the work tree's changes runs no filter of a submodule, although the
+	 * repository's configuration has Git report every change of the submodule.
+	 *
+	 * @param arguments the command's subcommand and arguments
+	 * @throws IOException if the repository fixture cannot be created or Git cannot run
+	 */
+	@Test(dataProvider = "commandsThatDescribeChanges")
+	public void describesNoSubmoduleFiles(String[] arguments) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = projectWithSubmodule(root);
+			Path submodule = project.resolve("module");
+			Git git = new Git(project);
+			git.run("config", "core.editor", "true");
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsFilter(submodule, "nested", "*.md");
+			// Has Git read the file again, which runs the filter
+			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.from(Instant.parse("2030-01-01T00:00:00Z")));
+
+			git.status(arguments);
+
+			requireThat(programs.ran(), "ran").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns commands that, as Git runs them by default, list the files that differ from the last commit.
+	 *
+	 * @return the arguments of each command
+	 */
+	@DataProvider
+	public static Object[][] commandsThatDescribeChanges()
+	{
+		return new Object[][]
+			{
+				// With nothing to commit, Git explains why
+				{new String[]{"commit", "--quiet", "--message", "nothing"}},
+				// The text that the editor receives lists the changes
+				{new String[]{"commit"}},
+				{new String[]{"checkout", "--detach", "HEAD"}}
+			};
 	}
 
 	/**
@@ -904,6 +1180,35 @@ public final class GitTest
 		git.run("add", "module", ".gitmodules");
 		git.run("commit", "--quiet", "-m", "add module");
 		return project;
+	}
+
+	/**
+	 * Gives a repository's head a further commit, with the message {@code signed}, that carries a signature, without a
+	 * program that signs.
+	 *
+	 * @param project the repository's work tree
+	 * @param root    the folder that receives the files that this method needs
+	 * @throws IOException if the commit cannot be recorded
+	 */
+	private static void recordSignedCommit(Path project, Path root) throws IOException
+	{
+		Git git = Git.inCatRepository(project, isolatedEnvironment(root), CodeLoadingVariables::start);
+		String tree = git.lines("rev-parse", "HEAD^{tree}").getFirst();
+		String parent = git.lines("rev-parse", "HEAD").getFirst();
+		Path commit = Files.writeString(root.resolve("commit"), """
+			tree %s
+			parent %s
+			author Test <test@example.com> 1700000000 +0000
+			committer Test <test@example.com> 1700000000 +0000
+			gpgsig -----BEGIN PGP SIGNATURE-----
+			\s
+			 c2lnbmF0dXJl
+			 -----END PGP SIGNATURE-----
+
+			signed
+			""".formatted(tree, parent), UTF_8);
+		String signed = git.lines("hash-object", "-t", "commit", "-w", commit.toString()).getFirst();
+		git.run("update-ref", "HEAD", signed);
 	}
 
 	/**

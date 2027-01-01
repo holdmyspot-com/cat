@@ -225,7 +225,7 @@ public final class HarnessProjectRepositoryTest
 
 			requireThat(second, "second").isEqualTo(first);
 			requireThat(other, "other").isNotEqualTo(first);
-			Git git = new Git(root.resolve("first").resolve("project"));
+			Git git = GitWorkTrees.inTestRepository(root.resolve("first").resolve("project"));
 			List<String> dates = git.lines("log", "--format=%at %ct");
 			requireThat(dates, "dates").isEqualTo(List.of("946684800 946684800"));
 			List<String> commits = git.lines("log", "--format=%an <%ae> %s");
@@ -500,7 +500,7 @@ public final class HarnessProjectRepositoryTest
 
 			Path project = nestedSession.directory().resolve("project");
 			requireThat(Files.exists(marker), "filterRan").isFalse();
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			requireThat(git.lines("-c", "core.quotePath=false", "ls-tree", "-r", "--format=%(objectmode) %(path)", "HEAD"),
 				"entries").isEqualTo(List.of("160000 -odd, [name]", "100644 .gitignore", "160000 commitless",
 					"160000 committed", "160000 deep/er/commitless", "160000 deep/er/committed"));
@@ -689,7 +689,7 @@ public final class HarnessProjectRepositoryTest
 				List.of(key, project.resolve("tokens"), token, project.resolve("missing"), outside));
 
 			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of(".gitignore"));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			expectThrows(IOException.class, () -> git.run("show", "HEAD:keys/api.key"));
 			List<String> objects = git.lines("cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
 			requireThat(objects, "objects").doesNotContain(git.lines("hash-object", "--", key.toString()).getFirst()).

@@ -2938,7 +2938,7 @@ public final class ClaudeHarnessHomeLaunchTest
 	private static void rewriteHistory(Path project, String file, String history)
 		throws IOException, InterruptedException
 	{
-		Git git = new Git(project);
+		Git git = GitWorkTrees.inTestRepository(project);
 		switch (history)
 		{
 			case "nothing" ->
@@ -4661,7 +4661,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				requireThat(Files.readString(entry, ISO_8859_1), "content(" + entry + ")").doesNotContain(WITHHELD);
 			if (entry.endsWith(".git"))
 			{
-				String objects = new Git(entry.getParent()).run("cat-file", "--batch-all-objects", "--batch");
+				String objects = GitWorkTrees.inTestRepository(entry.getParent()).
+					run("cat-file", "--batch-all-objects", "--batch");
 				requireThat(objects, "objects(" + entry + ")").doesNotContain(WITHHELD);
 			}
 		}
@@ -4705,7 +4706,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			for (Path file : files.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)).toList())
 				requireThat(Files.readString(file, ISO_8859_1), "content(" + file + ")").doesNotContain(WITHHELD);
 		}
-		Git git = new Git(sessionDirectory.resolve("project"));
+		Git git = GitWorkTrees.inTestRepository(sessionDirectory.resolve("project"));
 		requireThat(git.run("cat-file", "--batch-all-objects", "--batch"), "gitObjects").doesNotContain(WITHHELD);
 		for (String folder : List.of("project", "initial-project"))
 		{

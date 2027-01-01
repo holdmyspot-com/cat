@@ -1,10 +1,13 @@
 package com.holdmyspot.cat.codex.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
+import com.holdmyspot.cat.common.fakes.test.MarkerPrograms;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.CodeLoadingVariables;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.ExecutableFiles.ProcessLauncher;
 import com.holdmyspot.cat.codex.runner.CodexCuratedPluginCache;
@@ -17,14 +20,15 @@ import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.testng.annotations.Test;
 
@@ -39,28 +43,78 @@ public final class CodexCuratedPluginCacheTest
 	private static final String REVISION = "442228db01aedfd27c5fffbe57fb7e2ad6dc8117";
 
 	/**
-	 * Verifies the child gets its own working tree and metadata over the parent's objects, without a checkout.
+	 * Verifies that seeding a child's cache with a real Git gives it a work tree over the parent's objects with the
+	 * verified revision checked out, detached from any branch, although the parent has moved past that revision, and
+	 * starts no program that the parent's repository names in its configuration or its hooks.
+	 *
+	 * @throws IOException if fixture setup or cache seeding fails
 	 */
 	@Test
-	public void clonesWithOwnWorkingTree()
+	public void cloneRunsNoRepositoryProgram() throws IOException
 	{
-		Path parent = Path.of("parent", ".tmp", "plugins");
-		Path child = Path.of("child", ".tmp", "plugins");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = createFixtureRoot(jvm, cleanup);
+			Path parentHome = root.resolve("parent");
+			Path parent = createRealParent(parentHome);
+			String verified = new Git(parent).lines("rev-parse", "HEAD").getFirst();
+			Files.writeString(parent.resolve("plugin.md"), "unverified", StandardCharsets.UTF_8);
+			GitWorkTrees.recordFiles(parent);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsMonitor(parent);
+			programs.installHook(parent, "post-checkout");
+			programs.nameAsFilter(parent, "parent", "*.md");
+			Git parentGit = new Git(parent);
+			parentGit.run("config", "core.sshCommand", programs.command("ssh"));
+			parentGit.run("config", "uploadpack.packObjectsHook", programs.command("pack"));
+			parentGit.run("config", "diff.external", programs.command("diff"));
+			Path isolatedHome = root.resolve("isolated");
 
-		requireThat(CodexCuratedPluginCache.cloneCommand(parent, child), "cloneCommand").isEqualTo(List.of("git",
-			"clone", "--quiet", "--shared", "--no-checkout", parent.toString(), child.toString()));
+			boolean seeded = CodexCuratedPluginCache.seed(parentHome, isolatedHome, childEnvironment(root),
+				controlledExecutables(CodeLoadingVariables::start));
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(seeded, "seeded").isTrue();
+			Path child = isolatedHome.resolve(".tmp/plugins");
+			requireThat(Files.readString(child.resolve("plugin.md")), "catalog").isEqualTo("catalog");
+			requireThat(Files.isRegularFile(child.resolve(".git/objects/info/alternates")), "sharesParentObjects").
+				isTrue();
+			requireThat(new Git(child).run("rev-parse", "--symbolic-full-name", "HEAD").strip(), "checkedOut").
+				isEqualTo("HEAD");
+			requireThat(new Git(child).run("rev-parse", "HEAD").strip(), "revision").isEqualTo(verified);
+		}
 	}
 
 	/**
-	 * Verifies the child checks out exactly the parent's verified revision, detached from any branch.
+	 * Verifies that seeding a child's cache runs no hook, not even one that the user's configuration names for every
+	 * repository.
+	 *
+	 * @throws IOException if fixture setup or cache seeding fails
 	 */
 	@Test
-	public void checksOutVerifiedRevision()
+	public void seedRunsNoHook() throws IOException
 	{
-		String revision = "442228db01aedfd27c5fffbe57fb7e2ad6dc8117";
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = createFixtureRoot(jvm, cleanup);
+			Path parentHome = root.resolve("parent");
+			createRealParent(parentHome);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Map<String, String> environment = childEnvironment(root);
+			Path hooks = Files.createDirectory(root.resolve("hooks"));
+			programs.writeProgram(hooks.resolve("post-checkout"), "post-checkout");
+			new Git(root).run("config", "--file", Path.of(environment.get("HOME"), ".gitconfig").toString(),
+				"core.hooksPath", hooks.toString());
+			Path isolatedHome = root.resolve("isolated");
 
-		requireThat(CodexCuratedPluginCache.checkoutCommand(revision), "checkoutCommand").
-			isEqualTo(List.of("git", "checkout", "--quiet", "--detach", revision));
+			boolean seeded = CodexCuratedPluginCache.seed(parentHome, isolatedHome, environment,
+				controlledExecutables(CodeLoadingVariables::start));
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(seeded, "seeded").isTrue();
+		}
 	}
 
 	/**
@@ -108,10 +162,7 @@ public final class CodexCuratedPluginCacheTest
 			Path isolatedHome = root.resolve("isolated");
 			IOException seedFailure = new IOException("checkout failed");
 			IOException cleanupFailure = new IOException("cleanup failed");
-			List<GitRequest> requests = new ArrayList<>();
-			Map<String, String> environment = Map.of("PATH", "", "CAT_CACHE_TEST", "controlled");
-			ProcessLauncher launcher = successfulRequestThenFailure(requests, seedFailure);
-			ExecutableFiles executables = controlledExecutables(launcher);
+			ExecutableFiles executables = controlledExecutables(failingCheckout(seedFailure));
 			Cleanup failedCleanup = directory ->
 			{
 				throw cleanupFailure;
@@ -121,16 +172,10 @@ public final class CodexCuratedPluginCacheTest
 
 			try
 			{
-				access.seed(parentHome, isolatedHome, environment, executables, failedCleanup);
+				access.seed(parentHome, isolatedHome, Map.of("PATH", ""), executables, failedCleanup);
 			}
 			catch (IOException failure)
 			{
-				requireThat(requests, "gitRequests").isEqualTo(List.of(
-					new GitRequest(List.of("git", "clone", "--quiet", "--shared", "--no-checkout",
-						parentHome.resolve(".tmp/plugins").toString(), isolatedHome.resolve(".tmp/plugins").toString()),
-						isolatedHome, environment),
-					new GitRequest(List.of("git", "checkout", "--quiet", "--detach", REVISION),
-						isolatedHome.resolve(".tmp/plugins"), environment)));
 				requireThat(failure.getMessage(), "failureMessage").contains(isolatedHome.resolve(".tmp").toString());
 				requireThat(failure.getCause(), "cleanupCause").isReferenceEqualTo(cleanupFailure, "cleanupFailure");
 				requireThat(List.of(failure.getSuppressed()), "suppressedFailures").
@@ -154,29 +199,19 @@ public final class CodexCuratedPluginCacheTest
 			Path root = createFixtureRoot(jvm, cleanup);
 			Path parentHome = createVerifiedParent(root);
 			Path isolatedHome = root.resolve("isolated");
-			List<GitRequest> requests = new ArrayList<>();
-			Map<String, String> environment = Map.of("PATH", "", "CAT_CACHE_TEST", "controlled");
-			IOException seedFailure = new IOException("checkout failed");
-			ProcessLauncher launcher = successfulRequestThenFailure(requests, seedFailure);
-			ExecutableFiles executables = controlledExecutables(launcher);
+			ExecutableFiles executables = controlledExecutables(failingCheckout(new IOException("checkout failed")));
 			Cleanup removePartial = TemporaryDirectories::deleteRecursively;
 
 			boolean seeded = CodexCuratedPluginCacheSecrets.getCodexCuratedPluginCacheAccess().
-				seed(parentHome, isolatedHome, environment, executables, removePartial);
+				seed(parentHome, isolatedHome, Map.of("PATH", ""), executables, removePartial);
 
-			requireThat(requests, "gitRequests").isEqualTo(List.of(
-				new GitRequest(List.of("git", "clone", "--quiet", "--shared", "--no-checkout",
-					parentHome.resolve(".tmp/plugins").toString(), isolatedHome.resolve(".tmp/plugins").toString()),
-					isolatedHome, environment),
-				new GitRequest(List.of("git", "checkout", "--quiet", "--detach", REVISION),
-					isolatedHome.resolve(".tmp/plugins"), environment)));
 			requireThat(seeded, "seeded").isFalse();
 			requireThat(Files.exists(isolatedHome.resolve(".tmp")), "partialCache").isFalse();
 		}
 	}
 
 	/**
-	 * Verifies successful Git responses publish the verified revision and that CAT requests the exact clone and checkout.
+	 * Verifies that seeding a child's cache publishes the verified revision when Git succeeds.
 	 *
 	 * @throws IOException if fixture setup or cache seeding fails
 	 */
@@ -189,25 +224,11 @@ public final class CodexCuratedPluginCacheTest
 			Path root = createFixtureRoot(jvm, cleanup);
 			Path parentHome = createVerifiedParent(root);
 			Path isolatedHome = root.resolve("isolated");
-			List<GitRequest> requests = new ArrayList<>();
-			Map<String, String> environment = Map.of("PATH", "", "CAT_CACHE_TEST", "controlled");
-			ProcessLauncher launcher = builder ->
-			{
-				requests.add(new GitRequest(List.copyOf(builder.command()), builder.directory().toPath(),
-					Map.copyOf(builder.environment())));
-				return new ExitedProcess(builder, 0, "", "");
-			};
-			ExecutableFiles executables = controlledExecutables(launcher);
+			ExecutableFiles executables = controlledExecutables(builder -> new ExitedProcess(builder, 0, "", ""));
 
-			boolean seeded = CodexCuratedPluginCache.seed(parentHome, isolatedHome, environment, executables);
+			boolean seeded = CodexCuratedPluginCache.seed(parentHome, isolatedHome, Map.of("PATH", ""), executables);
 
 			requireThat(seeded, "seeded").isTrue();
-			requireThat(requests, "gitRequests").isEqualTo(List.of(
-				new GitRequest(List.of("git", "clone", "--quiet", "--shared", "--no-checkout",
-					parentHome.resolve(".tmp/plugins").toString(), isolatedHome.resolve(".tmp/plugins").toString()),
-					isolatedHome, environment),
-				new GitRequest(List.of("git", "checkout", "--quiet", "--detach", REVISION),
-					isolatedHome.resolve(".tmp/plugins"), environment)));
 			requireThat(Files.readString(isolatedHome.resolve(".tmp/plugins.sha")), "childRevision").
 				isEqualTo(REVISION + System.lineSeparator());
 		}
@@ -241,7 +262,7 @@ public final class CodexCuratedPluginCacheTest
 					executables), "seeded").isTrue();
 			}
 
-			requireThat(programs, "programs").isEqualTo(List.of(checked.toString(), checked.toString()));
+			requireThat(Set.copyOf(programs), "programs").isEqualTo(Set.of(checked.toString()));
 		}
 	}
 
@@ -302,25 +323,58 @@ public final class CodexCuratedPluginCacheTest
 	}
 
 	/**
-	 * Records Git requests and supplies a successful command response followed by the supplied failure.
+	 * Creates a parent cache that is a real Git repository, which holds the committed file {@code plugin.md}, and
+	 * records its revision as the verified one.
 	 *
-	 * @param requests    receives immutable snapshots of outgoing Git requests
-	 * @param seedFailure the failure supplied for the second request
-	 * @return the launcher that supplies the controlled command results
+	 * @param parentHome the parent Codex home, which is created
+	 * @return the repository of the parent's cache
+	 * @throws IOException if the parent snapshot cannot be created
 	 */
-	private static ProcessLauncher successfulRequestThenFailure(List<GitRequest> requests, IOException seedFailure)
+	private static Path createRealParent(Path parentHome) throws IOException
 	{
-		Deque<ProcessLauncher> responses = new ArrayDeque<>(List.of(
-			builder -> new ExitedProcess(builder, 0, "", ""),
-			builder ->
-			{
-				throw seedFailure;
-			}));
+		Path parent = GitWorkTrees.create(parentHome.resolve(".tmp/plugins"));
+		Files.writeString(parent.resolve("plugin.md"), "catalog", StandardCharsets.UTF_8);
+		GitWorkTrees.recordFiles(parent);
+		Files.writeString(parentHome.resolve(".tmp/plugins.sha"),
+			new Git(parent).lines("rev-parse", "HEAD").getFirst() + "\n", StandardCharsets.UTF_8);
+		return parent;
+	}
+
+	/**
+	 * Creates the environment of a child whose Git sees a home folder that the test owns and no system configuration.
+	 *
+	 * @param root the fixture root, which receives the home folder
+	 * @return the environment, which can be changed
+	 * @throws IOException if the home folder cannot be created
+	 */
+	private static Map<String, String> childEnvironment(Path root) throws IOException
+	{
+		Map<String, String> environment = new HashMap<>();
+		environment.put("PATH", System.getenv("PATH"));
+		String systemRoot = System.getenv("SystemRoot");
+		if (systemRoot != null)
+			environment.put("SystemRoot", systemRoot);
+		Path home = Files.createDirectory(root.resolve("home"));
+		environment.put("HOME", home.toString());
+		environment.put("USERPROFILE", home.toString());
+		environment.put("XDG_CONFIG_HOME", home.toString());
+		environment.put("GIT_CONFIG_NOSYSTEM", "1");
+		return environment;
+	}
+
+	/**
+	 * Creates a launcher whose Git fails to start a checkout and succeeds at every other command without output.
+	 *
+	 * @param failure the failure of the checkout
+	 * @return the launcher
+	 */
+	private static ProcessLauncher failingCheckout(IOException failure)
+	{
 		return builder ->
 		{
-			requests.add(new GitRequest(List.copyOf(builder.command()), builder.directory().toPath(),
-				Map.copyOf(builder.environment())));
-			return responses.removeFirst().start(builder);
+			if (builder.command().contains("checkout"))
+				throw failure;
+			return new ExitedProcess(builder, 0, "", "");
 		};
 	}
 
@@ -333,16 +387,5 @@ public final class CodexCuratedPluginCacheTest
 	private static ExecutableFiles controlledExecutables(ProcessLauncher launcher)
 	{
 		return ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {}, Clock.systemUTC(), launcher);
-	}
-
-	/**
-	 * An immutable snapshot of the Git operation CAT requested.
-	 *
-	 * @param command     executable and arguments sent to Git
-	 * @param directory   Git's working directory
-	 * @param environment environment supplied to Git
-	 */
-	private record GitRequest(List<String> command, Path directory, Map<String, String> environment)
-	{
 	}
 }

@@ -2,12 +2,14 @@ package com.holdmyspot.cat.common.fakes.test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.CodeLoadingVariables;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.git.Git;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Creates Git work trees for tests whose outcome depends on what Git ignores.
@@ -97,7 +99,19 @@ public final class GitWorkTrees
 	 */
 	public static List<String> committedFiles(Path workTree) throws IOException
 	{
-		return new Git(workTree).lines("ls-tree", "-r", "--name-only", "HEAD");
+		return inTestRepository(workTree).lines("ls-tree", "-r", "--name-only", "HEAD");
+	}
+
+	/**
+	 * Returns Git for a repository that only a test has written. It runs every subcommand, such as {@code cat-file}, and
+	 * reads no system or user configuration.
+	 *
+	 * @param workTree the repository's work tree
+	 * @return Git for the repository
+	 */
+	public static Git inTestRepository(Path workTree)
+	{
+		return Git.inCatRepository(workTree, Map.of("GIT_CONFIG_NOSYSTEM", "1"), CodeLoadingVariables::start);
 	}
 
 	/**
@@ -139,7 +153,7 @@ public final class GitWorkTrees
 	 */
 	public static void hold(Path workTree, String file, Holding holding) throws IOException
 	{
-		Git git = new Git(workTree);
+		Git git = inTestRepository(workTree);
 		switch (holding)
 		{
 			case INDEX -> git.run("add", "--force", "--", file);
@@ -193,11 +207,11 @@ public final class GitWorkTrees
 	private static Git stageInLinkedWorkTree(Path workTree, String file) throws IOException
 	{
 		Path linked = workTree.resolveSibling("linked");
-		new Git(workTree).run("worktree", "add", "--quiet", "--detach", "--no-checkout", linked.toString());
+		inTestRepository(workTree).run("worktree", "add", "--quiet", "--detach", "--no-checkout", linked.toString());
 		Path copy = linked.resolve(file);
 		Files.createDirectories(copy.getParent());
 		Files.copy(workTree.resolve(file), copy);
-		Git git = new Git(linked);
+		Git git = inTestRepository(linked);
 		git.run("add", "--force", "--", file);
 		return git;
 	}

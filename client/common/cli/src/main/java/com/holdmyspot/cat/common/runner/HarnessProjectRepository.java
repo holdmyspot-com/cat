@@ -8,7 +8,6 @@ import static java.nio.file.StandardOpenOption.APPEND;
 import static java.nio.file.StandardOpenOption.CREATE;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.StubDirectory;
@@ -180,27 +179,7 @@ public final class HarnessProjectRepository
 	{
 		Path gitHome = sessionFolder.resolve("git-home");
 		Files.createDirectories(gitHome);
-		return git(repository, environment(parentEnvironment, gitHome), launcher);
-	}
-
-	/**
-	 * Returns access to a repository that runs Git with a given environment and without the programs that the repository
-	 * names.
-	 *
-	 * @param repository  the folder that Git runs in
-	 * @param environment the environment of each Git process, whose {@code PATH} locates Git
-	 * @param launcher    starts each Git process
-	 * @return the access
-	 */
-	static Git git(Path repository, Map<String, String> environment, ExecutableFiles.ProcessLauncher launcher)
-	{
-		return new Git(repository, environment, builder ->
-		{
-			// ProcessBuilder would search this process's PATH for the program, not the PATH that Git runs with
-			List<String> command = builder.command();
-			command.set(0, Platform.current().findProgram(command.getFirst(), builder.environment()));
-			return launcher.start(builder);
-		});
+		return Git.onEnvironmentPath(repository, environment(parentEnvironment, gitHome), launcher);
 	}
 
 	/**
@@ -424,27 +403,12 @@ public final class HarnessProjectRepository
 	private static String readIdentity(Path sourceProject, Map<String, String> parentEnvironment,
 		ExecutableFiles executables, String key) throws IOException
 	{
-		List<String> command = List.of(Git.program(), "config", "--get", key);
-		try (Process process = HarnessProcessStarter.start(command, sourceProject, parentEnvironment, executables))
+		List<String> command = List.of("git", "config", "--get", key);
+		try
 		{
-			HarnessStandardError stderr = new HarnessStandardError(process.getErrorStream());
-			try
-			{
-				// A configuration value must be retained intact to pass it as one argument to the copy's git config.
-				String output = new String(process.getInputStream().readAllBytes(), UTF_8);
-				int exitCode = process.waitFor();
-				String error = stderr.await();
-				return identityValue(command, exitCode, output, error);
-			}
-			finally
-			{
-				stderr.close();
-			}
-		}
-		catch (InterruptedException e)
-		{
-			Thread.currentThread().interrupt();
-			throw new IOException("Interrupted while running Git identity command: " + command, e);
+			Git.SplitOutcome outcome = Git.onEnvironmentPath(sourceProject, parentEnvironment, executables::run).
+				splitOutcome("config", "--get", key);
+			return identityValue(command, outcome.status(), outcome.stdout(), outcome.stderr());
 		}
 		catch (IOException e)
 		{

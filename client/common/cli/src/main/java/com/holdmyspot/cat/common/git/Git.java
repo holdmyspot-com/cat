@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.CodeLoadingVariables;
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.Platform;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -30,16 +31,26 @@ import java.util.concurrent.Future;
  * convert files or to maintain the repository do not run either; filters that the system's or the user's configuration
  * names still run. A command cannot reach a remote, so one that needs an object that the repository lacks fails.
  * <p>
+ * Only these subcommands run: {@code add}, {@code cat-file}, {@code check-ignore}, {@code checkout}, {@code clone},
+ * {@code commit}, {@code config}, {@code diff}, {@code hash-object}, {@code init}, {@code ls-files}, {@code ls-tree},
+ * {@code read-tree}, {@code reset}, {@code rev-list}, {@code rev-parse}, {@code show}, {@code status},
+ * {@code update-index}, {@code worktree} and {@code write-tree}. Before the subcommand, only the options {@code -c},
+ * {@code --literal-pathspecs}, {@code --git-dir=}, {@code --work-tree=.} and {@code --no-replace-objects} are accepted.
+ * Any other command fails before Git starts. No command opens an editor, so a {@code commit} without a message fails. A
+ * {@code commit} is not signed, and one with nothing staged records an empty commit. A {@code show} checks no
+ * signature, and neither it nor a {@code diff} converts a file's content for display. A {@code clone} reads only a
+ * repository in a local folder.
+ * <p>
  * Before a command that can run a hook, Git lists the hooks that configuration defines, and before one that reads file
  * content, the filters of the repository. The command fails if configuration defines a hook whose name holds {@code =},
  * or the repository sets a filter whose name holds it. A hook or filter that another process configures after its
  * listing is not covered. {@code init} in a folder whose {@code .git} holds no {@code HEAD} does not turn off a hook
  * that the configuration in that {@code .git} defines.
  * <p>
- * {@code status}, {@code diff} and {@code add} do not look inside submodules, so that no program that a submodule's
- * configuration names runs. {@code status} and {@code diff} report a changed submodule commit, but not the uncommitted
- * changes inside a submodule, and {@code add} leaves each submodule that the index records unchanged in the index.
- * Another command that enters submodules, such as a {@code checkout} that recurses into them, is not covered.
+ * No command enters a submodule, except {@code worktree remove} without {@code --force}, so that no program that a
+ * submodule's configuration names runs. {@code status} and {@code diff} report a changed submodule commit, but not the
+ * uncommitted changes inside a submodule, and {@code add} leaves each submodule that the index records unchanged in the
+ * index.
  * <p>
  * As Git does, {@code status} and {@code diff} leave out the changed commit of an ignored submodule: one whose
  * {@code submodule.<name>.ignore} setting, in the configuration or else in {@code .gitmodules}, is {@code all}, or, if
@@ -152,6 +163,30 @@ public final class Git
 		return new Git(repository, environment, true, false, launcher);
 	}
 
+	/**
+	 * Creates a Git access object for a process that has a complete environment of its own. Its commands find Git on the
+	 * {@code PATH} of that environment rather than of this process, and run no program that the repository names.
+	 *
+	 * @param repository  the repository directory
+	 * @param environment the complete environment for each Git process
+	 * @param launcher    starts each Git process
+	 * @return Git for the repository
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Git onEnvironmentPath(Path repository, Map<String, String> environment,
+		ExecutableFiles.ProcessLauncher launcher)
+	{
+		requireThat(repository, "repository").isNotNull();
+		requireThat(launcher, "launcher").isNotNull();
+		return new Git(repository, environment, builder ->
+		{
+			// ProcessBuilder would search this process's PATH for the program, not the PATH that Git runs with
+			List<String> command = builder.command();
+			command.set(0, Platform.current().findProgram(command.getFirst(), builder.environment()));
+			return launcher.start(builder);
+		});
+	}
+
 	private final Path repository;
 	private final Map<String, String> environment;
 	/**
@@ -225,7 +260,9 @@ public final class Git
 	 *
 	 * @param arguments the Git subcommand and arguments
 	 * @return Git's standard-output lines
-	 * @throws IOException if Git cannot run or rejects the request
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot run or rejects the request
 	 */
 	public List<String> lines(String... arguments) throws IOException
 	{
@@ -237,7 +274,9 @@ public final class Git
 	 *
 	 * @param arguments the Git subcommand and arguments
 	 * @return Git's standard output
-	 * @throws IOException if Git cannot run or rejects the request
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot run or rejects the request
 	 */
 	public String run(String... arguments) throws IOException
 	{
@@ -263,7 +302,9 @@ public final class Git
 	 * @param indexFile the temporary index file
 	 * @param arguments the Git subcommand and arguments
 	 * @return Git's standard-output lines
-	 * @throws IOException if Git cannot run or rejects the request
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot run or rejects the request
 	 */
 	public List<String> lines(Path indexFile, String... arguments) throws IOException
 	{
@@ -275,7 +316,9 @@ public final class Git
 	 *
 	 * @param arguments the Git subcommand and arguments
 	 * @return Git's standard output bytes
-	 * @throws IOException if Git cannot run or rejects the request
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot run or rejects the request
 	 */
 	public byte[] bytes(String... arguments) throws IOException
 	{
@@ -292,6 +335,26 @@ public final class Git
 	 */
 	private byte[] bytes(Map<String, String> environment, String... arguments) throws IOException
 	{
+		RawOutcome outcome = runApart(environment, arguments);
+		if (outcome.status() != 0)
+		{
+			// Git explains some failures on stdout, such as a command with nothing to do
+			throw new IOException("Git command failed: git " + String.join(" ", arguments) + ": " +
+				new String(outcome.stdout(), UTF_8) + outcome.stderr());
+		}
+		return outcome.stdout();
+	}
+
+	/**
+	 * Runs Git and reads its standard output and standard error apart, without treating a nonzero status as a failure.
+	 *
+	 * @param environment variable values that override this process's environment
+	 * @param arguments   the Git subcommand and arguments
+	 * @return Git's exit status, standard output and standard error, the latter cut at the maximum retained size
+	 * @throws IOException if Git cannot run, its standard output exceeds the supported size, or the wait is interrupted
+	 */
+	private RawOutcome runApart(Map<String, String> environment, String... arguments) throws IOException
+	{
 		try (ExecutorService stderrReader = Executors.newVirtualThreadPerTaskExecutor();
 			Process process = start(environment, false, arguments))
 		{
@@ -304,13 +367,8 @@ public final class Git
 				throw new IOException("Git command output exceeds the maximum supported size of " +
 					MAXIMUM_RETAINED_OUTPUT_BYTES + " bytes; reduce the selected paths");
 			}
-			if (waitFor(process) != 0)
-			{
-				// Git explains some failures on stdout, such as a commit with nothing to commit
-				throw new IOException("Git command failed: git " + String.join(" ", arguments) + ": " +
-					new String(output.bytes(), UTF_8) + awaitText(stderr));
-			}
-			return output.bytes();
+			int status = waitFor(process);
+			return new RawOutcome(status, output.bytes(), awaitText(stderr));
 		}
 	}
 
@@ -323,7 +381,9 @@ public final class Git
 	 *
 	 * @param arguments the Git subcommand and arguments
 	 * @return Git's exit status
-	 * @throws IOException if Git cannot start or the wait is interrupted
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot start or the wait is interrupted
 	 */
 	public int status(String... arguments) throws IOException
 	{
@@ -344,9 +404,11 @@ public final class Git
 	 *
 	 * @param arguments the Git subcommand and arguments
 	 * @return Git's exit status and its output, standard output and standard error together
-	 * @throws NullPointerException if {@code arguments} is null
-	 * @throws IOException          if Git cannot start, its output exceeds the supported size, or the wait is
-	 *                              interrupted
+	 * @throws NullPointerException          if {@code arguments} is null
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot start, its output exceeds the supported size, or the wait is
+	 *                                       interrupted
 	 */
 	public Outcome outcome(String... arguments) throws IOException
 	{
@@ -370,9 +432,11 @@ public final class Git
 	 * @param consumer  receives each line that a line feed ends, without the line feed, as UTF-8 text
 	 * @param arguments the Git subcommand and arguments
 	 * @return Git's exit status
-	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if Git cannot start, a line is longer than 64 KiB, the consumer fails, or the wait is
-	 *                              interrupted
+	 * @throws NullPointerException          if any argument is null
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot start, a line is longer than 64 KiB, the consumer fails, or the
+	 *                                       wait is interrupted
 	 */
 	public int forEachLine(OutputConsumer consumer, String... arguments) throws IOException
 	{
@@ -387,9 +451,11 @@ public final class Git
 	 * @param consumer  receives each part without its NUL byte, as UTF-8 text
 	 * @param arguments the Git subcommand and arguments
 	 * @return Git's exit status
-	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if Git cannot start, a part is longer than 64 KiB, the consumer fails, or the wait is
-	 *                              interrupted
+	 * @throws NullPointerException          if any argument is null
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot start, a part is longer than 64 KiB, the consumer fails, or the
+	 *                                       wait is interrupted
 	 */
 	public int forEachNulRecord(OutputConsumer consumer, String... arguments) throws IOException
 	{
@@ -403,9 +469,11 @@ public final class Git
 	 * @param consumer   receives each record
 	 * @param arguments  the Git subcommand and arguments
 	 * @return Git's exit status
-	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if Git cannot start, a record is too long, the consumer fails, or the wait is
-	 *                              interrupted
+	 * @throws NullPointerException          if any argument is null
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot start, a record is too long, the consumer fails, or the wait
+	 *                                       is interrupted
 	 */
 	private int forEachRecord(byte terminator, OutputConsumer consumer, String... arguments) throws IOException
 	{
@@ -423,6 +491,28 @@ public final class Git
 	}
 
 	/**
+	 * Runs Git and returns its exit status, standard output and standard error, without treating a nonzero status as a
+	 * failure.
+	 * <p>
+	 * Use this for a command whose nonzero status can be an answer, such as {@code git config --get}, where status 1
+	 * with no message means that the entry is unset.
+	 *
+	 * @param arguments the Git subcommand and arguments
+	 * @return Git's exit status and output, with standard error cut at the maximum retained size
+	 * @throws NullPointerException          if {@code arguments} is null
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot start, its standard output exceeds the supported size, or the
+	 *                                       wait is interrupted
+	 */
+	public SplitOutcome splitOutcome(String... arguments) throws IOException
+	{
+		requireThat(arguments, "arguments").isNotNull();
+		RawOutcome outcome = runApart(Map.of(), arguments);
+		return new SplitOutcome(outcome.status(), new String(outcome.stdout(), UTF_8), outcome.stderr());
+	}
+
+	/**
 	 * Runs Git with the supplied environment overrides.
 	 *
 	 * @param environment  variable values that override this process's environment
@@ -430,7 +520,9 @@ public final class Git
 	 *   delivers the two apart
 	 * @param arguments    the Git subcommand and arguments
 	 * @return the started process
-	 * @throws IOException if Git cannot start
+	 * @throws UnsupportedOperationException if this object keeps the repository's programs from running and the command
+	 *                                       is not one that this class runs then
+	 * @throws IOException                   if Git cannot start
 	 */
 	private Process start(Map<String, String> environment, boolean mergesStderr, String... arguments) throws IOException
 	{
@@ -576,6 +668,28 @@ public final class Git
 	 * @param output the standard output and standard error, together
 	 */
 	public record Outcome(int status, String output)
+	{
+	}
+
+	/**
+	 * The result of a Git command that may fail, with its two output streams apart.
+	 *
+	 * @param status the exit status
+	 * @param stdout the standard output
+	 * @param stderr the standard error, cut at the maximum retained size
+	 */
+	public record SplitOutcome(int status, String stdout, String stderr)
+	{
+	}
+
+	/**
+	 * The result of one completed Git process, with its standard output as Git wrote it.
+	 *
+	 * @param status the exit status
+	 * @param stdout the standard output
+	 * @param stderr the standard error, cut at the maximum retained size
+	 */
+	private record RawOutcome(int status, byte[] stdout, String stderr)
 	{
 	}
 

@@ -28,18 +28,17 @@ import java.util.regex.Pattern;
 
 /**
  * Changes a Git command so that it runs no program that its repository's configuration or hooks name, so that code
- * which can write the repository cannot have a program run wherever the command runs. Hooks do not run, whether a hooks
- * folder holds them or any configuration, the system's and the user's included, defines them. Filter programs that the
- * system's configuration, the user's configuration or the command's own environment names still run. An {@code init} in
- * a folder whose {@code .git} holds no {@code HEAD} does not turn off a hook that the configuration in that
- * {@code .git} defines. A hook that another process configures after the command lists the configured hooks is not
- * covered.
+ * which can write the repository cannot have a program run wherever the command runs. Only a subcommand of
+ * {@link AllowedSubcommand} is accepted. Hooks do not run, whether a hooks folder holds them or any configuration, the
+ * system's and the user's included, defines them. Filter programs that the system's configuration, the user's
+ * configuration or the command's own environment names still run. An {@code init} in a folder whose {@code .git} holds
+ * no {@code HEAD} does not turn off a hook that the configuration in that {@code .git} defines. A hook or filter that
+ * another process configures after the command lists the configured ones is not covered.
  * <p>
- * The programs that a submodule's configuration names do not run either, because {@code status}, {@code diff} and
- * {@code add} are kept out of submodules. {@code status} and {@code diff} report a changed submodule commit, but not
- * the uncommitted changes inside a submodule, and {@code add} leaves each submodule that the index records unchanged in
- * the index. Another command that enters submodules, such as a {@code checkout} that recurses into them, is not
- * covered.
+ * The programs that a submodule's configuration names do not run either, because no command enters a submodule, except
+ * {@code worktree remove} without {@code --force}. {@code status} and {@code diff} report a changed submodule commit,
+ * but not the uncommitted changes inside a submodule, and {@code add} leaves each submodule that the index records
+ * unchanged in the index.
  * <p>
  * As Git does, {@code status} and {@code diff} leave out the changed commit of an ignored submodule: one whose
  * {@code submodule.<name>.ignore} setting, in the configuration or else in {@code .gitmodules}, is {@code all}, or, if
@@ -49,10 +48,6 @@ import java.util.regex.Pattern;
  */
 final class RepositoryPrograms
 {
-	/**
-	 * The commands that read no object, index or file content and run no hook, which run as given.
-	 */
-	private static final Set<String> COMMANDS_THAT_START_NOTHING = Set.of("config", "version");
 	/**
 	 * The scopes, as {@code git config --show-scope} names them, of configuration that does not come from the repository.
 	 */
@@ -95,17 +90,21 @@ final class RepositoryPrograms
 	 * @param builder  the command, whose first word is the Git program and whose directory is the repository or a folder
 	 *                 in it; this method changes its words and environment
 	 * @param launcher starts each Git process that inspects the repository
-	 * @throws IOException if the repository cannot be inspected, it configures a filter that a command line cannot
-	 *                     override, or configuration defines a hook that a command line cannot turn off
+	 * @throws UnsupportedOperationException if {@link AllowedSubcommand} does not hold the command's subcommand, before
+	 *                                       any Git process starts
+	 * @throws IOException                   if the repository cannot be inspected, it configures a filter that a command
+	 *                                       line cannot override, or configuration defines a hook that a command line
+	 *                                       cannot turn off
 	 */
 	static void block(ProcessBuilder builder, ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
 		List<String> command = builder.command();
 		int subcommandIndex = findSubcommand(command);
-		if (subcommandIndex == -1)
-			return;
-		String subcommand = command.get(subcommandIndex);
-		if (COMMANDS_THAT_START_NOTHING.contains(subcommand))
+		AllowedSubcommand subcommand = AllowedSubcommand.resolve(command, subcommandIndex);
+		// Git takes the editor from this variable before any configuration; ":" is a command that changes nothing
+		builder.environment().put("GIT_EDITOR", ":");
+		// "config" reads no object, index or file content and runs no hook
+		if (subcommand == AllowedSubcommand.CONFIG)
 			return;
 
 		List<String> settings = new ArrayList<>(List.of(command.getFirst(),
@@ -117,10 +116,12 @@ final class RepositoryPrograms
 			// programs that the submodule names
 			"-c", "diff.submodule=short",
 			// Otherwise the long form of status runs a log in each changed submodule
-			"-c", "status.submoduleSummary=false"));
+			"-c", "status.submoduleSummary=false",
+			// Otherwise a reset or a checkout also replaces the files of submodules, with the filters that they name
+			"-c", "submodule.recurse=false"));
 		// "init" reads no object, index or file content, so it fetches nothing and runs no filter, but Git 2.46 and later
 		// runs the "reference-transaction" hook during it when ".git" holds no "HEAD"
-		if (subcommand.equals("init"))
+		if (subcommand == AllowedSubcommand.INIT)
 		{
 			settings.addAll(findHookOverrides(builder, settings, launcher));
 			settings.addAll(command.subList(1, command.size()));
@@ -131,11 +132,15 @@ final class RepositoryPrograms
 		// A partial clone lacks objects that Git fetches when a command needs them, from a remote whose configuration can
 		// name the program that the fetch runs
 		builder.environment().put("GIT_NO_LAZY_FETCH", "1");
-		builder.environment().put("GIT_ALLOW_PROTOCOL", "");
+		// Git reads the repository that it clones from a local folder over the "file" protocol
+		String allowedProtocols = "";
+		if (subcommand == AllowedSubcommand.CLONE)
+			allowedProtocols = "file";
+		builder.environment().put("GIT_ALLOW_PROTOCOL", allowedProtocols);
 		// "rev-parse" and "ls-tree" read no file content either, and a search of a session's repository runs them once for
 		// each of many trees
-		boolean readsNoIndex = subcommand.equals("rev-parse") || subcommand.equals("ls-tree") ||
-			(subcommand.equals("check-ignore") && command.contains("--no-index"));
+		boolean readsNoIndex = subcommand == AllowedSubcommand.REV_PARSE || subcommand == AllowedSubcommand.LS_TREE ||
+			(subcommand == AllowedSubcommand.CHECK_IGNORE && command.contains("--no-index"));
 		if (readsNoIndex)
 			return;
 
@@ -144,23 +149,21 @@ final class RepositoryPrograms
 		settings.addAll(findHookOverrides(builder, settings, launcher));
 		List<String> filterOverrides = List.of();
 		// "ls-files", in the forms that CAT runs it, reads no file content, so it runs no filter
-		if (!subcommand.equals("ls-files"))
+		if (subcommand != AllowedSubcommand.LS_FILES)
 			filterOverrides = findFilterOverrides(builder, settings, launcher);
 		List<String> arguments = new ArrayList<>(command.subList(1, command.size()));
-		// "arguments" lacks the program, so the word after the subcommand has the subcommand's index in "command"
-		if (subcommand.equals("diff"))
-			arguments.add(subcommandIndex, "--no-textconv");
-		// Otherwise Git runs "git status" in each submodule, which runs the filters that the submodule names. "dirty",
-		// unlike "all", still reports a changed submodule commit. The command line overrides what ".gitmodules" and the
-		// configuration set for each submodule, also when another process changes them after this method reads them.
-		if (subcommand.equals("status") || subcommand.equals("diff"))
-			arguments.add(subcommandIndex, "--ignore-submodules=dirty");
+		// "arguments" lacks the program, so the word after the subcommand has the subcommand's index in "command". A
+		// command-line option overrides what ".gitmodules" and the configuration set for each submodule, also when another
+		// process changes them after this method reads them.
+		arguments.addAll(subcommandIndex, subcommand.switchOffOptions());
 		List<String> words = arguments.subList(subcommandIndex, arguments.size());
-		// That option also has Git report the commits that the project has it leave out, so exclude those submodules' paths
-		if (subcommand.equals("status") || (subcommand.equals("diff") && comparesOnlyWithHead(words)))
+		// "--ignore-submodules=dirty" also has Git report the commits that the project has it leave out, so exclude those
+		// submodules' paths
+		if (subcommand == AllowedSubcommand.STATUS ||
+			(subcommand == AllowedSubcommand.DIFF && comparesOnlyWithHead(words)))
 			appendPathspecs(arguments, findHiddenExclusions(builder, settings, launcher, subcommand));
 		// "git add" runs "git status" in submodules too, and has no option against that
-		else if (subcommand.equals("add") && namesFiles(words))
+		else if (subcommand == AllowedSubcommand.ADD && namesFiles(words))
 			appendPathspecs(arguments, toExclusions(findSubmodules(builder, settings, launcher).keySet()));
 
 		List<String> replacement = new ArrayList<>(settings);
@@ -170,25 +173,30 @@ final class RepositoryPrograms
 	}
 
 	/**
-	 * Finds the subcommand of a Git command, such as {@code status}.
+	 * Finds the subcommand of a Git command, such as {@code status}. Only the options {@code -c},
+	 * {@code --literal-pathspecs}, {@code --git-dir=}, {@code --work-tree=.} and {@code --no-replace-objects} are skipped
+	 * before it: another one could take the next word as its value, which would make that word look like the subcommand.
 	 *
 	 * @param command the Git program followed by its arguments
-	 * @return the index of the first word after the program that is neither an option nor the value of {@code -c} or
-	 *   {@code -C}, or -1 if there is none
+	 * @return the index of the first word after the program that is neither one of those options nor the value of
+	 *   {@code -c}, or the size of {@code command} if there is none
 	 */
 	private static int findSubcommand(List<String> command)
 	{
 		int index = 1;
-		while (index < command.size() && command.get(index).startsWith("-"))
+		while (index < command.size())
 		{
-			if (command.get(index).equals("-c") || command.get(index).equals("-C"))
+			String word = command.get(index);
+			boolean isOptionOfOneWord = word.equals("--literal-pathspecs") || word.startsWith("--git-dir=") ||
+				word.equals("--work-tree=.") || word.equals("--no-replace-objects");
+			if (word.equals("-c"))
 				index += 2;
-			else
+			else if (isOptionOfOneWord)
 				++index;
+			else
+				return index;
 		}
-		if (index < command.size())
-			return index;
-		return -1;
+		return command.size();
 	}
 
 	/**
@@ -348,7 +356,7 @@ final class RepositoryPrograms
 	 * @throws IOException if the index cannot be listed or compared
 	 */
 	private static List<String> findHiddenExclusions(ProcessBuilder command, List<String> settings,
-		ExecutableFiles.ProcessLauncher launcher, String subcommand) throws IOException
+		ExecutableFiles.ProcessLauncher launcher, AllowedSubcommand subcommand) throws IOException
 	{
 		Map<String, String> submodules = findSubmodules(command, settings, launcher);
 		if (submodules.isEmpty())
@@ -366,7 +374,7 @@ final class RepositoryPrograms
 		// its path would also hide the removal of the files that "HEAD" holds in a folder there, or the replacement of a
 		// file there.
 		List<String> options = new ArrayList<>(List.of("--ignore-submodules=none"));
-		if (subcommand.equals("diff"))
+		if (subcommand == AllowedSubcommand.DIFF)
 			options.add("--diff-filter=DT");
 		List<String> reported = listStagedPaths(command, settings, launcher, hidden, options.toArray(String[]::new));
 		hidden.removeIf(path -> reported.stream().anyMatch(change ->

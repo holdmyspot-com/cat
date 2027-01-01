@@ -142,7 +142,7 @@ final class SearchGit
 		CompletableFuture<Void> commandEnd = new CompletableFuture<>();
 		// One for each process, which completes once the command has ended or the deadline has stopped the process
 		List<CompletableFuture<Void>> watches = new ArrayList<>();
-		Git git = HarnessProjectRepository.git(directory, environment, builder ->
+		Git git = Git.onEnvironmentPath(directory, environment, builder ->
 		{
 			Duration remaining = deadline.remaining();
 			Process process = executables.run(builder);

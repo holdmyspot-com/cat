@@ -987,7 +987,7 @@ public final class ForkTest
 			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
 			Path base = repository(root);
 			Git git = new Git(base);
-			git.run("rm", "--quiet", "--cached", ".gitignore");
+			GitWorkTrees.inTestRepository(base).run("rm", "--quiet", "--cached", ".gitignore");
 			git.run("commit", "--quiet", "-m", "no ignore file");
 			Files.delete(ignoreFile(base));
 			Files.delete(base.resolve("ignored.md"));

@@ -109,8 +109,22 @@ public final class MarkerPrograms
 	public void installHook(Path repository, String name) throws IOException
 	{
 		Path hooks = Files.createDirectories(repository.resolve(".git/hooks"));
-		Path hook = Files.writeString(hooks.resolve(name), "#!/bin/sh\n" + command(name) + "\n", UTF_8);
-		requireThat(hook.toFile().setExecutable(true), "executable").isTrue();
+		writeProgram(hooks.resolve(name), name);
+	}
+
+	/**
+	 * Writes a program that records a label, for Git to start by its path, such as a hook or a signing program.
+	 *
+	 * @param file  the program's file, which this method creates or overwrites
+	 * @param label the label that the program records
+	 * @return {@code file}
+	 * @throws IOException if the program cannot be written
+	 */
+	public Path writeProgram(Path file, String label) throws IOException
+	{
+		Files.writeString(file, "#!/bin/sh\n" + command(label) + "\n", UTF_8);
+		requireThat(file.toFile().setExecutable(true), "executable").isTrue();
+		return file;
 	}
 
 	/**

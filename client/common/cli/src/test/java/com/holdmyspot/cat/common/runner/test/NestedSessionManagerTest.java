@@ -2655,7 +2655,7 @@ public final class NestedSessionManagerTest
 			Path copy = nestedSession.directory().resolve("project");
 			requireThat(Files.exists(copy.resolve("lib/.git")), "gitExists").isFalse();
 			requireThat(Files.exists(copy.resolve("lib/key.txt")), "keyExists").isFalse();
-			Git session = new Git(copy);
+			Git session = GitWorkTrees.inTestRepository(copy);
 			requireThat(session.lines("ls-tree", "-r", "--format=%(objectmode) %(path)", "HEAD"), "entries").
 				isEqualTo(List.of("100644 lib/other.txt", "100644 safe/key.txt", "100644 safe/other.txt"));
 			requireThat(session.lines("cat-file", "--batch-all-objects", "--batch-check=%(objectname)"), "objects").
@@ -3106,7 +3106,8 @@ public final class NestedSessionManagerTest
 			NestedSession nestedSession = copySession(manager, root, project, null,
 				List.of(project.resolve(".cat/sessions/old.txt")), List.of());
 
-			requireThat(new Git(nestedSession.directory().resolve("project/linked")).lines("log", "--format=%s"),
+			requireThat(GitWorkTrees.inTestRepository(nestedSession.directory().resolve("project/linked")).
+				lines("log", "--format=%s"),
 				"history").isEqualTo(List.of("remove", "add"));
 		}
 	}
@@ -3132,7 +3133,8 @@ public final class NestedSessionManagerTest
 			NestedSession nestedSession = copySession(manager, root, project, null,
 				List.of(project.resolve("results/old.txt")), List.of());
 
-			requireThat(new Git(nestedSession.directory().resolve("project/linked")).lines("log", "--format=%s"),
+			requireThat(GitWorkTrees.inTestRepository(nestedSession.directory().resolve("project/linked")).
+				lines("log", "--format=%s"),
 				"history").isEqualTo(List.of("remove", "add"));
 		}
 	}
@@ -3798,7 +3800,7 @@ public final class NestedSessionManagerTest
 			Files.writeString(donor.resolve("key.txt"), WITHHELD_CONTENT);
 			commit(donor, "add");
 			for (List<String> command : commands)
-				new Git(donor).run(command.toArray(String[]::new));
+				GitWorkTrees.inTestRepository(donor).run(command.toArray(String[]::new));
 			Path store = Files.move(gitFolder.resolve("objects"), project.resolve("store"));
 			requireThat(readTree(store).keySet().stream().filter(path -> path.toString().endsWith(".pack")).count(),
 				"packs").isEqualTo(1L);
@@ -4311,7 +4313,7 @@ public final class NestedSessionManagerTest
 		Files.writeString(donor.resolve("key.txt"), WITHHELD_CONTENT);
 		commit(donor, "add");
 		if (!packing.isEmpty())
-			new Git(donor).run(packing.toArray(String[]::new));
+			GitWorkTrees.inTestRepository(donor).run(packing.toArray(String[]::new));
 		return Files.move(gitFolder.resolve("objects"), store);
 	}
 
@@ -4340,7 +4342,7 @@ public final class NestedSessionManagerTest
 	 */
 	private static String packObjects(Path repository, Path prefix) throws IOException
 	{
-		Git git = new Git(repository, builder ->
+		Git git = Git.inCatRepository(repository, Map.of("GIT_CONFIG_NOSYSTEM", "1"), builder ->
 		{
 			Process process = builder.start();
 			// pack-objects reads revisions from its standard input until that input ends

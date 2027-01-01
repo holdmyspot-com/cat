@@ -375,7 +375,7 @@ public final class SessionRepositorySearchTest
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-dangling-"));
 			Path project = repositoryWithCommit(root);
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			write(project.resolve("keys/later.key"), SECRET);
 			commit(git, "keys/later.key");
 			git.run("reset", "--quiet", "--hard", "HEAD~1");
@@ -407,7 +407,7 @@ public final class SessionRepositorySearchTest
 			Path denied = Files.writeString(root.resolve("later.key"), SECRET, UTF_8);
 			Path other = Files.writeString(root.resolve("other.key"), "content that no one stored\n", UTF_8);
 			Files.writeString(project.resolve("notes.txt"), SECRET, UTF_8);
-			new Git(project).run("hash-object", "-w", "--", "notes.txt");
+			GitWorkTrees.inTestRepository(project).run("hash-object", "-w", "--", "notes.txt");
 
 			Findings findings = search(root, Yielding.executableFiles(), Platform.current()).
 				find(List.of(place("keys/later.key")), List.of(denied, other), List.of(), List.of(), List.of(),
@@ -450,7 +450,7 @@ public final class SessionRepositorySearchTest
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-unreadable-"));
 			Path project = repositoryWithCommit(root);
 			write(project.resolve("notes.txt"), SECRET);
-			new Git(project).run("hash-object", "-w", "--", "notes.txt");
+			GitWorkTrees.inTestRepository(project).run("hash-object", "-w", "--", "notes.txt");
 			String content = SECRET;
 			if (form.equals("emptyFile"))
 				content = "";
@@ -490,7 +490,7 @@ public final class SessionRepositorySearchTest
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-supplied-"));
 			Path project = repositoryWithCommit(root);
 			write(project.resolve("notes.txt"), SECRET);
-			new Git(project).run("hash-object", "-w", "--", "notes.txt");
+			GitWorkTrees.inTestRepository(project).run("hash-object", "-w", "--", "notes.txt");
 			Path denied = Files.writeString(root.resolve("secret.key"), SECRET, UTF_8);
 			Path supplied = Files.writeString(root.resolve("copy.key"), SECRET, UTF_8);
 			Path unreadable = supplied.toRealPath();
@@ -546,7 +546,7 @@ public final class SessionRepositorySearchTest
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-order-"));
 			Path project = repositoryWithCommit(root);
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			write(project.resolve("keys/later.key"), SECRET);
 			commit(git, "keys/later.key");
 			git.run("config", "diff.orderFile", root.resolve("absent").toString());
@@ -627,7 +627,7 @@ public final class SessionRepositorySearchTest
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-withheld-case-"));
 			Path project = repositoryWithCommit(root);
 			write(project.resolve("notes/KEY"), SECRET);
-			commit(new Git(project), "notes/KEY");
+			commit(GitWorkTrees.inTestRepository(project), "notes/KEY");
 
 			Findings findings = search(root, Yielding.executableFiles(), platform).
 				find(List.of(new Place("notes", Path.of("notes"), "notes/key"::equals)), List.of(),
@@ -943,7 +943,7 @@ public final class SessionRepositorySearchTest
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-stream-"));
 			Path project = repositoryWithCommit(root);
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			Path scratch = root.resolve("tree");
 			ByteArrayOutputStream notes = new ByteArrayOutputStream();
 			appendTreeEntry(notes, "40000", "counted", storeNestedTrees(git, scratch));
@@ -977,7 +977,7 @@ public final class SessionRepositorySearchTest
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-sparse-"));
 			Path project = repositoryWithCommit(root);
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			write(project.resolve("notes/note.txt"), "note\n");
 			write(project.resolve("other/other.txt"), "other\n");
 			commit(git, "notes/note.txt");
@@ -1036,7 +1036,7 @@ public final class SessionRepositorySearchTest
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-format-"));
 			Path project = repositoryWithCommit(root);
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			String blob = git.run("hash-object", "-w", "--", "base.txt").strip();
 			String longPath = ("a".repeat(200) + "/").repeat(25) + "entry";
 			git.run("update-index", "--add", "--cacheinfo", "100644," + blob + "," + longPath);
@@ -1084,7 +1084,7 @@ public final class SessionRepositorySearchTest
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-index-"));
 			Path project = repositoryWithCommit(root);
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			String blob = git.run("hash-object", "-w", "--", "base.txt").strip();
 			List<String> arguments = new ArrayList<>(List.of("update-index", "--add"));
 			for (int entry = 0; entry < 60; ++entry)
@@ -1420,7 +1420,7 @@ public final class SessionRepositorySearchTest
 	{
 		Path project = GitWorkTrees.create(root.resolve("project"));
 		write(project.resolve("base.txt"), "base\n");
-		commit(new Git(project), "base.txt");
+		commit(GitWorkTrees.inTestRepository(project), "base.txt");
 		return project;
 	}
 
@@ -1434,7 +1434,7 @@ public final class SessionRepositorySearchTest
 	 */
 	private static void commitNestedTrees(Path project, Path scratch) throws IOException
 	{
-		Git git = new Git(project);
+		Git git = GitWorkTrees.inTestRepository(project);
 		ByteArrayOutputStream rootTree = new ByteArrayOutputStream();
 		appendTreeEntry(rootTree, "40000", "notes", storeNestedTrees(git, scratch));
 		git.run("commit-tree", "-m", "nested trees", storeTree(git, rootTree, scratch));

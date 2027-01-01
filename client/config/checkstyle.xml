@@ -17,6 +17,11 @@
 		<property name="files" value="[/\\]src[/\\]test[/\\]|[/\\]((ClaudeWaitUntil|CodexWaitUntil|ClaudeOptimizerCommandScope|CodexOptimizerCommandScope|ClaudeRunner|ClaudeRunnerCli|CodexRunnerCli|CodexRunPart|CodexInstallation|CodexServedSession|TrialSelection|PromptAuthorPrompt|HarnessPluginBases|OptimizerCore|HarnessHookInvocations|PluginMapping|DraftDirectory|Dereferenced|RunnerRelay|SessionRequestForwarder|HarnessRunnerOptions|BuildAdmissionCli|DelegationCli|InstallerMain)\.java)$"/>
 		<property name="id" value="workingDirectoryAsProject"/>
 	</module>
+	<!-- The package that runs Git, and tests, may name the Git program; see the guard -->
+	<module name="SuppressionSingleFilter">
+		<property name="files" value="[/\\]src[/\\]test[/\\]|[/\\]cat[/\\]common[/\\]git[/\\]"/>
+		<property name="id" value="gitProgramOutsideGitPackage"/>
+	</module>
 	<module name="BeforeExecutionExclusionFileFilter">
 		<property name="fileNamePattern" value="module\-info\.java$"/>
 	</module>
@@ -40,6 +45,12 @@
 			<property name="format" value="Path\.of\(&quot;&quot;\)|&quot;user\.dir&quot;"/>
 			<property name="ignoreComments" value="true"/>
 			<property name="message" value="The working directory does not name the session's project: use SessionProject.resolve, or list this file in the checkstyle suppression for the working directory's other uses"/>
+		</module>
+		<module name="RegexpSinglelineJava">
+			<property name="id" value="gitProgramOutsideGitPackage"/>
+			<property name="format" value="\bGit(\.|::)program\b"/>
+			<property name="ignoreComments" value="true"/>
+			<property name="message" value="Run Git through com.holdmyspot.cat.common.git.Git, which keeps the repository''s programs from running, instead of starting the program that it names"/>
 		</module>
 		<module name="SuppressWarningsHolder"/>
 		<module name="InvalidJavadocPosition"/>

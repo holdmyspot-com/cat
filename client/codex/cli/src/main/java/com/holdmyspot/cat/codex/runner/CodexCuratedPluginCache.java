@@ -6,7 +6,6 @@ import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.git.Git;
-import com.holdmyspot.cat.common.runner.HarnessCommand;
 import com.holdmyspot.cat.codex.secrets.CodexCuratedPluginCacheAccess.Cleanup;
 import com.holdmyspot.cat.codex.secrets.CodexCuratedPluginCacheSecrets;
 
@@ -14,12 +13,12 @@ import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Seeds an isolated Codex home with the parent's verified curated-plugin snapshot.
+ * Seeds an isolated Codex home with the parent's verified curated-plugin snapshot, without running a program that a
+ * repository names, as {@link Git} describes.
  */
 public final class CodexCuratedPluginCache
 {
@@ -110,9 +109,10 @@ public final class CodexCuratedPluginCache
 
 		try
 		{
-			HarnessCommand.execute(cloneCommand(parentRepository, childRepository), isolatedHome, environment,
-				executables);
-			HarnessCommand.execute(checkoutCommand(revision), childRepository, environment, executables);
+			// The clone gives the child its own working tree and metadata over the parent's immutable objects
+			Git.onEnvironmentPath(isolatedHome, environment, executables::run).run("clone", "--quiet", "--shared",
+				"--no-checkout", parentRepository.toString(), childRepository.toString());
+			Git.onEnvironmentPath(childRepository, environment, executables::run).run("checkout", "--detach", revision);
 			Files.writeString(childTemporaryDirectory.resolve("plugins.sha"), revision + System.lineSeparator());
 			return true;
 		}
@@ -131,32 +131,6 @@ public final class CodexCuratedPluginCache
 			}
 			return false;
 		}
-	}
-
-	/**
-	 * Returns the command that gives the child its own working tree and metadata over the parent's immutable objects.
-	 * It starts the Git program that {@link Git#program()} returns.
-	 *
-	 * @param parentRepository the parent's curated-plugin repository
-	 * @param childRepository the child's repository, which must not exist yet
-	 * @return the clone command
-	 */
-	public static List<String> cloneCommand(Path parentRepository, Path childRepository)
-	{
-		return List.of(Git.program(), "clone", "--quiet", "--shared", "--no-checkout", parentRepository.toString(),
-			childRepository.toString());
-	}
-
-	/**
-	 * Returns the command that checks out the parent's verified revision in the child's repository. It starts the Git
-	 * program that {@link Git#program()} returns.
-	 *
-	 * @param revision the verified revision
-	 * @return the checkout command
-	 */
-	public static List<String> checkoutCommand(String revision)
-	{
-		return List.of(Git.program(), "checkout", "--quiet", "--detach", revision);
 	}
 
 	/**

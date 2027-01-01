@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.delivery.test;
 
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -603,7 +604,7 @@ public final class DeliveryTest
 		{
 			Fixture fixture = Fixture.create(template, cleanup);
 			Overlay candidate = fixture.candidate();
-			Git git = new Git(fixture.base());
+			Git git = GitWorkTrees.inTestRepository(fixture.base());
 			List<String> commitsBefore = git.lines("rev-list", "--all");
 			String headBefore = git.run("rev-parse", "HEAD");
 
