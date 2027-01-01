@@ -422,6 +422,42 @@ public final class CodexPolicyReaderTest
 	}
 
 	/**
+	 * Verifies that a Windows session that is denied a read gets no sandbox selection while its commands could create
+	 * the configuration file of a trusted project that has no {@code .codex} folder yet.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses, as the test expects
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*lets its commands write .*\\.codex[/\\\\]config\\.toml.*")
+	public void selectionRefusesCreatableProjectFile() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("home/.codex/config.toml", """
+				default_permissions = "p"
+				[permissions.p]
+				extends = ":read-only"
+				[permissions.p.filesystem]
+				%s = "none"
+				%s = "write"
+				[permissions.p.network]
+				enabled = true
+				[windows]
+				sandbox = "elevated"
+				[projects.%s]
+				trust_level = "trusted"
+				""".formatted(toml(session.folder("project/secret")), toml(session.project().resolve(".codex")),
+				toml(session.project())));
+
+			session.readSandboxSelection("exec", "summarize");
+		}
+	}
+
+	/**
 	 * Verifies that a Windows session that is denied a read gets its sandbox selection when its commands can change none
 	 * of the configuration files that decide it, also a trusted project's file that does not exist.
 	 *
