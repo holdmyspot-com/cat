@@ -3319,6 +3319,36 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume whose {@code --cat-folder-deny-read} names the folder of the request responses is accepted
+	 * although the session committed the content of a file of the resume request's own inputs.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSkipsRequestInputs() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path response = Files.createDirectories(launch.root.resolve("responses/request"));
+			Path input = Files.writeString(Files.createDirectory(response.resolve("inputs")).resolve("task.md"),
+				"the request's own input\n");
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(input));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			commit(git, "--message", "notes");
+
+			launch.confine();
+			launch.catFolders = List.of(launch.root.resolve("responses"));
+			launch.transcript = response.resolve("transcript.jsonl");
+			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
 	 * Returns the places of a file that the asking session's sandbox denies only at a resume.
 	 *
 	 * @return for each case, whether the file lies in the session's project, rather than outside it
@@ -4733,6 +4763,11 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		private List<Path> catFolders = List.of();
 		/**
+		 * The transcript that the launch of the sessions that start names with {@code --output}, or {@code null} if it
+		 * names none.
+		 */
+		private Path transcript;
+		/**
 		 * The paths that the sandbox of a session that requests a session denies it reading.
 		 */
 		private List<Path> requesterReadDenials = List.of();
@@ -4981,6 +5016,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				commandLine.addAll(List.of(RunnerArguments.CAT_LOGIN_DENY_READ_OPTION, path.toString()));
 			for (Path path : catFolders)
 				commandLine.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, path.toString()));
+			if (transcript != null)
+				commandLine.addAll(List.of("--output", transcript.toString()));
 			HarnessRunnerOptions options = HarnessRunnerOptions.parse(commandLine.toArray(String[]::new), "claude",
 				HarnessTemporaryRoot.withoutSession("no session"));
 			if (!runnerLoginFiles.isEmpty())

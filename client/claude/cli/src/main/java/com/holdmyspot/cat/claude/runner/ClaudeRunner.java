@@ -586,7 +586,7 @@ public final class ClaudeRunner
 				List<Path> opened = resumeDenials.findOpened(session.directory(), readOnlyEvidence, List.of());
 				manager.requireNewPolicyReadsNotCopied(session, project, workspace, resumeDenials, opened, confined);
 				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials,
-					catDenials.paths(), opened, resumeDenials, confined, environment, ExecutableFiles.retrying(waiting));
+					catDenials, opened, resumeDenials, confined, environment, ExecutableFiles.retrying(waiting));
 			});
 		}
 		else

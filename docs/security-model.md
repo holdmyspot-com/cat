@@ -1315,9 +1315,10 @@ session.
 	request server denies a requested session its responses folder, which holds copies of the asking session's files.
 	When a resume keeps the session from reading such a path that some earlier launch did not, the search looks in the
 	object store for the content of the files there, not for their places. It leaves out the session's own folder, what a
-	launch let the session read, and the folders that the project and the workspace were copied from. Content that the
-	session was given does not count: content that is also in the copy of the project as the session received it, or in a
-	file outside its own folder that a launch let it read.
+	launch let the session read, the folders that the project and the workspace were copied from, and the inputs of the
+	resume request, which are the copies of the files that the asking session sent with it, such as a plugin. Content that
+	the session was given does not count: content that is also in the copy of the project as the session received it, or
+	in a file outside its own folder that a launch let it read.
 
 	The read denials of the sandbox of the session that asks for the resume count too, as they stand at the time of the
 	resume. CAT records them at the start and at each resume. When one keeps the session from reading a path that some

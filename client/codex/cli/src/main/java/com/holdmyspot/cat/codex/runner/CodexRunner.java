@@ -538,7 +538,7 @@ public final class CodexRunner
 				List<Path> opened = resumeDenials.findOpened(session.directory(), readOnlyEvidence, List.of());
 				manager.requireNewPolicyReadsNotCopied(session, project, workspace, resumeDenials, opened, enforcesReads);
 				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials,
-					catDenials.paths(), opened, resumeDenials, enforcesReads, environment,
+					catDenials, opened, resumeDenials, enforcesReads, environment,
 					ExecutableFiles.retrying(waiting));
 			});
 		}

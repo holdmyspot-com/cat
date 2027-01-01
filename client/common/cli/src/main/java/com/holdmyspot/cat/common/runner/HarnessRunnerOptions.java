@@ -1736,7 +1736,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			}
 		}
 		return withDenials(List.copyOf(all),
-			new CatDenials(catPaths, catDenials.folders(), loginFiles, requesterLoginFiles));
+			new CatDenials(catPaths, catDenials.folders(), loginFiles, requesterLoginFiles, catDenials.requestInputs()));
 	}
 
 	/**
@@ -1977,7 +1977,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		}
 
 		/**
-		 * Returns the denied reads that only CAT's options name.
+		 * Returns the denied reads that only CAT's options name, and where the request keeps its inputs.
 		 *
 		 * @return the denials
 		 */
@@ -1992,7 +1992,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			List<Path> folders = new ArrayList<>(catFolderReads);
 			folders.removeAll(namedDeniedReads);
 			folders.removeAll(requesterLoginFiles);
-			return new CatDenials(paths, folders, List.of(), requesterLoginFiles);
+			Optional<Path> requestInputs = Optional.ofNullable(output).
+				map(transcript -> transcript.resolveSibling(SessionRequestBroker.INPUTS));
+			return new CatDenials(paths, folders, List.of(), requesterLoginFiles, requestInputs);
 		}
 	}
 }

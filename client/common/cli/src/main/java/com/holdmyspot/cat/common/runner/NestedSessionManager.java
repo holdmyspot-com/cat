@@ -1617,11 +1617,11 @@ public final class NestedSessionManager
 	 * even an empty one, the resume is refused before the repository is searched, with the same message whatever the
 	 * repository holds. The folders that CAT itself hides from the asking session are not such files.
 	 * <p>
-	 * A path of {@code catReads} is newly denied unless every launch so far kept the session from reading it, and only
+	 * A path of {@code catDenials} is newly denied unless every launch so far kept the session from reading it, and only
 	 * when the resume enforces read denials. The search looks only for the content of such a path's files, leaving out
-	 * the session's folder, what any launch let the session read, and the folders that the project and the workspace were
-	 * copied from. Content that the session was given, in the copy of its project that its start made or in a file that a
-	 * launch let it read outside its folder, does not count.
+	 * the session's folder, what any launch let the session read, the folders that the project and the workspace were
+	 * copied from, and the resume request's inputs. Content that the session was given, in the copy of its project that
+	 * its start made or in a file that a launch let it read outside its folder, does not count.
 	 * <p>
 	 * The search looks at every commit of the repository's object store, whether or not a ref or a reflog entry reaches
 	 * it, and every index, including those of linked work trees, for the places of the newly denied paths that lie in the
@@ -1640,8 +1640,8 @@ public final class NestedSessionManager
 	 * @param workspace         the folder that its workspace was copied from, or null if it has none
 	 * @param namedReads        the files and folders that the resume's caller names as unreadable
 	 * @param loginFiles        the login and key files that CAT denies the session reading
-	 * @param catReads          the files and folders that only CAT's own options deny the session reading, such as
-	 *                          {@code --cat-folder-deny-read}
+	 * @param catDenials        what only CAT's own options deny the session reading, such as
+	 *                          {@code --cat-folder-deny-read}, and where the resume's request keeps its inputs
 	 * @param openedPaths       the files and folders that the resume lets the session read even below a folder that it
 	 *                          denies, as {@link LaunchDenials#findOpened} returns them
 	 * @param launchDenials     the resume's denials, whose denials of the asking session's sandbox are searched for
@@ -1655,7 +1655,7 @@ public final class NestedSessionManager
 	 * @throws IOException             if a path or a record of what the start withheld cannot be read
 	 */
 	public void requireDeniedNotInRepository(NestedSession nestedSession, Path project, Path workspace,
-		Collection<Path> namedReads, Collection<Path> loginFiles, Collection<Path> catReads,
+		Collection<Path> namedReads, Collection<Path> loginFiles, CatDenials catDenials,
 		Collection<Path> openedPaths, LaunchDenials launchDenials, boolean enforcesReads,
 		Map<String, String> parentEnvironment, ExecutableFiles executables) throws IOException
 	{
@@ -1663,7 +1663,7 @@ public final class NestedSessionManager
 		requireThat(project, "project").isNotNull();
 		requireThat(namedReads, "namedReads").isNotNull();
 		requireThat(loginFiles, "loginFiles").isNotNull();
-		requireThat(catReads, "catReads").isNotNull();
+		requireThat(catDenials, "catDenials").isNotNull();
 		requireThat(openedPaths, "openedPaths").isNotNull();
 		requireThat(launchDenials, "launchDenials").isNotNull();
 		requireThat(parentEnvironment, "parentEnvironment").isNotNull();
@@ -1694,7 +1694,7 @@ public final class NestedSessionManager
 		List<Path> catDenied = new ArrayList<>();
 		if (enforcesReads)
 		{
-			for (Path named : catReads)
+			for (Path named : catDenials.paths())
 			{
 				Path real = RealPaths.resolve(named.toAbsolutePath());
 				if (!earlierLaunches.isHidden(real, real, opened))
@@ -1742,6 +1742,11 @@ public final class NestedSessionManager
 		List<Path> ownWithheld = Stream.concat(removed.stream(),
 			leftOut.stream().filter(path -> Files.notExists(initialProject.resolve(path), NOFOLLOW_LINKS))).toList();
 		places.addAll(findRepositoryPlaces(ownProject, ownWithheld, isOwn, denied));
+
+		// The requester chose and sent the files of this request's inputs, such as a plugin copied from the project, so a
+		// file of the repository with the same content says nothing about what the session was denied
+		if (catDenials.requestInputs().isPresent())
+			given.add(RealPaths.resolve(catDenials.requestInputs().get().toAbsolutePath()));
 
 		// The session may have written its folder, so nothing there counts as content that it was given
 		Path realFolder = RealPaths.resolve(folder.toAbsolutePath());

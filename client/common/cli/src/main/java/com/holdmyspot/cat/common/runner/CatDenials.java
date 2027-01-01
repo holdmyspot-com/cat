@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -31,8 +32,11 @@ import java.util.Set;
  * @param folders             the entries of {@code paths} that {@code --cat-folder-deny-read} names
  * @param loginFiles          the denied login files that no {@code --deny-read} or {@code --cat-login-deny-read} names
  * @param requesterLoginFiles the paths that {@code --cat-login-deny-read} names and that no {@code --deny-read} names
+ * @param requestInputs       the folder beside the transcript that {@code --output} names, in which a session request
+ *   broker keeps the extracted inputs of its request, or empty for a launch without {@code --output}
  */
-public record CatDenials(List<Path> paths, List<Path> folders, List<Path> loginFiles, List<Path> requesterLoginFiles)
+public record CatDenials(List<Path> paths, List<Path> folders, List<Path> loginFiles, List<Path> requesterLoginFiles,
+	Optional<Path> requestInputs)
 {
 	/**
 	 * The denials of a launch that names none of CAT's.
@@ -49,6 +53,8 @@ public record CatDenials(List<Path> paths, List<Path> folders, List<Path> loginF
 	 *   names
 	 * @param requesterLoginFiles the paths that {@code --cat-login-deny-read} names and that no {@code --deny-read}
 	 *   names
+	 * @param requestInputs       the folder beside the transcript that {@code --output} names, in which a session request
+	 *   broker keeps the extracted inputs of its request, or empty for a launch without {@code --output}
 	 * @throws NullPointerException     if any argument is null or contains null
 	 * @throws IllegalArgumentException if {@code folders} holds a path that {@code paths} does not
 	 */
@@ -58,6 +64,7 @@ public record CatDenials(List<Path> paths, List<Path> folders, List<Path> loginF
 		requireThat(folders, "folders").isNotNull();
 		requireThat(loginFiles, "loginFiles").isNotNull();
 		requireThat(requesterLoginFiles, "requesterLoginFiles").isNotNull();
+		requireThat(requestInputs, "requestInputs").isNotNull();
 		paths = List.copyOf(paths);
 		folders = List.copyOf(folders);
 		loginFiles = List.copyOf(loginFiles);
@@ -80,7 +87,7 @@ public record CatDenials(List<Path> paths, List<Path> folders, List<Path> loginF
 	 */
 	public CatDenials(List<Path> paths, List<Path> folders)
 	{
-		this(paths, folders, List.of(), List.of());
+		this(paths, folders, List.of(), List.of(), Optional.empty());
 	}
 
 	/**
@@ -119,6 +126,6 @@ public record CatDenials(List<Path> paths, List<Path> folders, List<Path> loginF
 		logins.addAll(denied);
 		logins.removeAll(findNamed(deniedReads));
 		logins.removeAll(requesterLoginFiles);
-		return new CatDenials(remainingPaths, remainingFolders, List.copyOf(logins), requesterLoginFiles);
+		return new CatDenials(remainingPaths, remainingFolders, List.copyOf(logins), requesterLoginFiles, requestInputs);
 	}
 }

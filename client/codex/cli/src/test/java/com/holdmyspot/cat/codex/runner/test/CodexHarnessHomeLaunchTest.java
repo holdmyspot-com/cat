@@ -1688,6 +1688,44 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume whose {@code --cat-folder-deny-read} names the folder of the request responses is accepted
+	 * although the session committed the content of a file of the resume request's own inputs.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSkipsRequestInputs() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.unsandboxedInOwnHome = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path response = Files.createDirectories(launch.root.resolve("responses/request"));
+			Path input = Files.writeString(Files.createDirectory(response.resolve("inputs")).resolve("task.md"),
+				"the request's own input\n");
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(input));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+				"--quiet", "--message", "notes");
+
+			launch.sandboxed = true;
+			launch.catFolders = List.of(launch.root.resolve("responses"));
+			launch.transcript = response.resolve("transcript.jsonl");
+			launch.start(launch.fakeCodex(true), workspace).close();
+		}
+	}
+
+	/**
 	 * Verifies that a resume with the same {@code --cat-folder-deny-read} as the start is accepted although the session
 	 * committed its evidence, which lies in that folder, and the folder holds a file that cannot be read.
 	 *
@@ -4845,6 +4883,11 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private List<Path> catFolders = List.of();
 		/**
+		 * The transcript that the launch of the sessions that start names with {@code --output}, or {@code null} if it
+		 * names none.
+		 */
+		private Path transcript;
+		/**
 		 * The paths that the sandbox of a session that requests a session denies it reading.
 		 */
 		private List<Path> requesterReadDenials = List.of();
@@ -5121,6 +5164,8 @@ public final class CodexHarnessHomeLaunchTest
 				commandLine.addAll(List.of(RunnerArguments.CAT_LOGIN_DENY_READ_OPTION, path.toString()));
 			for (Path path : catFolders)
 				commandLine.addAll(List.of(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, path.toString()));
+			if (transcript != null)
+				commandLine.addAll(List.of("--output", transcript.toString()));
 			// The command line also denies every launch's session the files that its authentication names
 			HarnessRunnerOptions options = authentication.withDeniedReads(CodexRunnerCli.options(
 				commandLine.toArray(String[]::new), HarnessTemporaryRoot.withoutSession("no session")));
