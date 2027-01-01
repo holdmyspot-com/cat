@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.runner.ResultProjectLinks;
 import com.holdmyspot.cat.common.runner.ResultsCopy;
 import com.holdmyspot.cat.common.test.RootedPaths;
 
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
@@ -1126,6 +1127,117 @@ public final class TestWorkspacesTest
 					"../../../../../docs/rules.md");
 				requireRefused(project, "workspace/rules.md: ",
 					"the link reaches docs/rules.md, a link of the project whose target");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a link reaching a link of a copied project, which holds the absolute path of the copy of an outside
+	 * file, is refused as a link whose target lies outside the project, not as an absolute link that the user wrote. A
+	 * copied project holds such a path on Windows when the path is long.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void refusesCopiedLinkAsOutsideProject() throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path run = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "copied-project"));
+			Path copy = Files.createDirectory(run.resolve("staged"));
+			Path outsideCopy = Files.createDirectories(run.resolve("staged-copies/external")).resolve("rules.md");
+			Files.writeString(outsideCopy, "Rules");
+			Files.createDirectory(copy.resolve("docs"));
+			Files.createSymbolicLink(copy.resolve("docs/rules.md"), outsideCopy);
+			Path session = Files.createDirectory(run.resolve("session"));
+			Path test = Files.createDirectories(session.resolve(".cat/tests/guidance/case"));
+			Files.writeString(test.resolve(PromptTestFiles.SCENARIO), SCENARIO);
+			Path workspace = Files.createDirectory(test.resolve(PromptTestFiles.WORKSPACE));
+			link(workspace.resolve("rules.md"), "../../../../../docs/rules.md");
+
+			try
+			{
+				PromptTestFiles.readScenario(session, copy, session, session.resolve(".cat/tests"), test,
+					new WorkspaceReadBudget());
+				throw new AssertionError("A link to a file outside the project was accepted");
+			}
+			catch (ScenarioFormatException e)
+			{
+				requireThat(e.getMessage(), "message").contains("workspace/rules.md: the link reaches docs/rules.md, " +
+					"a link of the project whose target lies outside the project, so no trial can receive it");
+			}
+		}
+	}
+
+	/**
+	 * Returns links that hold an absolute target in the directory of copies beside a directory, and that are not the
+	 * ones that a copy of a project holds there on Windows.
+	 *
+	 * @return for each case, whether the links are read from a copy of the project, whether the prompt test's own
+	 *         workspace link holds the target, and the target relative to the directory of copies
+	 */
+	@DataProvider
+	public Object[][] otherAbsoluteLinks()
+	{
+		return new Object[][]
+			{
+				// A copy's link whose target leads back into the copy, which the relative path would accept
+				{true, false, "../staged/docs/guide.md"},
+				// A link of the user's own project, whose absolute target the user wrote
+				{false, false, "external/rules.md"},
+				// A prompt test's own workspace link, whose absolute target the prompt test's author wrote
+				{true, true, "external/rules.md"}
+			};
+	}
+
+	/**
+	 * Verifies that a link whose absolute target lies in the directory of copies beside a directory is refused as an
+	 * absolute link, unless it is a link that a copy of a project holds there on Windows.
+	 *
+	 * @param readsCopy            indicates whether the links are read from a copy of the project
+	 * @param workspaceHoldsTarget indicates whether the prompt test's own workspace link holds the absolute target
+	 * @param target               the target, relative to the directory of copies
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test(dataProvider = "otherAbsoluteLinks")
+	public void refusesOtherAbsoluteLink(boolean readsCopy, boolean workspaceHoldsTarget, String target)
+		throws IOException
+	{
+		// Requirement: R-W15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path run = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "absolute-link"));
+			Path staged = Files.createDirectory(run.resolve("staged"));
+			Path copies = run.resolve("staged-copies");
+			Files.writeString(Files.createDirectories(copies.resolve("external")).resolve("rules.md"), "Rules");
+			Files.writeString(Files.createDirectory(staged.resolve("docs")).resolve("guide.md"), "Guide");
+			Path project = staged;
+			if (readsCopy)
+				project = Files.createDirectory(run.resolve("session"));
+			Path test = Files.createDirectories(project.resolve(".cat/tests/guidance/case"));
+			Files.writeString(test.resolve(PromptTestFiles.SCENARIO), SCENARIO);
+			Path workspaceLink = Files.createDirectory(test.resolve(PromptTestFiles.WORKSPACE)).resolve("rules.md");
+			Path absoluteTarget = copies.resolve(target);
+			if (workspaceHoldsTarget)
+				Files.createSymbolicLink(workspaceLink, absoluteTarget);
+			else
+			{
+				Files.createSymbolicLink(staged.resolve("docs/rules.md"), absoluteTarget);
+				link(workspaceLink, "../../../../../docs/rules.md");
+			}
+
+			try
+			{
+				PromptTestFiles.readScenario(project, staged, project, project.resolve(".cat/tests"), test,
+					new WorkspaceReadBudget());
+				throw new AssertionError("A link with an absolute target was accepted");
+			}
+			catch (ScenarioFormatException e)
+			{
+				requireThat(e.getMessage(), "message").contains("target " + absoluteTarget + " is absolute");
 			}
 		}
 	}

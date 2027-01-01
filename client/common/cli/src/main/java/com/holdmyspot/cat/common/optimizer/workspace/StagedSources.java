@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.contract.CopiesDirectory;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -85,10 +86,6 @@ public final class StagedSources
 	 * files, links or content.
 	 */
 	private static final String LAYOUT_VERSION = "v2";
-	/**
-	 * Ends the name of the directory that holds the copies that a staged source's links lead to.
-	 */
-	private static final String COPIES_SUFFIX = "-copies";
 	private final ForkTree tree;
 	private final Path storage;
 
@@ -175,7 +172,7 @@ public final class StagedSources
 		files.requireResolvable();
 		Predicate<Path> allowed = file -> excluded.stream().noneMatch(file::startsWith);
 		Predicate<Path> kept = file -> allowed.test(file) && selection.map(chosen -> chosen.selects(file)).orElse(true);
-		Path copies = copiesOf(directory);
+		Path copies = CopiesDirectory.beside(directory);
 		LinkedTree linked = LinkedTree.of(candidate.snapshot(), directory, copies, allowed, kept,
 			selection.map(SourceSelection::copies).orElse(Set.of()));
 		// The copies come first, so that no reader finds a source whose links lead nowhere
@@ -183,17 +180,6 @@ public final class StagedSources
 			FileTree.build(copies, partial -> linked.writeCopies(tree, candidate, partial));
 		FileTree.build(directory, partial -> linked.writeProject(tree, candidate, partial));
 		return directory;
-	}
-
-	/**
-	 * Returns the directory that holds the read-only copies that a staged source's links lead to.
-	 *
-	 * @param source a staged source
-	 * @return the directory beside the source, whose name begins with the source's name
-	 */
-	private static Path copiesOf(Path source)
-	{
-		return source.resolveSibling(source.getFileName() + COPIES_SUFFIX);
 	}
 
 	/**

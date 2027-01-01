@@ -402,6 +402,14 @@ final class WorkspaceReader
 			countLink(links, workspacePath);
 			Path text = Files.readSymbolicLink(location.reached());
 			boolean projectLink = !isInTestRoot(locationRelative);
+			// A copy of a project links to its copies directory by relative paths, except on Windows, where it holds a long
+			// target as an absolute path. Reading that as the relative path reports a target outside the project, not an
+			// absolute link that the user never wrote. A target that is not normalized can lead back into the project, so
+			// its relative path would be accepted
+			boolean holdsAbsoluteCopyTarget = projectLink && !project.equals(projectWithLinks) &&
+				text.startsWith(CopiesDirectory.beside(projectWithLinks)) && text.equals(text.normalize());
+			if (holdsAbsoluteCopyTarget)
+				text = projectWithLinks.resolve(locationRelative).getParent().relativize(text);
 			if (text.isAbsolute() || text.getRoot() != null)
 			{
 				if (projectLink)

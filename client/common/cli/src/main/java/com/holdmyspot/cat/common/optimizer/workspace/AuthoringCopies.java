@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.contract.CopiesDirectory;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -91,7 +92,7 @@ public final class AuthoringCopies
 		files.requireResolvable();
 		Files.createDirectories(storage);
 		Path copy = Files.createTempDirectory(storage, "copy-");
-		Path copies = copiesOf(copy);
+		Path copies = CopiesDirectory.beside(copy);
 		LinkedTree linked = LinkedTree.of(working.snapshot(), copy, copies, _ -> true, _ -> true, readOnly);
 		if (linked.hasCopies())
 			linked.writeCopies(tree, working, Files.createDirectories(copies));
@@ -225,17 +226,6 @@ public final class AuthoringCopies
 	public void deleteAll() throws IOException
 	{
 		TemporaryDirectories.deleteRecursively(storage);
-	}
-
-	/**
-	 * Returns the directory that holds the read-only copies that an authoring copy's links lead to.
-	 *
-	 * @param copy an authoring copy
-	 * @return the directory beside the copy
-	 */
-	private static Path copiesOf(Path copy)
-	{
-		return copy.resolveSibling(copy.getFileName() + "-copies");
 	}
 
 	/**
