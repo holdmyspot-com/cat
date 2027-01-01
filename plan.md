@@ -14795,6 +14795,12 @@ that time, because the ids drafted earlier may collide with other items.
   session's repository holds a login or key file that the start did not hide; keep accepting files the start hid;
   failing test first; correct the resume sentence in `docs/security-model.md`. Runs after WI-473 merges, which edits
   the same files. Not verified live, on Windows or on macOS; full build pending.
+- **Status 2027-01-01:** the open resume gap is closed and merged (`b19a4f4327`): a resume is refused when CAT's
+  repository for the project holds a denied file, cannot be searched completely, or would need a comparison with a file
+  that the asking session cannot read. Full local build passed. The security review approved the change before its
+  last rebase; the requirements review's one finding, a test that could not fail, is fixed. On windows-x64 no test
+  failed, but every test that launches or resumes a session is skipped there (shell-script stand-ins). Not verified
+  live or on macOS.
 
 ### WI-491 — Filter Git data when every denied path lies outside the project and workspace
 
