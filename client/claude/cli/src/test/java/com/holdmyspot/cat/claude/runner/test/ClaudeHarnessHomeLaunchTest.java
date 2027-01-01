@@ -3078,6 +3078,56 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns the ways in which the record of what a session's start denied can be lost.
+	 *
+	 * @return for each case, whether the record is deleted, rather than overwritten with text that is not a record
+	 */
+	@DataProvider
+	public static Object[][] lostStartRecords()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that a resume is refused that denies a file outside the project whose content the session's project
+	 * repository holds, when the record of what the start denied is missing or cannot be read, although the start named
+	 * the same file and kept the session from reading it.
+	 *
+	 * @param deleted indicates whether the record is deleted, rather than overwritten with text that is not a record
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "lostStartRecords", timeOut = 60_000)
+	public void resumeSearchesWithoutStartRecord(boolean deleted) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path secret = Files.writeString(launch.root.resolve("outside.secret"), "the outside secret\n");
+			launch.deniedReads = List.of(secret);
+			launch.confine();
+			Path session = startResumable(launch, workspace);
+			Path project = session.resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			commit(git, "--message", "notes");
+			Path record = session.resolve("control/denied-at-start.json");
+			if (deleted)
+				Files.delete(record);
+			else
+				Files.writeString(record, "not a record");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(secret.toString()).
+				contains("holds its content in its project's repository");
+		}
+	}
+
+	/**
 	 * Verifies that a resume is refused that denies a file of the session's project that the start left out of the
 	 * project but that the workspace supplied.
 	 *
