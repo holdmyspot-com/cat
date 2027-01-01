@@ -252,10 +252,12 @@ public final class CodexRunner
 	 * @return the live owned Codex run session
 	 * @throws SessionRefusedException if the session's sandbox would be wider than its policy or cannot confine it,
 	 *                                 or on Windows would run in no sandbox implementation that the bound's
-	 *                                 selection or the machine-wide configuration names. Under a sandboxed session
-	 *                                 above the launch, also if {@code executable} is not an absolute path and that
-	 *                                 session's commands may have changed the file that it names, or the search of the
-	 *                                 {@code PATH} of {@code environment} finds no file by an absolute path
+	 *                                 selection or the machine-wide configuration names, or would run in the one that
+	 *                                 cannot deny a read while the asking session's own policy denies one. Under a
+	 *                                 sandboxed session above the launch, also if
+	 *                                 {@code executable} is not an absolute path and that session's commands may have
+	 *                                 changed the file that it names, or the search of the {@code PATH} of
+	 *                                 {@code environment} finds no file by an absolute path
 	 * @throws IOException             if validation, copying, or process startup fails
 	 */
 	LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
@@ -513,12 +515,12 @@ public final class CodexRunner
 		List<Path> deniedLoginFiles = copiedLoginFiles.stream().filter(file -> Files.exists(file, NOFOLLOW_LINKS)).
 			toList();
 		boolean deniesReading = LaunchDenials.deniesReading(deniedReads, catDenials, bound.asParentPolicy());
-		// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one, and its
-		// elevated implementation fails the session's commands when a folder that holds their working folder is denied
+		// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one, so a
+		// launch that it would run without the asking session's read denials is refused before a session is created or
+		// resumed. Its elevated implementation fails the session's commands when a folder that holds their working folder
+		// is denied
 		CodexSystemFolder system = CodexSystemFolder.ofThisMachine(environment);
-		ReadDenials denials = ReadDenials.WHOLE_FOLDERS;
-		if (bound.sandboxed())
-			denials = CodexSessionSandbox.readDenials(Platform.current(), bound.sandboxSelection(), system);
+		ReadDenials denials = CodexSessionSandbox.launchReadDenials(Platform.current(), bound, system);
 		boolean enforcesReads = bound.sandboxed() && denials != ReadDenials.NONE;
 		// The session's repository can hold any login file, also one that the caller names, so a resume searches it for
 		// those that the start did not deny

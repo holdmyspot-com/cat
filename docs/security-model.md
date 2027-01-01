@@ -1150,8 +1150,10 @@ The launch's read denials are the paths that its `--deny-read` names and, when t
 paths that this sandbox denies it reading. Each one covers everything below it, and no permission that CAT adds undoes
 it. The only exceptions are what lies in the session's own folder and what lies in a folder that CAT chose itself when
 it started the session, such as the one with the responses to the session's requests or one with the results of earlier
-sessions. Claude Code enforces the denials with or without a sandbox. A Codex session that has no sandbox, or that runs
-under Codex's `unelevated` sandbox on native Windows, is denied no reading.
+sessions. Claude Code enforces the denials with or without a sandbox. A Codex session that has no sandbox is denied no
+reading. Neither is one that runs under Codex's `unelevated` sandbox on native Windows, which cannot deny a read: CAT
+does not enforce the paths that `--deny-read` names there, and refuses to start or resume such a session when the asking
+session's sandbox denies it reading a path.
 
 At the start of a session, a symbolic link cannot move an exception. When the session's own folder, or a folder that
 CAT chose for it, leads elsewhere by the time the session starts than when CAT chose it, such as a folder of responses
@@ -1624,9 +1626,10 @@ parent's already do, and the limits that only a sandbox enforces do not hold for
 login copy and key file. Claude Code's permission rules still govern its file tools.
 
 A Codex session on native Windows that runs in Codex's `unelevated` sandbox is the one other exception to those limits:
-that sandbox cannot deny reads, so CAT starts the session without denied reads and its commands could read the session's
-own login copies and key file, and every other file that CAT otherwise denies, as its parent's commands can read your
-files (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
+that sandbox cannot deny reads. CAT refuses to start or resume such a session when its parent's sandbox denies reading a
+path. Otherwise it starts the session without denied reads, and the session's commands could read its own login copies
+and key file, and every other file that CAT otherwise denies, as its parent's commands can read your files (see
+[Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 **Prompt optimization needs a sandbox.** Each trial runs in the same type of sandbox as the session that runs the prompt
 optimizer, and the sandbox is what keeps a trial from reading the held-out test cases or changing files outside its
@@ -1791,11 +1794,14 @@ isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/win
 
 - It cannot deny reading a file, so Codex refuses a session or a command whose policy denies any read: "windows
 	unelevated restricted-token sandbox cannot enforce deny-read restrictions directly; refusing to run unsandboxed"
-	([Codex's test](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/tests/windows_sandbox.rs)). So CAT
-	starts a session that Codex runs under `unelevated` without any denied read, whether from its policy or from the
-	denials that CAT adds on every platform. Nothing keeps its commands from reading the session's own login copies and key file, the
-	results folder and the session log, as the commands of the session that started it can read your files, and a
-	prompt optimizer trial under `unelevated` could read the held-out test cases. This is CAT's inference, from Codex's
+	([Codex's test](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/tests/windows_sandbox.rs)). So when
+	the asking session's sandbox denies it reading a path, CAT refuses to start or resume a session that Codex would run
+	under `unelevated`, also when nothing exists at the path. The refusal names a denied path: select `mxc` or `elevated`,
+	or remove the asking session's read denials, then start the session again. Otherwise CAT starts the session without
+	any denied read, whether the launch names it with `--deny-read` or CAT adds it on every platform. Nothing keeps the
+	session's commands from reading its own login copies and key file, the results folder and the session log, as the
+	commands of the session that started it can read your files, and a prompt optimizer trial under `unelevated` could
+	read the held-out test cases. This is CAT's inference, from Codex's
 	statement that `unelevated` "doesn't support denied read paths" and from CAT giving it no denied reads; no read under
 	`unelevated` has been observed, because no CAT child has started under it. A session that Codex runs in another
 	implementation, one whose implementation CAT cannot tell, and every session off native Windows keep every denied

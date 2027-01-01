@@ -7,6 +7,7 @@ import com.holdmyspot.cat.codex.installer.CodexWriteGrants;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -122,6 +123,45 @@ public final class CodexSessionSandbox
 		if (implementation.equals(Optional.of(ELEVATED)))
 			return ReadDenials.BESIDE_THE_CHAIN;
 		return ReadDenials.WHOLE_FOLDERS;
+	}
+
+	/**
+	 * Returns how the configuration of a session that a launch starts or resumes denies its commands reads: as
+	 * {@link #readDenials} returns it for the bound's selection when the bound has a sandbox, and
+	 * {@link ReadDenials#WHOLE_FOLDERS} when it has none.
+	 * <p>
+	 * Refuses a launch whose session would be denied no read although the policy of the session that asks for it denies
+	 * a read, whether or not the denied path exists, because the new session could read what the asking session cannot.
+	 * A denial that only the launch or CAT adds is no reason to refuse.
+	 *
+	 * @param platform the platform that the session runs on
+	 * @param bound    the policy that bounds the launch
+	 * @param system   the machine-wide folder
+	 * @return how the session is denied reads
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if the session's Windows sandbox implementation cannot deny a read and
+	 *                                 {@code bound} holds a read denial of the asking session's own policy
+	 */
+	public static ReadDenials launchReadDenials(Platform platform, ChildPolicy bound, CodexSystemFolder system)
+		throws SessionRefusedException
+	{
+		requireThat(platform, "platform").isNotNull();
+		requireThat(bound, "bound").isNotNull();
+		requireThat(system, "system").isNotNull();
+		if (!bound.sandboxed())
+			return ReadDenials.WHOLE_FOLDERS;
+		ReadDenials denials = readDenials(platform, bound.sandboxSelection(), system);
+		List<Path> inherited = bound.parentReadDenials();
+		if (denials != ReadDenials.NONE || inherited.isEmpty())
+			return denials;
+
+		String count = "";
+		if (inherited.size() > 1)
+			count = " (one of " + inherited.size() + " such paths)";
+		throw new SessionRefusedException("CAT does not start the session: Codex's unelevated Windows sandbox cannot " +
+			"deny a read, and the asking session is denied reading " + inherited.getFirst() + count + ", which the " +
+			"session could then read. Set [windows] sandbox = \"mxc\" or \"elevated\" in the Codex configuration, or " +
+			"remove the read denials of the asking session, then start the session again.");
 	}
 
 	/**

@@ -1452,9 +1452,9 @@ public final class CodexRunnerTest
 
 	/**
 	 * Verifies that a Windows child that Codex runs in its {@code unelevated} implementation, which refuses a
-	 * configuration that denies any read, gets no denied read in any permission profile of its configuration, neither
-	 * its policy's nor the runner's own for the session, and that its policy reports none; and that a child under
-	 * another implementation keeps them.
+	 * configuration that denies any read, starts when the asking session is denied no read: it gets no denied read in
+	 * any permission profile of its configuration, neither CAT's own nor the runner's for the session, and its policy
+	 * reports none. A child under another implementation keeps those and the asking session's.
 	 *
 	 * @param implementation the implementation that the parent selects
 	 * @param keepsDenials   {@code true} if the child keeps its denied reads
@@ -1477,16 +1477,19 @@ public final class CodexRunnerTest
 			Path heldOut = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-"));
 			Path parentDenial = cleanup.add(Files.createTempDirectory(temporary, "cat-parent-denial-"));
 			CodexSystemFolder system = CodexSystemFolder.at(Files.createDirectories(root.resolve("system")));
+			// A child that cannot be denied a read starts only under a parent that is denied none
+			List<Path> parentDenials = List.of();
+			if (keepsDenials)
+				parentDenials = List.of(parentDenial);
 			ChildPolicy bound = ChildPolicy.intersect(new ParentPolicy(true, List.of(root), List.of(),
-				List.of(parentDenial), List.of(), HostAccess.ALL, false, List.of()),
+				parentDenials, List.of(), HostAccess.ALL, false, List.of()),
 				new ChildNeeds(nestedSession.directory(), List.of(), List.of(root), Set.of())).
 				withSandboxSelection(Map.of("windows.sandbox", implementation));
 			Path configuration = nestedSession.directory().resolve("home/.codex/config.toml");
 			Path temporaryDirectory = Files.createDirectories(nestedSession.directory().resolve("home/tmp"));
 			List<String> appServer = CodexRunner.appServerCommand("codex", false);
 
-			ReadDenials denials = CodexSessionSandbox.readDenials(Platform.WINDOWS_X64, bound.sandboxSelection(),
-				system);
+			ReadDenials denials = CodexSessionSandbox.launchReadDenials(Platform.WINDOWS_X64, bound, system);
 			ChildPolicy policy = bound;
 			if (denials == ReadDenials.NONE)
 				policy = bound.withoutReadDenials();
@@ -1526,9 +1529,9 @@ public final class CodexRunnerTest
 
 	/**
 	 * Verifies that a Windows session that Codex runs in its {@code unelevated} implementation, which refuses a
-	 * configuration that denies any read, gets no {@code deny} entry in any permission profile, neither its policy's nor
-	 * the runner's own for the results folder and the paths that the caller denies, and that a session under
-	 * {@code elevated} keeps both.
+	 * configuration that denies any read, starts when the asking session is denied no read and gets no {@code deny}
+	 * entry in any permission profile, neither for the paths that the launch denies nor the runner's own for the results
+	 * folder, and that a session under {@code elevated} keeps these and the asking session's.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -1547,19 +1550,23 @@ public final class CodexRunnerTest
 				"cat-codex-system-")));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
+			Path launchDenial = cleanup.add(Files.createTempDirectory(temporary, "cat-launch-denial-"));
 			List<String> appServer = CodexRunner.appServerCommand("codex", false);
-			ParentPolicy parent = new ParentPolicy(true, List.of(temporary), List.of(), List.of(parentDenial),
-				List.of(), HostAccess.ALL, false, List.of());
 			for (String implementation : List.of("unelevated", "elevated"))
 			{
+				List<Path> parentDenials = List.of();
+				if (implementation.equals("elevated"))
+					parentDenials = List.of(parentDenial);
+				ParentPolicy parent = new ParentPolicy(true, List.of(temporary), List.of(), parentDenials, List.of(),
+					HostAccess.ALL, false, List.of());
 				NestedSession nestedSession = manager.create("codex");
 				manager.snapshotProject(nestedSession);
 				Path home = nestedSession.directory().resolve("home");
 				Path configuration = home.resolve(".codex/config.toml");
 				Map<String, String> selection = Map.of("windows.sandbox", implementation);
-				ReadDenials denials = CodexSessionSandbox.readDenials(Platform.WINDOWS_X64, selection, system);
 				ChildPolicy policy = CodexRunner.sessionPolicy(parent, new ChildNeeds(nestedSession.directory(),
-					List.of(), List.of(), Set.of()), null).withSandboxSelection(selection);
+					List.of(), List.of(launchDenial), Set.of()), null).withSandboxSelection(selection);
+				ReadDenials denials = CodexSessionSandbox.launchReadDenials(Platform.WINDOWS_X64, policy, system);
 				if (denials == ReadDenials.NONE)
 					policy = policy.withoutReadDenials();
 
@@ -1593,9 +1600,54 @@ public final class CodexRunnerTest
 					requireThat(session.path(path.toRealPath().toString()).stringValue(""), "access(" + path + ")").
 						isEqualTo("deny");
 				}
-				requireThat(policy.readDenials(), "policy.readDenials()").contains(parentDenial.toRealPath());
+				requireThat(policy.readDenials(), "policy.readDenials()").contains(parentDenial.toRealPath()).
+					contains(launchDenial.toRealPath());
 				requireThat(denied.toString(), "denied").contains(parentDenial.toRealPath().toString());
 			}
+		}
+	}
+
+	/**
+	 * Returns whether the path that the asking session is denied reading exists.
+	 *
+	 * @return each case
+	 */
+	@DataProvider
+	public Object[][] deniedPathExists()
+	{
+		return new Object[][]
+			{
+				{true},
+				{false}
+			};
+	}
+
+	/**
+	 * Verifies that CAT refuses a Windows launch that Codex would run in its {@code unelevated} implementation, which
+	 * cannot deny a read, while the asking session is denied reading a path, whether or not the path exists.
+	 *
+	 * @param exists {@code true} if the denied path exists
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "deniedPathExists", expectedExceptions = SessionRefusedException.class,
+		expectedExceptionsMessageRegExp = ".*unelevated Windows sandbox cannot deny a read.*asking session is denied " +
+			"reading .*inherited-denial.*sandbox = \"mxc\".*")
+	public void unelevatedRefusesInheritedReadDenial(boolean exists) throws IOException
+	{
+		// Requirement: R-I49
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-unelevated-")).toRealPath();
+			Path denied = root.resolve("inherited-denial");
+			if (exists)
+				Files.createDirectory(denied);
+			Path session = Files.createDirectory(root.resolve("session"));
+			CodexSystemFolder system = CodexSystemFolder.at(Files.createDirectory(root.resolve("system")));
+			ChildPolicy bound = ChildPolicy.intersect(new ParentPolicy(true, List.of(root), List.of(), List.of(denied),
+				List.of(), HostAccess.ALL, false, List.of()), new ChildNeeds(session, List.of(), List.of(), Set.of())).
+				withSandboxSelection(Map.of("windows.sandbox", "unelevated"));
+
+			CodexSessionSandbox.launchReadDenials(Platform.WINDOWS_X64, bound, system);
 		}
 	}
 
