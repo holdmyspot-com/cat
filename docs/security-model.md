@@ -802,6 +802,38 @@ managed Codex configuration that sets `openai_base_url`, `forced_login_method`, 
 refuses the session, because it would replace the source home's credential or host. Every Codex session that a session
 requests, directly or through a session of the other harness, uses the same source home.
 
+CAT also checks the files that Codex reads from the machine for every session, and refuses a sandboxed Codex session
+when they could give it more than its sandbox policy allows. Codex reads them from `/etc/codex` on Linux and macOS, and
+from `OpenAI\Codex` in the program data folder on Windows: `config.toml`, `managed_config.toml` (Linux and macOS only),
+`requirements.toml` (which the Windows registry value `RequirementsPath` can move), `hooks.json`, and the `rules`,
+`agents` and `skills` folders. A refusal names the file or folder and says what to change.
+
+CAT refuses the session when any of these holds:
+
+- The commands of a sandboxed session that asks for it, directly or through other sessions, could change or create one
+  of these files or folders, something in it or a folder above it, whether or not it exists yet.
+- `config.toml` or `managed_config.toml` sets something that Codex `rust-v0.180.0` publishes and that CAT does not know
+  to be harmless. The harmless settings are the model and its instructions; what Codex records and reports; its terminal
+  interface and a few limits; permission profile and `sandbox_workspace_write` entries that give the session no more
+  than its policy; `web_search` as `disabled` or `cached`; subagent limits and the default subagent model, but no
+  subagent role; and the Windows sandbox selection. Of the published features, these files may set `fast_mode`,
+  `ultrafast_mode`, `multi_agent`, `multi_agent_v2` and `prefer_mxc` to `true` or `false`, `network_proxy` to `true` (or
+  `false` for a session without hosts), and a feature that gives a capability, such as `hooks`, `plugins` or
+  `shell_tool`, to `false` only. A setting or feature that this Codex release does not publish passes and is not
+  recorded.
+- `managed_config.toml` sets `approval_policy` to anything other than `"never"`. `config.toml` may set any value.
+- `hooks.json` declares a hook, or CAT cannot parse it.
+- `rules` holds a `.rules` file, `agents` holds a `.toml` file at any depth, or `skills` holds a `SKILL.md` file that
+  Codex can load, even if no session can change it. Remove the file.
+- `requirements.toml` declares `hooks`; its `allowed_approval_policies` leaves out `never`; its
+  `allowed_web_search_modes` allows a mode other than `disabled` but not `cached`; it sets `allowed_permission_profiles`
+  or `default_permissions`; it sets anything in `permissions` other than `filesystem.deny_read`; it sets a `features` or
+  `feature_requirements` value that `config.toml` may not set; or it sets another entry that Codex reads and CAT does
+  not know to only restrict the session. Entries that only limit a session, such as `allowed_sandbox_modes`,
+  `mcp_servers`, `plugins` and `rules`, pass.
+
+CAT does not check requirements that macOS managed preferences or Codex's cloud configuration supply.
+
 The secret files of a Codex source are the `auth.json` that the session's login uses and a `config.toml` that holds an
 inline secret, and they pass the same mode check as CAT's credential file. The commands and file tools of the session,
 and of every session that it requests, cannot read them, the session's key file, the folder of the login service's
