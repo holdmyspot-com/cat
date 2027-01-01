@@ -12,15 +12,13 @@ import org.testng.annotations.Test;
 public final class CapacityLocksTest
 {
 	/**
-	 * Each harness's capacity locks are a separate directory inside the user's {@code .cat/locks} directory.
+	 * The capacity locks are inside the user's {@code .cat/locks} directory.
 	 */
 	@Test
-	public void harnessLocksAreInsideTheLockRoot()
+	public void lockRootIsInsideTheCatDirectory()
 	{
 		Path home = Path.of("home-a");
 
 		requireThat(CapacityLocks.root(home), "root").isEqualTo(home.resolve(".cat/locks"));
-		requireThat(CapacityLocks.harnessCapacity(home, "harness-a"), "harnessCapacity").
-			isEqualTo(home.resolve(".cat/locks/harness-capacity/harness-a"));
 	}
 }

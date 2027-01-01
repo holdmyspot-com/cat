@@ -1,7 +1,9 @@
 package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardOpenOption.CREATE;
+import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
 
 import com.holdmyspot.cat.common.ExclusiveFileLock;
@@ -10,6 +12,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.LockFileOpener;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.CapacityLocks;
 import com.holdmyspot.cat.common.secrets.HarnessCapacityAccess;
@@ -20,8 +23,11 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -32,22 +38,28 @@ import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Bounds how many harness sessions run at once, across every CAT process that shares one lock directory, and holds
  * every new session of the harness after the provider rejects or refuses a request.
  * <p>
  * Each permit is an exclusive lock on one of {@code maximum} slot files, so the operating system releases a permit when
- * its process dies. Instances over the same directory draw from the same slots, even inside one JVM, and no instance
+ * its process dies. Instances that use the same files draw from the same slots, even inside one JVM, and no instance
  * opens a slot file whose permit this JVM holds, because closing that file would release the permit's lock for other
  * processes (see {@link ExclusiveFileLock}).
  * <p>
- * The hold lives in {@code hold.json} beside the slot files, so every instance over the directory honours it: no
+ * The slot files and the hold files lie directly in the pool's directory. The pools that {@link #forHome} creates share
+ * one directory, and each starts the names of its files with its harness name and a hyphen. No operation follows a
+ * symbolic link at one of these files: it fails with an {@code IOException} that names the link.
+ * <p>
+ * The hold lives in {@code hold.json} beside the slot files, so every instance of the pool honours it: no
  * permit is granted until the hold ends. A rate-limit rejection with a future reset time holds until that time. A
  * rejection without one, or a refusal, holds for the next hold length: 1 minute, doubling with each rejection or
  * refusal that follows the end of a hold, up to 30 minutes. A rejection or refusal while a hold lasts changes neither
  * the hold nor the next length, and a turn that completes resets the next length to 1 minute. Updates are atomic and
- * serialized by {@code hold.lock}, and no update moves the end of a hold earlier. An unlimited pool has no hold.
+ * serialized by {@code hold.lock}, and no update moves the end of a hold earlier. A {@code hold.json} larger than
+ * 64 KiB is malformed. An unlimited pool has no hold.
  */
 public final class HarnessCapacity
 {
@@ -80,17 +92,27 @@ public final class HarnessCapacity
 	private static final String HOLD_FILE = "hold.json";
 	private static final String HOLD_LOCK = "hold.lock";
 	private static final int HOLD_FORMAT_VERSION = 1;
+	/**
+	 * The size of the largest hold file that a pool reads. A hold file holds one small object, so a larger file is not
+	 * one that CAT wrote.
+	 */
+	private static final int MAXIMUM_HOLD_FILE_BYTES = 64 * 1024;
 	private static final Set<String> HOLD_FIELDS = Set.of("format_version", "ends_at", "backoffs");
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	private static final Permit UNLIMITED_PERMIT = () ->
 	{
 	};
 	/**
-	 * Opens the slot and hold lock files, creating them if needed.
+	 * Opens the slot and hold lock files, creating them if needed and refusing a symbolic link.
 	 */
-	private static final LockFileOpener CREATING_OPENER = file -> FileChannel.open(file, CREATE, WRITE);
+	private static final LockFileOpener CREATING_OPENER = HarnessCapacity::openLockFile;
 	private final FileLocks fileLocks;
 	private final Path lockDirectory;
+	/**
+	 * What starts the name of each of the pool's files, which tells them apart from the files of other pools in the same
+	 * directory. It is empty for a pool that has its directory to itself.
+	 */
+	private final String filePrefix;
 	private final int maximum;
 	private final Pause pause;
 	private final Clock clock;
@@ -102,16 +124,18 @@ public final class HarnessCapacity
 	 *
 	 * @param fileLocks the process-owned lock coordinator, or {@code null} for an unlimited pool
 	 * @param lockDirectory the directory that holds the slot files, or {@code null} for an unlimited pool
+	 * @param filePrefix what starts the name of each of the pool's files
 	 * @param maximum the number of slots
 	 * @param pause the wait between attempts to acquire a slot or to replace the hold file
 	 * @param clock the clock that decides whether a hold lasts
 	 * @param opener opens the slot and hold lock files
 	 */
-	private HarnessCapacity(FileLocks fileLocks, Path lockDirectory, int maximum, Pause pause, Clock clock,
-		LockFileOpener opener)
+	private HarnessCapacity(FileLocks fileLocks, Path lockDirectory, String filePrefix, int maximum, Pause pause,
+		Clock clock, LockFileOpener opener)
 	{
 		this.fileLocks = fileLocks;
 		this.lockDirectory = lockDirectory;
+		this.filePrefix = filePrefix;
 		this.maximum = maximum;
 		this.pause = pause;
 		this.clock = clock;
@@ -154,13 +178,35 @@ public final class HarnessCapacity
 	static HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, int maximum, Pause pause, Clock clock,
 		LockFileOpener opener)
 	{
+		return of(fileLocks, lockDirectory, "", maximum, pause, clock, opener);
+	}
+
+	/**
+	 * Creates a capacity pool whose files are in a directory that other pools may share.
+	 *
+	 * @param fileLocks the process-owned lock coordinator
+	 * @param lockDirectory the directory that holds the pool's files. It is created on first use.
+	 * @param filePrefix what starts the name of each of the pool's files
+	 * @param maximum the number of permits that may be held at once, from 1 to {@link #MAXIMUM_CONCURRENCY}
+	 * @param pause the wait that {@link #acquire()} performs between attempts, and that a replacement of the hold file
+	 *   performs while Windows refuses it
+	 * @param clock the clock that decides whether a hold lasts
+	 * @param opener opens the slot and hold lock files, creating them if needed
+	 * @return the pool
+	 * @throws NullPointerException if any argument is null
+	 * @throws IllegalArgumentException if {@code maximum} is out of range
+	 */
+	private static HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, String filePrefix, int maximum,
+		Pause pause, Clock clock, LockFileOpener opener)
+	{
 		requireThat(fileLocks, "fileLocks").isNotNull();
 		requireThat(lockDirectory, "lockDirectory").isNotNull();
 		requireThat(maximum, "maximum").isBetween(1, MAXIMUM_CONCURRENCY + 1);
 		requireThat(pause, "pause").isNotNull();
 		requireThat(clock, "clock").isNotNull();
 		requireThat(opener, "opener").isNotNull();
-		return new HarnessCapacity(fileLocks, lockDirectory.toAbsolutePath().normalize(), maximum, pause, clock, opener);
+		return new HarnessCapacity(fileLocks, lockDirectory.toAbsolutePath().normalize(), filePrefix, maximum, pause,
+			clock, opener);
 	}
 
 	/**
@@ -170,7 +216,7 @@ public final class HarnessCapacity
 	 */
 	public static HarnessCapacity unlimited()
 	{
-		return new HarnessCapacity(null, null, MAXIMUM_CONCURRENCY, () ->
+		return new HarnessCapacity(null, null, "", MAXIMUM_CONCURRENCY, () ->
 		{
 			throw new AssertionError("An unlimited pool never waits");
 		}, Clock.systemUTC(), CREATING_OPENER);
@@ -179,13 +225,13 @@ public final class HarnessCapacity
 	/**
 	 * Creates the capacity pool that every CAT process shares for one harness.
 	 * <p>
-	 * The slot files live in {@link CapacityLocks#harnessCapacity(Path, String) the harness's capacity lock directory},
-	 * so sessions of different harnesses do not compete for permits. {@link #acquire()} retries every 100 milliseconds,
-	 * and the system clock decides whether a hold lasts.
+	 * The pool's files lie directly in {@link CapacityLocks#root(Path) the capacity lock folder}, and their names start
+	 * with the harness name and a hyphen, so sessions of different harnesses do not compete for permits.
+	 * {@link #acquire()} retries every 100 milliseconds, and the system clock decides whether a hold lasts.
 	 *
 	 * @param fileLocks the process-owned lock coordinator
 	 * @param home the user's home directory
-	 * @param harness the harness name, such as {@code claude}
+	 * @param harness the harness name, which starts the name of each of the pool's files
 	 * @param maximum the number of permits that may be held at once, from 1 to {@link #MAXIMUM_CONCURRENCY}
 	 * @param waiting how the pool waits between attempts
 	 * @return the pool
@@ -198,15 +244,16 @@ public final class HarnessCapacity
 		requireThat(home, "home").isNotNull();
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(waiting, "waiting").isNotNull();
-		return of(fileLocks, CapacityLocks.harnessCapacity(home, harness), maximum, waiting.every(RETRY_INTERVAL),
-			Clock.systemUTC());
+		return of(fileLocks, CapacityLocks.root(home), harness + "-", maximum, waiting.every(RETRY_INTERVAL),
+			Clock.systemUTC(), CREATING_OPENER);
 	}
 
 	/**
 	 * Takes a permit, waiting through the pause until no hold lasts and a slot is free.
 	 *
 	 * @return the permit. Close it to release the slot.
-	 * @throws IOException if a slot file cannot be locked or the pause fails
+	 * @throws IOException if the hold file cannot be read or is malformed, a slot file cannot be locked, one of these
+	 *   files is a symbolic link, or the pause fails
 	 */
 	public Permit acquire() throws IOException
 	{
@@ -226,7 +273,8 @@ public final class HarnessCapacity
 	 * @return the permit. Close it to release the slot.
 	 * @throws NullPointerException if {@code limit} is null
 	 * @throws HarnessCapacityWaitExpiredException if the clock passed the limit without a free slot
-	 * @throws IOException if a slot file cannot be locked or the pause fails
+	 * @throws IOException if the hold file cannot be read or is malformed, a slot file cannot be locked, one of these
+	 *   files is a symbolic link, or the pause fails
 	 */
 	public Permit acquire(Duration limit) throws IOException
 	{
@@ -250,7 +298,8 @@ public final class HarnessCapacity
 	 * Takes a permit if one is free and no hold lasts, without waiting.
 	 *
 	 * @return the permit, or empty if a hold lasts or every slot is held. Close the permit to release the slot.
-	 * @throws IOException if the hold file cannot be read or is malformed, or a slot file cannot be locked
+	 * @throws IOException if the hold file cannot be read or is malformed, a slot file cannot be locked, or one of these
+	 *   files is a symbolic link
 	 */
 	public Optional<Permit> tryAcquire() throws IOException
 	{
@@ -261,8 +310,7 @@ public final class HarnessCapacity
 		Files.createDirectories(lockDirectory);
 		for (int slot = 0; slot < maximum; ++slot)
 		{
-			Optional<ExclusiveFileLock> lock = fileLocks.tryLock(lockDirectory.resolve("slot-" + slot + ".lock"),
-				opener);
+			Optional<ExclusiveFileLock> lock = fileLocks.tryLock(capacityFile("slot-" + slot + ".lock"), opener);
 			if (lock.isPresent())
 				return Optional.of(lock.get()::close);
 		}
@@ -273,7 +321,7 @@ public final class HarnessCapacity
 	 * Returns the harness's hold, which may already have ended.
 	 *
 	 * @return the hold, or {@link Hold#NONE} if none was recorded or the pool is unlimited
-	 * @throws IOException if the hold file cannot be read or is malformed
+	 * @throws IOException if the hold file cannot be read, is malformed or is a symbolic link
 	 */
 	public Hold hold() throws IOException
 	{
@@ -287,7 +335,8 @@ public final class HarnessCapacity
 	 *
 	 * @param resetsAt when the provider accepts requests again, or {@code null} if it did not say
 	 * @return the hold after the rejection, or {@link Hold#NONE} if the pool is unlimited
-	 * @throws IOException if the hold file cannot be read, locked or written, or is malformed
+	 * @throws IOException if the hold file cannot be read, locked or written, is malformed, or it or its lock file is a
+	 *   symbolic link
 	 */
 	public Hold reject(Instant resetsAt) throws IOException
 	{
@@ -295,7 +344,7 @@ public final class HarnessCapacity
 			return Hold.NONE;
 		synchronized (holdMonitor())
 		{
-			try (FileChannel channel = opener.open(lockDirectory.resolve(HOLD_LOCK));
+			try (FileChannel channel = opener.open(capacityFile(HOLD_LOCK));
 				FileLock _ = channel.lock())
 			{
 				Hold current = readHold();
@@ -321,7 +370,8 @@ public final class HarnessCapacity
 	 *
 	 * @return the hold after the refusal, and whether the refusal followed the end of a 30-minute hold. An unlimited
 	 *   pool returns {@link Hold#NONE} and {@code false}.
-	 * @throws IOException if the hold file cannot be read, locked or written, or is malformed
+	 * @throws IOException if the hold file cannot be read, locked or written, is malformed, or it or its lock file is a
+	 *   symbolic link
 	 */
 	public Refusal refuse() throws IOException
 	{
@@ -329,7 +379,7 @@ public final class HarnessCapacity
 			return new Refusal(Hold.NONE, false);
 		synchronized (holdMonitor())
 		{
-			try (FileChannel channel = opener.open(lockDirectory.resolve(HOLD_LOCK));
+			try (FileChannel channel = opener.open(capacityFile(HOLD_LOCK));
 				FileLock _ = channel.lock())
 			{
 				Hold current = readHold();
@@ -346,7 +396,8 @@ public final class HarnessCapacity
 	/**
 	 * Records that a turn completed, which resets the next hold length to 1 minute without ending a hold that lasts.
 	 *
-	 * @throws IOException if the hold file cannot be read, locked or written, or is malformed
+	 * @throws IOException if the hold file cannot be read, locked or written, is malformed, or it or its lock file is a
+	 *   symbolic link
 	 */
 	public void completeTurn() throws IOException
 	{
@@ -354,7 +405,7 @@ public final class HarnessCapacity
 			return;
 		synchronized (holdMonitor())
 		{
-			try (FileChannel channel = opener.open(lockDirectory.resolve(HOLD_LOCK));
+			try (FileChannel channel = opener.open(capacityFile(HOLD_LOCK));
 				FileLock _ = channel.lock())
 			{
 				Hold current = readHold();
@@ -373,23 +424,92 @@ public final class HarnessCapacity
 	private Object holdMonitor() throws IOException
 	{
 		Files.createDirectories(lockDirectory);
-		return fileLocks.monitor(lockDirectory.resolve(HOLD_LOCK));
+		return fileLocks.monitor(capacityFile(HOLD_LOCK));
+	}
+
+	/**
+	 * Returns the path of one of the pool's files.
+	 *
+	 * @param name the file's name without the pool's prefix
+	 * @return the file
+	 */
+	private Path capacityFile(String name)
+	{
+		return lockDirectory.resolve(filePrefix + name);
+	}
+
+	/**
+	 * Opens a lock file for writing, creating it if needed.
+	 *
+	 * @param file the lock file
+	 * @return the open channel, which the caller owns
+	 * @throws IOException if the file cannot be opened or is a symbolic link
+	 */
+	private static FileChannel openLockFile(Path file) throws IOException
+	{
+		try
+		{
+			return FileChannel.open(file, CREATE, WRITE, NOFOLLOW_LINKS);
+		}
+		catch (IOException e)
+		{
+			throw openFailure(file, e);
+		}
+	}
+
+	/**
+	 * Opens the hold file for reading.
+	 *
+	 * @param file the hold file
+	 * @return the open channel, which the caller owns
+	 * @throws java.nio.file.NoSuchFileException if the file does not exist
+	 * @throws IOException if the file cannot be opened or is a symbolic link
+	 */
+	private static SeekableByteChannel openHoldFile(Path file) throws IOException
+	{
+		try
+		{
+			return Files.newByteChannel(file, READ, NOFOLLOW_LINKS);
+		}
+		catch (IOException e)
+		{
+			throw openFailure(file, e);
+		}
+	}
+
+	/**
+	 * Returns the failure to report for a file that could not be opened without following a link.
+	 *
+	 * @param file the file
+	 * @param failure why the file could not be opened
+	 * @return a refusal that names the file if it is a symbolic link, and {@code failure} otherwise
+	 */
+	private static IOException openFailure(Path file, IOException failure)
+	{
+		if (Files.isSymbolicLink(file))
+		{
+			return new IOException("The harness capacity file " + file + " is a symbolic link, which CAT does not " +
+				"follow. Delete the link.", failure);
+		}
+		return failure;
 	}
 
 	/**
 	 * Reads the hold file.
 	 *
 	 * @return the recorded hold, or {@link Hold#NONE} if the file does not exist
-	 * @throws IOException if the file cannot be read or does not match its format
+	 * @throws IOException if the file cannot be read, does not match its format or is a symbolic link
 	 */
 	private Hold readHold() throws IOException
 	{
-		Path file = lockDirectory.resolve(HOLD_FILE);
-		// The file holds one small object, so it is read whole
+		Path file = capacityFile(HOLD_FILE);
 		byte[] content;
-		try
+		try (SeekableByteChannel channel = openHoldFile(file))
 		{
-			content = Files.readAllBytes(file);
+			if (channel.size() > MAXIMUM_HOLD_FILE_BYTES)
+				throw malformedHold(file, "it is larger than " + MAXIMUM_HOLD_FILE_BYTES + " bytes", null);
+			// The limit also applies to the read, because the file can grow after its size was checked
+			content = Channels.newInputStream(channel).readNBytes(MAXIMUM_HOLD_FILE_BYTES);
 		}
 		catch (NoSuchFileException _)
 		{
@@ -457,11 +577,16 @@ public final class HarnessCapacity
 		root.put("format_version", HOLD_FORMAT_VERSION);
 		root.put("ends_at", hold.endsAt().toString());
 		root.put("backoffs", hold.backoffs());
-		Path file = lockDirectory.resolve(HOLD_FILE);
-		Path temporary = lockDirectory.resolve(HOLD_FILE + ".tmp");
+		Path file = capacityFile(HOLD_FILE);
+		// A sandboxed command can write this directory, so the content goes only into a file that this call creates,
+		// under a name that cannot be planted in advance
+		Path temporary = capacityFile("hold-" + UUID.randomUUID() + ".tmp");
 		try
 		{
-			Files.write(temporary, JSON.writeValueAsBytes(root));
+			try (OutputStream output = PortableFiles.createNew(temporary))
+			{
+				output.write(JSON.writeValueAsBytes(root));
+			}
 			replacer.replace(temporary, file);
 		}
 		catch (IOException e)

@@ -25,10 +25,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -54,6 +57,10 @@ public final class HarnessCapacityTest
 	 * runner and is not expected to be reached, because the child uses a controlled clock and never sleeps.
 	 */
 	private static final Duration CHILD_JVM_EXIT_TIMEOUT = Duration.ofMinutes(2);
+	/**
+	 * The size of the largest hold file that a pool reads.
+	 */
+	private static final int MAXIMUM_HOLD_FILE_BYTES = 64 * 1024;
 
 	/**
 	 * Creates the test fixture.
@@ -418,7 +425,7 @@ public final class HarnessCapacityTest
 	}
 
 	/**
-	 * Verifies that each harness gets its own lock directory below the user's home, so that harnesses do not compete.
+	 * Verifies that each harness gets its own slot files below the user's home, so that harnesses do not compete.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
@@ -430,19 +437,255 @@ public final class HarnessCapacityTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-capacity-home-"));
-			HarnessCapacity claude = HarnessCapacity.forHome(fileLocks, home, "claude", 1, Yielding.waiting());
-			HarnessCapacity codex = HarnessCapacity.forHome(fileLocks, home, "codex", 1, Yielding.waiting());
+			HarnessCapacity first = HarnessCapacity.forHome(fileLocks, home, "harness-a", 1, Yielding.waiting());
+			HarnessCapacity second = HarnessCapacity.forHome(fileLocks, home, "harness-b", 1, Yielding.waiting());
 
-			try (HarnessCapacity.Permit permit = claude.acquire())
+			try (HarnessCapacity.Permit permit = first.acquire())
 			{
 				requireThat(permit, "permit").isNotNull();
-				requireThat(Files.exists(home.resolve(".cat/locks/harness-capacity/claude/slot-0.lock")),
-					"claudeSlotExists").isTrue();
-				try (HarnessCapacity.Permit other = codex.tryAcquire().orElseThrow())
+				requireThat(first.tryAcquire().isPresent(), "sameHarnessAdmitted").isFalse();
+				try (HarnessCapacity.Permit other = second.tryAcquire().orElseThrow())
 				{
 					requireThat(other, "other").isNotNull();
 				}
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a pool shared through the user's home keeps every file directly in the lock folder, with the harness
+	 * in its name, so that a link at a subfolder of the lock folder redirects nothing.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void capacityUsesNoSubfolder() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-capacity-home-"));
+			Path outside = cleanup.add(Files.createTempDirectory("cat-capacity-outside-"));
+			Path locks = Files.createDirectories(home.resolve(".cat/locks"));
+			Files.createSymbolicLink(locks.resolve("harness-capacity"), outside);
+			HarnessCapacity capacity = HarnessCapacity.forHome(fileLocks, home, "harness-a", 1, Yielding.waiting());
+
+			try (HarnessCapacity.Permit permit = capacity.acquire())
+			{
+				requireThat(permit, "permit").isNotNull();
+				capacity.reject(null);
+			}
+
+			requireThat(fileNames(outside), "filesOutside").isEqualTo(Set.of());
+			requireThat(fileNames(locks), "lockFolderEntries").isEqualTo(Set.of("harness-capacity",
+				"harness-a-slot-0.lock", "harness-a-hold.lock", "harness-a-hold.json"));
+		}
+	}
+
+	/**
+	 * Verifies that a link at a lock file whose target does not exist creates no file at that target.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void linkedLockFileCreatesNothingElsewhere() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-capacity-"));
+			Path outside = cleanup.add(Files.createTempDirectory("cat-capacity-outside-"));
+			Files.createSymbolicLink(directory.resolve("slot-0.lock"), outside.resolve("slot-target"));
+			Files.createSymbolicLink(directory.resolve("hold.lock"), outside.resolve("hold-lock-target"));
+			HarnessCapacity capacity = heldBy(fileLocks, directory, new ManualClock(HOLD_START));
+
+			refusalOf(capacity::tryAcquire);
+			refusalOf(() -> capacity.reject(null));
+
+			requireThat(fileNames(outside), "filesOutside").isEqualTo(Set.of());
+		}
+	}
+
+	/**
+	 * Verifies that a link at a slot file or at the hold lock file is refused with a failure that names the link.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void linkedLockFileIsRefused() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-capacity-"));
+			Path outside = cleanup.add(Files.createTempDirectory("cat-capacity-outside-"));
+			Path target = Files.createFile(outside.resolve("target"));
+			Path slot = Files.createSymbolicLink(directory.resolve("slot-0.lock"), target);
+			Path holdLock = Files.createSymbolicLink(directory.resolve("hold.lock"), target);
+			HarnessCapacity capacity = heldBy(fileLocks, directory, new ManualClock(HOLD_START));
+
+			requireThat(refusalOf(capacity::tryAcquire), "slotRefusal").contains(slot.toString()).
+				contains("symbolic link");
+			requireThat(refusalOf(() -> capacity.reject(null)), "rejectRefusal").contains(holdLock.toString()).
+				contains("symbolic link");
+			requireThat(refusalOf(capacity::refuse), "refuseRefusal").contains(holdLock.toString()).
+				contains("symbolic link");
+		}
+	}
+
+	/**
+	 * Verifies that recording a hold writes through no link at {@code hold.json.tmp}, a predictable name for a
+	 * temporary hold file.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void linkedHoldFileOverwritesNothing() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-capacity-"));
+			Path outside = cleanup.add(Files.createTempDirectory("cat-capacity-outside-"));
+			Path target = Files.writeString(outside.resolve("target"), "untouched");
+			Files.createSymbolicLink(directory.resolve("hold.json.tmp"), target);
+			HarnessCapacity capacity = heldBy(fileLocks, directory, new ManualClock(HOLD_START));
+
+			HarnessCapacity.Hold hold = capacity.reject(null);
+
+			requireThat(Files.readString(target), "target").isEqualTo("untouched");
+			requireThat(capacity.hold(), "capacity.hold()").isEqualTo(hold);
+		}
+	}
+
+	/**
+	 * Verifies that a link at the hold file is refused with a failure that names it, whether or not its target exists,
+	 * and that the target stays as it was.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void linkedHoldFileOverwritesNothingElsewhere() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-capacity-"));
+			Path outside = cleanup.add(Files.createTempDirectory("cat-capacity-outside-"));
+			String endedHold = "{\"format_version\":1,\"ends_at\":\"2026-10-06T11:00:00Z\",\"backoffs\":1}";
+			Path target = Files.writeString(outside.resolve("target"), endedHold);
+			Path file = Files.createSymbolicLink(directory.resolve("hold.json"), target);
+			HarnessCapacity capacity = heldBy(fileLocks, directory, new ManualClock(HOLD_START));
+
+			requireThat(refusalOf(capacity::tryAcquire), "acquireRefusal").contains(file.toString()).
+				contains("symbolic link");
+			requireThat(refusalOf(() -> capacity.reject(null)), "rejectRefusal").contains(file.toString()).
+				contains("symbolic link");
+			requireThat(Files.readString(target), "target").isEqualTo(endedHold);
+
+			Files.delete(target);
+
+			requireThat(refusalOf(capacity::tryAcquire), "danglingRefusal").contains(file.toString()).
+				contains("symbolic link");
+			requireThat(fileNames(outside), "filesOutside").isEqualTo(Set.of());
+		}
+	}
+
+	/**
+	 * Verifies that a hold file larger than 64 KiB is refused with a failure that names it, although it starts with a
+	 * well-formed hold.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void oversizedHoldFileIsRefused() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-capacity-"));
+			Path file = writeHoldFile(directory, MAXIMUM_HOLD_FILE_BYTES + 1);
+			HarnessCapacity capacity = heldBy(fileLocks, directory, new ManualClock(HOLD_START));
+
+			requireThat(refusalOf(capacity::tryAcquire), "refusal").contains(file.toString()).
+				contains("larger than 65536 bytes");
+		}
+	}
+
+	/**
+	 * Verifies that a hold file of exactly 64 KiB is read.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void holdFileAtSizeLimitIsRead() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-capacity-"));
+			writeHoldFile(directory, MAXIMUM_HOLD_FILE_BYTES);
+			HarnessCapacity capacity = heldBy(fileLocks, directory, new ManualClock(HOLD_START));
+
+			requireThat(capacity.hold(), "hold").isEqualTo(new HarnessCapacity.Hold(
+				HOLD_START.plus(Duration.ofMinutes(1)), 1));
+		}
+	}
+
+	/**
+	 * Writes a well-formed hold file, padded with spaces to a given size, whose hold ends 1 minute after
+	 * {@link #HOLD_START}.
+	 *
+	 * @param directory the directory that holds the hold file
+	 * @param size      the size of the file in bytes
+	 * @return the file
+	 * @throws IOException if the file cannot be written
+	 */
+	private static Path writeHoldFile(Path directory, int size) throws IOException
+	{
+		String hold = "{\"format_version\":1,\"ends_at\":\"2026-10-06T12:01:00Z\",\"backoffs\":1}";
+		return Files.writeString(directory.resolve("hold.json"), hold + " ".repeat(size - hold.length()));
+	}
+
+	/**
+	 * Returns the message of the failure with which an action on a pool refuses a file, failing the test if the action
+	 * succeeds.
+	 *
+	 * @param action the action
+	 * @return the failure's message
+	 */
+	private static String refusalOf(PoolAction action)
+	{
+		try
+		{
+			action.run();
+		}
+		catch (IOException e)
+		{
+			return e.getMessage();
+		}
+		throw new AssertionError("Expected the pool to refuse a file");
+	}
+
+	/**
+	 * Returns the names of a directory's entries.
+	 *
+	 * @param directory the directory
+	 * @return the names
+	 * @throws IOException if the directory cannot be listed
+	 */
+	private static Set<String> fileNames(Path directory) throws IOException
+	{
+		try (Stream<Path> entries = Files.list(directory))
+		{
+			return entries.map(entry -> entry.getFileName().toString()).collect(Collectors.toSet());
 		}
 	}
 
@@ -1068,6 +1311,20 @@ public final class HarnessCapacityTest
 			requireThat(opened, "opened").isEqualTo(List.of("hold.lock"));
 			requireThat(second.hold(), "second.hold()").isEqualTo(hold);
 		}
+	}
+
+	/**
+	 * An action on a capacity pool that may refuse a file.
+	 */
+	@FunctionalInterface
+	private interface PoolAction
+	{
+		/**
+		 * Performs the action.
+		 *
+		 * @throws IOException if the pool refuses a file or cannot use it
+		 */
+		void run() throws IOException;
 	}
 
 	/**
