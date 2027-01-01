@@ -14175,7 +14175,7 @@ items below cite.
 
 - **Gate:** common gate.
 - **Tier and dependencies:** executor-high. The first test needs nothing; the second needs the decision on unknown settings.
-- **Status:** not started.
+- **Status:** merged into `v1.0` (`e8b6fa0809`, `fc178e261d`, `8f63c060b1`); hosted Build 53137381014 of `05d6a3e4bc` passed on Linux and Windows. The item grew to every machine-wide Codex file that a session reads. An unknown managed setting refuses the session (`refusesUnlistedLayerSetting`) instead of being recorded in the receipt. Open: confirm from that run's test reports that the new tests ran and were not skipped on Windows; macOS platforms are disabled, so nothing ran there; on an unelevated Windows sandbox the requester's inherited read denials are still dropped (security re-review).
 
 ### WI-529 — The closed routes stay closed in real sessions
 
