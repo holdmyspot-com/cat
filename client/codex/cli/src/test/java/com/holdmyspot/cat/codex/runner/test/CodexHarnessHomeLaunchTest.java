@@ -2189,6 +2189,10 @@ public final class CodexHarnessHomeLaunchTest
 			launch.slot = askingSlot;
 			Path asking = startResumable(launch, workspace);
 			ChildPolicy askingPolicy = launch.reportedPolicy.boundForRequestedSession();
+			ParentPolicy reported = askingPolicy.asParentPolicy();
+			requireThat(reported.readDenial(callerDenials.getFirst()), "callerDenial").isNotEqualTo(Optional.empty());
+			requireThat(reported.readDenial(launch.sourceHome.resolve(".codex/config.toml")), "loginFileDenial").
+				isNotEqualTo(Optional.empty());
 
 			// The asking session's broker keeps a requested session in a slot inside the asking session's folder, and gives
 			// each runner of it the asking session's denials as options of its own. A resume receives those of the caller as
@@ -2219,6 +2223,8 @@ public final class CodexHarnessHomeLaunchTest
 					requireThat(resumed.nestedSession().directory(), "askingDirectory").isEqualTo(asking);
 				}
 				askingPolicy = launch.reportedPolicy.boundForRequestedSession();
+				requireThat(askingPolicy.asParentPolicy().readDenial(sibling), "siblingDenial").
+					isNotEqualTo(Optional.empty());
 				launch.results = requestedResults;
 				launch.slot = requestedSlot;
 				launch.sessionRequests = 0;
