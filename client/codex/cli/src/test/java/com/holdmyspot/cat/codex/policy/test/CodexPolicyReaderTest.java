@@ -389,6 +389,39 @@ public final class CodexPolicyReaderTest
 	}
 
 	/**
+	 * Verifies that a Windows session that is denied a read gets no sandbox selection while its commands could move a
+	 * folder above a configuration file that they cannot write, and put another file there.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses, as the test expects
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*lets its commands write [^,]*ProgramData, so they could move .*")
+	public void selectionRefusesMovableConfiguration() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("home/.codex/config.toml", """
+				default_permissions = "p"
+				[permissions.p]
+				extends = ":workspace"
+				[permissions.p.filesystem]
+				%s = "none"
+				%s = "write"
+				%s = "read"
+				[permissions.p.network]
+				enabled = true
+				""".formatted(toml(session.folder("project/secret")), toml(session.folder("ProgramData")),
+				toml(session.folder("ProgramData/OpenAI"))));
+
+			session.readSandboxSelection("exec", "summarize");
+		}
+	}
+
+	/**
 	 * Verifies that a Windows session that is denied a read gets its sandbox selection when its commands can change none
 	 * of the configuration files that decide it, also a trusted project's file that does not exist.
 	 *
