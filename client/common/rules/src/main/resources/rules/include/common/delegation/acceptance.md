@@ -22,6 +22,9 @@
 	a check or a reviewer then rejects is never on it.
 - Integrate accepted results through one parent-owned boundary, one at a time, so that no result reaches paths outside
 	its allowlist or overwrites changes that the parent's worktree already holds.
+<!-- A fix's implementer was told to follow the prescribed approach exactly, and no reviewer had challenged that
+     approach before it was accepted. -->
+- Keep a plan or design that a delegate returns from being accepted before a reviewer has challenged its approach.
 
 ## Guidance
 
@@ -60,8 +63,11 @@ rather than how the commits follow it, is a design question: put it to the user,
 work to you, to that agent, and do not send it to the executor agent. Dismiss a finding that the governing passages do
 not support, and state why when you report the result.
 
+Before you accept a plan or design that a delegate returns, lazy load `../implementation-planning.md` and apply its
+"Challenge Before Accepting" section.
+
 A requirements review that already returned its verdict on the same commits is that review: do not request another.
-Before you launch a reviewer, lazy load `../delegation.md`.
+Before you launch a reviewer or send follow-up work, lazy load `../delegation.md`.
 
 A delegate never integrates its own result. The parent or an authoritative integration operation first rejects changed
 paths outside the allowlist, then integrates accepted results one at a time, runs the combined affected checks, and then

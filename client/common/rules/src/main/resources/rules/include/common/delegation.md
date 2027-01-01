@@ -59,6 +59,22 @@
 - Answer the agent family's tier questions again before sending follow-up work, such as a fix round, a re-review, more
 	research or a revised plan, to an existing subagent, so that the follow-up runs on the tier that its own contract or
 	brief selects: on that subagent when it has that tier, and on a newly launched agent otherwise.
+<!-- A reviewer found a way past one protection nine times during one fix, and each was sent back as another patch,
+     although the parent alone knew how many there had been. -->
+- Have a parent state in each brief for a case that got past a protection what the protection promises and how often it
+	has been got past, have its approach challenged before the first fix, and from the second time delegate a challenged
+	redesign instead of another patch, so that one protection is not patched route by route.
+<!-- A fix's implementer was told to follow the prescribed approach exactly, and no reviewer had challenged that
+     approach. -->
+- Have a parent get a plan or design challenged before it accepts it or hands it on, so that a delegate is not told to
+	follow an approach that only its author has weighed.
+<!-- A redesign that would delete the code under repair was already planned, and three more rounds of patches were sent
+     for that code. -->
+- Have a parent decide again at each new finding about code that planned work will replace whether to patch it or to
+	replace it now, so that no patch is paid for only because an earlier finding was patched.
+<!-- Security reviewers of a protection's fixes were asked only whether each fix was sound. -->
+- Have every review that judges a protection's soundness also report whether a design needs no such check, so that
+	reviews do not only harden the check that they are shown.
 <!-- A project review found that a fix's design-level approach should be settled with the user before the fix's
      implementation is delegated, and not left open for the delegate. -->
 - Put a fix's open design-level approach, what it does and how it decides, to the user in a few lines before the fix is
@@ -178,6 +194,10 @@ For revisions, give the planner access to the current plan, applicable decisions
 Before applying its proposal, reconcile any changes since that snapshot. Carry forward later decisions and valid
 results, and revisit only affected work.
 
+Before you accept a plan or design, ask the user to approve it, record it as decided or hand it to an implementer,
+whether a planner or you wrote it, lazy load `implementation-planning.md` and apply its "Challenge Before Accepting"
+section.
+
 Before delegating a fix or change whose approach is still open at the design level, that is, what it does or how it
 decides, lazy load `request-execution/gap-classification.md` and classify the open choice. Do not delegate it while a
 product-policy or material architecture/design choice remains open. Put the approach to the user first, in a few lines:
@@ -252,6 +272,21 @@ brief, the commits or the earlier report that it needs, and the follow-up. If th
 message, launch an agent of the tier that the questions give in the same way. A task whose subject is security-sensitive
 or important keeps no high-judgment work once its contract settles the decisions that the subject raises; its edits go
 to the agent that the contract selects.
+
+A protection is a check meant to refuse, hide or restrict something. Before you delegate a protection's design, or a fix
+or follow-up work for a case that got past one, lazy load `requirement-coverage.md`. In the brief for such a case, state
+the result that the protection promises and how many times the protection has been got past, counting this case. When
+that count is one, have a `security-*` agent challenge the protection's approach before you delegate the fix. When that
+count is two or more, do not send another patch: send a planner a design task that lists every route to that result and
+redesigns the protection as `requirement-coverage.md` directs, and have a `security-*` agent challenge that design
+before anyone writes code.
+
+When you brief a review that judges whether a protection or its fix is sound, such as a security or design review, also
+ask whether a design exists that needs no such check.
+
+When planned work, such as a redesign, will replace the code that a new finding is about, decide again at each such
+finding, before you delegate a patch for it, whether to patch that code or to do the replacement now. An earlier
+decision to patch first does not carry over: the replacement deletes every patch made before it.
 
 Give each subtask its own task contract that carries only what that subtask needs, including a reading list limited to
 the files its decisions depend on. Name in each entry the sections, declarations or line ranges that hold those

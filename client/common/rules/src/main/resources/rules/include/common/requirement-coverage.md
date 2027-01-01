@@ -7,7 +7,12 @@
 	example.
 
 - A case that gets past a protection is closed on every route to the same protected result in one change, and a
-	protection that has been got past twice is redesigned instead of extended with more listed cases.
+	protection that has been got past twice is redesigned instead of patched again.
+- A new protection's design covers every route to the result that it promises.
+<!-- A reviewer found a way past one protection nine times during one fix, and each was patched: the number of times was
+     known only to the agent that delegated the fix. -->
+- The number of times that a protection has been got past survives a handoff, so that the agent that next works on it
+	can tell when to redesign it.
 
 ## Guidance
 
@@ -49,16 +54,26 @@ relevant quality gate. Report the checked scope, exclusions, remaining blockers,
 A protection is a check meant to refuse, hide or restrict something, such as an access denial or a check of which
 program may run.
 
-When a review, test, investigation or user finds a case that gets past a protection, before fixing it:
+When you first design a protection, before you write its code, state the result that it promises, list every route to
+that result, such as each caller, each spelling or name of the same file and each place where the same content is
+stored, and cover each of those routes in the design.
+
+When a review, test, investigation or user finds a case that gets past a protection, or a brief or report hands you such
+a case, before fixing it or sending follow-up work for it:
 
 1. State the result that the protection promises.
 2. List every other route to that same result: other callers, other spellings or names of the same file, and other
 	places where the same content is stored.
 3. Fix all of those routes in one change, with a test for each route.
 
-When a protection that decides by listing bad cases is got past a second time, stop adding cases. Redesign it to allow
-only cases known to be safe and refuse the rest, or to pass every use through one place that enforces it. Where
-possible, make a build check fail when code goes around that place.
+Count the times that the protection has been got past, across every review, agent and session. Keep that number with the
+work item that fixes the protection, in a record that an agent taking over the work reads, such as the item's entry in
+the project's plan or task list. When you may not edit that record, report the case and the number to the agent that
+delegated your work.
+
+From the second time that a protection is got past, redesign it instead of patching it again: allow only cases known to
+be safe and refuse the rest, or pass every use through one place that enforces it. When it decides by listing bad cases,
+stop adding cases. Where possible, make a build check fail when code goes around that place.
 
 Listing bad cases stays acceptable when the list is closed and fully known, such as the values of an enumeration.
 

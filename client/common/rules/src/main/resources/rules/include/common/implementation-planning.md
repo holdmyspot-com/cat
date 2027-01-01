@@ -15,13 +15,18 @@
 	coverage representation as a mandatory assignment boundary.
 - Deliver and verify the happy path early enough to expose design or architecture problems before dependent work
 	accumulates. Order follow-up work by its cost and benefit to end users and developers.
+<!-- A fix's implementer was told to follow the prescribed approach exactly, and no reviewer had challenged that
+     approach before it was accepted. -->
+- Keep a plan or design from being accepted, decided or implemented on its author's judgment alone, without repeating a
+	review that nothing new calls for.
 
 ## Guidance
 
 Use this rule when creating, reviewing, or revising an implementation plan for execution by AI agents. Also use its
 "Select the Work and Its Order" and "Revise From Evidence" sections while executing a multi-step plan or goal, before
 choosing the next work unit and before starting or extending an investigation, probe, diagnostic, or supporting
-artifact that no step of the plan names.
+artifact that no step of the plan names. Also use its "Challenge Before Accepting" section before you accept a plan or
+design, ask the user to approve it, record it as decided or hand it to an implementer.
 
 When creating, reviewing, or revising a plan, complete these entry reads in order before inspecting the project or
 making planning decisions; skip a read only when its full text is already available:
@@ -177,3 +182,27 @@ Compare the previous and proposed plan by required outcome. Across splits, merge
 obligation to its remaining work and acceptance check, each closed one to still-valid evidence, and each removal to
 the decision authorizing it. Reopen only what lost its evidence, including dependent acceptance checks. A renamed
 step need not run again and an unchanged step name cannot validate changed inputs.
+
+## Challenge Before Accepting
+
+Do not accept a plan or design, ask the user to approve it, record it as decided or hand it to an implementer until a
+reviewer agent that did not write it has reviewed it and challenged its approach. This holds for your own plan or design
+as for a `planner-*` agent's draft. It covers a plan that agents will execute and a design that chooses what something
+does or how it decides. It does not cover your own checklist of steps, an update that only records statuses, results or
+a ruling already made, the choices that a task contract leaves to its implementer, or a task that follows an accepted
+design or leaves no such choice.
+
+The reviewer is a `security-*` agent when the plan or design changes a protection, a check meant to refuse, hide or
+restrict something, and an `architecture-*` agent otherwise; a `planner-*` agent never does this review. Before you
+launch the reviewer, lazy load `delegation.md` and choose the reviewer's tier as it directs. Ask the reviewer to
+challenge the approach: which other designs reach the same result, and whether a different design would make the failure
+that this approach guards against or fixes impossible. Decide each finding yourself. When a `planner-*` agent drafted
+the plan or design, that planner revises it after the review.
+
+Have each plan or design challenged once. Have it challenged again only when its approach changes, or when a case got
+past the protection that it designs. A revision that keeps the approach, such as one that the review asked for, needs no
+further review. Record with the plan or design which approach was reviewed, so that a later session neither has it
+reviewed again nor takes an unreviewed approach as reviewed.
+
+When you cannot launch an agent, do not record the plan or design as decided: return it to the agent that delegated
+your work, or tell the user, and say that no reviewer has challenged it.
