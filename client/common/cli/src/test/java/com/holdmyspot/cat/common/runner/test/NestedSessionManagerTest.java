@@ -4227,6 +4227,48 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Returns the folders that a session copies.
+	 *
+	 * @return each folder's name
+	 */
+	@DataProvider
+	public Object[][] copiedFolders()
+	{
+		return new Object[][]{{"project"}, {"workspace"}};
+	}
+
+	/**
+	 * Verifies that a start that denies reading a path is refused when a folder that it copies holds a junction whose
+	 * target is missing.
+	 *
+	 * @param folder the copied folder that holds the junction
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "copiedFolders")
+	public void refusesBrokenJunctionWhileReadingDenied(String folder) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Path denied = Files.writeString(project.resolve("key.txt"), "key");
+			Path target = Files.createDirectories(root.resolve("target"));
+			Path junction = root.resolve(folder).resolve("linked");
+			WindowsJunctions.create(junction, target);
+			Files.delete(target);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> copySession(manager, root, project, workspace, List.of(denied)));
+
+			requireThat(refusal.getMessage(), "message").contains(junction.toString()).contains("it is a junction");
+		}
+	}
+
+	/**
 	 * Verifies that a resume is refused that denies reading a path when the session's copies hold a folder of Git objects
 	 * whose source folder no longer exists.
 	 *

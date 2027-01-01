@@ -654,20 +654,38 @@ final class ProjectTree
 		 * @param root       the folder that is copied, as the walk starts at it
 		 * @param entry      the directory or file that the walk has reached
 		 * @param attributes the attributes of {@code entry}, not following it
-		 * @throws SessionRefusedException if this policy is {@link #REFUSE} and {@code entry} is a junction below
-		 *                                 {@code root}
+		 * @throws SessionRefusedException if this policy is {@link #REFUSE} and {@code entry}, below {@code root}, is
+		 *                                 taken for a junction: it is neither a file, a directory nor a symbolic link,
+		 *                                 and following it reaches a directory or fails
 		 */
 		void requireAllowed(Path root, Path entry, BasicFileAttributes attributes) throws SessionRefusedException
 		{
 			// A walk that does not follow links reaches a Windows junction as "other" and passes it to visitFile. A
 			// device, a pipe and a socket are "other" too, but following one of them reaches no directory
-			boolean isJunctionBelowRoot = attributes.isOther() && !entry.equals(root) &&
-				(attributes.isDirectory() || Files.isDirectory(entry));
+			boolean isJunctionBelowRoot = attributes.isOther() && !entry.equals(root) && mayLeadToDirectory(entry);
 			if (this == REFUSE && isJunctionBelowRoot)
 			{
 				throw new SessionRefusedException("CAT cannot copy " + entry + ", because it is a junction, which " +
-					"can lead to a path that the session is denied reading. Remove the junction, or launch without " +
-					"--deny-read.");
+					"can lead to a path that the session is denied reading. Remove the junction.");
+			}
+		}
+
+		/**
+		 * Indicates whether following an entry may reach a directory: it reaches one, or it fails, as when the entry's
+		 * target is missing or may not be read.
+		 *
+		 * @param entry the entry to follow
+		 * @return {@code true} if the entry leads to a directory or cannot be examined
+		 */
+		private static boolean mayLeadToDirectory(Path entry)
+		{
+			try
+			{
+				return Files.readAttributes(entry, BasicFileAttributes.class).isDirectory();
+			}
+			catch (IOException _)
+			{
+				return true;
 			}
 		}
 	}
