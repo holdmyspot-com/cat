@@ -159,6 +159,7 @@ import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeNanoTime;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.secrets.OptimizerCommandScopeSecrets;
+import com.holdmyspot.cat.common.test.OverdueThreadDump;
 import com.holdmyspot.cat.common.test.SparseFiles;
 import org.testng.Assert.ThrowingRunnable;
 import org.testng.annotations.DataProvider;
@@ -2894,11 +2895,16 @@ public final class OptimizerCoreTest
 	 *   start runs no session of evaluator selection; {@code false} for a test of what the selection step does, which
 	 *   needs the real step to run. It has no effect while {@code selection} is {@code false}, which leaves every
 	 *   assertion without a selection
+	 * @param recordedPeerSelection {@code true} if the selections that {@code recordedSelection} records cover Codex
+	 *   too, on the models that the peer of {@code sharedPeer} resolves, so that a start that compares both harnesses
+	 *   runs no session of evaluator selection; {@code false} records them for Claude Code alone. It has no effect
+	 *   while {@code recordedSelection} records nothing
 	 */
 	private record Repository(Path root, TestOptimizerCommandScope<FakeSessionPort> scope, SessionScript sessions,
 		OptimizerCore core, AtomicReference<IntFunction<SessionResult>> trialEnd,
 		AtomicReference<IntFunction<SessionResult>> authorEnd, AtomicBoolean selection,
-		AtomicReference<IntFunction<SessionResult>> selectionEnd, AtomicBoolean recordedSelection)
+		AtomicReference<IntFunction<SessionResult>> selectionEnd, AtomicBoolean recordedSelection,
+		AtomicBoolean recordedPeerSelection)
 	{
 		/**
 		 * Returns the forks.
@@ -3107,6 +3113,7 @@ public final class OptimizerCoreTest
 		AtomicReference<IntFunction<SessionResult>> selectionEnd = new AtomicReference<>(_ -> null);
 		AtomicInteger selectionAuthors = new AtomicInteger();
 		AtomicBoolean recordedSelection = new AtomicBoolean(true);
+		AtomicBoolean recordedPeerSelection = new AtomicBoolean();
 		AtomicReference<TestOptimizerCommandScope<FakeSessionPort>> started = new AtomicReference<>();
 		EvaluatorSelectionScript selecting = new EvaluatorSelectionScript(JSON);
 		Function<SessionRequest, SessionResult> script = request -> switch (request.role())
@@ -3125,7 +3132,7 @@ public final class OptimizerCoreTest
 				{
 					String output = contractAuthor.apply(number);
 					if (recordedSelection.get() && selection.get())
-						recordSelection(started.get(), request.source(), output);
+						recordSelection(started.get(), request.source(), output, recordedPeerSelection.get());
 					return contractAuthorResult(request, scratch, transcript, initialProject, output);
 				});
 			}
@@ -3204,7 +3211,7 @@ public final class OptimizerCoreTest
 		// A harness defines all four assertion evaluator agents, so that evaluator selection can run
 		defineCheaperTiers(command.evaluatorTiers());
 		return new Repository(root, command, sessions.get(), new OptimizerCore(command), trialEnd,
-			authorEnd, selection, selectionEnd, recordedSelection);
+			authorEnd, selection, selectionEnd, recordedSelection, recordedPeerSelection);
 	}
 
 	/**
@@ -3216,10 +3223,11 @@ public final class OptimizerCoreTest
 	 * @param command the command scope whose session directory holds the campaign
 	 * @param source the directory that the session works in, which lies in the campaign's directory
 	 * @param output the session's output
+	 * @param coversPeer {@code true} if the recorded selections cover Codex too, on the peer's models
 	 * @throws UncheckedIOException if the campaign's directory cannot be written
 	 */
 	private static void recordSelection(TestOptimizerCommandScope<FakeSessionPort> command, Path source,
-		String output)
+		String output, boolean coversPeer)
 	{
 		try
 		{
@@ -3228,7 +3236,9 @@ public final class OptimizerCoreTest
 			if (source.startsWith(campaigns))
 			{
 				Path campaign = campaigns.resolve(campaigns.relativize(source).getName(0));
-				RecordedEvaluatorSelections.record(output, campaign, JSON);
+				boolean recorded = RecordedEvaluatorSelections.record(output, campaign, JSON);
+				if (recorded && coversPeer)
+					RecordedEvaluatorSelections.copyToHarness(campaign, Harness.CODEX, OptimizerCoreTest::peerModel, JSON);
 			}
 		}
 		catch (CommandRefusedException e)
@@ -6401,7 +6411,7 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "ownerTrials").isGreaterThan(20);
 			Repository reopened = new Repository(repository.root(), repository.scope(), repository.sessions(),
 				new OptimizerCore(repository.scope()), repository.trialEnd(), repository.authorEnd(), repository.selection(),
-				repository.selectionEnd(), repository.recordedSelection());
+				repository.selectionEnd(), repository.recordedSelection(), repository.recordedPeerSelection());
 			resumeSharedCampaign(reopened, target, peer, measured);
 			sharedTrialPlugins(reopened, peer, id);
 			peer.port().sessionEnvironmentVersion(peer.port().sessionEnvironmentVersion() + 1);
@@ -6459,7 +6469,7 @@ public final class OptimizerCoreTest
 
 			Repository reopened = new Repository(repository.root(), repository.scope(), repository.sessions(),
 				new OptimizerCore(repository.scope()), repository.trialEnd(), repository.authorEnd(), repository.selection(),
-				repository.selectionEnd(), repository.recordedSelection());
+				repository.selectionEnd(), repository.recordedSelection(), repository.recordedPeerSelection());
 			resumeSharedCampaign(reopened, target, peer, campaign);
 			requireThat(JSON.readTree(Files.readString(pilotFile)), "resumedPilot").isEqualTo(pilots);
 			output(reopened, List.of("approve", id, proposalId(reopened, id)));
@@ -6792,10 +6802,21 @@ public final class OptimizerCoreTest
 		FakeHarnessCli process = new FakeHarnessCli(_ ->
 		{
 		}, 0);
-		process.emit("owner=agent:" + agent + "\nmodel=codex-" + agent.substring(agent.lastIndexOf('-') + 1) +
+		process.emit("owner=agent:" + agent + "\nmodel=" + peerModel(agent) +
 			"\neffort=" + agent.substring(agent.lastIndexOf('-') + 1));
 		process.exit();
 		return process;
+	}
+
+	/**
+	 * Returns the model that the model-free Codex runner resolves an assertion evaluator agent to.
+	 *
+	 * @param agent the agent's name
+	 * @return the model's name
+	 */
+	private static String peerModel(String agent)
+	{
+		return "codex-" + agent.substring(agent.lastIndexOf('-') + 1);
 	}
 
 	/**
@@ -9044,47 +9065,58 @@ public final class OptimizerCoreTest
 	{
 		// Requirement: R-I254
 		String hook = "the SessionStart hook `serve` of `.claude/settings.json`";
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		// A run that exceeds the timeOut leaves the stacks of its threads with the test reports
+		try (OverdueThreadDump _ = new OverdueThreadDump(Duration.ofSeconds(25),
+			OverdueThreadDump.SUREFIRE_REPORTS.resolve("slowHookReadIsShownAndRecorded-threads.txt")))
 		{
-			Repository repository = repository(cleanup, _ -> singleTestDerivation());
-			repository.sessions().earlyHooks(List.of("serve"), repository.root());
-			useSlowHooks(repository);
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Repository repository = repository(cleanup, _ -> singleTestDerivation());
+				repository.sessions().earlyHooks(List.of("serve"), repository.root());
+				useSlowHooks(repository);
 
-			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+				CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
-			requireThat(proposalText(result), "proposal").isNotNull().contains("""
-				Reading the output of these hooks ended more than 1 second after the hook did, which a process that \
-				the hook left running can explain. The campaign's `hooks.json` holds the times:
+				requireThat(proposalText(result), "proposal").isNotNull().contains("""
+					Reading the output of these hooks ended more than 1 second after the hook did, which a process that \
+					the hook left running can explain. The campaign's `hooks.json` holds the times:
 
-				- The SessionStart hook `serve` of `.claude/settings.json`
-				""");
-			requireSlowReads(JSON.readTree(Files.readString(repository.directory(result.status().campaignId()).
-				resolve("hooks.json"))), hook);
-		}
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path target = Path.of("CLAUDE.md");
-			Path entry = Path.of("AGENTS.md");
-			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
-				Set.of(target, entry));
-			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
-			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
-			SessionScript peer = sharedPeer(repository, target, entry, cleanup);
-			peer.earlyHooks(List.of("serve"), repository.root());
-			repository.sessions().earlyHooks(List.of("serve"), repository.root());
-			useSlowHooks(repository);
+					- The SessionStart hook `serve` of `.claude/settings.json`
+					""");
+				requireSlowReads(JSON.readTree(Files.readString(repository.directory(result.status().campaignId()).
+					resolve("hooks.json"))), hook);
+				// This test checks nothing about evaluator selection, so selection sessions would only lengthen it
+				requireThat(repository.sessions().requests().stream().filter(OptimizerCoreTest::isSelectionSession).
+					map(SessionRequest::role).toList(), "selectionSessions").isEmpty();
+			}
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path target = Path.of("CLAUDE.md");
+				Path entry = Path.of("AGENTS.md");
+				Repository repository = repository(cleanup, _ -> singleTestDerivation(), Set.of(target, entry));
+				repository.recordedPeerSelection().set(true);
+				Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+				configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
+				SessionScript peer = sharedPeer(repository, target, entry, cleanup);
+				peer.earlyHooks(List.of("serve"), repository.root());
+				repository.sessions().earlyHooks(List.of("serve"), repository.root());
+				useSlowHooks(repository);
 
-			CommandResult result = repository.core().start(target, Campaign.DEFAULT_CEILING, null, null,
-				Set.of(Harness.CLAUDE, Harness.CODEX));
+				CommandResult result = repository.core().start(target, Campaign.DEFAULT_CEILING, null, null,
+					Set.of(Harness.CLAUDE, Harness.CODEX));
 
-			requireThat(proposalText(result), "sharedProposal").isNotNull().contains("""
-				- Claude Code — the SessionStart hook `serve` of `.claude/settings.json`
-				- Codex — the SessionStart hook `serve` of `.claude/settings.json`
-				""");
-			JsonNode scoped = JSON.readTree(Files.readString(repository.directory(result.status().campaignId()).
-				resolve("hooks.json"))).path("evaluators");
-			requireSlowReads(scoped.path("claude"), hook);
-			requireSlowReads(scoped.path("codex"), hook);
+				requireThat(proposalText(result), "sharedProposal").isNotNull().contains("""
+					- Claude Code — the SessionStart hook `serve` of `.claude/settings.json`
+					- Codex — the SessionStart hook `serve` of `.claude/settings.json`
+					""");
+				JsonNode scoped = JSON.readTree(Files.readString(repository.directory(result.status().campaignId()).
+					resolve("hooks.json"))).path("evaluators");
+				requireSlowReads(scoped.path("claude"), hook);
+				requireSlowReads(scoped.path("codex"), hook);
+				requireThat(Stream.concat(repository.sessions().requests().stream(), peer.requests().stream()).
+					filter(OptimizerCoreTest::isSelectionSession).map(SessionRequest::role).toList(),
+					"sharedSelectionSessions").isEmpty();
+			}
 		}
 	}
 

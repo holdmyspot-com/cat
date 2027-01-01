@@ -5,12 +5,15 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,6 +22,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * The evaluator selections that a campaign records when it starts on one of the contract author outputs of
@@ -100,6 +104,39 @@ final class RecordedEvaluatorSelections
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Adds, to the selections in a campaign's directory, a copy of each one for another harness, so that a start that
+	 * compares that harness too finds each assertion's selection valid for it. A copy differs from its original in the
+	 * harness and in the models that the named agents run on.
+	 *
+	 * @param campaign   the campaign's directory, which holds selections of one other harness
+	 * @param harness    the harness of the copies
+	 * @param agentModel returns the model that an agent, given by name, runs on under {@code harness}
+	 * @param json       the JSON mapper
+	 * @throws NullPointerException if an argument is null
+	 * @throws IOException          if the campaign's selections cannot be read or written
+	 */
+	static void copyToHarness(Path campaign, Harness harness, UnaryOperator<String> agentModel, JsonMapper json)
+		throws IOException
+	{
+		requireThat(campaign, "campaign").isNotNull();
+		requireThat(harness, "harness").isNotNull();
+		requireThat(agentModel, "agentModel").isNotNull();
+		requireThat(json, "json").isNotNull();
+		Path file = FileCampaignStore.heldOutDirectory(campaign).resolve(SelectionFile.NAME);
+		JsonNode document = json.readTree(Files.readString(file, UTF_8));
+		ArrayNode selections = (ArrayNode) document.path("selections");
+		for (JsonNode original : selections.valueStream().toList())
+		{
+			ObjectNode copy = (ObjectNode) original.deepCopy();
+			copy.put("harness", harness.commandName());
+			for (JsonNode holder : copy.findParents("model"))
+				((ObjectNode) holder).put("model", agentModel.apply(holder.path("agent").asString()));
+			selections.add(copy);
+		}
+		Files.writeString(file, json.writeValueAsString(document), UTF_8);
 	}
 
 	/**
