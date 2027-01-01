@@ -22,4 +22,6 @@ CAT's hooks do not write through a link that they find in your project. If a pro
 
 A link on the way to a prompt optimizer campaign's worktree, or to your repository's `.git/worktrees`, makes CAT keep the worktree and name the link: remove the link, then try again. CAT no longer runs `git worktree prune`, so your registrations of other worktrees stay. Checking out a campaign's worktree writes only into that worktree, whatever `core.worktree` your repository's configuration names.
 
+CAT keeps its capacity lock and hold files directly in `~/.cat/locks`, and refuses one that is a link, naming it. It does not count the locks that sessions of an older release hold, so until those sessions end, more sessions than your limit can run at once. It also ignores a rate-limit hold that an older release recorded.
+
 For choosing where CAT installs, updating to another release, uninstalling, and notes for Windows, see the [getting-started guide](https://github.com/holdmyspot-com/cat/blob/${GITHUB_REF_NAME}/docs/installation.md). For how downloads are verified, see the [security model](https://github.com/holdmyspot-com/cat/blob/${GITHUB_REF_NAME}/docs/security-model.md).
