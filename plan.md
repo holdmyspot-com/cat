@@ -14422,20 +14422,49 @@ items below cite.
 
 ### WI-532 — URGENT: the prompt optimizer writes nothing outside the project through a planted link
 
-- **Outcome:** whatever a sandboxed session puts into campaign storage, the optimizer creates, changes and deletes
-  files only in the real storage folder and the project.
-- **Problem (security review, 2027-01-01; in released v1.0):** the optimizer runs outside the sandbox and uses
-  `worktree-external` in campaign storage (`<common>/optimizer/workspace/Workspace.java:109` and about 276). A
-  sandboxed Codex session on Linux or macOS can put a link there, and the optimizer then writes at the link's target.
-- **Design:** in progress with a planner, together with the open routes of WI-502. Record it here before coding. Start
-  from the class that WI-500 added.
-- **Tests first:** `WorkspaceTest`: with `worktree-external`, and in a second case a folder above it in campaign
-  storage, replaced by a link to an outside folder, nothing is created or changed there. Repeat with a swap after the
-  check, and with a Windows junction.
-- **Gate:** the common gate for WI-520 to WI-528. A live Linux check with Codex shows that the planted link has no
-  effect.
-- **Tier and dependencies:** `executor-xhigh`. Needs the design. First of the new items.
-- **Status:** design in progress (2027-01-01).
+- **Outcome:** whatever a sandboxed session puts into campaign storage, the optimizer creates, changes and deletes files only in the real storage folder and the project.
+- **Problem (security review, 2027-01-01; in released v1.0):** the optimizer runs outside the sandbox and uses `worktree-external` in campaign storage (`<common>/optimizer/workspace/Workspace.java:109` and about 276). A sandboxed Codex session on Linux or macOS can put a link there, and the optimizer then writes at the link's target.
+- **Design (user ruling, 2027-01-01), in three parts, each its own commits:**
+  1. *Updates end older programs.*
+     - Scan before anything changes. Refuse while an optimizer, a runner or a working request server of an earlier release runs, and name the process and its session.
+     - Replace the entries. Directly before each stop, check the executable, the user, the start time and the child processes again, then force the stop of idle earlier servers.
+     - Delete the old folders, then scan again. Stop what appeared, or report the update as incomplete.
+     - Match every path below the folder that holds the versions, also one ending in " (deleted)". Refuse when host processes are invisible or a CAT process of this user cannot be identified.
+     - The server that runs the update first returns its result; a process of the new release then stops it, after at most 60 seconds.
+     - Delete `prompt-optimizer` also from the running installer's version folder.
+  2. *Capacity files.* CAT keeps every capacity lock file and hold file directly in the lock folder, with the harness in the file name, and uses no subfolder. It opens each file without following a link and refuses one, naming it. It creates a hold file exclusively under a random name and renames it within that folder. It reads at most 64 KiB of a hold file. WI-450 step 5 protects the lock folder itself from being replaced.
+  3. *Sandbox.*
+     - The installer's rules file names only `request-server`, and CAT still recognizes and replaces the earlier two-entry file.
+     - For both harnesses, every command except `status` and `contract check` first tries to create a file in the probe folder. This includes `contract init` and `contract workspace`, through both entry points. CAT finds the folder from its own harness home, never from a file in the project.
+     - The command counts as sandboxed only if the sandbox itself denies that write: the folder exists, no part of the way to it is a link, it belongs to the user, its file permissions let the user write it, and the write fails with "permission denied" or "read-only file system". A missing folder or any other error is unclear. If the write succeeds or the result is unclear, the command is refused and nothing changes.
+     - The probe folder is created by the request server or by a launcher outside a sandbox for a top-level session (WI-559). For a requested session, the runner creates it in that session's own harness home and denies its commands writes there. Claude Code needs a new `denyWrite` entry, because its requested sessions may write their whole home. Codex already makes the home's `plugins` folder read-only.
+     - `stop` is refused too and says to run it from a sandboxed session. Until WI-553, `--background` is refused on Codex.
+     - *`status` outside a sandbox* only reads. It completes no recorded removal, opens no lock for writing, creates no folder, changes no `.gitignore`, sends no request, and follows no link out of the project. `contract check` follows no link out of the draft.
+- **Files:**
+  - `InstallerRules.java` (332-337) in `client/codex/installer/src/main/java/com/holdmyspot/cat/codex/installer/`.
+  - `<codex>/optimizer/CodexOptimizerBoundary.java` (158-191).
+  - `<common>/optimizer/cli/Commands.java` (823-868), `<common>/optimizer/campaign/Harness.java` (`optimizerInSandbox()`), `<common>/optimizer/workspace/Fork.java` (`diff` keeps its temporary index in CAT's temporary folder).
+  - `<common>/runner/SandboxCheckClient.java` (52-54), `<common>/runner/HarnessCapacity.java` (91, 454-472).
+  - `UpdateEngine.java` (991-1035), `InstallCompletion.java`, `ReleaseProbe.java` and `VersionFolders.java` in `client/common/installer/src/main/java/com/holdmyspot/cat/common/installer/engine/`; `ProcessReleaseProbe.java` (99-118) and `Invocation.java` in the same module.
+  - `<common>/optimizer/cli/PromptOptimizerCli.java` (90, 172) and `Commands.java` (705, 779-810); `<common>/optimizer/proposal/ContractTools.java` (196-303) and `PromptTestInit.java` below `<common>/optimizer/`.
+  - `ClaudeConnectionSettings.java` (923-944) in `client/claude/cli/src/main/java/com/holdmyspot/cat/claude/runner/` and `CodexConnectionConfiguration.java` (1734-1746) in `client/codex/cli/src/main/java/com/holdmyspot/cat/codex/runner/`.
+  - `<common>/optimizer/cli/OptimizerCore.java` (1428-1453, 3685-3751), `<common>/optimizer/execution/Cleanup.java` (216-245, 328-354), `<common>/optimizer/execution/CampaignLock.java` (52-80) and `<common>/optimizer/store/FileCampaignStore.java` (312-322).
+- **Tests first:**
+  - *Update:* `refusesWhileOldOptimizerRuns`, `refusesWhileOldRunnerRuns`, `refusesWhileOldServerHasRunningSession`, `refusalChangesNothing`, `stopsIdleServerOfEarlierRelease`, `stopsOwnServerAfterResultIsReturned`, `serverStartedDuringUpdateIsStopped`, `childStartedAfterCheckPreventsStop`, `serverOfDeletedVersionIsFound`, `invisibleProcessesRefuseUpdate`, `removesOptimizerOfRunningInstallersVersion`, `leavesServerOfCurrentRelease` (guard).
+  - *`HarnessCapacityTest`:* `linkedLockFileCreatesNothingElsewhere`, `linkedHoldFileOverwritesNothing`, `capacityUsesNoSubfolder`, `linkedLockFileIsRefused`, `linkedHoldFileOverwritesNothingElsewhere`, `oversizedHoldFileIsRefused`.
+  - *`IntegrationTest`:* `onlyRequestServerLeavesSandbox`, `updateReplacesRulesFileWithOptimizer`, `uninstallRemovesRulesFileWithOptimizer`. Change lines 550-552, and check 977 and 1622.
+  - *Optimizer, both harnesses:* `approveWithoutServerOutsideSandboxChangesNothing`, `stopOutsideSandboxChangesNothing`, `contractInitOutsideSandboxChangesNothing`, `contractWorkspaceOutsideSandboxChangesNothing`, `statusOutsideSandboxWritesNothing`, `missingProbeFolderIsRefused`, `linkedProbeFolderIsRefused`, `probeFolderWithoutWritePermissionIsRefused`, `contractToolsRunInSandboxedAuthorSession` (fails as soon as the refusal exists and the runner does not yet deny the folder), `sandboxedSessionStillRuns` (guard).
+  - `ForkTest.diffWritesNothingInGitFolder`.
+  - `statusOutsideSandboxWritesNothing` covers a planted campaign folder that holds `removal` and one whose `driver.lock` is a link to a missing file. `statusOutsideSandboxFollowsNoLink`, `contractCheckFollowsNoLinkOutOfDraft`.
+- **Gate:** the common gate for WI-520 to WI-528, with `codex/installer` and `common/installer`. Live on Linux with Codex and the earlier rules file loaded:
+  1. Update from inside the session, with one idle and one working earlier server.
+  2. Start the optimizer by its old and its new path; neither writes outside the sandbox.
+  3. Plant a link at `worktree-external`; its target stays unchanged.
+  4. Run a small foreground campaign. Record whether the startup-hook comparison and delivery to `.codex` and `.agents` work. WI-554 depends on this.
+  5. In each harness, a real contract author session runs `contract init` and `contract workspace`.
+- **Related:** WI-557 closes links between two sandboxed sessions and takes over this item's earlier `WorkspaceTest` cases.
+- **Tier and dependencies:** `executor-xhigh`, one owner. Needs nothing.
+- **Status:** design recorded (2027-01-01); not started.
 
 ### WI-533 — A link planted in a repository's worktree list deletes nothing when Git prunes
 
