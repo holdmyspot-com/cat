@@ -136,7 +136,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, scripted(commands, _ -> new ScriptedGit(0, "")),
 				Platform.current());
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains(Path.of(entry).toString());
 			requireThat(commands, "commands").isEmpty();
@@ -170,7 +170,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, scripted(commands, _ -> new ScriptedGit(0, "")),
 				Platform.current());
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains(head.toString());
 			requireThat(commands, "commands").isEmpty();
@@ -197,13 +197,13 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, scripted(commands, _ -> new ScriptedGit(0, "")),
 				Platform.current());
 
-			Findings findings = search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of());
+			Findings findings = search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false);
 
 			requireThat(findings.committed(), "committed").isEmpty();
 			write(repository.resolve("worktrees/linked100/commondir"), "../..\n");
 			commands.clear();
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
 			requireThat(refusal.getMessage(), "message").contains("100");
 			requireThat(commands, "commands").isEmpty();
 		}
@@ -235,7 +235,7 @@ public final class SessionRepositorySearchTest
 				new Limits(Duration.ofSeconds(1), Limits.DEFAULT.entries()));
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("longer than 1 second");
 			requireThat(started.size(), "startedProcesses").isEqualTo(1);
@@ -272,7 +272,7 @@ public final class SessionRepositorySearchTest
 				return new ScriptedGit(0, "");
 			}), Platform.current());
 
-			search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of());
+			search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false);
 
 			for (List<String> command : commands)
 				requireThat(command, "command").contains("--git-dir=.git");
@@ -327,7 +327,7 @@ public final class SessionRepositorySearchTest
 			}), Platform.current());
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains(expected);
 			for (Throwable link = refusal; link != null; link = link.getCause())
@@ -356,7 +356,7 @@ public final class SessionRepositorySearchTest
 			Files.delete(project.resolve(".git/ORIG_HEAD"));
 
 			Findings findings = search(root, Yielding.executableFiles(), Platform.current()).
-				find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), List.of());
+				find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), _ -> false);
 
 			requireThat(findings.committed(), "committed").
 				isEqualTo(Set.of(new HeldEntry(Path.of("keys/later.key"), "keys/later.key")));
@@ -383,7 +383,7 @@ public final class SessionRepositorySearchTest
 			new Git(project).run("hash-object", "-w", "--", "notes.txt");
 
 			Findings findings = search(root, Yielding.executableFiles(), Platform.current()).
-				find(List.of(place("keys/later.key")), List.of(denied, other), List.of(), List.of(), List.of());
+				find(List.of(place("keys/later.key")), List.of(denied, other), List.of(), List.of(), _ -> false);
 
 			requireThat(findings.stored(), "stored").isEqualTo(Set.of(denied));
 		}
@@ -408,7 +408,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("keys/later.key")), List.of(denied), List.of(), List.of(), List.of()));
+				search.find(List.of(place("keys/later.key")), List.of(denied), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("cannot read " + denied);
 		}
@@ -434,7 +434,7 @@ public final class SessionRepositorySearchTest
 			git.run("config", "diff.orderFile", root.resolve("absent").toString());
 
 			Findings findings = search(root, Yielding.executableFiles(), Platform.current()).
-				find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), List.of());
+				find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), _ -> false);
 
 			requireThat(findings.committed(), "committed").
 				isEqualTo(Set.of(new HeldEntry(Path.of("keys/later.key"), "keys/later.key")));
@@ -484,7 +484,7 @@ public final class SessionRepositorySearchTest
 				expected = Set.of(new HeldEntry(Path.of("keys/later.key"), "Keys/Later.key"));
 
 			Findings findings = search(root, Yielding.executableFiles(), platform).
-				find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), List.of());
+				find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), _ -> false);
 
 			Set<HeldEntry> found = findings.committed();
 			if (holding == Holding.INDEX)
@@ -512,8 +512,8 @@ public final class SessionRepositorySearchTest
 			commit(new Git(project), "notes/KEY");
 
 			Findings findings = search(root, Yielding.executableFiles(), platform).
-				find(List.of(new Place("notes", Path.of("notes"), List.of("notes/key"))), List.of(),
-					List.of(), List.of(), List.of());
+				find(List.of(new Place("notes", Path.of("notes"), "notes/key"::equals)), List.of(),
+					List.of(), List.of(), _ -> false);
 
 			requireThat(findings.committed(), "committed").
 				isEqualTo(Set.of(new HeldEntry(Path.of("notes"), "notes/KEY")));
@@ -553,7 +553,7 @@ public final class SessionRepositorySearchTest
 				"[trace2]\n\tnormalTarget = " + trace.toString().replace('\\', '/') + "\n");
 
 			search(root, Yielding.executableFiles(), Platform.current()).
-				find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), List.of());
+				find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), _ -> false);
 
 			requireThat(Files.exists(trace), "traceExists").isFalse();
 		}
@@ -583,7 +583,7 @@ public final class SessionRepositorySearchTest
 				});
 
 			search(root, executables, Platform.current()).find(
-				List.of(place("key")), List.of(), List.of(), List.of(), List.of());
+				List.of(place("key")), List.of(), List.of(), List.of(), _ -> false);
 
 			requireThat(starts, "starts").isNotEmpty();
 			for (GitStart start : starts)
@@ -651,7 +651,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, executables, Platform.current());
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains(configuration.toString()).
 				contains("include or extension");
@@ -687,7 +687,7 @@ public final class SessionRepositorySearchTest
 				return new ScriptedGit(0, "");
 			}), Platform.current());
 
-			Findings findings = search.find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), List.of());
+			Findings findings = search.find(List.of(place("keys/later.key")), List.of(), List.of(), List.of(), _ -> false);
 
 			requireThat(findings.committed(), "committed").
 				isEqualTo(Set.of(new HeldEntry(Path.of("keys/later.key"), "keys/later.key")));
@@ -714,7 +714,7 @@ public final class SessionRepositorySearchTest
 
 			IOException refusal = expectThrows(IOException.class, () ->
 				search.find(
-					List.of(new Place("notes", Path.of("notes"), List.of("notes"))), List.of(), List.of(), List.of(), List.of()));
+					List.of(new Place("notes", Path.of("notes"), _ -> true)), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("more than 50 entries");
 		}
@@ -748,7 +748,7 @@ public final class SessionRepositorySearchTest
 
 			IOException refusal = expectThrows(IOException.class, () ->
 				search.find(
-					List.of(new Place("notes", Path.of("notes"), List.of("notes"))), List.of(), List.of(), List.of(), List.of()));
+					List.of(new Place("notes", Path.of("notes"), _ -> true)), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("more than 50 entries");
 		}
@@ -784,7 +784,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("sparse");
 		}
@@ -853,7 +853,7 @@ public final class SessionRepositorySearchTest
 			requireThat(ByteBuffer.wrap(header).getInt(4), "version").isEqualTo(version);
 			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
 
-			Findings findings = search.find(List.of(place("keys/hidden.key")), List.of(), List.of(), List.of(), List.of());
+			Findings findings = search.find(List.of(place("keys/hidden.key")), List.of(), List.of(), List.of(), _ -> false);
 
 			requireThat(findings.staged(), "staged").
 				isEqualTo(Set.of(new HeldEntry(Path.of("keys/hidden.key"), "keys/hidden.key")));
@@ -887,7 +887,7 @@ public final class SessionRepositorySearchTest
 				Clock.systemUTC(), new Limits(Duration.ofMinutes(5), 50));
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("more than 50 entries");
 		}
@@ -911,7 +911,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("256 MiB");
 		}
@@ -951,7 +951,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("absent.key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains(configuration.toString()).contains("1 MiB");
 		}
@@ -985,7 +985,7 @@ public final class SessionRepositorySearchTest
 				});
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(), List.of(denied), List.of(), List.of(), List.of()));
+				search.find(List.of(), List.of(denied), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("longer than");
 			requireThat(visited, "visited").isEqualTo(List.of(denied.toRealPath()));
@@ -1015,7 +1015,7 @@ public final class SessionRepositorySearchTest
 			}), Platform.current(), clock, new Limits(Duration.ofSeconds(1), Limits.DEFAULT.entries()));
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("key")), List.of(), List.of(), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
 
 			requireThat(refusal.getMessage(), "message").contains("longer than 1 second");
 			requireThat(commands, "commands").size().isEqualTo(3);
@@ -1072,7 +1072,7 @@ public final class SessionRepositorySearchTest
 				SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
 
 				IOException refusal = expectThrows(IOException.class, () ->
-					search.find(List.of(place("keys/later.key")), List.of(denied), List.of(), List.of(), List.of()));
+					search.find(List.of(place("keys/later.key")), List.of(denied), List.of(), List.of(), _ -> false));
 
 				requireThat(refusal.getMessage(), "message").contains("cannot read " + denied);
 				for (Throwable link = refusal; link != null; link = link.getCause())
@@ -1126,7 +1126,7 @@ public final class SessionRepositorySearchTest
 	 */
 	private static Place place(String path)
 	{
-		return new Place(path, Path.of(path), List.of());
+		return new Place(path, Path.of(path), _ -> false);
 	}
 
 	/**

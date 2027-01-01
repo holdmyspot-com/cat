@@ -2478,6 +2478,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			GitWorkTrees.hold(sessionDirectory.resolve("project"), "keys/hidden.key", Holding.EARLIER_COMMIT);
 			Files.delete(sessionDirectory.resolve("project/keys/hidden.key"));
 			Files.delete(sessionDirectory.resolve("initial-project/keys/hidden.key"));
+			// The key has changed since the start, so only its place shows that the repository holds it
+			Files.writeString(key, "the changed key\n");
 
 			launch.confine();
 			launch.useSourceHome(scope, home, keyHelperSettings(key));
@@ -2727,6 +2729,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
 			Path sessionDirectory = startResumable(launch, workspace);
 			GitWorkTrees.hold(sessionDirectory.resolve("project"), "keys/later.key", holding);
+			// The key has changed since the session added it, so only its place shows that the repository holds it
+			Files.writeString(key, "the changed key\n");
 
 			launch.useSourceHome(scope, home, keyHelperSettings(key));
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
@@ -3170,6 +3174,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			Path key = project.resolve("keys/late.key");
 			// A command's key file that others can read is refused for that reason alone
 			Files.setPosixFilePermissions(key, PosixFilePermissions.fromString("rw-------"));
+			// The key has changed since the commit, so only its place shows that the repository holds it
+			Files.writeString(key, "the changed key\n");
 
 			launch.useSourceHome(scope, home, keyHelperSettings(key));
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
@@ -3398,11 +3404,47 @@ public final class ClaudeHarnessHomeLaunchTest
 			Path sessionFile = startResumable(launch, workspace).resolve("project/x");
 			requireThat(Files.readString(sessionFile), "sessionFile").isEqualTo("the workspace's x\n");
 
+			// The file has changed since the start, so only its place shows that the repository holds it
+			Files.writeString(sessionFile, "changed since the start\n");
 			launch.deniedReads = List.of(sessionFile);
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> launch.start(launch.fakeClaude(), workspace));
 
 			requireThat(refusal.getMessage(), "message").contains(sessionFile.toString()).contains("in a commit");
+		}
+	}
+
+	/**
+	 * Verifies that a folder which the start left out of the project's copy, and to which the workspace supplied a file,
+	 * is judged file by file: a file that the session created there does not count, and the workspace's file does.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeDecidesPerFileInLeftOutFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path left = Files.createDirectories(launch.project.resolve("d"));
+			Files.writeString(left.resolve("other"), "the project's file\n");
+			Files.writeString(Files.createDirectories(workspace.resolve("d")).resolve("y"), "the workspace's file\n");
+			launch.deniedReads = List.of(left);
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "d/x", "commit");
+
+			launch.deniedReads = List.of(project.resolve("d/x"));
+			launch.start(launch.fakeClaude(), workspace).close();
+			Launch.endOwner(project.getParent());
+
+			Path supplied = project.resolve("d/y");
+			launch.deniedReads = List.of(supplied);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(supplied.toString()).contains("project's repository");
 		}
 	}
 

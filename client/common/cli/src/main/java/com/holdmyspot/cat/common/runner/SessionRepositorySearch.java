@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -135,14 +136,14 @@ public final class SessionRepositorySearch
 	 *                       content is looked for unless a file of {@code suppliedFiles} holds it too
 	 * @param suppliedFiles  the files and folders whose content the session was given, such as the copy of its project
 	 *                       that its start made and its evidence
-	 * @param withheld       places of the session's project that the start withheld from the session, whose files'
-	 *                       content is not looked for
+	 * @param isWithheld     indicates whether the start withheld the session's project's file at a path, with {@code /}
+	 *                       between names, from the session, so that the content of the file there now is not looked for
 	 * @return what the repository holds
 	 * @throws IOException if the search cannot tell what the repository holds; its message holds nothing that Git
 	 *                     printed
 	 */
 	public Findings find(Collection<Place> places, Collection<Path> deniedFiles, Collection<Path> catDeniedFiles,
-		Collection<Path> suppliedFiles, Collection<String> withheld) throws IOException
+		Collection<Path> suppliedFiles, Predicate<String> isWithheld) throws IOException
 	{
 		Findings findings = new Findings(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
 		if (places.isEmpty() && deniedFiles.isEmpty() && catDeniedFiles.isEmpty())
@@ -160,13 +161,14 @@ public final class SessionRepositorySearch
 				SearchableRepository.requireOwnSettings(git, project, gitFolders);
 				for (String gitFolder : gitFolders)
 					requireReadableHistory(git, gitFolder);
-				Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, withheld, isSettled,
+				Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, isWithheld, isSettled,
 					deadline);
-				Map<String, Path> catById = DeniedBlobs.findIds(git, project, catDeniedFiles, withheld, isSettled, deadline);
+				Map<String, Path> catById = DeniedBlobs.findIds(git, project, catDeniedFiles, isWithheld, isSettled,
+					deadline);
 				// CAT's folders hold copies of what sessions were given, which the resume does not keep from this one
 				if (!catById.isEmpty())
 				{
-					catById.keySet().removeAll(DeniedBlobs.findIds(git, project, suppliedFiles, List.of(),
+					catById.keySet().removeAll(DeniedBlobs.findIds(git, project, suppliedFiles, _ -> false,
 						(_, path) -> !Files.isReadable(path), deadline).keySet());
 				}
 				catById.forEach(deniedById::putIfAbsent);
@@ -421,8 +423,7 @@ public final class SessionRepositorySearch
 			return;
 		for (Place place : matching)
 		{
-			boolean isWithheld = place.withheld().stream().anyMatch(start -> isAtOrBelow(file, start));
-			if (!isWithheld)
+			if (!place.isWithheld().test(file))
 				entries.add(new HeldEntry(place.denied(), file));
 		}
 		// One such file refuses the resume, so the search reads and keeps no more of what the repository holds
@@ -458,28 +459,28 @@ public final class SessionRepositorySearch
 	/**
 	 * A place of the repository at which a file is one that the resume denies.
 	 *
-	 * @param path     the path in the repository, with {@code /} between names, which covers the files below it
-	 * @param denied   the denied path that the place stands for, as the resume names it
-	 * @param withheld the paths in the repository at and below which the start withheld the files from the session,
-	 *                 compared with letter case
+	 * @param path       the path in the repository, with {@code /} between names, which covers the files below it
+	 * @param denied     the denied path that the place stands for, as the resume names it
+	 * @param isWithheld indicates whether the start withheld the file at a path that the place covers from the session,
+	 *                   so that what the repository holds there does not count
 	 */
-	public record Place(String path, Path denied, List<String> withheld)
+	public record Place(String path, Path denied, Predicate<String> isWithheld)
 	{
 		/**
 		 * Creates a place.
 		 *
-		 * @param path     the path in the repository, with {@code /} between names, which covers the files below it
-		 * @param denied   the denied path that the place stands for, as the resume names it
-		 * @param withheld the paths in the repository at and below which the start withheld the files from the session,
-		 *                 compared with letter case
-		 * @throws NullPointerException     if any argument is null or {@code withheld} contains null
+		 * @param path       the path in the repository, with {@code /} between names, which covers the files below it
+		 * @param denied     the denied path that the place stands for, as the resume names it
+		 * @param isWithheld indicates whether the start withheld the file at a path that the place covers from the
+		 *                   session, so that what the repository holds there does not count
+		 * @throws NullPointerException     if any argument is null
 		 * @throws IllegalArgumentException if {@code path} is blank
 		 */
 		public Place
 		{
 			requireThat(path, "path").isNotBlank();
 			requireThat(denied, "denied").isNotNull();
-			withheld = List.copyOf(withheld);
+			requireThat(isWithheld, "isWithheld").isNotNull();
 		}
 	}
 

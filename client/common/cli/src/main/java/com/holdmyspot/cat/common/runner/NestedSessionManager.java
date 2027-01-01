@@ -44,6 +44,7 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
@@ -67,6 +68,7 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -1622,9 +1624,10 @@ public final class NestedSessionManager
 	 * case. It also refuses if the object store holds the content of a newly denied file that exists, under any name.
 	 * <p>
 	 * A file whose copy the session's start removed does not count, whatever the session has since committed or staged at
-	 * its place, and neither does one that the copy of its folder never takes. In the session's project, a path that the
-	 * copy of the project or of the workspace left out counts only if the start put a file or folder there. Content that
-	 * no commit or index entry lists at a denied place, and whose file has since changed, is not found.
+	 * its place, and neither does one that the copy of its folder never takes. In the session's project, a file at or
+	 * below a path that the copy of the project or of the workspace left out counts only if the start put a file or
+	 * folder at the file's own place. Content that no commit or index entry lists at a denied place, and whose file has
+	 * since changed, is not found.
 	 *
 	 * @param nestedSession     the nested session, which no runner changes during this method
 	 * @param project           the folder that the nested session's project was copied from
@@ -1705,26 +1708,34 @@ public final class NestedSessionManager
 		List<Path> given = new ArrayList<>(readable);
 		SourceFolder projectSource = findProjectSource(project);
 		given.add(projectSource.real());
-		List<SessionRepositorySearch.Place> places = new ArrayList<>(findRepositoryPlaces(projectSource,
-			Stream.concat(removed.stream(), projectLeftOut.stream()).toList(), denied));
+		List<Path> projectWithheld = Stream.concat(removed.stream(), projectLeftOut.stream()).toList();
+		List<SessionRepositorySearch.Place> places = new ArrayList<>(findRepositoryPlaces(projectSource, projectWithheld,
+			isAtOrBelowAny(projectWithheld), denied));
 		if (workspace != null)
 		{
 			SourceFolder workspaceSource = findWorkspaceSource(workspace);
 			given.add(workspaceSource.real());
-			places.addAll(findRepositoryPlaces(workspaceSource,
-				Stream.concat(removed.stream(), workspaceLeftOut.stream()).toList(), denied));
+			List<Path> workspaceWithheld = Stream.concat(removed.stream(), workspaceLeftOut.stream()).toList();
+			places.addAll(findRepositoryPlaces(workspaceSource, workspaceWithheld, isAtOrBelowAny(workspaceWithheld),
+				denied));
 		}
 		// A file can also be named by its path in the session's project, such as a key that only the session holds
 		Path sessionProject = folder.resolve(PROJECT_DIRECTORY);
 		Path realProject = RealPaths.resolve(sessionProject);
 		SourceFolder ownProject = new SourceFolder(realProject,
 			List.of(sessionProject.toAbsolutePath().normalize(), realProject), Set.of());
-		// A path that one source left out is the session's own only when no source supplied it to the start
+		// A file at a path that one source left out is the session's own only when no source supplied that very file to
+		// the start
 		Path initialProject = folder.resolve(INITIAL_PROJECT_DIRECTORY);
+		List<Path> leftOut = Stream.concat(projectLeftOut.stream(), workspaceLeftOut.stream()).toList();
+		Predicate<String> isRemoved = isAtOrBelowAny(removed);
+		Predicate<String> isLeftOut = isAtOrBelowAny(leftOut);
+		Predicate<String> isOwn = file -> isRemoved.test(file) ||
+			(isLeftOut.test(file) && isAbsent(initialProject, file));
+		// A denial at or below a left-out path that holds nothing has no file that could count
 		List<Path> ownWithheld = Stream.concat(removed.stream(),
-			Stream.concat(projectLeftOut.stream(), workspaceLeftOut.stream()).
-				filter(path -> Files.notExists(initialProject.resolve(path), NOFOLLOW_LINKS))).toList();
-		places.addAll(findRepositoryPlaces(ownProject, ownWithheld, denied));
+			leftOut.stream().filter(path -> Files.notExists(initialProject.resolve(path), NOFOLLOW_LINKS))).toList();
+		places.addAll(findRepositoryPlaces(ownProject, ownWithheld, isOwn, denied));
 
 		// The session may have written its folder, so nothing there counts as content that it was given
 		Path realFolder = RealPaths.resolve(folder.toAbsolutePath());
@@ -1750,8 +1761,7 @@ public final class NestedSessionManager
 		SessionRepositorySearch.Findings findings;
 		try
 		{
-			findings = search.find(places, deniedContent, catDenied, supplied,
-				ownWithheld.stream().map(PortablePaths::text).toList());
+			findings = search.find(places, deniedContent, catDenied, supplied, isOwn);
 		}
 		catch (IOException e)
 		{
@@ -1788,21 +1798,54 @@ public final class NestedSessionManager
 	 * Returns the places of a session project's repository at which a file of one source folder is one that a resume
 	 * denies.
 	 *
-	 * @param source   the source folder
-	 * @param withheld the paths, relative to the source folder, that the session's start withheld
-	 * @param denied   the files and folders that the resume denies the session reading
+	 * @param source     the source folder
+	 * @param withheld   the paths, relative to the source folder, at or below which a denial has no place to search
+	 * @param isWithheld indicates whether the start withheld the file at a path in the repository from the session
+	 * @param denied     the files and folders that the resume denies the session reading
 	 * @return the places
 	 * @throws IOException if a path cannot be resolved
 	 */
 	private static List<SessionRepositorySearch.Place> findRepositoryPlaces(SourceFolder source, List<Path> withheld,
-		Collection<Path> denied) throws IOException
+		Predicate<String> isWithheld, Collection<Path> denied) throws IOException
 	{
 		Map<Path, Path> newlyDenied = new LinkedHashMap<>();
 		addNewlyDenied(newlyDenied, source, withheld, denied);
-		List<String> withheldPlaces = withheld.stream().map(PortablePaths::text).toList();
 		return newlyDenied.entrySet().stream().map(entry ->
-			new SessionRepositorySearch.Place(PortablePaths.text(entry.getKey()), entry.getValue(), withheldPlaces)).
+			new SessionRepositorySearch.Place(PortablePaths.text(entry.getKey()), entry.getValue(), isWithheld)).
 			toList();
+	}
+
+	/**
+	 * Returns the test of whether a path in a repository is one of some places or lies below one.
+	 *
+	 * @param places the places
+	 * @return the test, of a path with {@code /} between names, compared with letter case
+	 */
+	private static Predicate<String> isAtOrBelowAny(List<Path> places)
+	{
+		List<String> texts = places.stream().map(PortablePaths::text).toList();
+		return file -> texts.stream().anyMatch(place -> SessionRepositorySearch.isAtOrBelow(file, place));
+	}
+
+	/**
+	 * Indicates whether the session's start put nothing at a file's place in the session's project.
+	 *
+	 * @param initialProject the folder that holds the project as the start made it
+	 * @param file           the file's path in the repository of the session's project
+	 * @return {@code true} if there is nothing at the file's place; {@code false} if there is, or CAT cannot tell
+	 */
+	private static boolean isAbsent(Path initialProject, String file)
+	{
+		try
+		{
+			return Files.notExists(initialProject.resolve(file), NOFOLLOW_LINKS);
+		}
+		catch (InvalidPathException _)
+		{
+			// The session may have put a path into its repository that the platform cannot name. Passing the exception on
+			// would repeat that path in the refusal, and CAT cannot tell that the start did not supply it, so it counts.
+			return false;
+		}
 	}
 
 	/**

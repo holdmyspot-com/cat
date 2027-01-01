@@ -1307,9 +1307,9 @@ session.
 
 	On macOS and Windows, a denied place also covers names that differ from it only in the case of ASCII letters. A file
 	does not count when the session's start never copied it, or removed its copy from the session's project, whatever the
-	session has since committed or staged at that place. In the session's project, a place that the copy of the project
-	or of the workspace left out still counts when the other copy put a file there. A copy that the start kept in the
-	session's project counts, also when the first commit leaves it out.
+	session has since committed or staged at that place. In the session's project, a file at or below a place that the
+	copy of the project or of the workspace left out counts only when the other copy put a file or folder at the file's
+	own place. A copy that the start kept in the session's project counts, also when the first commit leaves it out.
 
 	CAT also denies a session paths of its own, with `--cat-deny-read` or `--cat-folder-deny-read`. For example, the
 	request server denies a requested session its responses folder, which holds copies of the asking session's files.
