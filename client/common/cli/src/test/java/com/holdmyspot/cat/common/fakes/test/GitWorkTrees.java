@@ -8,6 +8,8 @@ import com.holdmyspot.cat.common.git.Git;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -85,9 +87,43 @@ public final class GitWorkTrees
 		Git git = new Git(project);
 		git.run("init", "--quiet");
 		git.run("add", "--all");
-		git.run("-c", "user.name=CAT Test", "-c", "user.email=cat-test@example.com", "-c", "commit.gpgsign=false",
-			"commit", "--quiet", "--no-verify", "--allow-empty", "--message", "Recorded files");
+		commit(project, "Recorded files");
 		return project;
+	}
+
+	/**
+	 * Commits what a work tree's index holds, also when that is what its head holds already.
+	 *
+	 * @param workTree the work tree, which only a test has written
+	 * @param message  the commit message
+	 * @throws IOException if Git fails
+	 */
+	public static void commit(Path workTree, String message) throws IOException
+	{
+		inTestRepository(workTree).run("-c", "user.name=CAT Test", "-c", "user.email=cat-test@example.com", "-c",
+			"commit.gpgsign=false", "commit", "--quiet", "--no-verify", "--allow-empty", "--message", message);
+	}
+
+	/**
+	 * Returns a Git command without the settings that it passes with {@code -c}, so that a test double of Git can read
+	 * the words that CAT asked for.
+	 *
+	 * @param command the Git program followed by its arguments
+	 * @return the command without each {@code -c} and the setting after it
+	 */
+	public static List<String> withoutSettings(List<String> command)
+	{
+		List<String> kept = new ArrayList<>();
+		Iterator<String> words = command.iterator();
+		while (words.hasNext())
+		{
+			String word = words.next();
+			if (word.equals("-c"))
+				words.next();
+			else
+				kept.add(word);
+		}
+		return kept;
 	}
 
 	/**
@@ -165,7 +201,7 @@ public final class GitWorkTrees
 	 */
 	public static Path addLinkedWorkTree(Path workTree, Path linked) throws IOException
 	{
-		new Git(workTree).run("worktree", "add", "--quiet", "--detach", linked.toString());
+		inTestRepository(workTree).run("worktree", "add", "--quiet", "--detach", linked.toString());
 		return linked;
 	}
 

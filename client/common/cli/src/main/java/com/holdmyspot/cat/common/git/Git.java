@@ -33,26 +33,30 @@ import java.util.concurrent.Future;
  * fails.
  * <p>
  * Only these subcommands run: {@code add}, {@code cat-file}, {@code check-ignore}, {@code checkout}, {@code clone},
- * {@code commit}, {@code config}, {@code diff}, {@code hash-object}, {@code init}, {@code ls-files}, {@code ls-tree},
- * {@code read-tree}, {@code reset}, {@code rev-list}, {@code rev-parse}, {@code show}, {@code status},
- * {@code update-index}, {@code worktree} and {@code write-tree}. Before the subcommand, only the options {@code -c},
- * {@code --literal-pathspecs}, {@code --git-dir=}, {@code --work-tree=.} and {@code --no-replace-objects} are accepted,
- * and {@code -c} only with {@code commit.gpgSign=false}, {@code core.commitGraph=false}, {@code index.threads=false},
- * {@code user.name} or {@code user.email}. After the subcommand and before {@code --}, each accepts only the options
- * that CAT passes to it, each written in full; the failure for another option names the accepted ones. A {@code commit}
- * must pass {@code --allow-empty}, so one with nothing staged records an empty commit, and a {@code worktree remove}
- * must pass {@code --force}. Any other command fails before Git starts.
+ * {@code commit-tree}, {@code config}, {@code diff}, {@code hash-object}, {@code init}, {@code ls-files},
+ * {@code ls-tree}, {@code read-tree}, {@code reset}, {@code rev-list}, {@code rev-parse}, {@code show}, {@code status},
+ * {@code update-index}, {@code update-ref}, {@code worktree} and {@code write-tree}. Before the subcommand, only these
+ * words are accepted: {@code --literal-pathspecs} and {@code -c index.threads=false} by {@code ls-files};
+ * {@code -c core.commitGraph=false} by {@code rev-list} and {@code rev-parse}; {@code --git-dir=} by those three, and
+ * {@code --git-dir=.git} by {@code cat-file}, {@code hash-object} and {@code ls-tree}; {@code --work-tree=.} by these
+ * six; and {@code --no-replace-objects} by these six except {@code hash-object}. After the subcommand and before
+ * {@code --}, each accepts only the options that CAT passes to it, each written in full; the failure for another option
+ * names the accepted ones. A {@code config} names a variable, not a command such as {@code edit}. A {@code worktree}
+ * command is {@code add} with {@code --no-checkout}, {@code list}, {@code prune} or {@code remove} with
+ * {@code --force}. An {@code init} passes no folder and no existing separate Git folder. It is refused in a folder
+ * whose {@code .git} exists without a {@code HEAD}, such as in a linked work tree, and with {@code --bare} in one that
+ * holds {@code config} or {@code commondir} without a {@code HEAD}. Any other command fails before Git starts.
  * <p>
- * No command opens an editor, so a {@code commit} without a message fails. A {@code commit} is not signed and replays
- * no recorded resolution of a conflict. A {@code show} prints a commit in Git's "medium" format, whatever format the
- * configuration sets, and checks no signature, and neither it nor a {@code diff} converts a file's content for display.
- * A {@code clone} reads only a repository in a local folder.
+ * {@code commit} does not run, because Git runs further commands after it that the repository's state selects;
+ * {@code write-tree}, {@code commit-tree} and {@code update-ref} record a commit. No command opens an editor or signs
+ * a commit. A {@code show} prints a commit in Git's "medium" format, whatever format the configuration sets, and checks
+ * no signature, and neither it nor a {@code diff} converts a file's content for display. A {@code clone} reads only a
+ * repository in a local folder.
  * <p>
  * Before a command that can run a hook, Git lists the hooks that configuration defines, and before one that reads file
  * content, the filters of the repository. The command fails if configuration defines a hook whose name holds {@code =},
  * or the repository sets a filter whose name holds it. A hook or filter that another process configures after its
- * listing is not covered. {@code init} in a folder whose {@code .git} holds no {@code HEAD} does not turn off a hook
- * that the configuration in that {@code .git} defines.
+ * listing is not covered.
  * <p>
  * No command enters a submodule, so that no program that a submodule's configuration names runs. {@code status} and
  * {@code diff} report a changed submodule commit, but not the uncommitted changes inside a submodule, and {@code add}

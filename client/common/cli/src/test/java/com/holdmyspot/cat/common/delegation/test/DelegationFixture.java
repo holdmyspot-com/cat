@@ -5,6 +5,7 @@ import com.holdmyspot.cat.common.test.ProcessCompletionContract;
 import com.holdmyspot.cat.common.build.BuildAdmission;
 import com.holdmyspot.cat.common.build.BuildObservations;
 import com.holdmyspot.cat.common.build.BuildObservations.ProcessState;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -168,13 +169,14 @@ final class DelegationFixture
 		String output = "";
 		if (command.getFirst().equals("git"))
 		{
-			if (command.get(1).equals("rev-parse"))
+			String subcommand = GitWorkTrees.withoutSettings(command).get(1);
+			if (subcommand.equals("rev-parse"))
 				output = directory + "\n";
-			else if (command.get(1).equals("hash-object"))
+			else if (subcommand.equals("hash-object"))
 				output = "fake-blob\n";
-			else if (command.get(1).equals("write-tree"))
+			else if (subcommand.equals("write-tree"))
 				output = "fake-tree\n";
-			else if (command.get(1).equals("commit-tree"))
+			else if (subcommand.equals("commit-tree"))
 				output = "fake-commit\n";
 		}
 		else

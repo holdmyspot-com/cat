@@ -1940,10 +1940,8 @@ public final class NestedSessionManagerTest
 	 */
 	private static void commit(Path repository, String message) throws IOException
 	{
-		Git git = new Git(repository);
-		git.run("add", "--all", "--force");
-		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
-			"--quiet", "--allow-empty", "--message", message);
+		new Git(repository).run("add", "--all", "--force");
+		GitWorkTrees.commit(repository, message);
 	}
 
 	/**
@@ -2758,7 +2756,7 @@ public final class NestedSessionManagerTest
 				Path main = root.resolve("main");
 				Path gitFolder = writeRepository(main);
 				writeWithheldHistory(main);
-				new Git(main).run("worktree", "add", "--quiet", "--detach", project.toString());
+				GitWorkTrees.addLinkedWorkTree(main, project);
 				moveObjects(gitFolder, store);
 				return gitFolder;
 			}

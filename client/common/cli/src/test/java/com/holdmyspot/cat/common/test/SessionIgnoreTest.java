@@ -78,7 +78,7 @@ public final class SessionIgnoreTest
 			Path project = GitWorkTrees.create(cleanup.add(Files.createTempDirectory("cat-ignore-")).resolve("project"));
 			Files.writeString(project.resolve(".gitignore"), "build/", UTF_8);
 			new Git(project).run("add", ".gitignore");
-			new Git(project).run("commit", "--quiet", "--allow-empty", "-m", "ignore");
+			GitWorkTrees.commit(project, "ignore");
 
 			SessionDirectory session = open(project);
 
@@ -540,7 +540,7 @@ public final class SessionIgnoreTest
 	{
 		return SessionIgnoreSecrets.getSessionIgnoreAccess().gitProcess(builder ->
 		{
-			List<String> command = builder.command();
+			List<String> command = GitWorkTrees.withoutSettings(builder.command());
 			if (!project.toFile().equals(builder.directory()))
 				throw new AssertionError("Git runs in " + builder.directory() + " instead of " + project);
 			if (command.equals(List.of("git", "check-ignore", "--quiet", "--no-index", GitQueriesContract.PROBE)))

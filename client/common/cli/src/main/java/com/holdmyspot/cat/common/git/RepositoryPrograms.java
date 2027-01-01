@@ -11,6 +11,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,12 +30,11 @@ import java.util.concurrent.Future;
 /**
  * Changes a Git command so that it runs no program that its repository's configuration or hooks name, so that code
  * which can write the repository cannot have a program run wherever the command runs. Only a command that
- * {@link AllowedSubcommand} accepts runs: one of its subcommands, with the options and settings that it lists.
+ * {@link AllowedSubcommand} accepts runs: one of its subcommands, with the words and options that it lists.
  * Hooks do not run, whether a hooks folder holds them or any configuration, the system's and the user's included,
  * defines them. Filter programs that the system's configuration, the user's configuration or the command's own
- * environment names still run. An {@code init} in a folder whose {@code .git} holds no {@code HEAD} does not turn off a
- * hook that the configuration in that {@code .git} defines. A hook or filter that another process configures after the
- * command lists the configured ones is not covered.
+ * environment names still run. A hook or filter that another process configures after the command lists the configured
+ * ones is not covered.
  * <p>
  * The programs that a submodule's configuration names do not run either, because no command enters a submodule.
  * {@code status} and {@code diff} report a changed submodule commit, but not the uncommitted changes inside a
@@ -86,16 +87,15 @@ final class RepositoryPrograms
 	 * @throws UnsupportedOperationException if {@link AllowedSubcommand} refuses the command, before any Git process
 	 *                                       starts
 	 * @throws IOException                   if the repository cannot be inspected, it configures a filter that a command
-	 *                                       line cannot override, or configuration defines a hook that a command line
-	 *                                       cannot turn off
+	 *                                       line cannot override, configuration defines a hook that a command line cannot
+	 *                                       turn off, or an {@code init} would write a folder whose configuration cannot
+	 *                                       be inspected
 	 */
 	static void block(ProcessBuilder builder, ExecutableFiles.ProcessLauncher launcher) throws IOException
 	{
 		List<String> command = builder.command();
 		int subcommandIndex = findSubcommand(command);
 		AllowedSubcommand subcommand = AllowedSubcommand.resolve(command, subcommandIndex);
-		// Git takes the editor from this variable before any configuration; ":" is a command that changes nothing
-		builder.environment().put("GIT_EDITOR", ":");
 		// "config" reads no object, index or file content and runs no hook
 		if (subcommand == AllowedSubcommand.CONFIG)
 			return;
@@ -105,9 +105,6 @@ final class RepositoryPrograms
 			"-c", "core.hooksPath=" + emptyHooksFolder(),
 			"-c", "maintenance.auto=false",
 			"-c", "gc.auto=0",
-			// Otherwise a commit that meets a recorded resolution of a conflict replays it, which starts the merge drivers
-			// that the repository names
-			"-c", "rerere.enabled=false",
 			// Otherwise a diff shows a changed submodule by running a diff in it, which converts its files with the
 			// programs that the submodule names
 			"-c", "diff.submodule=short",
@@ -119,6 +116,7 @@ final class RepositoryPrograms
 		// runs the "reference-transaction" hook during it when ".git" holds no "HEAD"
 		if (subcommand == AllowedSubcommand.INIT)
 		{
+			requireInspectableTarget(builder);
 			settings.addAll(findHookOverrides(builder, settings, launcher));
 			settings.addAll(command.subList(1, command.size()));
 			builder.command(settings);
@@ -133,12 +131,18 @@ final class RepositoryPrograms
 		if (subcommand == AllowedSubcommand.CLONE)
 			allowedProtocols = "file";
 		builder.environment().put("GIT_ALLOW_PROTOCOL", allowedProtocols);
-		// "rev-parse" and "ls-tree" read no file content either, and a search of a session's repository runs them once for
-		// each of many trees
-		boolean readsNoIndex = subcommand == AllowedSubcommand.REV_PARSE || subcommand == AllowedSubcommand.LS_TREE ||
+		// These read no file content and write nothing, so they run no filter and no hook. The settings still keep the
+		// file system monitor off, which "rev-parse" starts when it reads the index for a name such as ":file". A search of
+		// a session's repository runs "rev-parse" and "ls-tree" once for each of many trees.
+		boolean runsNoHookOrFilter = subcommand == AllowedSubcommand.REV_PARSE ||
+			subcommand == AllowedSubcommand.LS_TREE ||
 			(subcommand == AllowedSubcommand.CHECK_IGNORE && command.contains("--no-index"));
-		if (readsNoIndex)
+		if (runsNoHookOrFilter)
+		{
+			settings.addAll(command.subList(1, command.size()));
+			builder.command(settings);
 			return;
+		}
 
 		// The later inspections run with these settings too, because "status" and "diff" can write the index, which runs a
 		// hook
@@ -166,6 +170,50 @@ final class RepositoryPrograms
 		replacement.addAll(filterOverrides);
 		replacement.addAll(arguments);
 		builder.command(replacement);
+	}
+
+	/**
+	 * Refuses an {@code init} that would write a repository whose configuration Git might not read when it lists the
+	 * configured hooks, so that a hook that it defines could run: one whose files exist without a {@code HEAD}, or a
+	 * separate Git folder that exists. The files are {@code .git}, or with {@code --bare} the {@code config} and
+	 * {@code commondir} of the folder that the command runs in.
+	 *
+	 * @param command the {@code init} command, whose directory is the folder that it runs in
+	 * @throws IOException if the command would write such a repository
+	 */
+	private static void requireInspectableTarget(ProcessBuilder command) throws IOException
+	{
+		Path folder = command.directory().toPath();
+		Path gitFolder;
+		boolean holdsRepositoryFiles;
+		if (command.command().contains("--bare"))
+		{
+			gitFolder = folder;
+			holdsRepositoryFiles = Files.exists(folder.resolve("config")) || Files.exists(folder.resolve("commondir"));
+		}
+		else
+		{
+			gitFolder = folder.resolve(".git");
+			holdsRepositoryFiles = Files.exists(gitFolder, LinkOption.NOFOLLOW_LINKS);
+		}
+		boolean lacksHead = holdsRepositoryFiles && !Files.exists(gitFolder.resolve("HEAD"));
+		if (lacksHead)
+		{
+			throw new IOException("Refusing to run Git in " + folder + ": " + gitFolder + " has repository files but no " +
+				"HEAD, so Git might not read its configuration before \"init\" and CAT cannot turn off the hooks that it " +
+				"defines. Use an empty folder.");
+		}
+		for (String argument : command.command())
+		{
+			if (!argument.startsWith("--separate-git-dir="))
+				continue;
+			Path separate = folder.resolve(argument.substring(argument.indexOf('=') + 1));
+			if (Files.exists(separate, LinkOption.NOFOLLOW_LINKS))
+			{
+				throw new IOException("Refusing to run Git in " + folder + ": " + separate + " exists, and CAT cannot turn " +
+					"off the hooks that a configuration there defines. Name a folder that does not exist.");
+			}
+		}
 	}
 
 	/**

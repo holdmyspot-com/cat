@@ -214,9 +214,7 @@ public final class GitTest
 
 			git.run("init", "--quiet");
 
-			// GIT_EDITOR is the one variable that Git adds, so that no command starts an editor
-			requireThat(observed.get(), "environment").
-				isEqualTo(Map.of("GIT_CONFIG_NOSYSTEM", "1", "GIT_EDITOR", ":"));
+			requireThat(observed.get(), "environment").isEqualTo(Map.of("GIT_CONFIG_NOSYSTEM", "1"));
 		}
 	}
 
@@ -353,8 +351,7 @@ public final class GitTest
 			Path directory = gitDirectory.getParent();
 			Files.writeString(directory.resolve("file.txt"), "content", UTF_8);
 			git.run("add", "file.txt");
-			git.run("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit",
-				"--quiet", "--allow-empty", "--message", "file");
+			GitWorkTrees.commit(directory, "file");
 			String tree = git.lines("rev-parse", "HEAD^{tree}").getFirst();
 			Path object = gitDirectory.resolve("objects").resolve(tree.substring(0, 2)).resolve(tree.substring(2));
 			// Windows refuses to delete a file that is read-only, as Git makes its objects
@@ -398,7 +395,7 @@ public final class GitTest
 			Git git = new Git(project);
 
 			git.run("add", "--all");
-			git.run("commit", "--quiet", "--allow-empty", "--no-verify", "--message", "files");
+			commitIndex(git);
 
 			requireThat(programs.ran(), "ran").isEmpty();
 			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of("file.txt"));
@@ -432,7 +429,7 @@ public final class GitTest
 			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.fromMillis(0));
 
 			git.run("add", "--all");
-			git.run("commit", "--quiet", "--allow-empty", "--no-verify", "--message", "files");
+			commitIndex(git);
 
 			requireThat(programs.ran(), "ran").isEmpty();
 		}
@@ -547,30 +544,13 @@ public final class GitTest
 	}
 
 	/**
-	 * Returns commands that start no program of the repository, whatever it configures.
+	 * Verifies that a {@code config} command, which reads no file content and runs no hook, keeps its words in a
+	 * repository that configures a hook.
 	 *
-	 * @return the subcommand and arguments of each command
-	 */
-	@DataProvider
-	public static Object[][] commandsThatStartNoProgram()
-	{
-		return new Object[][]
-		{
-			{new String[]{"config", "--list"}},
-			{new String[]{"rev-parse", "--git-dir"}},
-			{new String[]{"check-ignore", "--no-index", "file.txt"}}
-		};
-	}
-
-	/**
-	 * Verifies that a command that starts no program of the repository keeps its words in a repository that configures a
-	 * hook.
-	 *
-	 * @param arguments the command's subcommand and arguments
 	 * @throws IOException if the repository fixture cannot be created or Git fails
 	 */
-	@Test(dataProvider = "commandsThatStartNoProgram")
-	public void keepsWordsOfCommandThatStartsNothing(String[] arguments) throws IOException
+	@Test
+	public void keepsWordsOfConfigCommand() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -585,11 +565,34 @@ public final class GitTest
 			git.run("init", "--quiet");
 			git.run("config", "hook.local.event", "pre-commit");
 
-			git.status(arguments);
+			git.status("config", "--list");
 
-			List<String> expected = new ArrayList<>(List.of(Git.program()));
-			expected.addAll(List.of(arguments));
-			requireThat(observed.get(), "command").isEqualTo(expected);
+			requireThat(observed.get(), "command").isEqualTo(List.of(Git.program(), "config", "--list"));
+		}
+	}
+
+	/**
+	 * Verifies that naming a file of the index, which Git reads the index for, runs no file system monitor that the
+	 * repository's configuration names.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void revParseRunsNoMonitor() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Files.writeString(project.resolve("file.txt"), "content", UTF_8);
+			Git git = new Git(project);
+			git.run("add", "file.txt");
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsMonitor(project);
+
+			git.run("rev-parse", "--verify", ":file.txt");
+
+			requireThat(programs.ran(), "ran").isEmpty();
 		}
 	}
 
@@ -816,7 +819,8 @@ public final class GitTest
 			Git git = new Git(project);
 			for (String[] setting : settings)
 				git.run(setting);
-			git.run("commit", "--quiet", "--all", "--allow-empty", "-m", "ignore the submodule");
+			git.run("add", "--all");
+			GitWorkTrees.commit(project, "ignore the submodule");
 			GitWorkTrees.recordFiles(project.resolve("module"));
 
 			requireThat(git.lines("status", "--porcelain"), "porcelain").isEmpty();
@@ -881,7 +885,7 @@ public final class GitTest
 			requireThat(git.lines("status", "--porcelain"), "porcelain").contains("D  module/old.md");
 			requireThat(git.lines("diff", "--name-only", "HEAD"), "changedFiles").contains("module/old.md");
 
-			git.run("commit", "--quiet", "--allow-empty", "-m", "replace the folder");
+			GitWorkTrees.commit(project, "replace the folder");
 			requireThat(git.lines("diff", "--name-only", "HEAD~1", "HEAD", "--", "."), "committedFiles").
 				contains("module/old.md");
 		}
@@ -921,6 +925,15 @@ public final class GitTest
 				// "--namespace" takes the next word as its value, so the subcommand is "merge"
 				{new String[]{"--namespace", "status", "merge"}},
 				{new String[]{"-c", "a.b=c"}},
+				// A setting that the subcommand does not take, and a listed setting with another value
+				{new String[]{"-c", "core.fsmonitor=marker", "ls-files"}},
+				{new String[]{"-c", "core.commitGraph=true", "rev-parse", "HEAD"}},
+				// "hash-object" takes no Git folder besides ".git"
+				{new String[]{"--git-dir=other", "hash-object", "--no-filters", "--", "file"}},
+				// Git runs programs after a commit, such as the merge drivers that apply an autostash
+				{new String[]{"commit", "--quiet", "--allow-empty", "--message", "committed"}},
+				{new String[]{"commit", "--all", "--allow-empty"}},
+				{new String[]{"stash", "apply"}},
 				{new String[0]}
 			};
 	}
@@ -973,40 +986,9 @@ public final class GitTest
 			git.run("config", "commit.gpgSign", "true");
 			git.run("config", "gpg.program", programs.writeProgram(root.resolve("signer"), "signer").toString());
 
-			int status = git.status("commit", "--quiet", "--allow-empty", "--message", "unsigned");
+			commitIndex(git);
 
 			requireThat(programs.ran(), "ran").isEmpty();
-			requireThat(status, "status").isEqualTo(0);
-		}
-	}
-
-	/**
-	 * Verifies that a commit that names no message fails for lack of one, without starting the editor that the
-	 * repository's configuration names or, with the configuration that shows the change in the editor, its text
-	 * converter.
-	 *
-	 * @throws IOException if the repository fixture cannot be created or Git fails
-	 */
-	@Test
-	public void commitWithoutMessageRunsNoProgram() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
-			Path project = GitWorkTrees.create(root.resolve("project"));
-			Files.writeString(project.resolve("selected.marker"), "content\n", UTF_8);
-			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
-			Git git = new Git(project);
-			git.run("config", "core.editor", programs.command("editor"));
-			git.run("config", "commit.verbose", "true");
-			git.run("config", "diff.marker.textconv", programs.copyingCommand("converter"));
-			MarkerPrograms.addAttributes(project, "*.marker diff=marker");
-			git.run("add", "--all");
-
-			int status = git.status("commit", "--allow-empty");
-
-			requireThat(programs.ran(), "ran").isEmpty();
-			requireThat(status, "status").isEqualTo(1);
 		}
 	}
 
@@ -1091,36 +1073,79 @@ public final class GitTest
 	}
 
 	/**
-	 * Verifies that a commit starts no merge driver that the repository's configuration names, although the repository
-	 * records a resolution of the conflict that a file holds, which Git replays through that driver after a commit.
+	 * Verifies that a commit is refused while the ref {@code MERGE_AUTOSTASH} holds a stash, which Git applies after a
+	 * commit through a merge driver that the repository's configuration names, so the driver does not run.
 	 *
 	 * @throws IOException if the repository fixture cannot be created or Git fails
 	 */
 	@Test
-	public void commitRunsNoMergeDriver() throws IOException
+	public void refusesCommitWithPendingAutostash() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
 			Path project = GitWorkTrees.create(root.resolve("project"));
-			Files.writeString(project.resolve("conflicted.txt"),
-				"<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> theirs\n", UTF_8);
-			// Git finds the resolution under the name that its list of unresolved files gives the file
-			String conflict = "1".repeat(40);
-			Path resolution = Files.createDirectories(project.resolve(".git/rr-cache").resolve(conflict));
-			Files.writeString(resolution.resolve("preimage"), "<<<<<<<\nours\n=======\ntheirs\n>>>>>>>\n", UTF_8);
-			Files.writeString(resolution.resolve("postimage"), "resolved\n", UTF_8);
-			Files.writeString(project.resolve(".git/MERGE_RR"), conflict + "\tconflicted.txt\0", UTF_8);
 			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			stageCommitWithPendingAutostash(project, programs);
 			Git git = new Git(project);
-			git.run("config", "merge.marker.driver", programs.command("driver"));
-			MarkerPrograms.addAttributes(project, "conflicted.txt merge=marker");
+			String head = git.lines("rev-parse", "HEAD").getFirst();
 
-			int status = git.status("commit", "--quiet", "--allow-empty", "--message", "resolved");
+			expectThrows(UnsupportedOperationException.class,
+				() -> git.status("commit", "--quiet", "--allow-empty", "--message", "committed"));
 
 			requireThat(programs.ran(), "ran").isEmpty();
-			requireThat(status, "status").isEqualTo(0);
+			requireThat(git.lines("rev-parse", "HEAD").getFirst(), "head").isEqualTo(head);
 		}
+	}
+
+	/**
+	 * Verifies that {@code init} is refused before Git starts where the folder that it would write holds a repository
+	 * without a {@code HEAD}, or where the separate Git folder that it names exists. Git does not read the configuration
+	 * there when CAT lists the configured hooks, so a hook that the configuration defines could run.
+	 *
+	 * @param existing  the file that the folder holds before the command, relative to the folder
+	 * @param arguments the command's arguments
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "unreadableInitTargets")
+	public void refusesInitOfUninspectableRepository(String existing, String[] arguments) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path file = directory.resolve(existing);
+			Files.createDirectories(file.getParent());
+			Files.writeString(file, "[hook \"local\"]\n\tevent = reference-transaction\n", UTF_8);
+			Git git = new Git(directory, Map.of(), builder ->
+			{
+				throw new AssertionError("Git started: " + builder.command());
+			});
+
+			IOException refusal = expectThrows(IOException.class, () -> git.status(arguments));
+
+			requireThat(refusal.getMessage(), "message").contains("Refusing to run");
+		}
+	}
+
+	/**
+	 * Returns the folders that {@code init} would write without CAT being able to read their configuration.
+	 *
+	 * @return for each case, a file that the folder holds and the command's arguments
+	 */
+	@DataProvider
+	public static Object[][] unreadableInitTargets()
+	{
+		return new Object[][]
+			{
+				{".git/config", new String[]{"init", "--quiet"}},
+				// A file that names the repository's folder
+				{".git", new String[]{"init", "--quiet"}},
+				// Names the folder whose configuration the repository shares
+				{".git/commondir", new String[]{"init", "--quiet"}},
+				{"config", new String[]{"init", "--bare", "--quiet"}},
+				{"commondir", new String[]{"init", "--bare", "--quiet"}},
+				{"store/config", new String[]{"init", "--quiet", "--separate-git-dir=store"}}
+			};
 	}
 
 	/**
@@ -1152,52 +1177,39 @@ public final class GitTest
 		return new Object[][]
 			{
 				// Each switches on again a program that a protection switches off
-				{new String[]{"commit", "--allow-empty", "-S"}},
+				{new String[]{"commit-tree", "-S", "tree"}},
+				// CAT records only a first commit
+				{new String[]{"commit-tree", "-p", "parent", "tree"}},
 				{new String[]{"show", "--ext-diff", "HEAD"}},
 				{new String[]{"diff", "--textconv", "HEAD"}},
 				{new String[]{"status", "--ignore-submodules=none"}},
 				{new String[]{"-c", "core.fsmonitor=marker", "status"}},
+				{new String[]{"-c", "commit.gpgSign=false", "status"}},
 				// Git accepts an abbreviation of "--textconv"
 				{new String[]{"diff", "--textco", "HEAD"}},
 				// Each starts a program that the repository names, or enters submodules
 				{new String[]{"add", "-p"}},
 				{new String[]{"add", "-i"}},
 				{new String[]{"checkout", "--merge", "HEAD"}},
-				{new String[]{"commit", "--allow-empty", "--trailer", "key: value"}},
-				{new String[]{"commit", "--allow-empty", "--dry-run"}},
-				{new String[]{"commit", "--allow-empty", "--short"}},
-				{new String[]{"worktree", "remove", "folder"}}
+				{new String[]{"worktree", "remove", "folder"}},
+				// Checks out files with filters that only the new work tree's configuration may name
+				{new String[]{"worktree", "add", "--detach", "folder"}},
+				{new String[]{"worktree", "move", "folder", "other"}},
+				{new String[]{"worktree"}},
+				// Acts on another repository than the one whose configuration CAT reads
+				{new String[]{"--git-dir=other", "status"}},
+				{new String[]{"--git-dir=other", "add", "--all"}},
+				{new String[]{"init", "--quiet", "other"}},
+				{new String[]{"init", "--", "other"}},
+				// Reads the paths in another way than the paths that CAT leaves out
+				{new String[]{"--literal-pathspecs", "add", "--all"}},
+				// Starts the editor that the repository's configuration names
+				{new String[]{"config", "edit"}},
+				{new String[]{"config", "--", "edit"}},
+				// Each changes references that CAT does not name
+				{new String[]{"update-ref", "--stdin"}},
+				{new String[]{"update-ref", "-d", "HEAD"}}
 			};
-	}
-
-	/**
-	 * Verifies that a commit that does not ask for an empty commit is refused before it changes anything or lists the
-	 * changes, which would start the filter of a submodule with changed files.
-	 *
-	 * @throws IOException if the repository fixture cannot be created or Git fails
-	 */
-	@Test
-	public void refusesCommitWithoutAllowEmpty() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
-			Path project = projectWithSubmodule(root);
-			Path submodule = project.resolve("module");
-			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
-			programs.nameAsFilter(submodule, "nested", "*.md");
-			// Git reads a file through its clean filter when the file's time differs from the recorded one
-			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.fromMillis(0));
-			Git git = new Git(project);
-			String head = git.lines("rev-parse", "HEAD").getFirst();
-
-			UnsupportedOperationException refusal = expectThrows(UnsupportedOperationException.class,
-				() -> git.status("commit", "--quiet", "--message", "nothing"));
-
-			requireThat(refusal.getMessage(), "message").contains("--allow-empty");
-			requireThat(programs.ran(), "ran").isEmpty();
-			requireThat(git.lines("rev-parse", "HEAD").getFirst(), "head").isEqualTo(head);
-		}
 	}
 
 	/**
@@ -1243,9 +1255,8 @@ public final class GitTest
 			Path part = Files.writeString(submodule.resolve("part.md"), "newer part", UTF_8);
 			GitWorkTrees.recordFiles(submodule);
 			// Records the submodule's new commit, which Git's default restrictions leave unstaged
-			Git unrestricted = Git.inCatRepository(project, isolatedEnvironment(root), CodeLoadingVariables::start);
-			unrestricted.run("add", "module");
-			unrestricted.run("commit", "--quiet", "-m", "update module");
+			GitWorkTrees.inTestRepository(project).run("add", "module");
+			GitWorkTrees.commit(project, "update module");
 			Git git = new Git(project);
 			git.run("config", "submodule.recurse", "true");
 			git.run("config", "submodule.module.url", "./module");
@@ -1276,14 +1287,13 @@ public final class GitTest
 	}
 
 	/**
-	 * Verifies that a command that would describe the work tree's changes runs no filter of a submodule, although the
-	 * repository's configuration has Git report every change of the submodule.
+	 * Verifies that a checkout, after which Git lists the files that differ from the checked-out commit by default, runs
+	 * no filter of a submodule, although the repository's configuration has Git report every change of the submodule.
 	 *
-	 * @param arguments the command's subcommand and arguments
 	 * @throws IOException if the repository fixture cannot be created or Git cannot run
 	 */
-	@Test(dataProvider = "commandsThatDescribeChanges")
-	public void describesNoSubmoduleFiles(String[] arguments) throws IOException
+	@Test
+	public void checkoutDescribesNoSubmoduleFiles() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1291,34 +1301,15 @@ public final class GitTest
 			Path project = projectWithSubmodule(root);
 			Path submodule = project.resolve("module");
 			Git git = new Git(project);
-			git.run("config", "core.editor", "true");
 			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
 			programs.nameAsFilter(submodule, "nested", "*.md");
 			// Has Git read the file again, which runs the filter
 			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.from(Instant.parse("2030-01-01T00:00:00Z")));
 
-			git.status(arguments);
+			git.status("checkout", "--detach", "HEAD");
 
 			requireThat(programs.ran(), "ran").isEmpty();
 		}
-	}
-
-	/**
-	 * Returns commands that, as Git runs them by default, list the files that differ from the last commit.
-	 *
-	 * @return the arguments of each command
-	 */
-	@DataProvider
-	public static Object[][] commandsThatDescribeChanges()
-	{
-		return new Object[][]
-			{
-				// Nothing is staged, so Git records an empty commit without listing the changes to explain that
-				{new String[]{"commit", "--quiet", "--allow-empty", "--message", "empty"}},
-				// The text that the editor receives lists the changes
-				{new String[]{"commit", "--allow-empty"}},
-				{new String[]{"checkout", "--detach", "HEAD"}}
-			};
 	}
 
 	/**
@@ -1340,8 +1331,45 @@ public final class GitTest
 			"[submodule \"module\"]\n\tpath = module\n\turl = ./module\n\tignore = none\n", UTF_8);
 		Git git = new Git(project);
 		git.run("add", "module", ".gitmodules");
-		git.run("commit", "--quiet", "--allow-empty", "-m", "add module");
+		GitWorkTrees.commit(project, "add module");
 		return project;
+	}
+
+	/**
+	 * Stages a change of a file in a repository whose ref {@code MERGE_AUTOSTASH} holds a stash of another change of
+	 * that file, and names a merge driver for the file.
+	 *
+	 * @param project  the repository's work tree
+	 * @param programs records whether the merge driver ran
+	 * @throws IOException if the repository cannot be prepared
+	 */
+	private static void stageCommitWithPendingAutostash(Path project, MarkerPrograms programs) throws IOException
+	{
+		Path file = Files.writeString(project.resolve("merged.txt"), "first\n2\n3\n4\nlast\n", UTF_8);
+		GitWorkTrees.recordFiles(project);
+		// The stash and the commit change different lines, so applying the stash after the commit merges the two
+		Git unrestricted = GitWorkTrees.inTestRepository(project);
+		Files.writeString(file, "stashed\n2\n3\n4\nlast\n", UTF_8);
+		String stash = unrestricted.lines("stash", "create").getFirst();
+		unrestricted.run("update-ref", "MERGE_AUTOSTASH", stash);
+		Files.writeString(file, "first\n2\n3\n4\ncommitted\n", UTF_8);
+		Git git = new Git(project);
+		git.run("add", "--all");
+		git.run("config", "merge.marker.driver", programs.command("driver"));
+		MarkerPrograms.addAttributes(project, "merged.txt merge=marker");
+	}
+
+	/**
+	 * Records what a repository's index holds as a commit without a parent, and moves the head to it.
+	 *
+	 * @param git the repository's Git
+	 * @throws IOException if Git fails
+	 */
+	private static void commitIndex(Git git) throws IOException
+	{
+		String tree = git.run("write-tree").strip();
+		String commit = git.run("commit-tree", tree, "-m", "files").strip();
+		git.run("update-ref", "HEAD", commit);
 	}
 
 	/**

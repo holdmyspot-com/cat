@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.git.Git;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -50,7 +51,7 @@ final class TestRepositories
 			""".formatted(excludes), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
 		Files.writeString(project.resolve(".gitignore"), "/.cat/sessions/\n");
 		git.run("add", "--all");
-		git.run("commit", "--quiet", "--allow-empty", "-m", "initial");
+		GitWorkTrees.commit(project, "initial");
 		return git;
 	}
 

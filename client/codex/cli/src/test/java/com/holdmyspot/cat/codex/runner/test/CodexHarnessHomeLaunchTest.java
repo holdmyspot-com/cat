@@ -4807,8 +4807,7 @@ public final class CodexHarnessHomeLaunchTest
 		git.run("init", "--quiet");
 		Path written = Files.writeString(repository.resolve(file), content);
 		git.run("add", "--all", "--force");
-		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
-			"--quiet", "--allow-empty", "--message", "add");
+		GitWorkTrees.commit(repository, "add");
 		return written;
 	}
 

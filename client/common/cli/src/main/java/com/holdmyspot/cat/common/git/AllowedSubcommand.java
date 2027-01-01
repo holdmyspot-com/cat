@@ -9,9 +9,11 @@ import java.util.stream.Collectors;
 
 /**
  * A subcommand that CAT runs on a repository that it did not create. Every other subcommand is refused before Git
- * starts, such as {@code merge}, which starts merge drivers, or an alias that the repository defines, which starts any
- * command. So is every option that a subcommand's constant does not list, and every {@code -c} setting that CAT does
- * not pass, because a later option or setting overrides an earlier one and so could switch a program on again.
+ * starts, such as {@code merge}, which starts merge drivers, {@code commit}, after which Git runs further commands
+ * that the repository's state selects, such as the one that applies an autostash through a merge driver, or an alias
+ * that the repository defines, which starts any command. So is every option that a subcommand's constant does not list,
+ * because a later option overrides an earlier one and so could switch a program on again, and every word before the
+ * subcommand that the subcommand does not take, such as a {@code -c} setting that switches a program on.
  * <p>
  * {@link RepositoryPrograms} keeps each of these from running a hook, the file system monitor, background maintenance,
  * an editor and a program that fetches from a remote. Git starts no pager, because its output is a pipe. Each constant
@@ -50,15 +52,12 @@ enum AllowedSubcommand
 	 */
 	CLONE("clone", List.of("--no-checkout", "--quiet", "--shared"), List.of()),
 	/**
-	 * Starts a signing program: {@code --no-gpg-sign}. Starts merge drivers when it replays the recorded resolution of a
-	 * conflict: {@code rerere.enabled=false}. Starts filters, which are replaced, and a submodule's programs when Git
-	 * lists the changed files, either for the text that an editor receives, which {@code --no-status} leaves out, or to
-	 * explain that nothing is staged, which Git does not do with {@code --allow-empty}: a command must pass that option.
+	 * Starts a signing program for {@code -S}, which is not listed: {@code --no-gpg-sign} keeps signing off.
 	 */
-	COMMIT("commit", List.of("--all", "--allow-empty", "--no-verify", "--quiet"), List.of("--message", "-m"),
-		"--no-gpg-sign", "--no-status"),
+	COMMIT_TREE("commit-tree", List.of(), List.of("-m"), "--no-gpg-sign"),
 	/**
-	 * Starts no further program.
+	 * Starts an editor for the {@code edit} command of Git 2.46 and later: the first word that is not an option must be
+	 * a variable's name, which holds a "." as no command's name does.
 	 */
 	CONFIG("config",
 		List.of("--get", "--global", "--list", "--local", "--name-only", "--no-includes", "--unset", "-z"),
@@ -76,10 +75,13 @@ enum AllowedSubcommand
 	HASH_OBJECT("hash-object", List.of("--no-filters"), List.of()),
 	/**
 	 * Starts no program besides the hook that Git 2.46 and later runs during it, which is switched off as every hook is.
+	 * It must initialize the folder that it runs in, so a command passes no other folder, because CAT reads the
+	 * configured hooks from that one.
 	 */
 	INIT("init", List.of("--bare", "--quiet", "--separate-git-dir=", "-q"), List.of()),
 	/**
-	 * Starts no further program in the forms that CAT runs it, which read no file content.
+	 * Starts no further program in the forms that CAT runs it, which read no file content, also with
+	 * {@code --literal-pathspecs} before it.
 	 */
 	LS_FILES("ls-files",
 		List.of("--directory", "--error-unmatch", "--exclude-standard", "--ignored", "--others", "--stage", "-z"),
@@ -105,7 +107,8 @@ enum AllowedSubcommand
 	 */
 	REV_LIST("rev-list", List.of("--all", "--quiet", "--reflog"), List.of()),
 	/**
-	 * Starts no further program.
+	 * Starts no further program. It reads only the repository that {@code --git-dir=} before it names, whose index it
+	 * reads for a name such as {@code :file}.
 	 */
 	REV_PARSE("rev-parse",
 		List.of("--absolute-git-dir", "--git-common-dir", "--git-dir", "--is-inside-work-tree", "--path-format=", "--quiet",
@@ -128,8 +131,14 @@ enum AllowedSubcommand
 	 */
 	UPDATE_INDEX("update-index", List.of("--add", "--assume-unchanged"), List.of("--cacheinfo")),
 	/**
-	 * Its {@code add} starts filters, which are replaced, when it checks files out. Its {@code remove} without
-	 * {@code --force} runs {@code status} in the work tree, also inside submodules: a command must pass that option.
+	 * Starts no program besides the hook that it runs, which is switched off as every hook is.
+	 */
+	UPDATE_REF("update-ref", List.of(), List.of()),
+	/**
+	 * Its {@code add} would check files out with the filters that the new work tree's configuration names, which can
+	 * differ from the ones that CAT reads, such as through {@code includeIf "gitdir:..."}: a command must pass
+	 * {@code --no-checkout}. Its {@code remove} without {@code --force} runs {@code status} in the work tree, also inside
+	 * submodules: a command must pass that option. Only {@code add}, {@code list}, {@code prune} and {@code remove} run.
 	 */
 	WORKTREE("worktree", List.of("--detach", "--force", "--no-checkout", "--porcelain", "--quiet"), List.of()),
 	/**
@@ -137,12 +146,6 @@ enum AllowedSubcommand
 	 */
 	WRITE_TREE("write-tree", List.of(), List.of());
 
-	/**
-	 * The settings that CAT passes with {@code -c} before a subcommand. An entry that ends with "=" accepts any value;
-	 * any other entry is accepted only as written. None of them names a program.
-	 */
-	private static final List<String> SETTINGS = List.of("commit.gpgSign=false", "commit.gpgsign=false",
-		"core.commitGraph=false", "index.threads=false", "user.email=", "user.name=");
 	/**
 	 * The subcommand as Git's command line names it, which is compared with the command's own word.
 	 */
@@ -199,9 +202,9 @@ enum AllowedSubcommand
 	 * @param subcommandIndex the index of the subcommand in {@code command}, or the size of {@code command} if it has
 	 *                        none
 	 * @return the subcommand's constant
-	 * @throws UnsupportedOperationException if the command has no subcommand or an unlisted one, passes a setting or an
-	 *                                       option that is not listed, commits without passing {@code --allow-empty},
-	 *                                       or removes a worktree without passing {@code --force}
+	 * @throws UnsupportedOperationException if the command has no subcommand or an unlisted one, passes an unlisted
+	 *                                       option or a word before the subcommand that the subcommand does not take,
+	 *                                       or breaks a further condition of the subcommand's constant
 	 */
 	static AllowedSubcommand resolve(List<String> command, int subcommandIndex)
 	{
@@ -209,46 +212,67 @@ enum AllowedSubcommand
 		{
 			if (subcommandIndex < command.size() && command.get(subcommandIndex).equals(subcommand.word))
 			{
-				requireListedSettings(command, subcommandIndex);
+				subcommand.requireListedWordsBefore(command, subcommandIndex);
 				subcommand.requireListedOptions(command, subcommandIndex);
 				return subcommand;
 			}
 		}
 		String allowed = Arrays.stream(values()).map(subcommand -> subcommand.word).collect(Collectors.joining(", "));
-		throw refusal(command, "CAT runs only these Git subcommands: " + allowed + ". Before the subcommand, it passes " +
-			"only the options \"-c\", \"--literal-pathspecs\", \"--git-dir=\", \"--work-tree=.\" and " +
-			"\"--no-replace-objects\".");
+		throw refusal(command, "CAT runs only these Git subcommands: " + allowed + ". Before a subcommand, it passes " +
+			"only \"--literal-pathspecs\", \"--git-dir=\", \"--work-tree=.\", \"--no-replace-objects\", " +
+			"\"-c core.commitGraph=false\" and \"-c index.threads=false\", each only to the subcommands that take it.");
 	}
 
 	/**
-	 * Refuses a command that passes, with {@code -c}, a setting that {@link #SETTINGS} does not list.
+	 * Returns the words that CAT passes before this subcommand, and no others are accepted. An entry that ends with "="
+	 * accepts any value; any other entry is accepted only as written. A {@code -c} setting and its {@code -c} are one
+	 * entry. A new entry must not let Git start a program that the repository names.
+	 *
+	 * @return the words, which may be none
+	 */
+	private List<String> wordsBefore()
+	{
+		return switch (this)
+		{
+			case CAT_FILE, LS_TREE -> List.of("--git-dir=.git", "--work-tree=.", "--no-replace-objects");
+			case HASH_OBJECT -> List.of("--git-dir=.git", "--work-tree=.");
+			case LS_FILES -> List.of("--literal-pathspecs", "--git-dir=", "--work-tree=.", "--no-replace-objects",
+				"-c index.threads=false");
+			case REV_LIST, REV_PARSE -> List.of("--git-dir=", "--work-tree=.", "--no-replace-objects",
+				"-c core.commitGraph=false");
+			default -> List.of();
+		};
+	}
+
+	/**
+	 * Refuses a command that passes, before this subcommand, a word that the subcommand does not take.
 	 *
 	 * @param command         the Git program followed by its arguments
 	 * @param subcommandIndex the index of the subcommand in {@code command}
-	 * @throws UnsupportedOperationException if the command passes such a setting
+	 * @throws UnsupportedOperationException if the command passes such a word
 	 */
-	private static void requireListedSettings(List<String> command, int subcommandIndex)
+	private void requireListedWordsBefore(List<String> command, int subcommandIndex)
 	{
+		List<String> taken = wordsBefore();
 		int index = 1;
 		while (index < subcommandIndex)
 		{
-			if (!command.get(index).equals("-c"))
+			String argument = command.get(index);
+			++index;
+			// A setting is listed together with its "-c", so that "-c" cannot bring in another setting
+			if (argument.equals("-c"))
 			{
+				argument = "-c " + command.get(index);
 				++index;
-				continue;
 			}
-			String setting = command.get(index + 1);
-			if (!isListed(SETTINGS, setting))
-			{
-				throw refusal(command, "CAT passes only these settings with \"-c\": " + String.join(", ", SETTINGS) + ".");
-			}
-			index += 2;
+			if (!isListed(taken, argument))
+				throw refusal(command, "CAT does not pass \"" + argument + "\" before \"git " + word + "\".");
 		}
 	}
 
 	/**
-	 * Refuses a command that passes an option that this constant does not list, or that lacks an option that this
-	 * subcommand must pass. Words after {@code --} are not options.
+	 * Refuses a command that passes an option that this constant does not list, or that breaks a further condition of
+	 * this subcommand. Words after {@code --} are not options.
 	 *
 	 * @param command         the Git program followed by its arguments
 	 * @param subcommandIndex the index of the subcommand in {@code command}
@@ -279,15 +303,52 @@ enum AllowedSubcommand
 			else
 				throw refusal(command, refusedOption(argument));
 		}
-		if (this == COMMIT && !passed.contains("--allow-empty"))
+		// The words after "--" are operands too
+		if (index < command.size())
+			operands.addAll(command.subList(index + 1, command.size()));
+		if (this == CONFIG && !operands.isEmpty() && !operands.getFirst().contains("."))
 		{
-			throw refusal(command, "a \"git commit\" must pass \"--allow-empty\". Without it, Git lists the changed files " +
-				"when nothing is staged, which runs the programs that a submodule names.");
+			throw refusal(command, "the first word of a \"git config\" that is not an option must be a variable's name, " +
+				"which holds a \".\". Git 2.46 and later reads a word without one as a command, such as \"edit\", which " +
+				"starts the editor that the repository names.");
 		}
-		if (this == WORKTREE && !operands.isEmpty() && operands.getFirst().equals("remove") && !passed.contains("--force"))
+		if (this == INIT && !operands.isEmpty())
 		{
-			throw refusal(command, "a \"git worktree remove\" must pass \"--force\". Without it, Git runs \"status\" in " +
-				"the work tree and its submodules, which runs the programs that a submodule names.");
+			throw refusal(command, "a \"git init\" must initialize the folder that it runs in, so it passes no folder. " +
+				"CAT reads the configured hooks from the folder that it runs in.");
+		}
+		if (this == WORKTREE)
+			requireListedWorkTreeCommand(command, subcommandIndex, passed);
+	}
+
+	/**
+	 * Refuses a {@code worktree} command whose first word is not a command that CAT runs, or that lacks an option that
+	 * its command must pass.
+	 *
+	 * @param command         the Git program followed by its arguments
+	 * @param subcommandIndex the index of {@code worktree} in {@code command}
+	 * @param passed          the listed options that the command passes
+	 * @throws UnsupportedOperationException if the command is refused
+	 */
+	private static void requireListedWorkTreeCommand(List<String> command, int subcommandIndex, Set<String> passed)
+	{
+		String verb = "";
+		if (subcommandIndex + 1 < command.size())
+			verb = command.get(subcommandIndex + 1);
+		if (!List.of("add", "list", "prune", "remove").contains(verb))
+		{
+			throw refusal(command, "CAT runs only \"git worktree add\", \"list\", \"prune\" and \"remove\", with " +
+				"that word directly after \"worktree\".");
+		}
+		if (verb.equals("add") && !passed.contains("--no-checkout"))
+		{
+			throw refusal(command, "a \"git worktree add\" must pass \"--no-checkout\". Without it, Git checks files out " +
+				"with the filters that the new work tree's configuration names, which CAT has not read.");
+		}
+		if (verb.equals("remove") && !passed.contains("--force"))
+		{
+			throw refusal(command, "a \"git worktree remove\" must pass \"--force\". Without it, Git runs \"status\" " +
+				"in the work tree and its submodules, which runs the programs that a submodule names.");
 		}
 	}
 

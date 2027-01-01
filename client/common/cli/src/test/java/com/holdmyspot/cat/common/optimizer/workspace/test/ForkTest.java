@@ -123,7 +123,7 @@ public final class ForkTest
 		writeFile(base.resolve(ProgramFixture.name("run")), ProgramFixture.TEXT, EXECUTABLE);
 		Files.createSymbolicLink(base.resolve("alias.md"), Path.of("prompt.md"));
 		git.run("add", "--all");
-		git.run("commit", "--quiet", "--allow-empty", "-m", "initial");
+		GitWorkTrees.commit(base, "initial");
 		writeFile(base.resolve("ignored.md"), "ignored", READ_WRITE);
 		List<String> status = git.lines("status", "--porcelain");
 		requireThat(status, "status").isEmpty();
@@ -722,7 +722,7 @@ public final class ForkTest
 			writeFile(submodule.resolve("part.md"), "part", READ_WRITE);
 			GitWorkTrees.recordFiles(submodule);
 			git.run("add", "submodule");
-			git.run("commit", "--quiet", "--allow-empty", "-m", "add submodule");
+			GitWorkTrees.commit(base, "add submodule");
 
 			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
 			programs.nameAsMonitor(base);
@@ -772,7 +772,7 @@ public final class ForkTest
 			writeFile(submodule.resolve("part.md"), "part", READ_WRITE);
 			GitWorkTrees.recordFiles(submodule);
 			git.run("add", "submodule");
-			git.run("commit", "--quiet", "--allow-empty", "-m", "add submodule");
+			GitWorkTrees.commit(base, "add submodule");
 			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
 			programs.nameAsFilter(submodule, "nested", "*.md");
 			Files.writeString(submodule.resolve("part.md"), "edited", UTF_8);
@@ -808,10 +808,10 @@ public final class ForkTest
 			Git submoduleGit = new Git(submodule);
 			// The index records the path in the work tree, which the configuration names relative to ".git"
 			submoduleGit.run("update-index", "--add", "--cacheinfo", "160000," + commit + ",nested");
-			submoduleGit.run("commit", "--quiet", "--allow-empty", "-m", "add nested");
+			GitWorkTrees.commit(submodule, "add nested");
 			submoduleGit.run("config", "core.worktree", "../moved");
 			git.run("add", "submodule");
-			git.run("commit", "--quiet", "--allow-empty", "-m", "add submodule");
+			GitWorkTrees.commit(base, "add submodule");
 			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
 			programs.nameAsFilter(nested, "nested", "*.md");
 			// Git reads a file through its clean filter when the file's time differs from the recorded one
@@ -844,7 +844,7 @@ public final class ForkTest
 			String signed = GitWorkTrees.storeSignedCommit(base);
 			unrestricted.run("rm", "--quiet", "--cached", ".gitignore");
 			unrestricted.run("update-index", "--add", "--cacheinfo", "160000," + signed + ",.gitignore");
-			new Git(base).run("commit", "--quiet", "--allow-empty", "-m", "record a submodule");
+			GitWorkTrees.commit(base, "record a submodule");
 			Files.delete(ignoreFile(base));
 			Files.delete(base.resolve("ignored.md"));
 			GitWorkTrees.recordFiles(GitWorkTrees.create(ignoreFile(base)));
@@ -895,7 +895,7 @@ public final class ForkTest
 			writeFile(submodule.resolve("part.md"), "part", READ_WRITE);
 			GitWorkTrees.recordFiles(submodule);
 			git.run("add", "submodule");
-			git.run("commit", "--quiet", "--allow-empty", "-m", "add submodule");
+			GitWorkTrees.commit(base, "add submodule");
 			Path target = Files.move(submodule, root.resolve("target"));
 			Files.createSymbolicLink(submodule, target);
 			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
@@ -1039,7 +1039,7 @@ public final class ForkTest
 			Path base = repository(root);
 			Git git = new Git(base);
 			GitWorkTrees.inTestRepository(base).run("rm", "--quiet", "--cached", ".gitignore");
-			git.run("commit", "--quiet", "--allow-empty", "-m", "no ignore file");
+			GitWorkTrees.commit(base, "no ignore file");
 			Files.delete(ignoreFile(base));
 			Files.delete(base.resolve("ignored.md"));
 
@@ -1378,7 +1378,7 @@ public final class ForkTest
 			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
 			Path main = repository(root);
 			Path base = root.resolve("linked");
-			new Git(main).run("worktree", "add", "--quiet", "--detach", base.toString(), "HEAD");
+			GitWorkTrees.addLinkedWorkTree(main, base);
 			writeFile(base.resolve("ignored.md"), "ignored", READ_WRITE);
 
 			Fork.create(base, base.resolve(CAMPAIGNS + "/c1"), Set.of(), Yielding.fileReplacer(), REGISTRAR);

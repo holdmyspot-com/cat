@@ -2708,7 +2708,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			launch.useSourceHome(scope, home, keyHelperSettings(key));
 			Path project = repository.getParent();
 			if (damage.startsWith("unreadable_worktree_"))
-				new Git(project).run("worktree", "add", "--quiet", "--detach", "../linked");
+				GitWorkTrees.inTestRepository(project).run("worktree", "add", "--quiet", "--detach", "../linked");
 			if (damage.equals("unreadable_reflog_behind_link"))
 			{
 				Path moved = Files.move(repository.resolve("logs"), repository.resolve("moved-logs"));
@@ -4636,8 +4636,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		git.run("init", "--quiet");
 		Path written = Files.writeString(repository.resolve(file), content);
 		git.run("add", "--all", "--force");
-		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
-			"--quiet", "--allow-empty", "--message", "add");
+		GitWorkTrees.commit(repository, "add");
 		return written;
 	}
 

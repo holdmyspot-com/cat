@@ -2826,10 +2826,8 @@ public final class DeliveryTest
 		 */
 		private static void commit(Path base) throws IOException
 		{
-			Git git = new Git(base);
-			git.run("add", "--all");
-			git.run("-c", "user.name=CAT Test", "-c", "user.email=cat-test@example.com", "-c", "commit.gpgsign=false",
-				"commit", "--quiet", "--allow-empty", "--no-verify", "--message", "Recorded files");
+			new Git(base).run("add", "--all");
+			GitWorkTrees.commit(base, "Recorded files");
 		}
 
 		/**

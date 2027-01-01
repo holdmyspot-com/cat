@@ -156,6 +156,7 @@ public final class HarnessProjectRepository
 			recordCommitlessRepositories(git, root);
 			for (List<String> arguments : commands(identity.name(), identity.email()))
 				git.run(arguments.toArray(String[]::new));
+			commitBaseline(git);
 			for (int i = 0; i < hidden.size(); ++i)
 				Files.move(aside.resolve(Integer.toString(i)), hidden.get(i));
 		}
@@ -456,7 +457,7 @@ public final class HarnessProjectRepository
 	}
 
 	/**
-	 * Returns the Git commands that configure the identity of the copy's new repository and create its baseline, in
+	 * Returns the Git commands that configure the identity of the copy's new repository and stage its baseline, in
 	 * order.
 	 *
 	 * @param name  the Git user name
@@ -471,9 +472,21 @@ public final class HarnessProjectRepository
 			List.of("config", "gc.auto", "0"),
 			List.of("config", "user.name", name),
 			List.of("config", "user.email", email),
-			List.of("add", "--all"),
-			List.of("-c", "commit.gpgSign=false", "commit", "--quiet", "--allow-empty", "--no-verify", "-m",
-				"CAT fixture baseline"));
+			List.of("add", "--all"));
+	}
+
+	/**
+	 * Records what a new repository's index holds as its first commit, also when it holds nothing.
+	 *
+	 * @param git the repository
+	 * @throws IOException if Git fails
+	 */
+	private static void commitBaseline(Git git) throws IOException
+	{
+		// "git commit" runs further commands after it that the repository's state selects, so Git does not run it here
+		String tree = git.run("write-tree").strip();
+		String commit = git.run("commit-tree", tree, "-m", "CAT fixture baseline").strip();
+		git.run("update-ref", "HEAD", commit);
 	}
 
 	/**
