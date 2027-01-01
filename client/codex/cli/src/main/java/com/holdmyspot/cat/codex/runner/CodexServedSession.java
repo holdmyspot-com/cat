@@ -123,7 +123,8 @@ public final class CodexServedSession
 			}
 			ProcessIdentity harness = RequestServer.harnessIdentity(codex.get().processId(), chain);
 			Path codexHome = CodexInstallation.resolveHome(copy, accountHome, accountHome);
-			return new RequestServer.Session(policySource(reader, processes, harness, found.session(), plugin),
+			return new RequestServer.Session(policySource(reader, processes, harness, found.session(), plugin,
+				Platform.current()),
 				found.rollout(), found.project(), found.askingThread(), harness, codexHome);
 		};
 	}
@@ -141,17 +142,20 @@ public final class CodexServedSession
 	 * @param codex     the session's Codex process
 	 * @param session   the session
 	 * @param plugin    the absolute version folder of the session's CAT plugin, whose installer a refusal names
+	 * @param platform  the platform that the session runs on, which decides whether a sandbox selection is checked
+	 *                  against the session's read denials
 	 * @return the source
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static ParentPolicySource policySource(CodexPolicyReader reader, HarnessProcesses processes,
-		ProcessIdentity codex, CodexSession session, Path plugin)
+		ProcessIdentity codex, CodexSession session, Path plugin, Platform platform)
 	{
 		requireThat(reader, "reader").isNotNull();
 		requireThat(processes, "processes").isNotNull();
 		requireThat(codex, "codex").isNotNull();
 		requireThat(session, "session").isNotNull();
 		requireThat(plugin, "plugin").isNotNull();
+		requireThat(platform, "platform").isNotNull();
 		return new ParentPolicySource()
 		{
 			@Override
@@ -190,7 +194,7 @@ public final class CodexServedSession
 				throws IOException, PolicyRefusal
 			{
 				requireThat(askingThread, "askingThread").isNotNull();
-				return reader.readSandboxSelection(running(), askingThread, Platform.current());
+				return reader.readSandboxSelection(running(), askingThread, platform);
 			}
 
 			@Override

@@ -394,7 +394,7 @@ public final class MissingClaudeDenialsTest
 			CodexPolicyReader reader = new CodexPolicyReader(new CodexSystemFiles(CodexSystemFolder.at(system),
 				List.of(system.resolve("managed.plist")), slashTmp), CodexParentSession.codexReporting("0.160.0"));
 			return new ChildBound(CodexServedSession.policySource(reader, processes,
-				new ProcessIdentity(CODEX_PID, CODEX_START), session, plugin));
+				new ProcessIdentity(CODEX_PID, CODEX_START), session, plugin, Platform.current()));
 		}
 
 		/**
