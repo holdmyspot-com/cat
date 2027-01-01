@@ -158,6 +158,7 @@ public final class CodexRunner
 	private static final String EARLIER_LAYOUT_STAGING = ".codex-moving";
 	private final Waiting waiting;
 	private final ArtifactCheck artifactCheck;
+	private final Platform platform;
 	private final PrintWriter notices;
 
 	/**
@@ -184,11 +185,29 @@ public final class CodexRunner
 	 */
 	public CodexRunner(Waiting waiting, ArtifactCheck artifactCheck, PrintWriter notices)
 	{
+		this(waiting, artifactCheck, Platform.current(), notices);
+	}
+
+	/**
+	 * Creates a Codex artifact runner that starts sessions as it would on a platform that the caller names, so that a
+	 * caller such as a test can check which launches the runner refuses there. A launch that the runner does not refuse
+	 * must name the platform that this machine runs.
+	 *
+	 * @param waiting       how each nested session waits between the attempts of a retried operation
+	 * @param artifactCheck checks the artifact that a launch names
+	 * @param platform      the platform that decides how each session's sandbox is set up
+	 * @param notices       receives what a launch tells the person who started it about a session that starts
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public CodexRunner(Waiting waiting, ArtifactCheck artifactCheck, Platform platform, PrintWriter notices)
+	{
 		requireThat(waiting, "waiting").isNotNull();
 		requireThat(artifactCheck, "artifactCheck").isNotNull();
+		requireThat(platform, "platform").isNotNull();
 		requireThat(notices, "notices").isNotNull();
 		this.waiting = waiting;
 		this.artifactCheck = artifactCheck;
+		this.platform = platform;
 		this.notices = notices;
 	}
 
@@ -520,7 +539,7 @@ public final class CodexRunner
 		// resumed. Its elevated implementation fails the session's commands when a folder that holds their working folder
 		// is denied
 		CodexSystemFolder system = CodexSystemFolder.ofThisMachine(environment);
-		ReadDenials denials = CodexSessionSandbox.launchReadDenials(Platform.current(), bound, system);
+		ReadDenials denials = CodexSessionSandbox.launchReadDenials(platform, bound, system);
 		boolean enforcesReads = bound.sandboxed() && denials != ReadDenials.NONE;
 		// The session's repository can hold any login file, also one that the caller names, so a resume searches it for
 		// those that the start did not deny
@@ -614,10 +633,10 @@ public final class CodexRunner
 				caches = new HarnessDependencyCaches(launchDenials.uncovered(caches.directories()), caches.environment());
 			}
 			SessionRequestAccess.Shell shell = SessionRequestAccess.Shell.POSIX;
-			if (Platform.current().isWindows())
+			if (platform.isWindows())
 				shell = SessionRequestAccess.Shell.POWERSHELL;
 			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession, artifact, sessionRequests,
-				Platform.current(), shell).orElse(null);
+				platform, shell).orElse(null);
 			// A runner that a Codex thread starts gives the session the multi-agent state that the thread runs with
 			CodexParentMultiAgentState parentState = CodexParentMultiAgentState.read(scope.json(), hostHome,
 				environment.get(THREAD_ID));
@@ -640,7 +659,7 @@ public final class CodexRunner
 				// The names come from the workspace, because a resumed session may have changed its copy. On Linux Codex
 				// starts each sandboxed command through its own program inside the sandbox
 				hiddenFiles.addAll(StubbedPrograms.find(stubDirectory(workspace, stubDirectory), HARNESS_ID, executable, true,
-					Platform.current(), environment));
+					platform, environment));
 			}
 			// The session writes each file or directory that its project's links lead to outside it, as its caller may,
 			// and only reads the others, which are all of them when the launch asks for it. A link opens nothing that the
@@ -649,7 +668,7 @@ public final class CodexRunner
 			if (resumes)
 				LinkGrantRecord.retainFirstGranted(nestedSession.directory(), List.of());
 			List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, catDenials, hiddenFiles,
-				Platform.current(), environment, requestAccess, bound.asParentPolicy(), harnessHome);
+				platform, environment, requestAccess, bound.asParentPolicy(), harnessHome);
 			// Before Codex reads anything, so that a later resume knows what this launch let the session read
 			List<Path> launchReads = new ArrayList<>(namedReads);
 			launchReads.addAll(loginDenials);
@@ -705,12 +724,12 @@ public final class CodexRunner
 				policy = policy.withoutReadDenials();
 			// It bounds the sessions that this one requests, and decides what CAT reads for this one
 			ChildPolicy reportedPolicy = withLaunchReadDenials(policy, denials, nestedSession, readOnlyEvidence,
-				deniedReads, catDenials, hiddenFiles, linkTargets, environment, requestAccess, harnessHome);
+				deniedReads, catDenials, hiddenFiles, linkTargets, platform, environment, requestAccess, harnessHome);
 			// A harness home holds the plugins and hooks that the user installed, and the session uses them
 			boolean pluginsInstalled = installCat || !trialPlugins.isEmpty() || harnessHome != null;
 			// A Codex that npm installed starts as its native program, also inside the bubblewrap around the app-server,
 			// whose command names the program itself
-			HarnessExecutable codex = HarnessExecutable.find(executable, Platform.current(), environment);
+			HarnessExecutable codex = HarnessExecutable.find(executable, platform, environment);
 			String program = sessionProgram(executable, codex, stubDirectory != null);
 			List<String> appServer = appServerCommand(program, pluginsInstalled);
 			FileReplacer replacer = FileReplacer.retrying(waiting);
@@ -729,16 +748,16 @@ public final class CodexRunner
 					retainedConfiguration = isolatedConfiguration;
 				CodexConnectionConfiguration.copy(configuration(hostHome), stagedConfiguration, isolatedHome,
 					login.settings(codexFolder), worktree, caches, temporaryDirectory, toolOutputTokenLimit,
-					requestAccess, Platform.current(), parentState, policy, sessionPermissions, retainedConfiguration,
+					requestAccess, platform, parentState, policy, sessionPermissions, retainedConfiguration,
 					harnessHome);
 				if (policy.sandboxed())
 				{
 					CodexConnectionConfiguration.requireNarrowingLayers(system, policy);
-					if (Platform.current().isWindows())
+					if (platform.isWindows())
 						CodexSessionSandbox.requireSelectedImplementation(stagedConfiguration, system);
 					policyListener.accept(reportedPolicy);
 					sandbox = sessionSandbox(stagedConfiguration, manager, nestedSession, readOnlyEvidence, deniedReads,
-						catDenials, hiddenFiles, Platform.current(), environment, requestAccess, appServer, policy, denials,
+						catDenials, hiddenFiles, platform, environment, requestAccess, appServer, policy, denials,
 						harnessHome);
 				}
 				else
@@ -761,7 +780,7 @@ public final class CodexRunner
 				Files.deleteIfExists(stagedConfiguration);
 			}
 			Map<String, String> isolatedEnvironment = processEnvironment(environment, caches, isolatedHome,
-				nestedSession.directory(), temporaryDirectory, Platform.current(), login, codexHome, stubPath);
+				nestedSession.directory(), temporaryDirectory, platform, login, codexHome, stubPath);
 			codex.applyTo(isolatedEnvironment);
 			if (policy.sandboxed())
 			{
@@ -1014,6 +1033,7 @@ public final class CodexRunner
 	 * @param catDenials       the entries of {@code deniedReads} that only CAT's own options name
 	 * @param hiddenFiles      the files and directories that the launch itself hides from the session
 	 * @param linkTargets      the targets of the project's links that the session is granted
+	 * @param platform         the platform that the session runs on
 	 * @param environment      the caller's environment
 	 * @param requestAccess    the session's request access, or {@code null} if it may request none
 	 * @param harnessHome      the session's Codex home when it is a harness home, or {@code null}
@@ -1022,18 +1042,18 @@ public final class CodexRunner
 	 */
 	private static ChildPolicy withLaunchReadDenials(ChildPolicy policy, ReadDenials denials,
 		NestedSession nestedSession, List<Path> readOnlyEvidence, List<Path> deniedReads, CatDenials catDenials,
-		List<Path> hiddenFiles, List<Path> linkTargets, Map<String, String> environment,
+		List<Path> hiddenFiles, List<Path> linkTargets, Platform platform, Map<String, String> environment,
 		SessionRequestAccess requestAccess, Path harnessHome) throws IOException
 	{
 		if (!policy.sandboxed() || denials == ReadDenials.NONE)
 			return policy;
 		List<Path> unreadable = new ArrayList<>(deniedReads);
 		unreadable.addAll(hiddenFiles);
-		unreadable.addAll(findPrivatePaths(nestedSession, Platform.current(), environment, requestAccess, harnessHome));
+		unreadable.addAll(findPrivatePaths(nestedSession, platform, environment, requestAccess, harnessHome));
 		// The caller can name a path that it denies relative to the runner's working folder
 		unreadable.replaceAll(Path::toAbsolutePath);
 		List<Path> readable = new ArrayList<>(findGrantedEvidence(nestedSession, readOnlyEvidence, deniedReads, catDenials,
-			hiddenFiles, Platform.current(), environment, requestAccess, policy, denials, harnessHome));
+			hiddenFiles, platform, environment, requestAccess, policy, denials, harnessHome));
 		readable.addAll(linkTargets);
 		readable.addAll(policy.writeRoots());
 		if (requestAccess != null)
