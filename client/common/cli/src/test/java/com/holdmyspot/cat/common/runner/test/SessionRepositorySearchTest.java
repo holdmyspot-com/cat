@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.StandardOpenOption.APPEND;
 import static java.nio.file.StandardOpenOption.CREATE;
+import static java.nio.file.StandardOpenOption.WRITE;
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
@@ -27,10 +28,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.lang.ProcessBuilder.Redirect;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -41,12 +44,17 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.testng.SkipException;
@@ -213,36 +221,51 @@ public final class SessionRepositorySearchTest
 	}
 
 	/**
-	 * Verifies that a search that outlasts its time limit kills the running Git process and is refused. A scripted
-	 * process that prints nothing and never exits stands for a Git that hangs.
+	 * Verifies that a search that outlasts its time limit is refused once the Git process and the process that it started
+	 * are stopped, also while that process holds Git's standard output open. {@link HangingGitWithChild} stands for such
+	 * a Git.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test(timeOut = 60_000)
-	public void killsGitThatOutlastsLimit() throws IOException
+	public void killsGitChildThatHoldsOutput() throws IOException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories();
 			TestJvmScope jvm = new TestJvmScope())
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-deadline-"));
 			Files.createDirectories(root.resolve("project/.git"));
-			List<HangingGit> started = Collections.synchronizedList(new ArrayList<>());
+			Path release = root.resolve("release");
+			AtomicReference<Process> git = new AtomicReference<>();
+			AtomicLong child = new AtomicLong();
 			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
-				Clock.systemUTC(), _ ->
+				Clock.systemUTC(), builder ->
 				{
-					HangingGit process = new HangingGit();
-					started.add(process);
+					builder.command(HangingGitWithChild.command("parent", release)).redirectError(Redirect.PIPE);
+					Process process = builder.start();
+					git.set(process);
+					// Returns once the child runs, so that the search's time cannot end before then
+					child.set(Long.parseLong(process.errorReader(UTF_8).readLine()));
 					return process;
 				});
 			SessionRepositorySearch search = search(root, executables, Platform.current(), Clock.systemUTC(),
 				new Limits(Duration.ofSeconds(1), Limits.DEFAULT.entries()));
 
-			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
+			// Closing the file releases the lock, which ends the child also when the search leaves it running
+			try (ExecutorService runner = Executors.newVirtualThreadPerTaskExecutor();
+				FileChannel channel = FileChannel.open(release, CREATE, WRITE);
+				FileLock _ = channel.lock())
+			{
+				Future<Findings> findings = runner.submit(() ->
+					search.find(List.of(place("key")), List.of(), List.of(), List.of(), _ -> false));
+				ExecutionException refusal = expectThrows(ExecutionException.class,
+					() -> findings.get(30, TimeUnit.SECONDS));
 
-			requireThat(refusal.getMessage(), "message").contains("longer than 1 second");
-			requireThat(started.size(), "startedProcesses").isEqualTo(1);
-			requireThat(started.getFirst().isAlive(), "alive").isFalse();
+				requireThat(refusal.getCause().getMessage(), "message").contains("longer than 1 second");
+				requireThat(git.get().isAlive(), "gitAlive").isFalse();
+				requireThat(ProcessHandle.of(child.get()).map(ProcessHandle::isAlive).orElse(false), "childAlive").
+					isFalse();
+			}
 		}
 	}
 
@@ -1524,73 +1547,6 @@ public final class SessionRepositorySearchTest
 		@Override
 		public void destroy()
 		{
-		}
-	}
-
-	/**
-	 * A Git process that prints nothing and runs until it is killed.
-	 */
-	private static final class HangingGit extends Process
-	{
-		/**
-		 * The status that a POSIX process reports after {@code SIGKILL} stopped it.
-		 */
-		private static final int KILLED = 137;
-		private final CountDownLatch killed = new CountDownLatch(1);
-
-		@Override
-		public OutputStream getOutputStream()
-		{
-			return OutputStream.nullOutputStream();
-		}
-
-		@Override
-		public InputStream getInputStream()
-		{
-			return new InputStream()
-			{
-				@Override
-				public int read() throws IOException
-				{
-					try
-					{
-						killed.await();
-						return -1;
-					}
-					catch (InterruptedException e)
-					{
-						Thread.currentThread().interrupt();
-						throw new InterruptedIOException(e.getMessage());
-					}
-				}
-			};
-		}
-
-		@Override
-		public InputStream getErrorStream()
-		{
-			return InputStream.nullInputStream();
-		}
-
-		@Override
-		public int waitFor() throws InterruptedException
-		{
-			killed.await();
-			return KILLED;
-		}
-
-		@Override
-		public int exitValue()
-		{
-			if (killed.getCount() != 0)
-				throw new IllegalThreadStateException("The process has not exited");
-			return KILLED;
-		}
-
-		@Override
-		public void destroy()
-		{
-			killed.countDown();
 		}
 	}
 }

@@ -4,18 +4,26 @@ import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.git.Git;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Runs the Git commands of one search of a session project's repository. Each Git process is killed when the search's
- * time ends, the search reads a limited number of entries from all of them together, and a failure is reported without
- * anything that Git printed, which the session's repository decides.
+ * Runs the Git commands of one search of a session project's repository. The search reads a limited number of entries
+ * from all of them together, and a failure is reported without anything that Git printed, which the session's
+ * repository decides.
+ * <p>
+ * When the search's time ends before a command does, CAT stops the command's Git process and that process's
+ * descendants, and closes its output, so that a process that Git started cannot keep the search waiting by holding the
+ * output open. On Linux and macOS, a process that Git started is no longer its descendant once Git has exited. CAT does
+ * not stop such a process, and the search can wait until that process ends.
  */
 final class SearchGit
 {
@@ -126,25 +134,30 @@ final class SearchGit
 	{
 		// The last process that the command started: Git may first inspect the repository with processes of its own
 		AtomicReference<Process> last = new AtomicReference<>();
-		// Indicates whether the deadline killed a process, which the clock alone may not yet show
-		AtomicBoolean isKilledByDeadline = new AtomicBoolean();
+		// Indicates whether the deadline stopped a process, which the clock alone may not yet show
+		AtomicBoolean isStoppedByDeadline = new AtomicBoolean();
+		AtomicReference<IOException> stopFailure = new AtomicReference<>();
+		// Completes once the command ends. The search's time runs until then, not only until Git exits, because a process
+		// that Git started can keep its output open
+		CompletableFuture<Void> commandEnd = new CompletableFuture<>();
+		// One for each process, which completes once the command has ended or the deadline has stopped the process
+		List<CompletableFuture<Void>> watches = new ArrayList<>();
 		Git git = HarnessProjectRepository.git(directory, environment, builder ->
 		{
 			Duration remaining = deadline.remaining();
 			Process process = executables.run(builder);
 			last.set(process);
-			process.onExit().orTimeout(remaining.toNanos(), TimeUnit.NANOSECONDS).whenComplete((_, failure) ->
+			watches.add(commandEnd.copy().orTimeout(remaining.toNanos(), TimeUnit.NANOSECONDS).exceptionallyAsync(_ ->
 			{
-				if (failure != null)
-				{
-					isKilledByDeadline.set(true);
-					process.destroyForcibly();
-				}
-			});
+				isStoppedByDeadline.set(true);
+				stop(process, stopFailure);
+				return null;
+			}));
 			return process;
 		});
 
-		int status;
+		int status = 0;
+		boolean failed = false;
 		try
 		{
 			status = command.run(git);
@@ -155,18 +168,55 @@ final class SearchGit
 		}
 		catch (IOException _)
 		{
-			// A process that the deadline killed fails its reader, so the time is what to report. The failure's message
-			// can hold what Git printed, so it is not kept
-			if (isKilledByDeadline.get())
-				throw deadline.exceeded();
-			deadline.remaining();
-			throw describeFailure(task, last.get());
+			// The failure's message can hold what Git printed, so it is not kept
+			failed = true;
 		}
-		if (isKilledByDeadline.get())
-			throw deadline.exceeded();
+		finally
+		{
+			commandEnd.complete(null);
+			// The search goes on only once the processes that the deadline stopped have ended
+			watches.forEach(CompletableFuture::join);
+		}
+		// A process that the deadline stopped fails its reader, so the time is what to report
+		if (isStoppedByDeadline.get())
+			throw exceeded(stopFailure.get());
 		deadline.remaining();
+		if (failed)
+			throw describeFailure(task, last.get());
 		if (status != 0)
 			throw describeStatus(task, status);
+	}
+
+	/**
+	 * Stops a process and its descendants, and closes the process's output.
+	 *
+	 * @param process the process
+	 * @param failure receives why a process could not be stopped
+	 */
+	private static void stop(Process process, AtomicReference<IOException> failure)
+	{
+		try (InputStream _ = process.getInputStream())
+		{
+			HarnessProcessTermination.terminateForcibly(process, "Git");
+		}
+		catch (IOException e)
+		{
+			failure.set(e);
+		}
+	}
+
+	/**
+	 * Describes a search that ran out of time while a command ran.
+	 *
+	 * @param stopFailure why a process of the command could not be stopped, or null if all of them were
+	 * @return the refusal
+	 */
+	private SearchRefusal exceeded(IOException stopFailure)
+	{
+		SearchRefusal refusal = deadline.exceeded();
+		if (stopFailure == null)
+			return refusal;
+		return new SearchRefusal(refusal.getMessage() + ", and " + stopFailure.getMessage(), stopFailure);
 	}
 
 	/**
