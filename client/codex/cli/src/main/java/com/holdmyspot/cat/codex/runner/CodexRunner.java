@@ -701,6 +701,9 @@ public final class CodexRunner
 			login.requireUnchangeableBy(policy.asParentPolicy());
 			if (denials == ReadDenials.NONE)
 				policy = policy.withoutReadDenials();
+			// It bounds the sessions that this one requests, and decides what CAT reads for this one
+			ChildPolicy reportedPolicy = withLaunchReadDenials(policy, denials, nestedSession, readOnlyEvidence,
+				deniedReads, catDenials, hiddenFiles, linkTargets, environment, requestAccess, harnessHome);
 			// A harness home holds the plugins and hooks that the user installed, and the session uses them
 			boolean pluginsInstalled = installCat || !trialPlugins.isEmpty() || harnessHome != null;
 			// A Codex that npm installed starts as its native program, also inside the bubblewrap around the app-server,
@@ -731,7 +734,7 @@ public final class CodexRunner
 					CodexConnectionConfiguration.requireNarrowingLayers(system, policy);
 					if (Platform.current().isWindows())
 						CodexSessionSandbox.requireSelectedImplementation(stagedConfiguration, system);
-					policyListener.accept(policy);
+					policyListener.accept(reportedPolicy);
 					sandbox = sessionSandbox(stagedConfiguration, manager, nestedSession, readOnlyEvidence, deniedReads,
 						catDenials, hiddenFiles, Platform.current(), environment, requestAccess, appServer, policy, denials,
 						harnessHome);
@@ -739,7 +742,7 @@ public final class CodexRunner
 				else
 				{
 					// Codex has no sandbox for a session whose parent runs without one
-					policyListener.accept(policy);
+					policyListener.accept(reportedPolicy);
 					sandbox = new SessionSandbox(CodexAppServerProtocol.FULL_ACCESS, appServer);
 				}
 				// A harness home keeps no configuration of the runner's: its settings go on the command line
@@ -838,7 +841,7 @@ public final class CodexRunner
 					throw refusalOf(e);
 				}
 				LiveNestedSession session = new LiveNestedSession(nestedSession, endingLogin(process, codexFolder, login),
-					scope, lock, catPlugin, policy.asParentPolicy());
+					scope, lock, catPlugin, reportedPolicy.asParentPolicy());
 				child.release();
 				return session;
 			}
@@ -991,6 +994,49 @@ public final class CodexRunner
 		if (codex.isNative() && !stubs)
 			return executable;
 		return codex.program().toString();
+	}
+
+	/**
+	 * Returns the policy that a launch reports for its session, which bounds the sessions that the session requests and
+	 * decides which files CAT reads for its requests. It is the session's sandbox policy, which also denies reading the
+	 * paths of {@code deniedReads} and {@code hiddenFiles} and those that {@code findPrivatePaths} returns, apart from
+	 * what the session still reads: its granted evidence, its link targets, its write roots and its responses folder.
+	 * Without these denials, the session could have CAT read a file that its own commands cannot read. A session without
+	 * a sandbox, and one in which Codex denies no read, reports its sandbox policy.
+	 *
+	 * @param policy           the session's sandbox policy
+	 * @param denials          how Codex denies reads in the session
+	 * @param nestedSession    the session's nested session
+	 * @param readOnlyEvidence the caller's permitted read-only evidence
+	 * @param deniedReads      the paths that the caller denies the session reading
+	 * @param catDenials       the entries of {@code deniedReads} that only CAT's own options name
+	 * @param hiddenFiles      the files and directories that the launch itself hides from the session
+	 * @param linkTargets      the targets of the project's links that the session is granted
+	 * @param environment      the caller's environment
+	 * @param requestAccess    the session's request access, or {@code null} if it may request none
+	 * @param harnessHome      the session's Codex home when it is a harness home, or {@code null}
+	 * @return the policy
+	 * @throws IOException if a symbolic link in a path cannot be read, or a folder of a denial cannot be listed
+	 */
+	private static ChildPolicy withLaunchReadDenials(ChildPolicy policy, ReadDenials denials,
+		NestedSession nestedSession, List<Path> readOnlyEvidence, List<Path> deniedReads, CatDenials catDenials,
+		List<Path> hiddenFiles, List<Path> linkTargets, Map<String, String> environment,
+		SessionRequestAccess requestAccess, Path harnessHome) throws IOException
+	{
+		if (!policy.sandboxed() || denials == ReadDenials.NONE)
+			return policy;
+		List<Path> unreadable = new ArrayList<>(deniedReads);
+		unreadable.addAll(hiddenFiles);
+		unreadable.addAll(findPrivatePaths(nestedSession, Platform.current(), environment, requestAccess, harnessHome));
+		// The caller can name a path that it denies relative to the runner's working folder
+		unreadable.replaceAll(Path::toAbsolutePath);
+		List<Path> readable = new ArrayList<>(findGrantedEvidence(nestedSession, readOnlyEvidence, deniedReads, catDenials,
+			hiddenFiles, Platform.current(), environment, requestAccess, policy, denials, harnessHome));
+		readable.addAll(linkTargets);
+		readable.addAll(policy.writeRoots());
+		if (requestAccess != null)
+			readable.add(requestAccess.responses());
+		return policy.denyingReads(unreadable).leavingReadable(readable);
 	}
 
 	/**
@@ -1802,34 +1848,16 @@ public final class CodexRunner
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		List<Path> launchDenials = new ArrayList<>(deniedReads);
 		launchDenials.addAll(hiddenFiles);
-		// Evidence is compared with these and no other denials, because the session reads evidence inside the folders of
-		// requested sessions
-		List<Path> evidenceDenials = new ArrayList<>(launchDenials);
-		if (policy != null)
-			evidenceDenials.addAll(policy.readDenials());
 		// The session's policy lets its commands write its whole folder, so only a denial of the profile keeps what CAT
 		// and other sessions store below the folder of requested sessions from them
 		launchDenials.addAll(nestedRootsAbove(nestedSession));
 		if (denials == ReadDenials.NONE)
-		{
 			launchDenials = List.of();
-			evidenceDenials = List.of();
-		}
 		ParentPolicy bound = ParentPolicy.UNSANDBOXED;
 		if (policy != null)
 			bound = policy.asParentPolicy();
-		// Every check and the grant use the file that reading the evidence reaches: removing ".." with the name before it
-		// would give another file where that name is a link. A grant of evidence would replace or outrank the denial of
-		// the same path, or of a folder around it
-		List<Path> evidence = withoutDeniedPaths(realPaths(readOnlyEvidence), evidenceDenials);
-		if (denials != ReadDenials.NONE)
-		{
-			evidence = LaunchDenials.of(deniedReads, catDenials, bound, nestedSession.directory().toAbsolutePath()).
-				uncovered(evidence);
-			// A grant of evidence would likewise open what CAT hides, because Codex applies the most specific entry
-			evidence = RealPaths.findOutside(evidence,
-				findPrivatePaths(nestedSession, platform, environment, requestAccess, harnessHome));
-		}
+		List<Path> evidence = findGrantedEvidence(nestedSession, readOnlyEvidence, deniedReads, catDenials, hiddenFiles,
+			platform, environment, requestAccess, policy, denials, harnessHome);
 		requireBubblewrapForEvidence(manager, evidence, launchDenials, platform, environment);
 		List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, catDenials, hiddenFiles,
 			platform, environment, requestAccess, bound, harnessHome);
@@ -1870,6 +1898,52 @@ public final class CodexRunner
 		String profile = CodexConnectionConfiguration.addSessionProfile(configuration, readOnly, denied, runner,
 			List.of(project));
 		return new SessionSandbox(profile, outer.command());
+	}
+
+	/**
+	 * Returns the read-only evidence that a session is granted, which leaves out what the session must not read, as
+	 * {@code sessionSandbox} describes.
+	 *
+	 * @param nestedSession    the session's nested session
+	 * @param readOnlyEvidence the caller's permitted read-only evidence
+	 * @param deniedReads      the paths that the caller denies the session reading
+	 * @param catDenials       the entries of {@code deniedReads} that only CAT's own options name
+	 * @param hiddenFiles      the files and directories that the launch itself hides from the session
+	 * @param platform         the session's platform
+	 * @param environment      the caller's environment
+	 * @param requestAccess    the session's request access, or {@code null} if it may request none
+	 * @param policy           the session's sandbox policy, or {@code null} if it has none
+	 * @param denials          how Codex denies reads in the session
+	 * @param harnessHome      the session's Codex home when it is a harness home, or {@code null}
+	 * @return the real paths of the granted evidence
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	private static List<Path> findGrantedEvidence(NestedSession nestedSession, List<Path> readOnlyEvidence,
+		List<Path> deniedReads, CatDenials catDenials, List<Path> hiddenFiles, Platform platform,
+		Map<String, String> environment, SessionRequestAccess requestAccess, ChildPolicy policy, ReadDenials denials,
+		Path harnessHome) throws IOException
+	{
+		// Every check and the grant use the file that reading the evidence reaches: removing ".." with the name before it
+		// would give another file where that name is a link
+		List<Path> resolved = realPaths(readOnlyEvidence);
+		if (denials == ReadDenials.NONE)
+			return resolved;
+		// Evidence is compared with these and no other denials, because the session reads evidence inside the folders of
+		// requested sessions. A grant of evidence would replace or outrank the denial of the same path, or of a folder
+		// around it
+		List<Path> evidenceDenials = new ArrayList<>(deniedReads);
+		evidenceDenials.addAll(hiddenFiles);
+		ParentPolicy bound = ParentPolicy.UNSANDBOXED;
+		if (policy != null)
+		{
+			evidenceDenials.addAll(policy.readDenials());
+			bound = policy.asParentPolicy();
+		}
+		List<Path> uncovered = LaunchDenials.of(deniedReads, catDenials, bound, nestedSession.directory().toAbsolutePath()).
+			uncovered(withoutDeniedPaths(resolved, evidenceDenials));
+		// A grant of evidence would likewise open what CAT hides, because Codex applies the most specific entry
+		return RealPaths.findOutside(uncovered,
+			findPrivatePaths(nestedSession, platform, environment, requestAccess, harnessHome));
 	}
 
 	/**

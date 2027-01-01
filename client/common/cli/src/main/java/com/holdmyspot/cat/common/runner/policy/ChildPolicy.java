@@ -390,12 +390,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		readDenials.addAll(childReadDenials);
 		// A parent re-allowance would re-open the child's own denials inside it or around it
 		List<Path> parentReadReallowances = RealPaths.resolveAll(parent.readReallowances());
-		List<Path> readReallowances = new ArrayList<>();
-		for (Path reallowance : parentReadReallowances)
-		{
-			if (ParentPolicy.readsWhole(reallowance, childReadDenials, List.of()))
-				readReallowances.add(reallowance);
-		}
+		List<Path> readReallowances = findReallowancesClearOf(parentReadReallowances, childReadDenials);
 
 		Set<String> missingHosts = new TreeSet<>();
 		for (String host : needs.hosts())
@@ -409,6 +404,25 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		return new ChildPolicy(true, List.copyOf(writeRoots), writeDenials, List.copyOf(readDenials), readReallowances,
 			hosts, parent.allowLocalBinding() && anyNeedsLocalBinding(hosts), Map.of(), parentReadDenials,
 			parentReadReallowances).confinedTo(childConfinement(parent, needs.sessionFolder().toAbsolutePath()));
+	}
+
+	/**
+	 * Returns the read re-allowances that neither hold a read denial of a list nor lie inside one, so that none of them
+	 * re-opens what the list denies.
+	 *
+	 * @param reallowances the resolved read re-allowances
+	 * @param denials      the resolved read denials
+	 * @return the re-allowances that hold none of {@code denials} and lie inside none of them
+	 */
+	private static List<Path> findReallowancesClearOf(List<Path> reallowances, List<Path> denials)
+	{
+		List<Path> clear = new ArrayList<>();
+		for (Path reallowance : reallowances)
+		{
+			if (ParentPolicy.readsWhole(reallowance, denials, List.of()))
+				clear.add(reallowance);
+		}
+		return clear;
 	}
 
 	/**
@@ -567,6 +581,29 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		return new ChildPolicy(sandboxed, writeRoots, List.copyOf(denials), readDenials, readReallowances, hosts,
 			allowLocalBinding, sandboxSelection, parentReadDenials, parentReadReallowances, parentWrites,
 			confiningSessionFolders);
+	}
+
+	/**
+	 * Returns this policy with some paths that its session's launch keeps from the session's commands added to its read
+	 * denials, so that the policy reports those paths as unreadable. A read re-allowance that holds one of the paths, or
+	 * lies inside one, is left out, because the policy would report the path as readable through it. The parent's read
+	 * denials and re-allowances stay as they are.
+	 *
+	 * @param paths the absolute paths that the commands may not read
+	 * @return a policy that differs from this one only in its read denials and read re-allowances
+	 * @throws NullPointerException     if {@code paths} is null or contains null
+	 * @throws IllegalArgumentException if a path is not absolute
+	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40
+	 *                                  links
+	 */
+	public ChildPolicy denyingReads(List<Path> paths) throws IOException
+	{
+		List<Path> added = RealPaths.resolveAll(ParentPolicy.absolutePaths(paths, "paths"));
+		Set<Path> denials = new LinkedHashSet<>(readDenials);
+		denials.addAll(added);
+		return new ChildPolicy(sandboxed, writeRoots, writeDenials, List.copyOf(denials),
+			findReallowancesClearOf(readReallowances, added), hosts, allowLocalBinding, sandboxSelection,
+			parentReadDenials, parentReadReallowances, parentWrites, confiningSessionFolders);
 	}
 
 	/**

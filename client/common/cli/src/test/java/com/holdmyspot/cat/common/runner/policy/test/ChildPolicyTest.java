@@ -677,6 +677,39 @@ public final class ChildPolicyTest
 	}
 
 	/**
+	 * Verifies that denying reads adds the paths to the read denials and drops each read re-allowance that holds one of
+	 * them or lies inside one, so that the policy reports them unreadable, and that the parent's read denials and
+	 * re-allowances stay.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void deniesReadsDespiteReallowances() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-policy-deny-reads-")).toRealPath();
+			Path docs = Files.createDirectory(home.resolve("docs"));
+			Path secret = docs.resolve("secret");
+			Path cache = Files.createDirectory(home.resolve("cache"));
+			Path cachedData = Files.createDirectory(cache.resolve("data"));
+			Path plugins = Files.createDirectory(home.resolve("plugins"));
+			Path session = Files.createDirectory(home.resolve("session"));
+			ChildPolicy policy = new ChildPolicy(List.of(session), List.of(), List.of(home),
+				List.of(docs, cachedData, plugins), Set.of(), false);
+
+			ChildPolicy denied = policy.denyingReads(List.of(secret, cache));
+
+			requireThat(denied.readDenials(), "readDenials").isEqualTo(List.of(home, secret, cache));
+			requireThat(denied.readReallowances(), "readReallowances").isEqualTo(List.of(plugins));
+			requireThat(denied.asParentPolicy().readDenial(secret), "secretDenial").isNotEqualTo(Optional.empty());
+			requireThat(denied.parentReadDenials(), "parentReadDenials").isEqualTo(policy.parentReadDenials());
+			requireThat(denied.parentReadReallowances(), "parentReadReallowances").
+				isEqualTo(policy.parentReadReallowances());
+		}
+	}
+
+	/**
 	 * Verifies that a policy without a sandbox says so through every derived policy, and that a session it bounds
 	 * in turn gets no sandbox either, while a sandboxed policy keeps its harness's sandbox selection.
 	 *

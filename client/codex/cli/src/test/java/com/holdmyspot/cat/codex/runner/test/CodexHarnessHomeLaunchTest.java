@@ -2061,6 +2061,87 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume that a nested Codex session asks for does not read a file that the asking session's own
+	 * launch denies it, and that the refusal is the same whether the resumed session's project repository holds the
+	 * file's content or not, so that the asking session cannot test a guess of it. Nothing above the asking session
+	 * denies the file, and the asking session started the resumed one before its launch denied it.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesGuessUnderOwnDenial() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			String content = "the hidden answer\n";
+			Path guessed = Files.writeString(launch.root.resolve("guess.txt"), content);
+			launch.deniedReads = List.of(guessed);
+			launch.start(launch.fakeCodex(true), workspace).close();
+			ChildPolicy asking = launch.reportedPolicy.boundForRequestedSession();
+
+			launch.deniedReads = List.of();
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path project = startResumable(launch, workspace).resolve("project");
+			launch.requesterPolicy = asking;
+			launch.deniedReads = List.of(guessed);
+
+			SessionRefusedException wrongGuess = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			commitNotes(project, content);
+			SessionRefusedException rightGuess = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+
+			requireThat(rightGuess.getMessage(), "rightGuess").isEqualTo(wrongGuess.getMessage()).
+				contains(guessed.toString()).contains("may not read");
+		}
+	}
+
+	/**
+	 * Verifies that the policy that a Codex session's runner reports for the sessions that the session requests denies
+	 * reading what the session's launch keeps from it: the paths that its caller denies, its login's files and what CAT
+	 * hides from it, such as the folder of the login service. The evidence that the session reads from inside a folder
+	 * that only CAT's options deny stays readable.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void reportedPolicyDeniesLaunchDenials() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.sandboxed = true;
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path notes = Files.writeString(launch.root.resolve("notes.txt"), "the caller's notes");
+			launch.deniedReads = List.of(notes);
+			Path runs = Files.createDirectories(launch.root.resolve("runs"));
+			Path evidence = Files.writeString(runs.resolve("evidence.txt"), "evidence");
+			Path otherRun = Files.writeString(runs.resolve("other.txt"), "another run");
+			launch.catDeniedReads = List.of(runs);
+			launch.readOnlyEvidence = List.of(evidence);
+
+			launch.start(launch.fakeCodex(true)).close();
+			launch.login.close();
+
+			ParentPolicy reported = launch.reportedPolicy.asParentPolicy();
+			requireThat(reported.readDenial(notes), "callerDenial").isNotEqualTo(Optional.empty());
+			requireThat(reported.readDenial(launch.sourceHome.resolve(".codex/config.toml")), "loginFileDenial").
+				isNotEqualTo(Optional.empty());
+			requireThat(reported.readDenial(CodexLoginService.findFolder(launch.environment()).orElseThrow()),
+				"loginServiceDenial").isNotEqualTo(Optional.empty());
+			requireThat(reported.readDenial(otherRun), "catDenial").isNotEqualTo(Optional.empty());
+			requireThat(reported.readDenial(evidence), "evidenceDenial").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
 	 * Commits a file with some content to a session's project repository.
 	 *
 	 * @param project the session's project folder
@@ -5139,6 +5220,16 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private List<Path> confiningFolders = List.of();
 		/**
+		 * The policy that the runner of the session that started last reported, which bounds the sessions that the
+		 * session requests, or {@code null} before a start.
+		 */
+		private ChildPolicy reportedPolicy;
+		/**
+		 * The policy that bounds the sessions that start, in place of the one that the fields about the sandbox of the
+		 * asking session describe, such as the one that a nested session's runner reported, or {@code null}.
+		 */
+		private ChildPolicy requesterPolicy;
+		/**
 		 * The read-only evidence of the sessions that start.
 		 */
 		private List<Path> readOnlyEvidence = List.of();
@@ -5315,13 +5406,13 @@ public final class CodexHarnessHomeLaunchTest
 			Path harnessHome = null;
 			if (usesHarnessHome)
 				harnessHome = home;
+			if (requesterPolicy != null)
+				bound = requesterPolicy;
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
 				start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, readOnlyEvidence,
-				options.deniedReads(), 0, false, sessionRequests, bound, _ ->
-				{
-				}, extraPermissions, resumedSession, login, false, harnessHome, stubDirectory, null,
-				options.catDenials());
+				options.deniedReads(), 0, false, sessionRequests, bound, policy -> reportedPolicy = policy,
+				extraPermissions, resumedSession, login, false, harnessHome, stubDirectory, null, options.catDenials());
 		}
 
 		/**
