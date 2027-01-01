@@ -1064,6 +1064,31 @@ public final class GitTest
 	}
 
 	/**
+	 * Verifies that cloning a repository over another protocol than the local one fails and starts no program that the
+	 * environment names for that protocol.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void cloneRunsNoSshProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Map<String, String> environment = isolatedEnvironment(root);
+			environment.put("GIT_SSH_COMMAND", programs.command("ssh"));
+			Git git = new Git(root, environment, CodeLoadingVariables::start);
+
+			IOException failure = expectThrows(IOException.class,
+				() -> git.run("clone", "--quiet", "ssh://host.invalid/repository", "clone"));
+
+			requireThat(failure.getMessage(), "message").contains("ssh");
+			requireThat(programs.ran(), "ran").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that a command that replaces the work tree's files leaves a submodule's files alone, although the
 	 * repository's configuration has Git enter submodules, so no filter of the submodule runs.
 	 *

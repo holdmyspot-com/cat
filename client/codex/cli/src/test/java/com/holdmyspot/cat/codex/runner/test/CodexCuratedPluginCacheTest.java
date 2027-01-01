@@ -267,6 +267,42 @@ public final class CodexCuratedPluginCacheTest
 	}
 
 	/**
+	 * Verifies that both of the Git processes that seed a child's cache get the environment passed for the child, and
+	 * that the clone runs in the child's home and the checkout in the child's cache.
+	 *
+	 * @throws IOException if fixture setup or cache seeding fails
+	 */
+	@Test
+	public void childProcessesGetEnvironmentAndFolder() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = createFixtureRoot(jvm, cleanup);
+			Path parentHome = createVerifiedParent(root);
+			Path isolatedHome = root.resolve("isolated");
+			List<String> markers = new ArrayList<>();
+			List<Path> folders = new ArrayList<>();
+			ExecutableFiles executables = controlledExecutables(builder ->
+			{
+				// The other Git processes only list what the repository configures before the clone and the checkout run
+				if (builder.command().contains("clone") || builder.command().contains("checkout"))
+				{
+					markers.add(builder.environment().get("CAT_MARKER"));
+					folders.add(builder.directory().toPath());
+				}
+				return new ExitedProcess(builder, 0, "", "");
+			});
+
+			CodexCuratedPluginCache.seed(parentHome, isolatedHome, Map.of("PATH", "", "CAT_MARKER", "child"),
+				executables);
+
+			requireThat(markers, "markers").isEqualTo(List.of("child", "child"));
+			requireThat(folders, "folders").isEqualTo(List.of(isolatedHome, isolatedHome.resolve(".tmp/plugins")));
+		}
+	}
+
+	/**
 	 * Verifies a preexisting child temporary directory and sibling files are preserved when seeding is refused.
 	 *
 	 * @throws IOException if fixture setup or cache seeding fails
