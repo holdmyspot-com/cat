@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import com.holdmyspot.cat.common.fakes.test.RetiredNames;
+import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -15,11 +16,14 @@ import com.holdmyspot.cat.common.runner.RequestArchive;
 import com.holdmyspot.cat.common.runner.RequestLimits;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestCli;
+import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.test.WindowsJunctions;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
@@ -479,15 +483,20 @@ public final class SessionRequestCliTest
 			Path outside = Files.createDirectory(root.resolve("outside"));
 			Path junction = root.resolve(folder).resolve("linked");
 			WindowsJunctions.create(junction, outside);
-			Path prompt = Files.writeString(root.resolve("prompt"), "prompt bytes");
-			ManualClock time = new ManualClock(Instant.EPOCH);
+			String records = """
+				{"type":"turn","prompt":"task"}
+				{"type":"complete"}
+				""";
+			Pause pause = () ->
+			{
+				throw new AssertionError("The request was published instead of refused");
+			};
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> SessionRequestCli.execute(new String[]{"--harness", "harness-a", "--project", project.toString(),
-						"--workspace", workspace.toString(), "--deny-read", outside.toString(), "--prompt",
-						prompt.toString(), "--model", "model-a", "--effort", "effort-a"}, requests,
-					root.resolve("absent-null-device"), RequestLimits.IN_NESTED_SESSION, time,
-					() -> time.advance(Duration.ofSeconds(300)), new PrintWriter(new StringWriter())));
+				() -> SessionRequestForwarder.forward("harness-a", new String[]{"--project", project.toString(),
+						"--workspace", workspace.toString(), "--deny-read", outside.toString(), "--model", "model-a",
+						"--effort", "effort-a"}, new StringReader(records), requests, pause, new ByteArrayOutputStream(),
+					new PrintWriter(new StringWriter())));
 
 			requireThat(refusal.getMessage(), "message").contains(junction.toString());
 		}
