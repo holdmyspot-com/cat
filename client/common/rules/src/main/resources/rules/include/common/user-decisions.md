@@ -7,6 +7,10 @@
 - Keep each answer that can settle a later case where agents read it before such a case, with its conditions and the
 	user's words.
 - Decide a later case that a recorded decision covers without asking, and tell the user which decision was applied.
+<!-- An agent relayed two questions from a planner to the user, and recommended the opposite of the recorded decision
+     that already settled them. -->
+- Keep a question that a recorded decision settles from reaching the user through another agent's report or the record
+	of open decisions.
 - Let the user replace repeated approvals with a standing approval whose limits they agreed to, without weakening the
 	harness's own permission or sandbox checks.
 - Keep a new instruction from silently replacing a recorded decision that governs the same case.
@@ -28,6 +32,11 @@ behind the specific case. Ask that question, and show the case that raised it.
 
 Do not generalize to a level whose answer would also cover a case with a consequence that the user has not weighed, such
 as breaking a common setup. Ask about that case separately.
+
+Look for a recorded decision also for each question or recommendation that another agent returns to you, before you ask
+the user about it or list it as open. When you keep the record of open decisions, `${CAT_TEMP}/open-decisions.md`, write
+beside each question there the recorded decision that you compared it with and the case that this decision does not
+cover, or that you found no recorded decision. Look again when you read that record to list a question again.
 
 ### Recording the Answer
 

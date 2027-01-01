@@ -17,6 +17,10 @@ setups stop working. Where a long-term solution can allow the safe actions and r
 over a blanket refusal. The user's words: "Yes, but if there is a better long-term solution that allows safe actions
 while restricting unsafe actions, then favor that approach over a blanket ban."
 
+This decision already covers a gap that someone proposes to leave open: do not offer or apply "document the limit and
+leave the gap". The user's words on 2027-01-01, about such a question: "didn't I answer a question like this before? If
+so, investigate why you didn't generalize and remember my answer instead of asking me again."
+
 ### Platform Support
 
 When possible, support every supported platform instead of documenting a limit. Leave out a feature that needs native
