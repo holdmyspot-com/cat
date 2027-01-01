@@ -6,6 +6,9 @@
 	applied across existing artifacts, and show that coverage with evidence instead of inferring it from a reported
 	example.
 
+- A case that gets past a protection is closed on every route to the same protected result in one change, and a
+	protection that has been got past twice is redesigned instead of extended with more listed cases.
+
 ## Guidance
 
 When asked to apply a convention, policy, standard, migration, or systematic correction across existing artifacts—or
@@ -40,3 +43,24 @@ every in-scope requirement has a check or an explicit blocker.
 
 Fix every in-scope violation or report each blocker explicitly. After editing, rerun every coverage check and the
 relevant quality gate. Report the checked scope, exclusions, remaining blockers, and verification results.
+
+## Ways Past a Protection
+
+A protection is a check meant to refuse, hide or restrict something, such as an access denial or a check of which
+program may run.
+
+When a review, test, investigation or user finds a case that gets past a protection, before fixing it:
+
+1. State the result that the protection promises.
+2. List every other route to that same result: other callers, other spellings or names of the same file, and other
+	places where the same content is stored.
+3. Fix all of those routes in one change, with a test for each route.
+
+When a protection that decides by listing bad cases is got past a second time, stop adding cases. Redesign it to allow
+only cases known to be safe and refuse the rest, or to pass every use through one place that enforces it. Where
+possible, make a build check fail when code goes around that place.
+
+Listing bad cases stays acceptable when the list is closed and fully known, such as the values of an enumeration.
+
+A redesign may refuse setups that worked before. That refusal is a product decision to put to the user, unless the
+user or the project has already settled it.

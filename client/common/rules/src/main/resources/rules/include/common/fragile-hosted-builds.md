@@ -3,6 +3,8 @@
 ## Design Goals
 
 - One failure of a fragile hosted build names its cause, so that no second hosted run is needed only to learn it.
+- A change to how paths, links or processes are handled, when it adds or changes a test for a platform that the local
+	build cannot run, is seen passing on that platform before it reaches a shared or release branch.
 
 ## Guidance
 
@@ -17,3 +19,7 @@ run with full diagnostics from its first attempt:
 - Enable the hosted provider's debug logging for the run. For GitHub Actions, load `ci-debugging/github-actions.md`.
 
 `diagnostic-runs.md` governs the runs that follow a failure; this rule governs the first run.
+
+Before you push a change to how paths, links or processes are handled, when the change adds or changes a test for a
+platform that the local build cannot run, run that test on that platform first, such as on a temporary branch when you
+are authorized to push one. Push the change to a shared or release branch only after that run passes.

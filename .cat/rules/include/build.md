@@ -9,6 +9,8 @@
 	snapshot's execution.
 - Let each integration report show which tests run for 1 second or longer, so that tests stay fast enough for their
 	runtime target, and where a long build spent its time.
+- Let a merged fix reach the shared branch only after the full local build passes on it, so that hosted runs test
+	verified code.
 
 ## Guidance
 
@@ -61,9 +63,10 @@ only a macOS runner runs go unrun, and releases ship without macOS packages. Say
 
 ### Starting hosted builds
 
-Push each integrated work item that touches platform code, such as Windows or macOS behavior, as soon as it is
-integrated, so that the Build runs while other work continues. Do not
-collect hundreds of commits into one push. The exception is a release commit whose Build is pending: push nothing else
+After each merged fix, run the full local build (`client/mvnw -q -f client/pom.xml verify`) and push it, so that the
+Build runs while other work continues; do not batch merged fixes (user ruling, 2027-01-01). A change to path, link or
+process handling that adds or changes tests is run on Windows, on a `debug/` branch, before it is pushed to `v1.0`
+(user ruling, 2027-01-01). The exception is a release commit whose Build is pending: push nothing else
 to the branch until it passes, as `${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md` states.
 
 ### Building in a clone while other builds run

@@ -75,3 +75,8 @@ before choosing how to resolve it, including before searching the project for ho
 When executing a maintained instruction, prompt, skill, rule, or workflow exposes an incorrect or unavailable
 dependency, when a validator, capture, review, or other workflow gate rejects generated output, or when a required
 gate is skipped, substituted, or weakened, lazy load `../workflow-error-reporting.md` before handoff.
+
+### Protections
+
+When a review, test or investigation finds a case that gets past a check that is meant to refuse, hide or restrict
+something, lazy load `../requirement-coverage.md`.
