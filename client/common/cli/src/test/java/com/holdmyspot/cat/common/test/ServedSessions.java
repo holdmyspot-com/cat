@@ -60,7 +60,8 @@ public final class ServedSessions
 		return new RequestServer.Host(host.harness(), Set.of(host.harness()), host.refusal(), host.plugin(),
 			host.installed(), host.sandboxed(), () -> new RequestServer.Session(owner, transcript, project,
 				Optional.empty(), new ProcessIdentity(1, "start"), configuration),
-			() -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING),
+			linkNotices -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING,
+				linkNotices),
 			host.logins(), host.starter(), host.processes(), host.pause(), host.platform(), host.sandboxStatus(),
 			host.git());
 	}

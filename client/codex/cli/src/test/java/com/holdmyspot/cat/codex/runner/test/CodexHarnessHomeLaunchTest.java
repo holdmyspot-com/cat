@@ -4156,7 +4156,7 @@ public final class CodexHarnessHomeLaunchTest
 			Map<String, String> environment = environment();
 			return HarnessRunnerOptions.refusingInvalidArguments(() -> CodexRunnerCli.launch(
 				arguments.toArray(String[]::new), environment, Yielding.waiting(), new StringReader(""),
-				new ByteArrayOutputStream(), writer, () -> root.resolve("plugin"), List::of, () ->
+				new ByteArrayOutputStream(), writer, () -> root.resolve("plugin"), List::of, _ ->
 				{
 					throw new AssertionError("No session's tool scope is opened");
 				}), writer);

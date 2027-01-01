@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.fakes.test.TestToolScope;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,7 +71,7 @@ public final class ToolScopeTest
 			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
 
 			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home),
-				List.of(HARNESS_A, HARNESS_B), Yielding.waiting(), GitProjects.IGNORING))
+				List.of(HARNESS_A, HARNESS_B), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				SessionDirectory session = scope.requireSessionDirectory();
 				requireThat(session.temp(), "temp").isEqualTo(project.toAbsolutePath().normalize().
@@ -79,6 +80,35 @@ public final class ToolScopeTest
 			}
 			requireThat(Files.exists(module.resolve(".cat/sessions/" + SESSION_ID + "/session.json")), "strayMarkerExists").
 				isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a scope that accepts the project a harness's event names reports the link that it removed from the
+	 * session's directory.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void namesLinkInAcceptedProject() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
+			Path outside = cleanup.add(Files.createTempDirectory("cat-outside-"));
+			Path directory = Files.createDirectories(project.resolve(".cat/sessions/" + SESSION_ID));
+			Path link = Files.createSymbolicLink(directory.resolve("temp"), outside);
+			List<String> notices = new ArrayList<>();
+
+			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home), List.of(HARNESS_A),
+				Yielding.waiting(), GitProjects.IGNORING, notices::add))
+			{
+				requireThat(scope.acceptProject(project), "refusal").isEqualTo(Optional.empty());
+			}
+
+			requireThat(notices.toString(), "notices").contains("CAT removed a link at " +
+				link.toAbsolutePath().normalize());
 		}
 	}
 
@@ -96,7 +126,7 @@ public final class ToolScopeTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
 			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_B, SESSION_ID, home),
-				List.of(HARNESS_A, HARNESS_B), Yielding.waiting(), GitProjects.IGNORING))
+				List.of(HARNESS_A, HARNESS_B), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				scope.requireSessionDirectory();
 				throw new AssertionError("Opened a session directory without a record");
@@ -127,7 +157,7 @@ public final class ToolScopeTest
 			Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID,
 				HARNESS_B.sessionVariable(), OTHER_SESSION_ID, "HOME", home.toString(), "USERPROFILE", home.toString());
 			try (ToolScope scope = ToolScope.forSession(environment, List.of(HARNESS_B, HARNESS_A), Yielding.waiting(),
-				GitProjects.IGNORING))
+				GitProjects.IGNORING, _ -> {}))
 			{
 				SessionDirectory session = scope.requireSessionDirectory();
 				requireThat(session.sessionId(), "sessionId").isEqualTo(OTHER_SESSION_ID);
@@ -149,7 +179,7 @@ public final class ToolScopeTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
 			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, "session", home),
-				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING))
+				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				scope.sessionDirectory();
 				throw new AssertionError("Accepted an invalid session variable");
@@ -175,7 +205,7 @@ public final class ToolScopeTest
 			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
 			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, home);
 			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home),
-				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING))
+				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				scope.sessionDirectory();
 				throw new AssertionError("Opened a CAT session directory in the home folder");
@@ -205,7 +235,7 @@ public final class ToolScopeTest
 			Path project = Files.createDirectories(home.resolve("project"));
 			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
 			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home),
-				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING))
+				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				requireThat(scope.requireSessionDirectory().directory(), "directory").
 					isEqualTo(project.resolve(".cat/sessions/" + SESSION_ID));
@@ -232,7 +262,7 @@ public final class ToolScopeTest
 
 			// No record of the session exists, so reading the harness's record would fail
 			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home), List.of(HARNESS_A),
-				Yielding.waiting(), GitProjects.NOT_IGNORING))
+				Yielding.waiting(), GitProjects.NOT_IGNORING, _ -> {}))
 			{
 				requireThat(scope.acceptProject(project), "refusal").isEmpty();
 				SessionDirectory session = scope.requireSessionDirectory();
@@ -280,7 +310,7 @@ public final class ToolScopeTest
 			for (Map.Entry<Path, String> entry : reasons.entrySet())
 			{
 				try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home), List.of(HARNESS_A),
-					Yielding.waiting(), GitProjects.IGNORING))
+					Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 				{
 					requireThat(scope.acceptProject(entry.getKey()), "refusal").isEqualTo(Optional.of(entry.getValue()));
 					requireThat(scope.requireSessionDirectory().projectRoot(), "projectRoot").
@@ -309,7 +339,7 @@ public final class ToolScopeTest
 			Path project = Files.createDirectories(home.resolve("project"));
 			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
 			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home), List.of(HARNESS_A),
-				Yielding.waiting(), GitProjects.IGNORING))
+				Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				requireThat(scope.acceptProject(home).orElseThrow(), "refusal").contains(home.toString()).
 					contains("cannot be a CAT project");
@@ -335,7 +365,7 @@ public final class ToolScopeTest
 			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
 			Files.createDirectories(project.resolve(".cat/sessions/" + SESSION_ID));
 			try (ToolScope scope = ToolScope.forSession(Map.of("HOME", home.toString(), "USERPROFILE", home.toString()),
-				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING))
+				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				requireThat(scope.acceptProject(project), "refusal").isEmpty();
 				requireThat(scope.sessionDirectory(), "sessionDirectory").isEmpty();

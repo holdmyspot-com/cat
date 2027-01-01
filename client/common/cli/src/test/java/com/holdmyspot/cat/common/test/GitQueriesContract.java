@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
 
@@ -20,7 +21,7 @@ import java.util.List;
 public final class GitQueriesContract
 {
 	/**
-	 * The path in the CAT session directories that {@link SessionIgnore#ensure(Path)} asks Git to check.
+	 * The path in the CAT session directories that {@link SessionIgnore#ensure(Path, FileReplacer)} asks Git to check.
 	 */
 	public static final String PROBE = SessionDirectory.ROOT + "/probe";
 

@@ -11,8 +11,10 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -1964,7 +1966,8 @@ public final class ClaudeKeyHelperCheckTest
 	 */
 	private static void serve(TestJvmScope jvm, String[] args, Map<String, String> environment) throws IOException
 	{
-		ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), environment, _ ->
+		ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+			environment, _ ->
 		{
 			throw new IllegalStateException(CAPACITY_REQUESTED);
 		});

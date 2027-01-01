@@ -10,7 +10,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -140,14 +139,15 @@ public final class SessionDirectory
 
 	/**
 	 * Returns a session's CAT session directory, creating the directory, its {@code temp/} directory and its marker when
-	 * they are missing. The marker is written to a temporary file in the directory and then linked into place, so
-	 * concurrent first uses leave one complete marker, and an existing marker is never overwritten.
+	 * they are missing. The marker is created as {@link LinkFreeFolder#createIfMissing(Path, byte[])} describes: only its
+	 * owner may read or write it on a POSIX file system, concurrent first uses leave one complete marker, and an existing
+	 * marker is not overwritten, except that first uses at the same moment may replace each other's.
 	 * <p>
 	 * A link where the directory, {@code temp/} or the marker belongs is removed, and {@link #linkNotice()} names it.
 	 * <p>
 	 * When this call creates the directory, it also adds the CAT session directories to the project's
-	 * {@code .gitignore} through {@link SessionIgnore#ensure(Path)}, and {@link #ignoreNotice()} returns what the user
-	 * must be told about that.
+	 * {@code .gitignore} through {@link SessionIgnore#ensure(Path, FileReplacer)}, and {@link #ignoreNotice()}
+	 * returns what the user must be told about that.
 	 *
 	 * @param projectRoot the session's project
 	 * @param sessionId the harness's session ID, a UUID in canonical form
@@ -213,7 +213,7 @@ public final class SessionDirectory
 			json.writeValueAsBytes(markerContent(sessionId, harness, configurationDirectory, now)));
 		Optional<SessionIgnore.IgnoreNotice> ignoreNotice;
 		if (created)
-			ignoreNotice = SessionIgnore.ensure(project, git);
+			ignoreNotice = SessionIgnore.ensure(project, git, FileReplacer.retrying(waiting));
 		else
 			ignoreNotice = Optional.empty();
 		return new SessionDirectory(project, directory, sessionId, json, files, ignoreNotice);
@@ -663,8 +663,12 @@ public final class SessionDirectory
 	}
 
 	/**
-	 * Creates an empty file in a session's temporary directory, or in another folder, unless one exists. In a session's
-	 * temporary directory, the file is created through no link below the project, as {@link LinkFreeFolder} describes.
+	 * Creates an empty file in a session's temporary directory, or in another folder, unless one exists, and creates the
+	 * folders above it that are missing. A link at the file's path is removed and does not count as a file.
+	 * <p>
+	 * In a session's temporary directory, the file is created through no link below the project, as
+	 * {@link LinkFreeFolder} describes. In another folder, a link on the way to the folder is refused if this user can
+	 * write the folder that holds the link, and passed otherwise, as {@code /tmp} of macOS is.
 	 *
 	 * @param file    the file
 	 * @param waiting how a write waits between its attempts to replace a file that another process holds open
@@ -672,6 +676,7 @@ public final class SessionDirectory
 	 * @throws NullPointerException         if any argument is null
 	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} above the temporary directory are
 	 *                                      links
+	 * @throws LinkRefusedException         if a link on the way to another folder is refused
 	 * @throws IOException                  if the file cannot be created
 	 */
 	public static Optional<String> createEmptyFile(Path file, Waiting waiting) throws IOException
@@ -685,19 +690,10 @@ public final class SessionDirectory
 			// The temporary directory is <project>/.cat/sessions/<session-id>/temp
 			Path project = folder.getParent().getParent().getParent().getParent();
 			LinkFreeFolder files = new LinkFreeFolder(project, waiting);
-			files.createIfMissing(normalized, new byte[0]);
+			files.createEmptyIfMissing(normalized);
 			return linkNotice(files);
 		}
-		Files.createDirectories(folder);
-		try
-		{
-			Files.createFile(normalized);
-		}
-		catch (FileAlreadyExistsException _)
-		{
-			// The file records one fact, which it already records
-		}
-		return Optional.empty();
+		return linkNotice(LinkFreeFolder.createEmptyOutsideProject(normalized, waiting));
 	}
 
 	/**

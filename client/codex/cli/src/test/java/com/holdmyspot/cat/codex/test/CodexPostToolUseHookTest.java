@@ -660,7 +660,8 @@ public final class CodexPostToolUseHookTest
 
 	/**
 	 * Verifies that a cut result of a session whose directory or temporary folder is a link is recorded in a real folder
-	 * in the project, writes nothing where the link led, and reports the link.
+	 * in the project, writes nothing where the link led, and reports the link on standard error and to the user, without
+	 * replacing the result of a command that it does not repair.
 	 *
 	 * @param folder the folder that is a link, relative to the session directory
 	 * @throws IOException if the test folders cannot be used
@@ -694,7 +695,125 @@ public final class CodexPostToolUseHookTest
 				requireThat(records.toList(), "records").isNotEmpty();
 			}
 			requireThat(hook.error(), "error").contains(linked.toString());
+			JsonNode response = JSON.readTree(hook.output());
+			requireThat(response.path("systemMessage").asString(), "systemMessage").contains(linked.toString());
+			requireThat(response.has("decision"), "hasDecision").isFalse();
 		}
+	}
+
+	/**
+	 * Verifies that one response both replaces a cut result with the command that prints it again and tells the user
+	 * about the link that recording the cut removed.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void repairsResultAndTellsUserAboutLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("post-tool-use-test-")).toRealPath();
+			Path project = root.resolve("project");
+			Path temp = Files.createDirectories(project.resolve(".cat/sessions").resolve(SESSION_ID)).resolve("temp");
+			Files.createSymbolicLink(temp, Files.createDirectory(root.resolve("outside")));
+			Map<String, String> environment = new HashMap<>(codexHome(project, root.resolve("home")));
+			environment.put("TMPDIR", Files.createDirectory(root.resolve("tmp")).toString());
+			Path saved = project.resolve("output.txt");
+
+			HookResult hook = invoke(CommandShell.POSIX, readPart(saved, "2"), cut(morePart(saved, "99")), environment);
+
+			JsonNode response = JSON.readTree(hook.output());
+			requireThat(response.path("decision").asString(), "decision").isEqualTo("block");
+			requireThat(response.path("reason").asString(), "reason").
+				isEqualTo(INSTRUCTION + readPart(saved, "2") + "]\n");
+			requireThat(response.path("systemMessage").asString(), "systemMessage").contains(temp.toString());
+		}
+	}
+
+	/**
+	 * Returns the projects that a thread can run in.
+	 *
+	 * @return one case for a CAT project and one for a project without CAT
+	 */
+	@DataProvider
+	public Object[][] catProjects()
+	{
+		return new Object[][]{{true}, {false}};
+	}
+
+	/**
+	 * Verifies that a cut result, when a link that the user can replace stands above the folder that {@code TMPDIR}
+	 * names, creates no file and no folder where the link leads, and reports the link on standard error and to the user.
+	 *
+	 * @param catProject {@code true} if the thread's project uses CAT
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test(dataProvider = "catProjects")
+	public void cutIsNotRecordedThroughLinkedTemporary(boolean catProject) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("post-tool-use-test-")).toRealPath();
+			Path project = root.resolve("project");
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path link = Files.createSymbolicLink(root.resolve("link"), outside);
+			Map<String, String> environment = new HashMap<>(codexHome(project, root.resolve("home")));
+			if (!catProject)
+				removeCatFolder(project);
+			environment.put("TMPDIR", link.resolve("tmp").toString());
+
+			HookResult hook = invoke(CommandShell.POSIX, "cat notes.md", cut("x\n"), environment);
+
+			try (Stream<Path> entries = Files.list(outside))
+			{
+				requireThat(entries.toList(), "outsideEntries").withContext(hook.error(), "error").isEmpty();
+			}
+			requireThat(hook.error(), "error").contains(link + " is a link, and CAT writes nothing through it.");
+			requireThat(JSON.readTree(hook.output()).path("systemMessage").asString(), "systemMessage").
+				contains(link + " is a link, and CAT writes nothing through it.");
+		}
+	}
+
+	/**
+	 * Verifies that reading the last part of a saved output outside a CAT session, when a link that the user can replace
+	 * stands above the folder that {@code TMPDIR} names, creates no folder where the link leads.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void lookupCreatesNoFolderThroughLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("post-tool-use-test-")).toRealPath();
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path link = Files.createSymbolicLink(root.resolve("link"), outside);
+			Path saved = savedOutput(root.resolve("elsewhere"), true);
+			Map<String, String> environment = new HashMap<>(codexHome(root.resolve("project"), root.resolve("home")));
+			environment.put("TMPDIR", link.resolve("tmp").toString());
+
+			HookResult hook = invoke(CommandShell.POSIX, readPart(saved, "1"), lastPart("z", saved), environment);
+
+			try (Stream<Path> entries = Files.list(outside))
+			{
+				requireThat(entries.toList(), "outsideEntries").withContext(hook.error(), "error").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Removes the CAT folders that {@link #codexHome(Path, Path)} created in a project, so that the project uses no CAT.
+	 *
+	 * @param project the project
+	 * @throws IOException if a folder cannot be removed
+	 */
+	private static void removeCatFolder(Path project) throws IOException
+	{
+		assert project != null;
+		Files.delete(project.resolve(".cat/sessions").resolve(SESSION_ID).resolve("temp"));
+		Files.delete(project.resolve(".cat/sessions").resolve(SESSION_ID));
+		Files.delete(project.resolve(".cat/sessions"));
+		Files.delete(project.resolve(".cat"));
 	}
 
 	/**

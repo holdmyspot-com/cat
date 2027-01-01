@@ -3685,6 +3685,79 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server prints to its diagnostics the link that it removed from the session's directory.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void namesRemovedLinkInServerErrors() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path link = fixture.plantTemporaryFolderLink();
+			// Another server holds the session, so this one ends once it has opened the session's directory
+			try (FileChannel channel = FileChannel.open(fixture.sessionDirectory().resolve(RequestServer.LOCK_FILE),
+				StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+			     FileLock _ = channel.lock())
+			{
+				requireThat(fixture.refusal(), "refusal").contains("CAT removed a link at " + link);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a forwarded launch prints to its diagnostics, not to its records, the link that it removed from the
+	 * session's directory.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void namesRemovedLinkInForwardErrors() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path link = fixture.plantTemporaryFolderLink();
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			StringWriter errors = new StringWriter();
+
+			int status = RequestServer.forward("harness-a", new String[0], fixture.plugin, () -> fixture.installed,
+				fixture.scopes(), new StringReader(""), () ->
+				{
+					throw new AssertionError("Nothing waits");
+				}, output, new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(output.size(), "outputSize").isEqualTo(0);
+			requireThat(errors.toString(), "errors").contains("CAT removed a link at " + link);
+		}
+	}
+
+	/**
+	 * Verifies that the {@code sandbox-status} command prints to its diagnostics, not to its report, the link that it
+	 * removed from the session's directory.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void namesRemovedLinkInStatusErrors() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path link = fixture.plantTemporaryFolderLink();
+			StringWriter output = new StringWriter();
+			StringWriter errors = new StringWriter();
+
+			SandboxStatusCli.execute(fixture.plugin, () -> fixture.installed, fixture.scopes(), fixture.json, () ->
+				{
+					throw new AssertionError("Nothing waits");
+				}, Platform.LINUX_X64, new PrintWriter(output, true), new PrintWriter(errors, true));
+
+			requireThat(output.toString(), "output").isEmpty();
+			requireThat(errors.toString(), "errors").contains("CAT removed a link at " + link);
+		}
+	}
+
+	/**
 	 * Verifies that the {@code sandbox-status} command refuses in a nested session, whose sandbox its runner applies,
 	 * without asking any server.
 	 */
@@ -5496,6 +5569,19 @@ public final class RequestServerTest
 		}
 
 		/**
+		 * Puts a link where the temporary folder of the session's directory belongs, as a session's commands may.
+		 *
+		 * @return the link
+		 * @throws IOException if the link cannot be created
+		 */
+		private Path plantTemporaryFolderLink() throws IOException
+		{
+			Path outside = Files.createDirectories(root.resolve("outside"));
+			Path directory = Files.createDirectories(sessionDirectory());
+			return Files.createSymbolicLink(directory.resolve("temp"), outside);
+		}
+
+		/**
 		 * Returns how a command of the session opens its tool scope.
 		 *
 		 * @return the scopes
@@ -5504,10 +5590,11 @@ public final class RequestServerTest
 		{
 			Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID, "HOME", home.toString(),
 				"USERPROFILE", home.toString());
-			return () ->
+			return linkNotices ->
 			{
 				SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
-				return ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING);
+				return ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING,
+					linkNotices);
 			};
 		}
 
@@ -5547,7 +5634,9 @@ public final class RequestServerTest
 				if (sessionRefusal.isPresent())
 					throw sessionRefusal.get();
 				return new RequestServer.Session(policy, transcript, project, askingThread, harness, configuration);
-			}, () -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), serverGit),
+			},
+				linkNotices -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), serverGit,
+					linkNotices),
 				(parent, topLevel) ->
 			{
 				loginParents.add(parent);

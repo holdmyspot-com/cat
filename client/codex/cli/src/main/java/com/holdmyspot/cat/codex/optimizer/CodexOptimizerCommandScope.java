@@ -146,7 +146,8 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 		requireThat(sessionFinder, "sessionFinder").isNotNull();
 		Path configurationDirectory = CodexInstallation.resolveHome(environment, home, directory.toAbsolutePath());
 		super(Harness.CODEX, _ -> Optional.empty(), CodexSessionHarness.HARNESS, CodexRunnerCli.MARKERS,
-			environment, configurationDirectory, directory, LOADER_CONFIGURATION, waiting, authentication);
+			environment, configurationDirectory, directory, LOADER_CONFIGURATION, waiting, authentication,
+			new PrintWriter(System.err, true, UTF_8)::println);
 		this.environment = Map.copyOf(environment);
 		this.artifact = artifact;
 		this.configurationDirectory = configurationDirectory;

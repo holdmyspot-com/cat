@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Owns values and services shared while one CLI tool operation runs, including the CAT session directory of the session
@@ -28,6 +29,7 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 	private final Map<String, String> environment;
 	private final List<SessionHarness> harnesses;
 	private final SessionIgnore.GitQueries git;
+	private final Consumer<String> linkNotices;
 	private SessionDirectory sessionDirectory;
 
 	/**
@@ -37,16 +39,17 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 	 * @param harnesses the harnesses whose session variables may name the session, in the order in which they are
 	 *   consulted
 	 * @param waiting how the tool waits between the attempts of a retried operation
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
 	 * @return an open tool scope
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static ToolScope forSession(Map<String, String> environment, List<SessionHarness> harnesses,
-		Waiting waiting)
+		Waiting waiting, Consumer<String> linkNotices)
 	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(harnesses, "harnesses").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
-		return forSession(environment, harnesses, waiting, SessionIgnore.GIT_PROCESS);
+		return forSession(environment, harnesses, waiting, SessionIgnore.GIT_PROCESS, linkNotices);
 	}
 
 	/**
@@ -58,17 +61,18 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 	 *                         are consulted
 	 * @param waiting          how the tool waits between the attempts of a retried operation
 	 * @param git              answers what Git ignores in the project
+	 * @param linkNotices      receives what opening the session directory says about the links that it removed there
 	 * @return an open tool scope
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static ToolScope forSession(Map<String, String> environment, List<SessionHarness> harnesses,
-		Waiting waiting, SessionIgnore.GitQueries git)
+		Waiting waiting, SessionIgnore.GitQueries git, Consumer<String> linkNotices)
 	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(harnesses, "harnesses").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
 		requireThat(git, "git").isNotNull();
-		return new MainToolScope(new MainJvmScope(environment, waiting), environment, harnesses, git);
+		return new MainToolScope(new MainJvmScope(environment, waiting), environment, harnesses, git, linkNotices);
 	}
 
 	/**
@@ -78,13 +82,16 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 	 * @param environment the tool's environment
 	 * @param harnesses the harnesses whose session variables may name the session
 	 * @param git answers what Git ignores in the project, which the session directory asks when this scope creates it
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
 	 */
 	protected AbstractToolScope(JvmScope parent, Map<String, String> environment, List<SessionHarness> harnesses,
-		SessionIgnore.GitQueries git)
+		SessionIgnore.GitQueries git, Consumer<String> linkNotices)
 	{
 		super(parent);
 		requireThat(git, "git").isNotNull();
+		requireThat(linkNotices, "linkNotices").isNotNull();
 		this.git = git;
+		this.linkNotices = linkNotices;
 		this.environment = Map.copyOf(environment);
 		this.harnesses = List.copyOf(harnesses);
 	}
@@ -104,6 +111,7 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 		requireUsableProject(session.project());
 		sessionDirectory = SessionDirectory.open(session.project(), sessionId, harness, configurationDirectory,
 			clock().instant(), json(), waiting(), git);
+		sessionDirectory.linkNotice().ifPresent(linkNotices);
 		return Optional.of(sessionDirectory);
 	}
 
@@ -136,6 +144,7 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 		Path configurationDirectory = harness.configurationDirectory(environment, Platform.current().homeVariable());
 		sessionDirectory = SessionDirectory.open(absoluteProject, sessionId, harness, configurationDirectory,
 			clock().instant(), json(), waiting(), git);
+		sessionDirectory.linkNotice().ifPresent(linkNotices);
 		return Optional.empty();
 	}
 

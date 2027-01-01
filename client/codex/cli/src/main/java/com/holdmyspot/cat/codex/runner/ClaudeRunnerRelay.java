@@ -65,8 +65,9 @@ public final class ClaudeRunnerRelay
 					}
 				}, PluginDirectory.of(ClaudeRunnerRelay.class),
 					CodexRunnerCli.installedCopies(environment),
-					() -> CodexRunnerCli.toolScope(environment,
-					scope.waiting()), new InputStreamReader(System.in, UTF_8), scope.waiting(), System.out,
+					linkNotices -> CodexRunnerCli.toolScope(environment,
+					scope.waiting(), linkNotices),
+					new InputStreamReader(System.in, UTF_8), scope.waiting(), System.out,
 				new PrintWriter(System.err, true, UTF_8));
 		}
 		System.exit(status);

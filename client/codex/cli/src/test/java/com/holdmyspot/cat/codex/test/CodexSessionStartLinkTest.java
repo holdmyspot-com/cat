@@ -60,14 +60,31 @@ public final class CodexSessionStartLinkTest
 	}
 
 	/**
-	 * Returns the folders whose links are refused.
+	 * Returns the events that write an agent's rules file.
 	 *
-	 * @return each folder, relative to the project
+	 * @return one case for each event
 	 */
 	@DataProvider
-	public Object[][] keptFolders()
+	public Object[][] events()
 	{
-		return new Object[][]{{".cat"}, {".cat/sessions"}};
+		return new Object[][]{{"SessionStart"}, {"SubagentStart"}};
+	}
+
+	/**
+	 * Returns each event with each folder whose link is refused.
+	 *
+	 * @return the event, and the folder relative to the project
+	 */
+	@DataProvider
+	public Object[][] eventsAndKeptFolders()
+	{
+		return new Object[][]
+		{
+			{"SessionStart", ".cat"},
+			{"SessionStart", ".cat/sessions"},
+			{"SubagentStart", ".cat"},
+			{"SubagentStart", ".cat/sessions"}
+		};
 	}
 
 	/**
@@ -85,11 +102,7 @@ public final class CodexSessionStartLinkTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-hook-link-")).toRealPath();
 			Path project = createProject(root);
-			String threadId = SESSION_ID;
-			if (eventName.equals("SubagentStart"))
-				threadId = AGENT_ID;
-			Path rulesFile = Files.createDirectories(project.resolve(".cat/sessions").resolve(threadId)).
-				resolve("rules.md");
+			Path rulesFile = Files.createDirectories(agentFolder(project, eventName)).resolve("rules.md");
 			Path outside = root.resolve("outside.md");
 			if (targetExists)
 				Files.writeString(outside, "theirs", UTF_8);
@@ -108,23 +121,24 @@ public final class CodexSessionStartLinkTest
 	}
 
 	/**
-	 * Verifies that SessionStart in a session whose temporary folder is a link creates a real folder, creates nothing
-	 * where the link led, and tells the user about the link.
+	 * Verifies that an event in a session whose temporary folder is a link creates a real folder, creates nothing where
+	 * the link led, and tells the user about the link.
 	 *
+	 * @param eventName the hook event
 	 * @throws IOException if the test filesystem cannot be used
 	 */
-	@Test
-	public void tellsUserAboutReplacedLink() throws IOException
+	@Test(dataProvider = "events")
+	public void tellsUserAboutReplacedLink(String eventName) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-hook-link-")).toRealPath();
 			Path project = createProject(root);
-			Path temp = Files.createDirectories(project.resolve(".cat/sessions").resolve(SESSION_ID)).resolve("temp");
+			Path temp = Files.createDirectories(agentFolder(project, eventName)).resolve("temp");
 			Path outside = Files.createDirectory(root.resolve("outside"));
 			Files.createSymbolicLink(temp, outside);
 
-			HookResult result = invoke("SessionStart", root, project);
+			HookResult result = invoke(eventName, root, project);
 
 			requireEmpty(outside);
 			requireThat(Files.isDirectory(temp, LinkOption.NOFOLLOW_LINKS), "tempIsFolder").
@@ -135,14 +149,43 @@ public final class CodexSessionStartLinkTest
 	}
 
 	/**
-	 * Verifies that SessionStart in a project whose {@code .cat} or {@code .cat/sessions} is a link creates nothing
-	 * where the link leads, and stops the session with a message that names the link.
+	 * Verifies that an event that removes a link and then cannot write its rules file still tells the user about the
+	 * link.
 	 *
-	 * @param kept the folder that is a link, relative to the project
+	 * @param eventName the hook event
 	 * @throws IOException if the test filesystem cannot be used
 	 */
-	@Test(dataProvider = "keptFolders")
-	public void refusesLinkedKeptFolder(String kept) throws IOException
+	@Test(dataProvider = "events")
+	public void tellsUserAboutReplacedLinkAfterFailure(String eventName) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-hook-link-")).toRealPath();
+			Path project = createProject(root);
+			Path folder = Files.createDirectories(agentFolder(project, eventName));
+			Path temp = Files.createSymbolicLink(folder.resolve("temp"), Files.createDirectory(root.resolve("outside")));
+			// A folder that holds a file cannot be replaced by the rules file
+			Files.createDirectories(folder.resolve("rules.md/kept"));
+
+			HookResult result = invoke(eventName, root, project);
+
+			JsonNode response = scope.json().readTree(result.output());
+			requireThat(response.path("continue").asBoolean(true), "continue").isFalse();
+			requireThat(response.path("systemMessage").asString(), "systemMessage").
+				contains("CAT " + eventName + " failed: ").contains(temp.toString());
+		}
+	}
+
+	/**
+	 * Verifies that an event in a project whose {@code .cat} or {@code .cat/sessions} is a link creates nothing where
+	 * the link leads, and answers with {@code continue} false and a message that names the link.
+	 *
+	 * @param eventName the hook event
+	 * @param kept      the folder that is a link, relative to the project
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "eventsAndKeptFolders")
+	public void refusesLinkedKeptFolder(String eventName, String kept) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
@@ -153,13 +196,29 @@ public final class CodexSessionStartLinkTest
 			Files.createDirectories(linked.getParent());
 			Files.createSymbolicLink(linked, outside);
 
-			HookResult result = invoke("SessionStart", root, project);
+			HookResult result = invoke(eventName, root, project);
 
 			requireEmpty(outside);
 			JsonNode response = scope.json().readTree(result.output());
 			requireThat(response.path("continue").asBoolean(true), "continue").isFalse();
 			requireThat(response.path("systemMessage").asString(), "systemMessage").contains(linked + " is a link");
 		}
+	}
+
+	/**
+	 * Returns the CAT session directory of the agent whose rules an event writes: the session's at SessionStart, and the
+	 * subagent's own at SubagentStart.
+	 *
+	 * @param project   the project
+	 * @param eventName the hook event
+	 * @return the directory
+	 */
+	private static Path agentFolder(Path project, String eventName)
+	{
+		String threadId = SESSION_ID;
+		if (eventName.equals("SubagentStart"))
+			threadId = AGENT_ID;
+		return project.resolve(".cat/sessions").resolve(threadId);
 	}
 
 	/**

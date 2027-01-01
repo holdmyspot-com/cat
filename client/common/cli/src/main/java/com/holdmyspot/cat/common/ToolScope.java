@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Supplies services for one CLI tool operation.
@@ -17,12 +18,14 @@ public interface ToolScope extends JvmScope
 	 * @param environment the tool environment
 	 * @param harnesses the supported harnesses in consultation order
 	 * @param waiting how the tool waits between the attempts of a retried operation
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
 	 * @return the open scope
 	 * @throws NullPointerException if any argument is null
 	 */
-	static ToolScope forSession(Map<String, String> environment, List<SessionHarness> harnesses, Waiting waiting)
+	static ToolScope forSession(Map<String, String> environment, List<SessionHarness> harnesses, Waiting waiting,
+		Consumer<String> linkNotices)
 	{
-		return AbstractToolScope.forSession(environment, harnesses, waiting);
+		return AbstractToolScope.forSession(environment, harnesses, waiting, linkNotices);
 	}
 
 	/**
@@ -33,13 +36,14 @@ public interface ToolScope extends JvmScope
 	 * @param harnesses        the supported harnesses in consultation order
 	 * @param waiting          how the tool waits between the attempts of a retried operation
 	 * @param git              answers what Git ignores in the project
+	 * @param linkNotices      receives what opening the session directory says about the links that it removed there
 	 * @return the open scope
 	 * @throws NullPointerException if any argument is null
 	 */
 	static ToolScope forSession(Map<String, String> environment, List<SessionHarness> harnesses, Waiting waiting,
-		SessionIgnore.GitQueries git)
+		SessionIgnore.GitQueries git, Consumer<String> linkNotices)
 	{
-		return AbstractToolScope.forSession(environment, harnesses, waiting, git);
+		return AbstractToolScope.forSession(environment, harnesses, waiting, git, linkNotices);
 	}
 
 	/**

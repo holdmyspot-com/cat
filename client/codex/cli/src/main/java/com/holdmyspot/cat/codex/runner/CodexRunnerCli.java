@@ -85,6 +85,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -368,7 +369,7 @@ public final class CodexRunnerCli
 		requireThat(environment, "environment").isNotNull();
 		return launch(args, environment, waiting, input, output, errors,
 			() -> PluginDirectory.of(CodexRunnerCli.class), installedCopies(environment),
-			() -> toolScope(environment, waiting));
+			linkNotices -> toolScope(environment, waiting, linkNotices));
 	}
 
 	/**
@@ -595,28 +596,31 @@ public final class CodexRunnerCli
 	 *
 	 * @param environment the command's environment, whose session variable names the session
 	 * @param waiting how the command waits between the attempts of a retried operation
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
 	 * @return an open tool scope
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static ToolScope toolScope(Map<String, String> environment, Waiting waiting)
+	public static ToolScope toolScope(Map<String, String> environment, Waiting waiting,
+		Consumer<String> linkNotices)
 	{
-		return toolScope(environment, waiting, SessionIgnore.GIT_PROCESS);
+		return toolScope(environment, waiting, SessionIgnore.GIT_PROCESS, linkNotices);
 	}
 
 	/**
-	 * Opens the tool scope of a runner command, as {@link #toolScope(Map, Waiting)} does, whose CAT session
+	 * Opens the tool scope of a runner command, as {@link #toolScope(Map, Waiting, Consumer)} does, whose CAT session
 	 * directory decides what to add to the project's {@code .gitignore} from the answers that a given Git gives.
 	 *
 	 * @param environment      the command's environment, whose session variable names the session
 	 * @param waiting          how the command waits between the attempts of a retried operation
 	 * @param git              answers what Git ignores in the project
+	 * @param linkNotices      receives what opening the session directory says about the links that it removed there
 	 * @return an open tool scope
 	 * @throws NullPointerException if any argument is null
 	 */
 	private static ToolScope toolScope(Map<String, String> environment, Waiting waiting,
-		SessionIgnore.GitQueries git)
+		SessionIgnore.GitQueries git, Consumer<String> linkNotices)
 	{
-		return ToolScope.forSession(environment, SessionHarness.installed(), waiting, git);
+		return ToolScope.forSession(environment, SessionHarness.installed(), waiting, git, linkNotices);
 	}
 
 	/**
@@ -700,7 +704,7 @@ public final class CodexRunnerCli
 		requireThat(capacityForMaximum, "capacityForMaximum").isNotNull();
 		try (Git.ProgramChoice _ = Git.usePassedProgram(environment);
 		     CheckedHarnessPrograms.Choice _ = CheckedHarnessPrograms.usePassed(environment);
-		     ToolScope scope = toolScope(environment, process.waiting()))
+		     ToolScope scope = toolScope(environment, process.waiting(), errors::println))
 		{
 			// The source home decides before anything else, so that a refused launch reads no nested session
 			AuthenticationOptions authenticationOptions = AuthenticationOptions.parse(args);

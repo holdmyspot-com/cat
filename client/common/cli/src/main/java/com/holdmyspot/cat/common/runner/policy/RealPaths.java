@@ -265,9 +265,33 @@ public final class RealPaths
 	 */
 	public static List<Path> findLinkFolders(Path path) throws IOException
 	{
+		Set<Path> folders = new LinkedHashSet<>();
+		resolveChecked(path, (holder, entry) ->
+		{
+			if (Files.isSymbolicLink(entry))
+				folders.add(holder);
+		});
+		return List.copyOf(folders);
+	}
+
+	/**
+	 * Follows the symbolic links that reaching a path passes, showing each entry on the way to a check before it is
+	 * passed, those that a link's target names included. Another kind of link, such as a Windows junction, is not
+	 * followed: its name stays in the returned path.
+	 *
+	 * @param path  an absolute path, whose parts need not exist
+	 * @param check receives each entry and the folder that holds it; it stops the walk by throwing
+	 * @return the path that reaching {@code path} leads to, which names no symbolic link
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code path} is relative
+	 * @throws IOException              if {@code check} throws it, if a symbolic link cannot be read, or more than 40
+	 *                                  links are passed
+	 */
+	public static Path resolveChecked(Path path, EntryCheck check) throws IOException
+	{
 		requireThat(path, "path").isNotNull();
 		requireThat(path.isAbsolute(), "path.isAbsolute()").isTrue();
-		Set<Path> folders = new LinkedHashSet<>();
+		requireThat(check, "check").isNotNull();
 		Deque<Path> names = new ArrayDeque<>();
 		path.forEach(names::add);
 		// Never names a link, so removing its last name, which ".." does, reaches the folder that holds it
@@ -276,6 +300,7 @@ public final class RealPaths
 		while (!names.isEmpty())
 		{
 			Path next = reached.resolve(names.removeFirst()).normalize();
+			check.check(reached, next);
 			if (!Files.isSymbolicLink(next))
 			{
 				reached = next;
@@ -284,13 +309,12 @@ public final class RealPaths
 			if (linksPassed >= MAX_LINKS)
 				throw new FileSystemException(path.toString(), null, "Too many levels of symbolic links");
 			++linksPassed;
-			folders.add(reached);
 			Path target = reached.resolve(Files.readSymbolicLink(next));
 			for (int i = target.getNameCount() - 1; i >= 0; --i)
 				names.addFirst(target.getName(i));
 			reached = target.getRoot();
 		}
-		return List.copyOf(folders);
+		return reached;
 	}
 
 	/**
@@ -370,5 +394,21 @@ public final class RealPaths
 	 */
 	private RealPaths()
 	{
+	}
+
+	/**
+	 * Checks an entry on the way to a path.
+	 */
+	@FunctionalInterface
+	public interface EntryCheck
+	{
+		/**
+		 * Checks an entry before it is passed.
+		 *
+		 * @param holder the folder that holds the entry, whose path names no symbolic link
+		 * @param entry  the entry's path, which need not exist
+		 * @throws IOException if the entry must not be passed, or cannot be read
+		 */
+		void check(Path holder, Path entry) throws IOException;
 	}
 }

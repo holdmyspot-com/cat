@@ -108,7 +108,7 @@ public final class SessionDirectoryTest
 				Map<String, String> environment = Map.of(variable.getKey(), variable.getValue(), "HOME", home.toString(),
 					"USERPROFILE", home.toString());
 				try (ToolScope scope = ToolScope.forSession(environment, List.of(HARNESS_A, HARNESS_B), Yielding.waiting(),
-					GitProjects.IGNORING))
+					GitProjects.IGNORING, _ -> {}))
 				{
 					SessionDirectory session = scope.sessionDirectory().orElseThrow();
 
@@ -150,7 +150,7 @@ public final class SessionDirectoryTest
 				HARNESS_A.configurationVariable(), configuration.toString());
 			SessionRecords.write(HARNESS_A, configuration, SESSION_ID, project);
 			try (ToolScope scope = ToolScope.forSession(environment, List.of(HARNESS_A, HARNESS_B), Yielding.waiting(),
-				GitProjects.IGNORING))
+				GitProjects.IGNORING, _ -> {}))
 			{
 				SessionDirectory session = scope.sessionDirectory().orElseThrow();
 				JsonNode marker = JsonMapper.builder().build().readTree(Files.readString(session.marker(), UTF_8));
@@ -273,7 +273,7 @@ public final class SessionDirectoryTest
 			Path project = cleanup.add(Files.createTempDirectory("cat-session-"));
 			Files.createDirectories(project.resolve(".cat"));
 			try (ToolScope scope = ToolScope.forSession(Map.of("HOME", project.toString()), List.of(HARNESS_A, HARNESS_B),
-				Yielding.waiting(), GitProjects.IGNORING))
+				Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				requireThat(scope.sessionDirectory(), "sessionDirectory").isEqualTo(Optional.empty());
 				try

@@ -57,6 +57,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -175,10 +176,12 @@ public final class RequestServer
 		/**
 		 * Opens the scope.
 		 *
+		 * @param linkNotices receives what opening the session directory says about the links that it removed there
 		 * @return the scope, which the caller closes
-		 * @throws IOException if the scope cannot be opened
+		 * @throws NullPointerException if {@code linkNotices} is null
+		 * @throws IOException          if the scope cannot be opened
 		 */
-		ToolScope open() throws IOException;
+		ToolScope open(Consumer<String> linkNotices) throws IOException;
 	}
 
 	/**
@@ -267,7 +270,7 @@ public final class RequestServer
 	 *                          does not start, and if it refuses at a worktree request, the server refuses the request
 	 */
 	public record Host(String harness, Set<String> running, Optional<String> refusal, Path plugin,
-		InstalledCopies installed, Supplier<String> sandboxed, SessionFinder sessions, Supplier<ToolScope> scopes,
+		InstalledCopies installed, Supplier<String> sandboxed, SessionFinder sessions, SessionScope scopes,
 		LoginServices logins, Function<Map<String, String>, RequestedRunner.Resolver> starter, ProcessTable processes,
 		Pause pause, Platform platform, SandboxStatus sandboxStatus, RequestedRunner.ProgramCheck git)
 	{
@@ -785,7 +788,7 @@ public final class RequestServer
 		requireThat(installed, "installed").isNotNull();
 		requireThat(scopes, "scopes").isNotNull();
 		requireThat(errors, "errors").isNotNull();
-		try (ToolScope tools = scopes.open())
+		try (ToolScope tools = scopes.open(errors::println))
 		{
 			Optional<Path> requests = servedRequests(tools);
 			if (requests.isEmpty())
@@ -865,7 +868,7 @@ public final class RequestServer
 			return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 		}
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
-		     ToolScope tools = host.scopes().get())
+		     ToolScope tools = host.scopes().open(errors::println))
 		{
 			ChildBound bound;
 			try

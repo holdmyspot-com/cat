@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.claude.optimizer;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static com.holdmyspot.cat.claude.ClaudePluginInfo.HARNESS_ID;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -31,7 +32,7 @@ import com.holdmyspot.cat.claude.secrets.ClaudeSessionsAccess;
 import com.holdmyspot.cat.claude.secrets.ClaudeSessionsSecrets;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -464,7 +465,7 @@ public final class ClaudeSessions extends RunnerSessions
 		Path file = project.resolve(name);
 		// Bytes that are not valid UTF-8 become replacement characters, so an imported file that is not text does not
 		// stop the listing
-		String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+		String text = new String(Files.readAllBytes(file), UTF_8);
 		boolean fenced = false;
 		for (String line : (Iterable<String>) text.lines()::iterator)
 		{
@@ -792,6 +793,7 @@ public final class ClaudeSessions extends RunnerSessions
 	{
 		requireThat(settings, "settings").isNotNull();
 		return productionBridge(settings, HARNESS_ID, ClaudeRunnerCli.MARKERS.running(settings.environment()),
-			ClaudeInstalledCopies.in(settings.configurationDirectory()));
+			ClaudeInstalledCopies.in(settings.configurationDirectory()),
+			new PrintWriter(System.err, true, UTF_8)::println);
 	}
 }

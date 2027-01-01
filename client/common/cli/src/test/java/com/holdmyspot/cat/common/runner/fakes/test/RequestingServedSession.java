@@ -262,7 +262,8 @@ public final class RequestingServedSession implements AutoCloseable
 		};
 		return new RequestServer.Host(harness, Set.of(harness), Optional.empty(), plugin, () -> List.of(plugin),
 			() -> "the session runs the server inside its sandbox", () -> session,
-			() -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING),
+			linkNotices -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING,
+				linkNotices),
 			(parent, topLevel) -> CodexLoginService.start(List.of(parent, shortFolder), topLevel,
 				CodexLoginSource.system(Platform.current(), Map.of(), topLevel), Platform.current(), Map.of(),
 				Clock.systemUTC()),

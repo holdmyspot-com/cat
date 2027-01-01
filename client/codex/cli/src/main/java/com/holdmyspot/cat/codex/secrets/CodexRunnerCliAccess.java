@@ -4,6 +4,7 @@ import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.Waiting;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Exposes to the module's tests the tool scope of a Codex runner command whose CAT session directory decides what to
@@ -20,9 +21,10 @@ public interface CodexRunnerCliAccess
 	 * @param environment      the command's environment, whose session variable names the session
 	 * @param waiting          how the command waits between the attempts of a retried operation
 	 * @param git              answers what Git ignores in the project
+	 * @param linkNotices      receives what opening the session directory says about the links that it removed there
 	 * @return an open tool scope
 	 * @throws NullPointerException if any argument is null
 	 */
 	ToolScope toolScope(Map<String, String> environment, Waiting waiting,
-		SessionIgnore.GitQueries git);
+		SessionIgnore.GitQueries git, Consumer<String> linkNotices);
 }

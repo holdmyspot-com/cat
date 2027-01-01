@@ -57,11 +57,11 @@ import java.util.concurrent.TimeUnit;
  * in the temporary folder of the thread's CAT session directory (see {@link SessionDirectory}), whatever folder the
  * command runs in. That directory is in the project that {@code --project} names when the project already holds it
  * (see {@link ToolScope#acceptProject(Path)}), without reading Codex's session records, and otherwise in the project
- * that the thread's rollout names. Without {@code CODEX_THREAD_ID}, it is saved in the folder that
- * {@link #fallbackFolder(Map)} returns. When the folder or the file that would save the output cannot be created, as
- * in a read-only sandbox, {@code run-part} runs the command as it would run without {@code run-part}: the output is
- * neither saved nor limited, its standard output and standard error reach those of {@code run-part} unchanged, and it
- * exits with the command's exit status. Its only line of its own is
+ * that the thread's rollout names. Without {@code CODEX_THREAD_ID}, it is saved in the folder that {@code TMPDIR} or
+ * {@code TEMP} names, and otherwise in Java's temporary folder. When the folder or the file that would save the
+ * output cannot be created, as in a read-only sandbox, {@code run-part} runs the command as it would run without
+ * {@code run-part}: the output is neither saved nor limited, its standard output and standard error reach those of
+ * {@code run-part} unchanged, and it exits with the command's exit status. Its only line of its own is
  * {@code [End of output. Not saved: <reasons>]}, which ends its standard output on a line of its own, so that the
  * agent can tell the command's last line from the line that ends a part. Its reasons say why the output was not
  * saved, such as the refusal of the rollout lookup or the exception that creating the folder threw, on that one line
@@ -227,8 +227,8 @@ public final class CodexRunPart
 	 *   {@code shell} is {@code bash}
 	 * @param environment the environment: {@code CODEX_THREAD_ID} names the Codex thread, and {@code CODEX_HOME}, or
 	 *   else the user's home directory, locates Codex's configuration, where the thread's rollout names the project;
-	 *   without {@code CODEX_THREAD_ID}, the output is saved in the folder that
-	 *   {@link #fallbackFolder(Map)} returns for this environment; the command
+	 *   without {@code CODEX_THREAD_ID}, the output is saved in the folder that {@code TMPDIR} or {@code TEMP} names,
+	 *   and otherwise in Java's temporary folder; the command
 	 *   runs in this environment with the caller's locale restored, the overrides folder first on a set {@code PATH}
 	 *   when {@code shell} is {@code bash}, and {@code CAT_RUN_PART_OUTPUT} naming the saved output, which is unset
 	 *   when the output cannot be saved
@@ -807,23 +807,44 @@ public final class CodexRunPart
 	static Path outputFolder(Map<String, String> environment, PrintStream error, Waiting waiting,
 		SessionIgnore.GitQueries git, Path project, List<String> reasons) throws IOException
 	{
-		try (ToolScope scope = ToolScope.forSession(environment, List.of(CodexSessionHarness.HARNESS), waiting, git))
+		try (ToolScope scope = ToolScope.forSession(environment, List.of(CodexSessionHarness.HARNESS), waiting, git,
+			_ -> {}))
 		{
 			if (project != null)
 			{
 				Optional<String> refusal = scope.acceptProject(project);
 				refusal.ifPresent(reason -> reasons.add(PROJECT_OPTION + " ignored: " + reason));
 			}
-			Optional<SessionDirectory> session = scope.sessionDirectory();
+			Optional<SessionDirectory> session = openSessionDirectory(scope, error);
 			if (session.isPresent())
-			{
-				session.get().ignoreNotice().ifPresent(notice -> error.println(notice.forAgent()));
-				session.get().linkNotice().ifPresent(error::println);
 				return session.get().temp();
-			}
 			reasons.add(scope.missingSession());
 			return scope.temporaryDirectory();
 		}
+	}
+
+	/**
+	 * Opens the Codex thread's CAT session directory, which this call creates if the project does not hold it, and
+	 * reports what opening it changed.
+	 *
+	 * @param scope the scope of the thread
+	 * @param error receives the notice about the project's {@code .gitignore} when creating the CAT session directory
+	 *   changed that file or could not, and the name of each link that opening that directory removed
+	 * @return the directory, or empty if the thread has no CAT session directory, as {@link ToolScope#missingSession()}
+	 *   explains
+	 * @throws SessionRecordException if the thread has no usable rollout
+	 * @throws IOException if {@code CODEX_THREAD_ID} is not a UUID in canonical form, if neither {@code CODEX_HOME} nor
+	 *   the home directory's variable is set, or if the CAT session directory cannot be created
+	 */
+	static Optional<SessionDirectory> openSessionDirectory(ToolScope scope, PrintStream error) throws IOException
+	{
+		Optional<SessionDirectory> session = scope.sessionDirectory();
+		session.ifPresent(directory ->
+		{
+			directory.ignoreNotice().ifPresent(notice -> error.println(notice.forAgent()));
+			directory.linkNotice().ifPresent(error::println);
+		});
+		return session;
 	}
 
 	/**
@@ -832,13 +853,12 @@ public final class CodexRunPart
 	 *
 	 * @param environment the environment of the JVM
 	 * @return the absolute, normalized folder named by {@code TMPDIR}, then {@code TEMP}, then the JVM temporary folder
-	 *   ({@code java.io.tmpdir}) when both are unset or empty; creates the folder when necessary
+	 *   ({@code java.io.tmpdir}) when both are unset or empty; the folder need not exist
 	 * @throws NullPointerException if {@code environment} is null
-	 * @throws IOException if the process temporary directory cannot be created
 	 */
-	public static Path fallbackFolder(Map<String, String> environment) throws IOException
+	static Path fallbackFolder(Map<String, String> environment)
 	{
-		return Files.createDirectories(MainJvmScope.processTemporaryDirectory(environment).toAbsolutePath().normalize());
+		return MainJvmScope.processTemporaryDirectory(environment).toAbsolutePath().normalize();
 	}
 
 	/**
@@ -849,9 +869,8 @@ public final class CodexRunPart
 	 * @param folder the folder
 	 * @param environment the environment of the JVM
 	 * @return {@code true} if the folder's name and location match
-	 * @throws IOException if the process temporary directory cannot be created
 	 */
-	static boolean isOutputFolder(Path folder, Map<String, String> environment) throws IOException
+	static boolean isOutputFolder(Path folder, Map<String, String> environment)
 	{
 		Path normalized = folder.toAbsolutePath().normalize();
 		Path name = normalized.getFileName();
@@ -859,7 +878,7 @@ public final class CodexRunPart
 		if (name == null || temporary == null || !name.toString().startsWith(FOLDER_PREFIX))
 			return false;
 		return SessionDirectory.isTemporaryDirectory(temporary) ||
-			temporary.equals(fallbackFolder(environment).toAbsolutePath().normalize());
+			temporary.equals(fallbackFolder(environment));
 	}
 
 	/**
@@ -870,9 +889,8 @@ public final class CodexRunPart
 	 * @param file the file
 	 * @param environment the environment of the JVM
 	 * @return {@code true} if {@code run-part} saved the file
-	 * @throws IOException if the process temporary directory cannot be created
 	 */
-	static boolean isSavedOutput(Path file, Map<String, String> environment) throws IOException
+	static boolean isSavedOutput(Path file, Map<String, String> environment)
 	{
 		Path normalized = file.toAbsolutePath().normalize();
 		Path name = normalized.getFileName();
@@ -920,9 +938,8 @@ public final class CodexRunPart
 	 * @param threadId the ID of the thread that reads the output
 	 * @param environment the environment of the JVM
 	 * @return {@code true} if a cut is recorded, so the output is kept
-	 * @throws IOException if the process temporary directory cannot be created
 	 */
-	static boolean isCutRecorded(Path saved, String threadId, Map<String, String> environment) throws IOException
+	static boolean isCutRecorded(Path saved, String threadId, Map<String, String> environment)
 	{
 		Path temporary = saved.toAbsolutePath().normalize().getParent().getParent();
 		if (Files.exists(cutRecord(temporary, threadId)) ||

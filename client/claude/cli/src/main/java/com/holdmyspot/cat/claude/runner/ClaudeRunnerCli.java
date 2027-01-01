@@ -295,7 +295,7 @@ public final class ClaudeRunnerCli
 		requireThat(environment, "environment").isNotNull();
 		return launch(args, environment, waiting, input, output, errors,
 			() -> PluginDirectory.of(ClaudeRunnerCli.class), installedCopies(environment),
-			() -> ToolScope.forSession(environment, SessionHarness.installed(), waiting));
+			linkNotices -> ToolScope.forSession(environment, SessionHarness.installed(), waiting, linkNotices));
 	}
 
 	/**
@@ -394,7 +394,7 @@ public final class ClaudeRunnerCli
 		Path home = Platform.current().homeDirectory(environment);
 		try (JvmScope process = new MainJvmScope(environment, waiting))
 		{
-			serve(process, args, new BufferedReader(input), new OutputStreamWriter(output, UTF_8),
+			serve(process, args, new BufferedReader(input), new OutputStreamWriter(output, UTF_8), errors,
 				environment, maximum -> HarnessCapacity.forHome(process.fileLocks(), home, HARNESS_ID, maximum,
 					process.waiting()));
 			return 0;
@@ -512,6 +512,8 @@ public final class ClaudeRunnerCli
 	 * @param args               bridge options
 	 * @param input              the bridge input
 	 * @param output             the bridge output
+	 * @param errors             receives what the runner reports while it serves, and what opening the session
+	 *                           directory says about the links that it removed there
 	 * @param environment        the host environment
 	 * @param capacityForMaximum creates the shared harness capacity for the {@code --max-concurrency} value that the
 	 *                           command selected
@@ -533,48 +535,53 @@ public final class ClaudeRunnerCli
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
 	 *                                 I/O fails
 	 */
-	public static void serve(JvmScope process, String[] args, Reader input, Writer output,
+	public static void serve(JvmScope process, String[] args, Reader input, Writer output, PrintWriter errors,
 		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum) throws IOException
 	{
 		requireThat(process, "process").isNotNull();
-		serve(process, args, input, output, environment, capacityForMaximum,
-			new ClaudeRunner(process.waiting(), errors()));
+		serve(process, args, input, output, errors, environment, capacityForMaximum,
+			new ClaudeRunner(process.waiting(), errors));
 	}
 
 	/**
-	 * Serves one Claude bridge as {@link #serve(JvmScope, String[], Reader, Writer, Map, IntFunction)} does, with a
-	 * runner of the caller's, for a caller that has no installed CAT plugin for the runner to check, such as a test of
-	 * the program that a launch starts.
+	 * Serves one Claude bridge as
+	 * {@link #serve(JvmScope, String[], Reader, Writer, PrintWriter, Map, IntFunction)} does, with a runner of the
+	 * caller's, for a caller that has no installed CAT plugin for the runner to check, such as a test of the program
+	 * that a launch starts.
 	 *
 	 * @param process            the process scope, whose lock coordinator and waiting the bridge uses
 	 * @param args               bridge options
 	 * @param input              the bridge input
 	 * @param output             the bridge output
+	 * @param errors             receives what opening the session directory says about the links that it removed there
 	 * @param environment        the host environment
 	 * @param capacityForMaximum creates the shared harness capacity for the {@code --max-concurrency} value that the
 	 *                           command selected
 	 * @param runner             starts the session of the launch
 	 * @throws NullPointerException      if any argument is null
 	 * @throws SessionRefusedException   if the launch is refused, as
-	 *                                   {@link #serve(JvmScope, String[], Reader, Writer, Map, IntFunction)} decides
+	 *                                   {@link #serve(JvmScope, String[], Reader, Writer, PrintWriter, Map,
+	 *                                   IntFunction)} decides
 	 * @throws InvalidArgumentsException if an option of the launch is missing or invalid
 	 * @throws IllegalArgumentException  if the passed Git or {@code claude} program is not an absolute path
 	 * @throws IOException               if the policy bound cannot be read, or runner startup, the harness, or bridge
 	 *                                   I/O fails
 	 */
-	public static void serve(JvmScope process, String[] args, Reader input, Writer output,
+	public static void serve(JvmScope process, String[] args, Reader input, Writer output, PrintWriter errors,
 		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum, ClaudeRunner runner)
 		throws IOException
 	{
 		requireThat(args, "args").isNotNull();
 		requireThat(input, "input").isNotNull();
 		requireThat(output, "output").isNotNull();
+		requireThat(errors, "errors").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(process, "process").isNotNull();
 		requireThat(capacityForMaximum, "capacityForMaximum").isNotNull();
 		requireThat(runner, "runner").isNotNull();
 		try (Git.ProgramChoice _ = Git.usePassedProgram(environment);
-		     ToolScope scope = ToolScope.forSession(environment, SessionHarness.installed(), process.waiting()))
+		     ToolScope scope = ToolScope.forSession(environment, SessionHarness.installed(), process.waiting(),
+			     errors::println))
 		{
 			// The source home decides before anything else, so that a refused launch reads no nested session
 			Path plugin = HarnessRunnerOptions.artifactOption(args);

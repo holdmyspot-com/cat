@@ -7,7 +7,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.claude.optimizer.ClaudeRuleVariables;
 import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.HookScope;
-import com.holdmyspot.cat.common.LinkedSessionFolderException;
+import com.holdmyspot.cat.common.LinkRefusedException;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.RelativeRuleReference;
@@ -94,7 +94,8 @@ final class ClaudeRuleInjectionHook
 	 * {@link SessionDirectory#relativeRuleReferencesFile()} lists every such reference. When the event created the
 	 * session's CAT session directory, the {@code systemMessage} also tells the user that CAT added the CAT session
 	 * directories to the project's {@code .gitignore}, or could not and why. At either event, the
-	 * {@code systemMessage} names each link that the hook removed from the CAT session directory.
+	 * {@code systemMessage} names each link that the hook removed from the CAT session directory. A hook that fails after
+	 * it opened that directory names those links too, and a link that it refused to write through.
 	 * <p>
 	 * A session whose project directory is the user's home folder or contains it, which {@link HomeProject} refuses as
 	 * a CAT project, gets no rules and no CAT session directory. Because the hook cannot stop the session, it reports
@@ -127,49 +128,14 @@ final class ClaudeRuleInjectionHook
 			if (opened.isEmpty())
 				return;
 			SessionDirectory session = opened.get();
-			boolean compacted = event.path("source").asString("").equals("compact");
-			// Claude Code runs SessionStart inside a subagent after compacting the subagent's conversation, with the
-			// subagent's agent_id in the input. Treating it as the main agent's SessionStart would rewrite the main
-			// agent's rules file and point the subagent at rules addressed to the main agent.
-			boolean subagentCompacted = compacted && event.path("agent_id").isString();
-			boolean inSubagent = eventName.equals("SubagentStart") || subagentCompacted;
-			Path rulesFile;
-			if (inSubagent)
-				rulesFile = session.subagentRulesFile(agentId(event));
-			else
+			try
 			{
-				session.sweep(Instant.now(), error);
-				rulesFile = session.rulesFile();
+				loadRules(scope, eventName, event, projectDir, session, output, error);
 			}
-			Path pluginRoot = scope.pluginRoot();
-			Path userRulesRoot = scope.userRulesRoot();
-			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(),
-				ClaudeRuleVariables.of(pluginRoot), error);
-			String rules;
-			if (inSubagent)
+			catch (IOException | IllegalArgumentException | JacksonException e)
 			{
-				rules = loader.loadForSubagent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, scope.subagentType(event),
-					session);
-				rules = SessionRules.withTimezone(rules, ZoneId.systemDefault());
+				reportFailure(json, eventName, session, e, output, error);
 			}
-			else
-				rules = loader.loadForMainAgent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, session);
-			if (inSubagent)
-				session.writeSubagentRulesFile(agentId(event), session.insertSessionId(rules));
-			else
-				session.writeRulesFile(session.insertSessionId(rules));
-			String context;
-			if (compacted)
-				context = COMPACTED_CONTEXT_FILE_INSTRUCTION.formatted(rulesFile);
-			else
-				context = CONTEXT_FILE_INSTRUCTION.formatted(eventName, rulesFile);
-			Map<String, Object> response = new LinkedHashMap<>();
-			response.put("hookSpecificOutput", Map.of("hookEventName", eventName, "additionalContext", context));
-			List<String> notices = userNotices(session, inSubagent, userRulesRoot, projectDir, error);
-			if (!notices.isEmpty())
-				response.put("systemMessage", String.join("\n\n", notices));
-			output.write(json.writeValueAsBytes(response));
-			output.write('\n');
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
@@ -183,6 +149,95 @@ final class ClaudeRuleInjectionHook
 				// The host owns the output stream and no recovery is possible.
 			}
 		}
+	}
+
+	/**
+	 * Writes the rules of an event's agent to its rules file and writes the response that tells the agent to read it.
+	 *
+	 * @param scope      the hook scope
+	 * @param eventName  the Claude hook event name
+	 * @param event      the event's input
+	 * @param projectDir the session's project folder
+	 * @param session    the session's CAT session directory
+	 * @param output     receives the response
+	 * @param error      receives diagnostics
+	 * @throws IOException if the rules cannot be read or written, the input lacks what the event needs, or the response
+	 *   cannot be written
+	 */
+	private static void loadRules(HookScope scope, String eventName, JsonNode event, Path projectDir,
+		SessionDirectory session, OutputStream output, PrintStream error) throws IOException
+	{
+		boolean compacted = event.path("source").asString("").equals("compact");
+		// Claude Code runs SessionStart inside a subagent after compacting the subagent's conversation, with the
+		// subagent's agent_id in the input. Treating it as the main agent's SessionStart would rewrite the main
+		// agent's rules file and point the subagent at rules addressed to the main agent.
+		boolean subagentCompacted = compacted && event.path("agent_id").isString();
+		boolean inSubagent = eventName.equals("SubagentStart") || subagentCompacted;
+		Path rulesFile;
+		if (inSubagent)
+			rulesFile = session.subagentRulesFile(agentId(event));
+		else
+		{
+			session.sweep(Instant.now(), error);
+			rulesFile = session.rulesFile();
+		}
+		Path pluginRoot = scope.pluginRoot();
+		Path userRulesRoot = scope.userRulesRoot();
+		ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(),
+			ClaudeRuleVariables.of(pluginRoot), error);
+		String rules;
+		if (inSubagent)
+		{
+			rules = loader.loadForSubagent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, scope.subagentType(event),
+				session);
+			rules = SessionRules.withTimezone(rules, ZoneId.systemDefault());
+		}
+		else
+			rules = loader.loadForMainAgent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, session);
+		if (inSubagent)
+			session.writeSubagentRulesFile(agentId(event), session.insertSessionId(rules));
+		else
+			session.writeRulesFile(session.insertSessionId(rules));
+		String context;
+		if (compacted)
+			context = COMPACTED_CONTEXT_FILE_INSTRUCTION.formatted(rulesFile);
+		else
+			context = CONTEXT_FILE_INSTRUCTION.formatted(eventName, rulesFile);
+		Map<String, Object> response = new LinkedHashMap<>();
+		response.put("hookSpecificOutput", Map.of("hookEventName", eventName, "additionalContext", context));
+		List<String> notices = userNotices(session, inSubagent, userRulesRoot, projectDir, error);
+		if (!notices.isEmpty())
+			response.put("systemMessage", String.join("\n\n", notices));
+		output.write(scope.json().writeValueAsBytes(response));
+		output.write('\n');
+	}
+
+	/**
+	 * Reports a failure of an event that had opened its CAT session directory: to the host, and through the response's
+	 * {@code systemMessage} to the user about the links that the hook removed from that directory or refused to write
+	 * through.
+	 *
+	 * @param json      the JSON mapper that writes the response
+	 * @param eventName the Claude hook event name
+	 * @param session   the session's CAT session directory
+	 * @param failure   why the event failed
+	 * @param output    receives the response, an empty object when no link was removed or refused
+	 * @param error     receives the failure
+	 * @throws IOException if the response cannot be written
+	 */
+	private static void reportFailure(JsonMapper json, String eventName, SessionDirectory session, Exception failure,
+		OutputStream output, PrintStream error) throws IOException
+	{
+		error.println("CAT " + eventName + ": " + failure.getMessage());
+		List<String> notices = new ArrayList<>();
+		session.linkNotice().ifPresent(notices::add);
+		if (failure instanceof LinkRefusedException)
+			notices.add(failure.getMessage());
+		Map<String, Object> response = new LinkedHashMap<>();
+		if (!notices.isEmpty())
+			response.put("systemMessage", String.join("\n\n", notices));
+		output.write(json.writeValueAsBytes(response));
+		output.write('\n');
 	}
 
 	/**
@@ -215,7 +270,7 @@ final class ClaudeRuleInjectionHook
 			// CLAUDE_CODE_SESSION_ID, so the subagent shares its parent's CAT session directory
 			return Optional.of(scope.sessionDirectory(projectDir, event, "session_id"));
 		}
-		catch (LinkedSessionFolderException e)
+		catch (LinkRefusedException e)
 		{
 			reportRefusal(scope.json(), eventName, e.getMessage(), "", output, error);
 			return Optional.empty();

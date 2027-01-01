@@ -3,17 +3,12 @@ package com.holdmyspot.cat.common;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
-import static java.nio.file.StandardOpenOption.CREATE;
-import static java.nio.file.StandardOpenOption.READ;
-import static java.nio.file.StandardOpenOption.WRITE;
 
 import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.secrets.SessionIgnoreAccess;
 import com.holdmyspot.cat.common.secrets.SessionIgnoreSecrets;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,14 +24,33 @@ import java.util.function.BooleanSupplier;
  * Git work tree whose ignore sources do not already ignore the CAT session directories. It never stages or commits the
  * change: the user commits it. Outside a Git work tree it writes nothing.
  * <p>
- * <b>Thread Safety:</b> This class is thread-safe. Concurrent additions, in this process or in others, leave one
- * entry, because each holds an exclusive lock on {@code .gitignore} itself while it reads the file and appends to it.
+ * CAT never writes into {@code .gitignore}: it moves a new file, which holds the old content and CAT's lines and has
+ * the old file's permissions, over it. A reader in any process sees the previous or the new content, never part of it.
+ * A change that another program makes to the file while CAT replaces it is lost. Additions that several processes make
+ * at once leave one entry, and each of those processes can tell its user that it added the entry.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe. Of the additions that the threads of one process make at once, one
+ * adds the entry.
  */
 public final class SessionIgnore
 {
 	static
 	{
-		SessionIgnoreSecrets.setSessionIgnoreAccess(SessionIgnore::gitProcess);
+		SessionIgnoreSecrets.setSessionIgnoreAccess(new SessionIgnoreAccess()
+		{
+			@Override
+			public GitQueries gitProcess(ExecutableFiles.ProcessLauncher launcher)
+			{
+				return SessionIgnore.gitProcess(launcher);
+			}
+
+			@Override
+			public Optional<IgnoreNotice> ensure(Path projectRoot, GitQueries git, FileReplacer replacer,
+				Runnable afterCheck)
+			{
+				return SessionIgnore.ensure(projectRoot, git, replacer, afterCheck);
+			}
+		});
 	}
 
 	/**
@@ -53,13 +67,13 @@ public final class SessionIgnore
 	 */
 	public static final String FILE_NAME = ".gitignore";
 	/**
-	 * Serializes this process's additions: closing any channel on a file releases every lock that this process holds on
-	 * it, so two threads must not hold channels on {@code .gitignore} at once.
+	 * Serializes this process's additions, so that a thread reads the {@code .gitignore} that another thread replaced,
+	 * and one addition reports that it added the entry.
 	 */
 	private static final Object MONITOR = new Object();
 	/**
-	 * Answers {@link #ensure(Path)}'s questions by running Git in the project, as every CAT session directory that a
-	 * harness's hook or tool opens asks them.
+	 * Answers {@link #ensure(Path, FileReplacer)}'s questions by running Git in the project, as every CAT session
+	 * directory that a harness's hook or tool opens asks them.
 	 */
 	public static final GitQueries GIT_PROCESS = gitProcess(CodeLoadingVariables::start);
 
@@ -101,33 +115,52 @@ public final class SessionIgnore
 	 * session directories there, or the project is not in a Git work tree.
 	 *
 	 * A project on a file system other than the default one, where Git cannot run, counts as outside a Git work tree. A
-	 * {@code .gitignore} that is a link, or one of several names of a file, stays unchanged, and the notice gives the
-	 * line to add.
+	 * {@code .gitignore} that is a link, one of several names of a file, or read-only stays unchanged, and the notice
+	 * gives the line to add.
 	 *
 	 * @param projectRoot the project's root directory
-	 * @return the notice that CAT added the lines, or that it could not add them and why; empty if CAT changed nothing
-	 *   because nothing needed to change
-	 * @throws NullPointerException if {@code projectRoot} is null
-	 */
-	public static Optional<IgnoreNotice> ensure(Path projectRoot)
-	{
-		return ensure(projectRoot, GIT_PROCESS);
-	}
-
-	/**
-	 * Adds {@link #BLOCK} to the {@code .gitignore} of a project's root directory, as {@link #ensure(Path)} does,
-	 * deciding from the answers that a given Git gives.
-	 *
-	 * @param projectRoot the project's root directory
-	 * @param git         answers what Git ignores in the project and whether the project is in a work tree
+	 * @param replacer    moves the new file over {@code .gitignore}
 	 * @return the notice that CAT added the lines, or that it could not add them and why; empty if CAT changed nothing
 	 *   because nothing needed to change
 	 * @throws NullPointerException if any argument is null
 	 */
-	static Optional<IgnoreNotice> ensure(Path projectRoot, GitQueries git)
+	public static Optional<IgnoreNotice> ensure(Path projectRoot, FileReplacer replacer)
+	{
+		return ensure(projectRoot, GIT_PROCESS, replacer);
+	}
+
+	/**
+	 * Adds {@link #BLOCK} to the {@code .gitignore} of a project's root directory, as
+	 * {@link #ensure(Path, FileReplacer)} does, deciding from the answers that a given Git gives.
+	 *
+	 * @param projectRoot the project's root directory
+	 * @param git         answers what Git ignores in the project and whether the project is in a work tree
+	 * @param replacer    moves the new file over {@code .gitignore}
+	 * @return the notice that CAT added the lines, or that it could not add them and why; empty if CAT changed nothing
+	 *   because nothing needed to change
+	 * @throws NullPointerException if any argument is null
+	 */
+	static Optional<IgnoreNotice> ensure(Path projectRoot, GitQueries git, FileReplacer replacer)
+	{
+		return ensure(projectRoot, git, replacer, () -> {});
+	}
+
+	/**
+	 * Adds {@link #BLOCK} as {@link #ensure(Path, GitQueries, FileReplacer)} does.
+	 *
+	 * @param projectRoot the project's root directory
+	 * @param git         answers about the project
+	 * @param replacer    moves the new file over {@code .gitignore}
+	 * @param afterCheck  runs after the check of {@code .gitignore} and before its change
+	 * @return the notice, or empty if CAT changed nothing because nothing needed to change
+	 * @throws NullPointerException if any argument is null
+	 */
+	private static Optional<IgnoreNotice> ensure(Path projectRoot, GitQueries git, FileReplacer replacer,
+		Runnable afterCheck)
 	{
 		requireThat(projectRoot, "projectRoot").isNotNull();
 		requireThat(git, "git").isNotNull();
+		requireThat(replacer, "replacer").isNotNull();
 		// Git runs in a directory of the default file system only
 		if (!projectRoot.getFileSystem().equals(FileSystems.getDefault()))
 			return Optional.empty();
@@ -153,7 +186,7 @@ public final class SessionIgnore
 		}
 		try
 		{
-			if (!append(file))
+			if (!append(project, replacer, afterCheck))
 				return Optional.empty();
 		}
 		catch (IOException e)
@@ -188,8 +221,8 @@ public final class SessionIgnore
 	}
 
 	/**
-	 * Indicates whether a text is a {@code .gitignore} content followed by {@link #BLOCK}, as {@link #ensure(Path)}
-	 * appends it.
+	 * Indicates whether a text is a {@code .gitignore} content followed by {@link #BLOCK}, as
+	 * {@link #ensure(Path, FileReplacer)} appends it.
 	 *
 	 * @param before the content before CAT appended the lines, empty if the file did not exist
 	 * @param after the current content
@@ -228,78 +261,69 @@ public final class SessionIgnore
 	}
 
 	/**
-	 * Appends {@link #BLOCK} to an ignore file unless one of its lines is {@link #ENTRY}.
+	 * Appends {@link #BLOCK} to a project's {@code .gitignore} unless one of its lines is {@link #ENTRY}.
 	 *
-	 * @param file the ignore file, which is created if absent
+	 * @param project    the project's root directory
+	 * @param replacer   moves the new file over {@code .gitignore}
+	 * @param afterCheck runs after the check of the file and before its change
 	 * @return {@code true} if this call appended the lines
-	 * @throws IOException if the file is a symbolic link, is one of several names of a file, or cannot be inspected,
-	 *                     opened, locked, read or written
+	 * @throws IOException if the file is not a regular file, is one of several names of a file, is read-only, or cannot
+	 *                     be inspected, read or replaced
 	 */
-	private static boolean append(Path file) throws IOException
+	private static boolean append(Path project, FileReplacer replacer, Runnable afterCheck) throws IOException
 	{
+		Path file = project.resolve(FILE_NAME);
 		synchronized (MONITOR)
 		{
-			requireOwnContent(file);
-			// NOFOLLOW_LINKS rejects a link that another process puts in place of the file after that check
-			try (FileChannel channel = FileChannel.open(file, CREATE, READ, WRITE, NOFOLLOW_LINKS);
-				FileLock _ = channel.lock())
+			return new LinkFreeFolder(project, replacer).rewrite(file, content ->
 			{
-				String content = read(channel);
-				for (String line : content.split("\n", -1))
-				{
-					if (line.strip().equals(ENTRY))
-						return false;
-				}
-				String addition = BLOCK;
-				if (!content.isEmpty() && !content.endsWith("\n"))
-					addition = "\n" + addition;
-				ByteBuffer bytes = ByteBuffer.wrap(addition.getBytes(UTF_8));
-				long position = channel.size();
-				while (bytes.hasRemaining())
-					position += channel.write(bytes, position);
-				channel.force(false);
-				return true;
-			}
+				// Checked after the read: a second name of another file that the read met is then still in place, so that
+				// file's content is not copied into the project
+				requireOwnContent(file);
+				afterCheck.run();
+				return withBlock(content);
+			});
 		}
 	}
 
 	/**
-	 * Refuses an ignore file that a write would reach through another path: a sandboxed session can make
-	 * {@code .gitignore} a link to, or a second name of, a file that the session may not write.
+	 * Refuses an ignore file that is not the project's to change: a sandboxed session can make {@code .gitignore} a
+	 * second name of a file that the session may not write, and its user can make it read-only.
 	 *
 	 * @param file the ignore file, which may be missing
-	 * @throws IOException if the file is a symbolic link, is one of several names of a file, or cannot be inspected
+	 * @throws IOException if the file is one of several names of a file, is read-only, or cannot be inspected
 	 */
 	private static void requireOwnContent(Path file) throws IOException
 	{
-		if (Files.isSymbolicLink(file))
-			throw new IOException("the file is a link, and CAT does not write through it");
-		if (Files.isRegularFile(file, NOFOLLOW_LINKS) && FileLinks.linkCount(file) != 1)
+		if (!Files.isRegularFile(file, NOFOLLOW_LINKS))
+			return;
+		if (FileLinks.linkCount(file) != 1)
 			throw new IOException("the file has another name (a hard link), and CAT does not change it");
+		// Replacing a file needs no permission to write it, so this keeps a file that its user protected
+		if (!Files.isWritable(file))
+			throw new IOException("the file is read-only, and CAT does not change it");
 	}
 
 	/**
-	 * Reads a file's content through its channel, which keeps the lock that the channel holds.
+	 * Returns an ignore file's content followed by {@link #BLOCK}.
 	 *
-	 * @param channel the file's channel
-	 * @return the content
-	 * @throws IOException if the file cannot be read
+	 * @param content the file's content
+	 * @return the new content, or empty if a line of the content is {@link #ENTRY}
 	 */
-	private static String read(FileChannel channel) throws IOException
+	private static Optional<byte[]> withBlock(byte[] content)
 	{
-		ByteArrayOutputStream content = new ByteArrayOutputStream();
-		ByteBuffer buffer = ByteBuffer.allocate(8192);
-		long position = 0;
-		while (true)
+		for (String line : new String(content, UTF_8).split("\n", -1))
 		{
-			buffer.clear();
-			int count = channel.read(buffer, position);
-			if (count < 0)
-				break;
-			content.write(buffer.array(), 0, count);
-			position += count;
+			if (line.strip().equals(ENTRY))
+				return Optional.empty();
 		}
-		return content.toString(UTF_8);
+		// The old content is kept byte for byte, whatever its encoding
+		ByteArrayOutputStream changed = new ByteArrayOutputStream();
+		changed.writeBytes(content);
+		if (content.length > 0 && content[content.length - 1] != '\n')
+			changed.write('\n');
+		changed.writeBytes(BLOCK.getBytes(UTF_8));
+		return Optional.of(changed.toByteArray());
 	}
 
 	/**
@@ -332,7 +356,7 @@ public final class SessionIgnore
 	}
 
 	/**
-	 * The questions that {@link #ensure(Path)} asks Git about a project, each answered as Git answers it.
+	 * The questions that {@link #ensure(Path, FileReplacer)} asks Git about a project, each answered as Git answers it.
 	 */
 	public interface GitQueries
 	{

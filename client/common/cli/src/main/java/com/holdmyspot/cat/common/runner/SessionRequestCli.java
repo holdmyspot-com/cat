@@ -187,8 +187,8 @@ public final class SessionRequestCli
 			{
 				return executeServed(args, plugin,
 					SessionHarness.installedCopies(platformEnvironment),
-					() -> ToolScope.forSession(platformEnvironment, SessionHarness.installed(),
-						scope.waiting()),
+					linkNotices -> ToolScope.forSession(platformEnvironment, SessionHarness.installed(),
+						scope.waiting(), linkNotices),
 					Clock.systemUTC(), waiting.every(Duration.ofMillis(100)), output, errors);
 			}
 		}
@@ -308,7 +308,7 @@ public final class SessionRequestCli
 		requireThat(installed, "installed").isNotNull();
 		requireThat(scopes, "scopes").isNotNull();
 		requireThat(errors, "errors").isNotNull();
-		try (ToolScope tools = scopes.open())
+		try (ToolScope tools = scopes.open(errors::println))
 		{
 			if (tools.sessionDirectory().isEmpty())
 			{

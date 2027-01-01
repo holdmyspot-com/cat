@@ -145,6 +145,36 @@ public final class ClaudeSessionStartLinkTest
 	}
 
 	/**
+	 * Verifies that an event that removes a link and then cannot write its rules file still tells the user about the
+	 * link.
+	 *
+	 * @param eventName the hook event
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "events")
+	public void tellsUserAboutReplacedLinkAfterFailure(String eventName) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-hook-link-")).toRealPath();
+			Path project = createProject(root);
+			Path session = Files.createDirectories(project.resolve(".cat/sessions").resolve(SESSION_ID));
+			Path temp = Files.createSymbolicLink(session.resolve("temp"), Files.createDirectory(root.resolve("outside")));
+			Path rulesFile = session.resolve("rules.md");
+			if (eventName.equals("SubagentStart"))
+				rulesFile = session.resolve("subagents").resolve(AGENT_ID + ".md");
+			// A folder that holds a file cannot be replaced by the rules file
+			Files.createDirectories(rulesFile.resolve("kept"));
+
+			HookResult result = invoke(eventName, root, project);
+
+			requireThat(result.error(), "error").contains("CAT " + eventName + ": ");
+			requireThat(scope.json().readTree(result.output()).path("systemMessage").asString(), "systemMessage").
+				contains(temp.toString());
+		}
+	}
+
+	/**
 	 * Verifies that an event in a project whose {@code .cat} or {@code .cat/sessions} is a link creates nothing where
 	 * the link leads, and tells the user and the agent that CAT is not active in the session because of that link.
 	 *

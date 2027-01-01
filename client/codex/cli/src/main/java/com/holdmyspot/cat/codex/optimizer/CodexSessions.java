@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.codex.optimizer;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static com.holdmyspot.cat.codex.CodexPluginInfo.HARNESS_ID;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -30,6 +31,7 @@ import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.NestedSession;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -543,6 +545,7 @@ public final class CodexSessions extends RunnerSessions
 	{
 		requireThat(settings, "settings").isNotNull();
 		return productionBridge(settings, HARNESS_ID, CodexRunnerCli.MARKERS.running(settings.environment()),
-			CodexInstalledCopies.in(settings.configurationDirectory()));
+			CodexInstalledCopies.in(settings.configurationDirectory()),
+			new PrintWriter(System.err, true, UTF_8)::println);
 	}
 }

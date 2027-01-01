@@ -318,7 +318,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			int status = HarnessRunnerOptions.refusingInvalidArguments(() -> ClaudeRunnerCli.launch(arguments,
 				Map.of("PATH", "", Platform.current().homeVariable(), root.toString()), Yielding.waiting(),
 				new StringReader(""), new ByteArrayOutputStream(), writer,
-				() -> root.resolve("plugin"), List::of, () ->
+				() -> root.resolve("plugin"), List::of, _ ->
 				{
 					throw new AssertionError("No session's tool scope is opened");
 				}), writer);
@@ -3713,7 +3713,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			}, Clock.systemUTC());
 
 			ClaudeRunnerCli.serve(jvm, arguments.toArray(String[]::new), new StringReader("{\"type\":\"complete\"}\n"),
-				new StringWriter(), environment(), _ -> capacity, new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
+				new StringWriter(), new PrintWriter(Writer.nullWriter()), environment(), _ -> capacity,
+				new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
 				new PrintWriter(Writer.nullWriter())));
 
 			try (Stream<Path> sessions = Files.list(results.resolve("claude")))
@@ -3821,7 +3822,8 @@ public final class ClaudeHarnessHomeLaunchTest
 			List<String> arguments = PolicyBoundFile.boundArguments(jvm.json(), options, root.resolve(boundFolder), bound);
 
 			ClaudeRunnerCli.serve(jvm, arguments.toArray(String[]::new), new StringReader("{\"type\":\"complete\"}\n"),
-				new StringWriter(), environment(), _ -> capacity, new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
+				new StringWriter(), new PrintWriter(Writer.nullWriter()), environment(), _ -> capacity,
+				new ClaudeRunner(Yielding.waiting(), artifact -> artifact,
 				new PrintWriter(Writer.nullWriter())));
 		}
 

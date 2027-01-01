@@ -409,14 +409,23 @@ content of `~/.bashrc`. CAT's hooks do not write through a link:
 | A file of the session is also another file (a hard link) | Never writes into it. To change it, puts a new file in its place, so the other file keeps its content. |
 | `.gitignore` is a link or a hard link | Leaves it unchanged, and gives the line to add. |
 
-A hook that runs when a session or a subagent starts shows you these messages. A hook that runs later writes them to its
-error output.
+A hook that runs when a session or a subagent starts shows you these messages, and Codex's hook that runs after a tool
+call shows you a warning that names the link. Claude Code gives a hook that runs when a session ends no way to show you
+a message, so that hook writes them to its error output. A CAT command that opens a session's folder names a removed
+link with its error messages.
 
 On Linux, CAT creates and moves files relative to the folders that it checked and holds open, so a folder that another
 process swaps for a link after the check receives nothing. A swap while CAT creates a folder can leave an empty folder
 where the link leads. On Windows, and possibly on macOS, CAT reaches a file by its path: it creates the file empty,
 checks the path and only then writes the content. A process that swaps a folder for a link and back more than once,
 between those steps, can still receive content outside the project.
+
+CAT deletes an output that it saved for a Codex agent once the agent has read its last part. When Codex cuts a tool's
+result, CAT keeps the outputs instead. Codex's hook that runs after a tool call records the cut with an empty file in the
+session's folder and another in the temporary folder, which `TMPDIR` or `TEMP` names, or else Java's default. When a
+link on the way to the temporary folder lies in a folder that you can write, the hook creates no file there and warns
+you, and CAT may then delete a saved output that the session still needs. To prevent that, name in the variable the
+folder that the link leads to.
 
 This protection covers what the hooks create and change, not what CAT deletes, nor the empty file with which Codex's
 hook records that it deleted a saved output.

@@ -125,7 +125,8 @@ public final class ClaudeRunnerCliTest
 					"5", "--model", "sonnet", "--effort", "low", "--policy-bound", policyBound(root).toString());
 				try (HarnessCapacity.Permit _ = capacity.acquire())
 				{
-					ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root),
+					ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
+						new PrintWriter(Writer.nullWriter()), sourceHome(root),
 						_ -> capacity);
 					throw new AssertionError("The bridge did not give up waiting for capacity");
 				}
@@ -245,7 +246,8 @@ public final class ClaudeRunnerCliTest
 			"--effort", "low", "--policy-bound", policyBound(root).toString());
 		try
 		{
-			ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+			ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+				sourceHome(root), _ ->
 			{
 				throw new IllegalStateException("Capacity requested");
 			});
@@ -283,7 +285,7 @@ public final class ClaudeRunnerCliTest
 			AtomicReference<String> program = new AtomicReference<>();
 
 			expectThrows(IllegalStateException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""),
-				new StringWriter(), environment, _ ->
+				new StringWriter(), new PrintWriter(Writer.nullWriter()), environment, _ ->
 				{
 					program.set(Git.program());
 					throw new IllegalStateException("Capacity requested");
@@ -291,6 +293,45 @@ public final class ClaudeRunnerCliTest
 
 			requireThat(program.get(), "program").isEqualTo(checked.toString());
 			requireThat(Git.program(), "afterLaunch").isEqualTo("git");
+		}
+	}
+
+	/**
+	 * Verifies that a runner that opens the session's directory prints to its diagnostics, not to its records, the link
+	 * that it removed from it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void namesRemovedLinkInErrors() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			String sessionId = "ff46b68a-55dd-4224-89aa-065d419b8827";
+			Map<String, String> environment = new HashMap<>(sourceHome(root));
+			environment.put("CLAUDE_CODE_SESSION_ID", sessionId);
+			Path home = Path.of(environment.get(Platform.current().homeVariable()));
+			ClaudeTranscripts.write(home.resolve(".claude"), sessionId, project, project);
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path directory = Files.createDirectories(project.resolve(".cat/sessions").resolve(sessionId));
+			Path link = Files.createSymbolicLink(directory.resolve("temp"), outside);
+			// Without --results, the runner takes its results folder from the session's directory
+			String[] args = withDigests("--artifact", root.resolve("artifact").toString(), "--project", project.toString(),
+				"--model", "sonnet", "--effort", "low", "--policy-bound", policyBound(root).toString());
+			StringWriter output = new StringWriter();
+			StringWriter errors = new StringWriter();
+
+			expectThrows(IllegalStateException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""),
+				output, new PrintWriter(errors, true), environment, _ ->
+				{
+					throw new IllegalStateException("Capacity requested");
+				}));
+
+			requireThat(output.toString(), "output").isEmpty();
+			requireThat(errors.toString(), "errors").contains("CAT removed a link at " + link);
 		}
 	}
 
@@ -316,7 +357,8 @@ public final class ClaudeRunnerCliTest
 				"--effort", "low", "--policy-bound", policyBound(root, List.of(programs)).toString());
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), environment, _ ->
+				() -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
+					new PrintWriter(Writer.nullWriter()), environment, _ ->
 				{
 					throw new IllegalStateException("Capacity requested");
 				}));
@@ -355,7 +397,7 @@ public final class ClaudeRunnerCliTest
 			AtomicReference<Optional<Path>> passedOn = new AtomicReference<>();
 
 			expectThrows(IllegalStateException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""),
-				new StringWriter(), environment, _ ->
+				new StringWriter(), new PrintWriter(Writer.nullWriter()), environment, _ ->
 				{
 					passedOn.set(claudePassedOn());
 					throw new IllegalStateException("Capacity requested");
@@ -391,7 +433,7 @@ public final class ClaudeRunnerCliTest
 			AtomicReference<Optional<Path>> passedOn = new AtomicReference<>();
 
 			expectThrows(IllegalStateException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""),
-				new StringWriter(), environment, _ ->
+				new StringWriter(), new PrintWriter(Writer.nullWriter()), environment, _ ->
 				{
 					passedOn.set(claudePassedOn());
 					throw new IllegalStateException("Capacity requested");
@@ -441,7 +483,7 @@ public final class ClaudeRunnerCliTest
 
 			// The test runs no installed CAT plugin, so the runner's check of the artifact accepts any folder
 			expectThrows(IOException.class, () -> ClaudeRunnerCli.serve(jvm, args, new StringReader(turnThenEnd),
-				new StringWriter(), environment, _ -> HarnessCapacity.unlimited(),
+				new StringWriter(), new PrintWriter(Writer.nullWriter()), environment, _ -> HarnessCapacity.unlimited(),
 				new ClaudeRunner(jvm.waiting(), artifact -> artifact,
 					new PrintWriter(Writer.nullWriter()))));
 
@@ -477,7 +519,8 @@ public final class ClaudeRunnerCliTest
 				"--effort", "low", "--policy-bound", policyBound(root, List.of(written)).toString());
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
-				() -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), environment, _ ->
+				() -> ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
+					new PrintWriter(Writer.nullWriter()), environment, _ ->
 				{
 					throw new IllegalStateException("Capacity requested");
 				}));
@@ -582,6 +625,7 @@ public final class ClaudeRunnerCliTest
 				{
 					// Taking capacity comes before starting Claude, so a refusal that takes none starts no session
 					ClaudeRunnerCli.serve(jvm, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
+						new PrintWriter(Writer.nullWriter()),
 						sourceHome(root), _ ->
 						{
 							throw new AssertionError("The launch took a capacity slot");
@@ -632,6 +676,7 @@ public final class ClaudeRunnerCliTest
 				try
 				{
 					ClaudeRunnerCli.serve(jvm, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
+						new PrintWriter(Writer.nullWriter()),
 						sourceHome(root), _ ->
 						{
 							throw new AssertionError("The launch took a capacity slot");
@@ -680,7 +725,8 @@ public final class ClaudeRunnerCliTest
 					"--results", root.resolve("results").toString(), "--agent", AGENT};
 				try
 				{
-					ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root),
+					ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
+						new PrintWriter(Writer.nullWriter()), sourceHome(root),
 						_ ->
 					{
 						throw new AssertionError("The launch took a capacity slot");
@@ -1091,7 +1137,8 @@ public final class ClaudeRunnerCliTest
 				"--effort", "low"};
 			try
 			{
-				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+					sourceHome(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
 				});
@@ -1124,7 +1171,8 @@ public final class ClaudeRunnerCliTest
 				"--effort", "low", "--policy-bound", bound.toString());
 			try
 			{
-				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+					sourceHome(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
 				});
@@ -1158,7 +1206,8 @@ public final class ClaudeRunnerCliTest
 				extra.toString());
 
 			InvalidArgumentsException refusal = expectThrows(InvalidArgumentsException.class, () ->
-				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+					sourceHome(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
 				}));
@@ -1481,11 +1530,11 @@ public final class ClaudeRunnerCliTest
 			int status = ClaudeRunnerCli.launch(new String[]{"--project", project.toString(), "--model", "sonnet",
 					"--effort", "low", "--results", home.resolve("results").toString()}, environment,
 				Yielding.waiting(), new StringReader(""), output, new PrintWriter(errors, true), () -> plugin,
-				() -> List.of(plugin), () ->
+				() -> List.of(plugin), linkNotices ->
 				{
 					ClaudeTranscripts.write(home.resolve(".claude"), SESSION_ID, project, project);
 					return ToolScope.forSession(environment, SessionHarness.installed(), Yielding.waiting(),
-						GitProjects.IGNORING);
+						GitProjects.IGNORING, linkNotices);
 				});
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
@@ -1588,11 +1637,11 @@ public final class ClaudeRunnerCliTest
 		int status = ClaudeRunnerCli.launch(new String[]{"--project", project.toString(), "--model", "sonnet",
 				"--effort", "low", "--results", home.resolve("results").toString()}, environment,
 			Yielding.waiting(), new StringReader(""), new ByteArrayOutputStream(), new PrintWriter(errors, true),
-			() -> plugin, () -> installed, () ->
+			() -> plugin, () -> installed, linkNotices ->
 			{
 				ClaudeTranscripts.write(home.resolve(".claude"), SESSION_ID, project, project);
 				return ToolScope.forSession(environment, SessionHarness.installed(), Yielding.waiting(),
-					GitProjects.IGNORING);
+					GitProjects.IGNORING, linkNotices);
 			});
 
 		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
@@ -1642,7 +1691,7 @@ public final class ClaudeRunnerCliTest
 				output, new PrintWriter(errors, true), () ->
 				{
 					throw new AssertionError("No plugin is found");
-				}, List::of, () ->
+				}, List::of, _ ->
 				{
 					throw new AssertionError("No session's tool scope is opened");
 				});
@@ -2566,7 +2615,7 @@ public final class ClaudeRunnerCliTest
 		PrintWriter writer = new PrintWriter(errors, true);
 		return HarnessRunnerOptions.refusingInvalidArguments(() -> ClaudeRunnerCli.launch(launchArguments,
 			environment, Yielding.waiting(), new StringReader(""), new ByteArrayOutputStream(), writer,
-			() -> root.resolve("plugin"), List::of, () ->
+			() -> root.resolve("plugin"), List::of, _ ->
 			{
 				throw new AssertionError("No session's tool scope is opened");
 			}), writer);
@@ -2811,7 +2860,8 @@ public final class ClaudeRunnerCliTest
 	 */
 	private static void serveUntilCapacity(TestJvmScope jvm, Path root, String[] args) throws IOException
 	{
-		ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+		ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
+			sourceHome(root), _ ->
 		{
 			throw new IllegalStateException("Capacity requested");
 		});

@@ -651,7 +651,7 @@ public final class HarnessProjectRepositoryTest
 				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), null, List.of());
 			TrialRecord trial = RecordedTrial.of(List.of(), new SessionEvidence(List.of()), initial, project);
 
-			requireThat(SessionIgnore.ensure(project), "notice").isEmpty();
+			requireThat(SessionIgnore.ensure(project, Yielding.fileReplacer()), "notice").isEmpty();
 			requireThat(trial.changedPaths(), "changedByCat").isEmpty();
 			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of(recorded));
 

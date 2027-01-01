@@ -4,6 +4,7 @@ import com.holdmyspot.cat.common.InstalledCopies;
 import com.holdmyspot.cat.common.JvmScope;
 
 import static com.holdmyspot.cat.claude.ClaudePluginInfo.HARNESS_ID;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.claude.ClaudeConfiguration;
 
@@ -36,6 +37,7 @@ import com.holdmyspot.cat.common.runner.policy.CheckedHarnessPrograms;
 import com.holdmyspot.cat.claude.runner.ClaudeSessionSandbox;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
@@ -135,7 +137,8 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 		Path configurationDirectory = ClaudeConfiguration.resolveDirectory(home,
 			environment.get("CLAUDE_CONFIG_DIR"));
 		super(Harness.CLAUDE, ClaudeSessionSandbox.TRIALS, ClaudeSessionHarness.HARNESS, ClaudeRunnerCli.MARKERS,
-			environment, configurationDirectory, directory, LOADER_CONFIGURATION, waiting, authentication);
+			environment, configurationDirectory, directory, LOADER_CONFIGURATION, waiting, authentication,
+			new PrintWriter(System.err, true, UTF_8)::println);
 		this.environment = Map.copyOf(environment);
 		this.artifact = artifact;
 		this.configurationDirectory = configurationDirectory;

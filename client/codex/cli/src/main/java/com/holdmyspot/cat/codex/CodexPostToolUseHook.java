@@ -2,11 +2,13 @@ package com.holdmyspot.cat.codex;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.LinkRefusedException;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.Waiting;
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,6 +22,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,11 +48,18 @@ import tools.jackson.databind.json.JsonMapper;
  * After a cut of any command's result, the hook deletes no saved output for the rest of the session, and it does not
  * determine which output lost lines. It records the cut once, as an empty file that names the thread, in the
  * temporary folder of the thread's CAT session directory, where {@code run-part} saves the thread's output, and in
- * the folder that {@link CodexRunPart#fallbackFolder(Map)} returns, whose outputs the thread may also read. The thread
- * is the subagent that the event's {@code agent_id} names, and otherwise the session that {@code session_id} names. The
- * thread then deletes no output, its own or another's, and no other session of the project deletes the thread's output.
- * The kept outputs stay until their CAT session directory is removed, and outside a session until something else
- * cleans the temporary folder.
+ * the temporary folder in which {@code run-part} saves output outside a session, whose outputs the thread may also
+ * read: the folder that {@code TMPDIR} or {@code TEMP} names, and otherwise Java's temporary folder. The thread is the
+ * subagent that the event's {@code agent_id} names, and otherwise the session that {@code session_id} names. The thread
+ * then deletes no output, its own or another's, and no other session of the project deletes the thread's output. The
+ * kept outputs stay until their CAT session directory is removed, and outside a session until something else cleans
+ * the temporary folder.
+ * <p>
+ * The record in the temporary folder is not created, and the hook reports that, when a link on the way to that folder
+ * lies in a folder that this user can write.
+ * <p>
+ * When recording a cut removes a link, or refuses to write through one, the response names the link in its
+ * {@code systemMessage}, which Codex shows the user as a warning rather than giving it to the agent.
  * <p>
  * The position at which the repeated part starts is the one that the first {@code read-part} call of the command names.
  * The words of a call end at an unquoted line break, at a redirection or at a character that ends a command, and a call
@@ -196,14 +206,18 @@ public final class CodexPostToolUseHook
 	/**
 	 * Processes one Codex PostToolUse event. A failure is reported on {@code error} without stopping the session, which
 	 * would lose more output than the cut did. A result whose cut cannot be recorded is still replaced by the command
-	 * that prints it again. Every other failure leaves the result unchanged, and the hook writes no response: a
-	 * saved output that cannot be deleted stays, and {@code <path>.deleted} is not created for it.
+	 * that prints it again. Every other failure leaves the result unchanged: a saved output that cannot be deleted
+	 * stays, and {@code <path>.deleted} is not created for it.
+	 * <p>
+	 * The hook writes a response only to replace a cut result, through {@code decision} and {@code reason}, or to name
+	 * the links that it removed or refused to write through, through {@code systemMessage}. One response holds both when
+	 * both apply, and a response that holds only {@code systemMessage} leaves the result unchanged.
 	 *
 	 * @param args a non-null empty command-line argument array
 	 * @param shell the shell that ran the agent's command, and that runs the command that the repaired result names
 	 * @param environment the hook's environment, whose {@code TMPDIR} or {@code TEMP} names the folder in which
-	 *   {@code run-part} saves output outside a session (see {@link CodexRunPart#fallbackFolder(Map)}), and whose
-	 *   {@code CODEX_HOME}, or else the user's home folder, locates the thread's rollout, which names the project
+	 *   {@code run-part} saves output outside a session, and whose {@code CODEX_HOME}, or else the user's home folder,
+	 *   locates the thread's rollout, which names the project
 	 * @param emptying deletes the files of a saved output's folder once the agent has seen the last part uncut
 	 * @param input non-null harness hook input
 	 * @param output non-null harness hook output
@@ -223,6 +237,8 @@ public final class CodexPostToolUseHook
 		requireThat(error, "error").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
 		JsonMapper json = JsonMapper.builder().build();
+		String reason = "";
+		List<String> linkNotices = new ArrayList<>();
 		try
 		{
 			if (args.length != 0)
@@ -238,7 +254,7 @@ public final class CodexPostToolUseHook
 			boolean wasCut = CUT.matcher(result.stringValue()).find();
 			// Any command can read a saved output, so this does not depend on the program that the command runs
 			if (wasCut)
-				recordCut(event, environment, error, waiting);
+				recordCut(event, environment, linkNotices, error, waiting);
 			// The command without the input of run-part, whose text runs no program in this call
 			String calls = withoutRunPartInput(shell, command.stringValue());
 			Matcher script = SCRIPT.matcher(calls);
@@ -250,10 +266,7 @@ public final class CodexPostToolUseHook
 				String start = "1";
 				if (group(script, "name", "quotedName").equals("read-part"))
 					start = namedPosition(shell, calls.substring(script.start()));
-				String reason = instruction(repeatCommand(shell, command.stringValue(), result.stringValue(), script,
-					start));
-				output.write(json.writeValueAsBytes(Map.of("decision", "block", "reason", reason)));
-				output.write('\n');
+				reason = instruction(repeatCommand(shell, command.stringValue(), result.stringValue(), script, start));
 				return;
 			}
 			Matcher lastPart = LAST_PART.matcher(result.stringValue());
@@ -264,6 +277,45 @@ public final class CodexPostToolUseHook
 				delete(saved.get(), threadId(event), environment, emptying);
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
+		{
+			error.println("CAT " + EVENT_NAME + ": " + e.getMessage());
+		}
+		finally
+		{
+			// Every path ends here, since a failed or unrepaired call can still have links to name
+			writeResponse(json, reason, linkNotices, output, error);
+		}
+	}
+
+	/**
+	 * Writes the hook's response, if it has anything to say.
+	 *
+	 * @param json        writes the response
+	 * @param reason      what Codex shows the model in place of the result, or an empty string to leave the result
+	 *   unchanged
+	 * @param linkNotices what the user is told about links, which may be none
+	 * @param output      receives the response
+	 * @param error       receives why the response could not be written
+	 */
+	private static void writeResponse(JsonMapper json, String reason, List<String> linkNotices, OutputStream output,
+		PrintStream error)
+	{
+		Map<String, Object> response = new LinkedHashMap<>();
+		if (!reason.isEmpty())
+		{
+			response.put("decision", "block");
+			response.put("reason", reason);
+		}
+		if (!linkNotices.isEmpty())
+			response.put("systemMessage", String.join("\n\n", linkNotices));
+		if (response.isEmpty())
+			return;
+		try
+		{
+			output.write(json.writeValueAsBytes(response));
+			output.write('\n');
+		}
+		catch (IOException e)
 		{
 			error.println("CAT " + EVENT_NAME + ": " + e.getMessage());
 		}
@@ -375,38 +427,45 @@ public final class CodexPostToolUseHook
 	}
 
 	/**
-	 * Records that Codex cut a result of the event's thread, in the folder in which {@code run-part} saves the thread's
-	 * output, and in the folder that {@link CodexRunPart#fallbackFolder(Map)} returns, whose outputs the thread may
-	 * also read. A record that cannot be created is reported.
+	 * Records that Codex cut a result of the event's thread, in the temporary folder in which {@code run-part} saves
+	 * output outside a session, whose outputs the thread may also read, and in the temporary folder of the thread's CAT
+	 * session directory, if it has one. A record that cannot be created is reported.
 	 *
 	 * @param event the event
 	 * @param environment the hook's environment
+	 * @param linkNotices receives what the user is to be told about each link that this call removes or refuses
 	 * @param error receives the reports, the notice about the project's {@code .gitignore} if this call creates the
-	 *   thread's CAT session directory, and the name of each link that this call removes from that directory
+	 *   thread's CAT session directory, and the name of each link that this call removes
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 */
-	private static void recordCut(JsonNode event, Map<String, String> environment, PrintStream error,
-		Waiting waiting)
+	private static void recordCut(JsonNode event, Map<String, String> environment, List<String> linkNotices,
+		PrintStream error, Waiting waiting)
 	{
 		String threadId = threadId(event);
 		Map<String, String> variables = new HashMap<>(environment);
 		variables.put("CODEX_THREAD_ID", threadId);
 		try
 		{
-			createRecord(CodexRunPart.fallbackFolder(environment), threadId, error, waiting);
+			createRecord(CodexRunPart.fallbackFolder(environment), threadId, linkNotices, error, waiting);
 		}
 		catch (IOException | InvalidPathException e)
 		{
-			reportUnrecorded(e, error);
+			reportUnrecorded(e, linkNotices, error);
 		}
-		try
+		try (ToolScope scope = ToolScope.forSession(variables, List.of(CodexSessionHarness.HARNESS), waiting,
+			SessionIgnore.GIT_PROCESS, _ -> {}))
 		{
-			createRecord(CodexRunPart.outputFolder(variables, error, waiting, SessionIgnore.GIT_PROCESS, null,
-				new ArrayList<>()), threadId, error, waiting);
+			// A thread without a CAT session directory saves its output in the folder that has its record already
+			Optional<SessionDirectory> session = CodexRunPart.openSessionDirectory(scope, error);
+			if (session.isPresent())
+			{
+				session.get().linkNotice().ifPresent(linkNotices::add);
+				createRecord(session.get().temp(), threadId, linkNotices, error, waiting);
+			}
 		}
 		catch (IOException | InvalidPathException e)
 		{
-			reportUnrecorded(e, error);
+			reportUnrecorded(e, linkNotices, error);
 		}
 	}
 
@@ -415,26 +474,34 @@ public final class CodexPostToolUseHook
 	 *
 	 * @param temporary the folder
 	 * @param threadId the thread's ID
+	 * @param linkNotices receives what the user is to be told about each link that this call removes
 	 * @param error receives the name of each link that this call removes
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @throws IOException if the record cannot be created
 	 */
-	private static void createRecord(Path temporary, String threadId, PrintStream error, Waiting waiting)
-		throws IOException
+	private static void createRecord(Path temporary, String threadId, List<String> linkNotices, PrintStream error,
+		Waiting waiting) throws IOException
 	{
 		Optional<String> notice =
 			SessionDirectory.createEmptyFile(CodexRunPart.cutRecord(temporary, threadId), waiting);
-		notice.ifPresent(links -> error.println("CAT " + EVENT_NAME + ": " + links));
+		notice.ifPresent(links ->
+		{
+			error.println("CAT " + EVENT_NAME + ": " + links);
+			linkNotices.add(links);
+		});
 	}
 
 	/**
 	 * Reports a cut that could not be recorded.
 	 *
 	 * @param cause why it could not
+	 * @param linkNotices receives the cause if it is a link that CAT refused to write through
 	 * @param error receives the report
 	 */
-	private static void reportUnrecorded(Exception cause, PrintStream error)
+	private static void reportUnrecorded(Exception cause, List<String> linkNotices, PrintStream error)
 	{
+		if (cause instanceof LinkRefusedException)
+			linkNotices.add(cause.getMessage());
 		error.println("CAT " + EVENT_NAME + ": Cannot record that Codex cut a result, so saved outputs may still be " +
 			"deleted: " + cause);
 	}

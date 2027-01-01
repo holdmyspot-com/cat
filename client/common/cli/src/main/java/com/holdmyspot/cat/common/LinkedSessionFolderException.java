@@ -1,6 +1,5 @@
 package com.holdmyspot.cat.common;
 
-import java.io.IOException;
 import java.io.Serial;
 import java.nio.file.Path;
 
@@ -8,7 +7,7 @@ import java.nio.file.Path;
  * Reports that {@code .cat} or {@code .cat/sessions} of a project is a link. CAT writes nothing through it, so a
  * session of the project gets no CAT session directory until the user replaces the link with a folder.
  */
-public final class LinkedSessionFolderException extends IOException
+public final class LinkedSessionFolderException extends LinkRefusedException
 {
 	@Serial
 	private static final long serialVersionUID = 1L;

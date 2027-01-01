@@ -1540,14 +1540,21 @@ public final class ProjectRuleLoaderTest
 	}
 
 	/**
-	 * Returns the folders of a CAT session directory that hold the rules' copies and that a link can stand for.
+	 * Returns the folders of a CAT session directory that hold the rules' copies and that a link can stand for, with
+	 * each kind of link.
 	 *
-	 * @return each folder, relative to the session directory
+	 * @return the folder, relative to the session directory, and the kind of link
 	 */
 	@DataProvider
 	public Object[][] linkedCopyFolders()
 	{
-		return new Object[][]{{"rule-copies"}, {"rule-copies/project"}};
+		return new Object[][]
+		{
+			{"rule-copies", FolderLink.SYMBOLIC_LINK},
+			{"rule-copies", FolderLink.JUNCTION},
+			{"rule-copies/project", FolderLink.SYMBOLIC_LINK},
+			{"rule-copies/project", FolderLink.JUNCTION}
+		};
 	}
 
 	/**
@@ -1555,10 +1562,11 @@ public final class ProjectRuleLoaderTest
 	 * written there and nothing is created where the link led.
 	 *
 	 * @param folder the folder that is a link, relative to the session directory
+	 * @param kind   the kind of link
 	 * @throws IOException if the rules cannot be written or read
 	 */
 	@Test(dataProvider = "linkedCopyFolders")
-	public void replacesLinkedRuleCopiesFolder(String folder) throws IOException
+	public void replacesLinkedRuleCopiesFolder(String folder, FolderLink kind) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
@@ -1569,7 +1577,7 @@ public final class ProjectRuleLoaderTest
 			SessionDirectory session = openSession(project);
 			Path link = session.directory().resolve(folder);
 			Files.createDirectories(link.getParent());
-			Files.createSymbolicLink(link, outside);
+			kind.create(link, outside);
 			write(project, ".cat/rules/common/java.md", "---\npaths: [\"*.java\"]\n---\nJava guidance\n");
 
 			new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa", session);

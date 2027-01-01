@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.StringJoiner;
 import java.util.function.Function;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -95,7 +96,8 @@ final class CodexRuleInjectionHook
 	 * session's {@link SessionDirectory#relativeRuleReferencesFile()} lists every such reference. When an event created
 	 * its agent's CAT session directory, the {@code systemMessage} also tells the user that CAT added the CAT session
 	 * directories to the project's {@code .gitignore}, or could not and why. At every event, the
-	 * {@code systemMessage} names each link that the hook removed from the agent's CAT session directory.
+	 * {@code systemMessage} names each link that the hook removed from the agent's CAT session directory, also when the
+	 * hook fails after it opened that directory.
 	 * <p>
 	 * When the SessionStart input's {@code source} is {@code compact}, the pointer instead says that the compaction
 	 * removed the rules from the conversation and that the agent must read the whole file again before any other tool
@@ -136,6 +138,8 @@ final class CodexRuleInjectionHook
 	{
 		try (HookScope scope = CodexHookScope.open(environment, waiting, git))
 		{
+			// Null until the event opens it, so that a later failure can still name the links that were removed from it
+			SessionDirectory directory = null;
 			try
 			{
 				JsonMapper json = scope.json();
@@ -153,7 +157,6 @@ final class CodexRuleInjectionHook
 					CodexRuleVariables.of(pluginRoot), error);
 				String context;
 				String warning = "";
-				SessionDirectory directory;
 				if (!eventName.equals("SubagentStart"))
 				{
 					directory = scope.sessionDirectory(projectDir, event, "session_id");
@@ -203,7 +206,7 @@ final class CodexRuleInjectionHook
 			}
 			catch (IOException | IllegalArgumentException | JacksonException e)
 			{
-				writeFailure(scope.json(), eventName, output, error, e);
+				writeFailure(scope.json(), eventName, directory, output, error, e);
 			}
 		}
 		catch (IOException e)
@@ -269,21 +272,26 @@ final class CodexRuleInjectionHook
 	/**
 	 * Reports a hook failure and writes the harness failure response through the invocation-owned mapper.
 	 *
-	 * @param json the invocation-owned JSON mapper
+	 * @param json      the invocation-owned JSON mapper
 	 * @param eventName the Codex hook event name
-	 * @param output the harness hook output
-	 * @param error diagnostics for the host
-	 * @param failure the hook failure
+	 * @param directory the event's CAT session directory, whose removed links the response names, or {@code null} if the
+	 *   event failed before it opened one
+	 * @param output    the harness hook output
+	 * @param error     diagnostics for the host
+	 * @param failure   the hook failure
 	 */
-	private static void writeFailure(JsonMapper json, String eventName, OutputStream output, PrintStream error,
-		Exception failure)
+	private static void writeFailure(JsonMapper json, String eventName, SessionDirectory directory, OutputStream output,
+		PrintStream error, Exception failure)
 	{
 		error.println("CAT " + eventName + ": " + failure.getMessage());
+		StringJoiner message = new StringJoiner("\n\n");
+		message.add("CAT " + eventName + " failed: " + failure.getMessage());
+		if (directory != null)
+			directory.linkNotice().ifPresent(message::add);
 		try
 		{
 			output.write(json.writeValueAsBytes(Map.of("continue", false, "stopReason",
-				"CAT could not load its " + eventName + " rules.", "systemMessage", "CAT " + eventName +
-					" failed: " + failure.getMessage())));
+				"CAT could not load its " + eventName + " rules.", "systemMessage", message.toString())));
 			output.write('\n');
 		}
 		catch (IOException responseFailure)

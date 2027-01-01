@@ -64,7 +64,7 @@ public final class RunnerRelayTest
 	/**
 	 * The session's tool scope, which no launch may open.
 	 */
-	private static final RequestServer.SessionScope NO_SCOPE = () ->
+	private static final RequestServer.SessionScope NO_SCOPE = _ ->
 	{
 		throw new AssertionError("No launch goes to a request server");
 	};
@@ -307,10 +307,11 @@ public final class RunnerRelayTest
 		Path home = project.resolveSibling("home");
 		Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID, "HOME", home.toString(),
 			"USERPROFILE", home.toString());
-		return () ->
+		return linkNotices ->
 		{
 			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
-			return ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING);
+			return ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING,
+				linkNotices);
 		};
 	}
 

@@ -5,14 +5,21 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.LinkFreeFolder;
 import com.holdmyspot.cat.common.LinkedSessionFolderException;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.secrets.LinkFreeFolderSecrets;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.channels.ClosedByInterruptException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -253,6 +260,325 @@ public final class LinkFreeFolderTest
 
 			requireRegularFile(real.resolve(SESSION + "/rules.md"), "ours");
 			requireThat(folder.removedLinks(), "removedLinks").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a session's folder that is swapped for a link after the file's content is written, and before the
+	 * file gets its name, gives the file its name in the folder that was checked.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "folderLinks")
+	public void createdFileIsNamedInCheckedFolder(FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path moved = root.resolve("moved");
+			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, session.resolve("session.json"),
+					"ours".getBytes(UTF_8), _ -> {}, _ -> link.swapIn(session, moved, outside));
+				requireRegularFile(moved.resolve("session.json"), "ours");
+			}
+			catch (IOException e)
+			{
+				// Windows names a file by its path, which no longer holds the file
+				if (!Platform.current().isWindows())
+					throw e;
+			}
+			requireEmpty(outside);
+		}
+	}
+
+	/**
+	 * Verifies that a partial file that is swapped for a link before it is named leaves the file that the link leads to
+	 * as it was, and does not make the created file a second name of it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void swappedPartialFileNamesNoOutsideFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.writeString(root.resolve("outside.json"), "theirs", UTF_8);
+			Path file = session.resolve("session.json");
+			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
+
+			LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, file, "ours".getBytes(UTF_8),
+				_ -> {}, partial -> swapForFileLink(partial, outside));
+
+			requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
+			Files.writeString(outside, "changed", UTF_8);
+			if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+				requireThat(Files.readString(file, UTF_8), "content").isNotEqualTo("changed");
+		}
+	}
+
+	/**
+	 * Verifies that a file that another process creates while the content is written is not replaced.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void createKeepsFileCreatedBeforeNaming() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path file = project.resolve(SESSION + "/session.json");
+			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
+
+			LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, file, "ours".getBytes(UTF_8),
+				_ -> {}, _ -> writeFile(file, "theirs"));
+
+			requireRegularFile(file, "theirs");
+		}
+	}
+
+	/**
+	 * Verifies that a session's folder that is swapped for a link after an empty file is created leaves the file in the
+	 * folder that was checked, and creates nothing where the link leads.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "folderLinks")
+	public void emptyFileIsCreatedInCheckedFolder(FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path moved = root.resolve("moved");
+			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createEmptyIfMissing(folder, session.resolve("record"),
+					() -> link.swapIn(session, moved, outside));
+				requireRegularFile(moved.resolve("record"), "");
+			}
+			catch (IOException e)
+			{
+				// Windows names a file by its path, which no longer holds the file
+				if (!Platform.current().isWindows())
+					throw e;
+			}
+			requireEmpty(outside);
+		}
+	}
+
+	/**
+	 * Verifies that every write of one instance goes to the project folder that its first write reached, although the
+	 * link that names the project leads elsewhere afterwards.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void laterWritesStayInFirstResolvedProject() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path first = Files.createDirectory(root.resolve("first"));
+			Path second = Files.createDirectory(root.resolve("second"));
+			Path project = Files.createSymbolicLink(root.resolve("project"), first);
+			Path file = project.resolve(SESSION + "/rules.md");
+			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
+			folder.write(file, "earlier".getBytes(UTF_8));
+			Files.delete(project);
+			Files.createSymbolicLink(project, second);
+
+			folder.write(file, "later".getBytes(UTF_8));
+
+			requireRegularFile(first.resolve(SESSION + "/rules.md"), "later");
+			requireEmpty(second);
+		}
+	}
+
+	/**
+	 * Verifies that where entries are reached by path, and a hard link can follow a link, a file is created under its
+	 * own name, readable and writable by its owner only.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void byPathCreatesFileUnderItsName() throws IOException
+	{
+		requireNotWindows();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path file = project.resolve(SESSION + "/session.json");
+			LinkFreeFolder folder = LinkFreeFolderSecrets.getLinkFreeFolderAccess().newByPath(project, Yielding.waiting());
+			List<Path> created = new ArrayList<>();
+
+			LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, file, "ours".getBytes(UTF_8),
+				created::add, _ -> {});
+
+			requireRegularFile(file, "ours");
+			requireThat(created.stream().map(Path::getFileName).toList(), "created").
+				isEqualTo(List.of(file.getFileName()));
+			requireThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)), "permissions").
+				isEqualTo("rw-------");
+		}
+	}
+
+	/**
+	 * Verifies that where entries are reached by path, a session's folder that is swapped for a link after the empty
+	 * file is created gives the link's target no file.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the write is refused
+	 */
+	@Test(dataProvider = "folderLinks", expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT writes nothing through it")
+	public void byPathRefusesSwappedFolder(FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path moved = root.resolve("moved");
+			LinkFreeFolder folder = LinkFreeFolderSecrets.getLinkFreeFolderAccess().newByPath(project, Yielding.waiting());
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, session.resolve("session.json"),
+					"ours".getBytes(UTF_8), _ -> link.swapIn(session, moved, outside), _ -> {});
+			}
+			finally
+			{
+				requireEmpty(outside);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that where entries are reached by path, a new file that is swapped for a link before it is checked leaves
+	 * the file that the link leads to as it was.
+	 *
+	 * @throws IOException if the write is refused
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT writes nothing through it")
+	public void byPathRefusesSwappedFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path outside = Files.writeString(root.resolve("outside.json"), "theirs", UTF_8);
+			LinkFreeFolder folder = LinkFreeFolderSecrets.getLinkFreeFolderAccess().newByPath(project, Yielding.waiting());
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder,
+					project.resolve(SESSION + "/session.json"), "ours".getBytes(UTF_8),
+					created -> swapForFileLink(created, outside), _ -> {});
+			}
+			finally
+			{
+				requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a file that cannot be written after it was created under its name does not stay, so that a later
+	 * call writes it.
+	 *
+	 * @throws IOException if the write fails
+	 */
+	@Test(expectedExceptions = ClosedByInterruptException.class)
+	public void byPathRemovesFileThatCannotBeWritten() throws IOException
+	{
+		requireNotWindows();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path file = project.resolve(SESSION + "/session.json");
+			LinkFreeFolder folder = LinkFreeFolderSecrets.getLinkFreeFolderAccess().newByPath(project, Yielding.waiting());
+
+			try
+			{
+				// An interrupted thread's next write to a file fails
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, file, "ours".getBytes(UTF_8),
+					_ -> Thread.currentThread().interrupt(), _ -> {});
+			}
+			finally
+			{
+				// Cleared so that the interrupt reaches nothing else that runs on this thread
+				Thread.interrupted();
+				requireThat(Files.notExists(file, LinkOption.NOFOLLOW_LINKS), "fileIsMissing").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Skips a test of the way that Windows does not use.
+	 */
+	private static void requireNotWindows()
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows names a complete file with a hard link, which follows no link");
+	}
+
+	/**
+	 * Replaces a file with a link to another file.
+	 *
+	 * @param file   the file
+	 * @param target the file that the link leads to
+	 * @throws UncheckedIOException if the file cannot be replaced
+	 */
+	private static void swapForFileLink(Path file, Path target)
+	{
+		try
+		{
+			Files.delete(file);
+			Files.createSymbolicLink(file, target);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Writes a file.
+	 *
+	 * @param file    the file
+	 * @param content the content
+	 * @throws UncheckedIOException if the file cannot be written
+	 */
+	private static void writeFile(Path file, String content)
+	{
+		try
+		{
+			Files.writeString(file, content, UTF_8);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
 		}
 	}
 

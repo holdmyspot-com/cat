@@ -15,6 +15,6 @@ public final class TestToolScope extends AbstractToolScope
 	 */
 	public TestToolScope()
 	{
-		super(new TestJvmScope(), Map.of(), List.of(), GitProjects.IGNORING);
+		super(new TestJvmScope(), Map.of(), List.of(), GitProjects.IGNORING, _ -> {});
 	}
 }

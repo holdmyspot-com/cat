@@ -145,7 +145,7 @@ public final class CodexRunnerCliTest
 			CodexRollouts.write(project.resolve("codex-home"), THREAD_ID, THREAD_ID, project, folder);
 
 			try (ToolScope scope = ACCESS.toolScope(Map.of("CODEX_THREAD_ID", THREAD_ID,
-				"CODEX_HOME", project.resolve("codex-home").toString()), Yielding.waiting(), GitProjects.IGNORING))
+				"CODEX_HOME", project.resolve("codex-home").toString()), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				HarnessRunnerOptions options = HarnessRunnerOptions.parse(new String[]{"--artifact",
 					project.resolve("artifact").toAbsolutePath().toString(), "--model", "gpt-6-luna", "--effort", "low"},
@@ -174,7 +174,7 @@ public final class CodexRunnerCliTest
 			Files.createDirectories(project.resolve(".cat"));
 			String[] args = {"--artifact", project.resolve("artifact").toAbsolutePath().toString(), "--model",
 				"gpt-6-luna", "--effort", "low"};
-			try (ToolScope scope = ACCESS.toolScope(Map.of(), Yielding.waiting(), GitProjects.IGNORING))
+			try (ToolScope scope = ACCESS.toolScope(Map.of(), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				HarnessRunnerOptions.parse(args, "codex", HarnessTemporaryRoot.from(scope));
 				throw new AssertionError("A command without a thread or --results chose a results folder");
@@ -1519,6 +1519,47 @@ public final class CodexRunnerCliTest
 	}
 
 	/**
+	 * Verifies that a runner that opens the session's directory prints to its diagnostics, not to its records, the link
+	 * that it removed from it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void namesRemovedLinkInErrors() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-cli-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("session-project"));
+			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
+			Path codexHome = Path.of(environment.get(Platform.current().homeVariable())).resolve(".codex");
+			environment.put("CODEX_HOME", codexHome.toString());
+			environment.put("CODEX_THREAD_ID", THREAD_ID);
+			CodexRollouts.write(codexHome, THREAD_ID, THREAD_ID, project, project);
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path directory = Files.createDirectories(project.resolve(".cat/sessions").resolve(THREAD_ID));
+			Path link = Files.createSymbolicLink(directory.resolve("temp"), outside);
+			// Without --results, the runner takes its results folder from the session's directory
+			List<String> arguments = new ArrayList<>(List.of(argumentsWithRequestFiles(root)));
+			int results = arguments.indexOf("--results");
+			arguments.subList(results, results + 2).clear();
+			String[] args = arguments.toArray(String[]::new);
+			StringWriter output = new StringWriter();
+			StringWriter errors = new StringWriter();
+
+			expectThrows(IllegalStateException.class, () -> CodexRunnerCli.serve(jvm, args, new StringReader(""), output,
+				new PrintWriter(errors, true), environment, _ ->
+				{
+					throw new IllegalStateException("Capacity requested");
+				}));
+
+			requireThat(output.toString(), "output").isEmpty();
+			requireThat(errors.toString(), "errors").contains("CAT removed a link at " + link);
+		}
+	}
+
+	/**
 	 * Verifies that a launch whose file of extra permissions is invalid is refused, naming the file and the problem,
 	 * before it takes a capacity slot.
 	 *
@@ -1637,11 +1678,11 @@ public final class CodexRunnerCliTest
 			int status = CodexRunnerCli.launch(new String[]{"serve", "--project", project.toString(), "--model",
 					"gpt-6-luna", "--effort", "low", "--results", home.resolve("results").toString()}, environment,
 				Yielding.waiting(), new StringReader(""), output, new PrintWriter(errors, true), () -> plugin,
-				() -> List.of(plugin), () ->
+				() -> List.of(plugin), linkNotices ->
 				{
 					CodexRollouts.write(home.resolve(".codex"), THREAD_ID, THREAD_ID, project, project);
 					return ToolScope.forSession(environment, SessionHarness.installed(), Yielding.waiting(),
-						GitProjects.IGNORING);
+						GitProjects.IGNORING, linkNotices);
 				});
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
@@ -1790,11 +1831,11 @@ public final class CodexRunnerCliTest
 		int status = CodexRunnerCli.launch(new String[]{"serve", "--project", project.toString(), "--model",
 				"gpt-6-luna", "--effort", "low", "--results", home.resolve("results").toString()}, environment,
 			Yielding.waiting(), new StringReader(""), new ByteArrayOutputStream(), new PrintWriter(errors, true),
-			() -> plugin, installed, () ->
+			() -> plugin, installed, linkNotices ->
 			{
 				CodexRollouts.write(home.resolve(".codex"), THREAD_ID, THREAD_ID, project, project);
 				return ToolScope.forSession(environment, SessionHarness.installed(), Yielding.waiting(),
-					GitProjects.IGNORING);
+					GitProjects.IGNORING, linkNotices);
 			});
 
 		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
@@ -1844,7 +1885,7 @@ public final class CodexRunnerCliTest
 				new PrintWriter(errors, true), () ->
 				{
 					throw new AssertionError("No plugin is found");
-				}, List::of, () ->
+				}, List::of, _ ->
 				{
 					throw new AssertionError("No session is identified");
 				});
@@ -2693,7 +2734,7 @@ public final class CodexRunnerCliTest
 		PrintWriter writer = new PrintWriter(errors, true);
 		return HarnessRunnerOptions.refusingInvalidArguments(() -> CodexRunnerCli.launch(launchArguments,
 			environment, Yielding.waiting(), new StringReader(""), new ByteArrayOutputStream(), writer,
-			() -> root.resolve("plugin"), List::of, () ->
+			() -> root.resolve("plugin"), List::of, _ ->
 			{
 				throw new AssertionError("No session's tool scope is opened");
 			}), writer);

@@ -180,7 +180,7 @@ public final class Fork implements ForkView
 		requireClean(git, normalizedBase, devices);
 		Optional<String> ignoreNotice = Optional.empty();
 		if (ensureIgnore)
-			ignoreNotice = SessionIgnore.ensure(normalizedBase).map(SessionIgnore.IgnoreNotice::forAgent);
+			ignoreNotice = SessionIgnore.ensure(normalizedBase, replacer).map(SessionIgnore.IgnoreNotice::forAgent);
 
 		Set<Path> paths = new HashSet<>(participants);
 		for (Path path : tracked(git))

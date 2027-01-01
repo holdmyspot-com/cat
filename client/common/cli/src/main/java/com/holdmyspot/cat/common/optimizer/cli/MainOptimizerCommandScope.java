@@ -52,6 +52,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.random.RandomGenerator;
 
 /**
@@ -83,6 +84,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	 * start receives.
 	 */
 	private final AuthenticationOptions authentication;
+	private final Consumer<String> linkNotices;
 	private final Reference<RandomGenerator> random = LazyReference.create(RandomGenerator::getDefault);
 	private final Reference<FileReplacer> fileReplacer;
 	private final Object forksLock = new Object();
@@ -106,11 +108,14 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	 * @param waiting                how the process waits between the attempts of a retried operation
 	 * @param authentication         the command's choice of the source home, which every
 	 *                               session that the scope's ports start receives
+	 * @param linkNotices            receives what opening the session directory says about the links that it removed
+	 *                               there
 	 * @throws NullPointerException     if any argument is null
 	 */
 	protected MainOptimizerCommandScope(Harness harness, HarnessSandbox trialSandbox, SessionHarness sessionHarness,
 		HarnessMarkers markers, Map<String, String> environment, Path configurationDirectory, Path directory,
-		List<Path> loaderConfiguration, Waiting waiting, AuthenticationOptions authentication)
+		List<Path> loaderConfiguration, Waiting waiting, AuthenticationOptions authentication,
+		Consumer<String> linkNotices)
 	{
 		super(new MainJvmScope(environment, waiting));
 		this.fileReplacer = LazyReference.create(() -> FileReplacer.retrying(waiting));
@@ -132,6 +137,8 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		this.loaderConfiguration = List.copyOf(loaderConfiguration);
 		requireThat(authentication, "authentication").isNotNull();
 		this.authentication = authentication;
+		requireThat(linkNotices, "linkNotices").isNotNull();
+		this.linkNotices = linkNotices;
 	}
 
 	/**
@@ -361,8 +368,10 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	protected final SessionDirectory openSessionDirectory() throws CommandRefusedException, IOException
 	{
 		String sessionId = hostSessionId();
-		return SessionDirectory.open(sessionProject(sessionId), sessionId, sessionHarness, configurationDirectory,
-			clock().instant(), json(), waiting());
+		SessionDirectory session = SessionDirectory.open(sessionProject(sessionId), sessionId, sessionHarness,
+			configurationDirectory, clock().instant(), json(), waiting());
+		session.linkNotice().ifPresent(linkNotices);
+		return session;
 	}
 
 	/**
@@ -572,7 +581,8 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		{
 			case LaunchRoute.Served _ ->
 			{
-				try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting()))
+				try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting(),
+					linkNotices))
 				{
 					if (RequestServer.servedRequests(tools).isPresent())
 						yield Optional.empty();
@@ -600,7 +610,8 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		ensureOpen();
 		if (!(launchRoute() instanceof LaunchRoute.Served))
 			return Optional.empty();
-		try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting()))
+		try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting(),
+					linkNotices))
 		{
 			if (RequestServer.servedRequests(tools).isPresent())
 				return Optional.empty();
@@ -627,7 +638,8 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 			case LaunchRoute.Refused(String reason) -> throw new WorktreeRefusedException(reason);
 			case LaunchRoute.Served _ ->
 			{
-				try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting()))
+				try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting(),
+					linkNotices))
 				{
 					Optional<Path> requests = RequestServer.servedRequests(tools);
 					if (requests.isEmpty())
@@ -779,7 +791,8 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		@Override
 		public boolean isServed() throws IOException
 		{
-			try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting()))
+			try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting(),
+					linkNotices))
 			{
 				Optional<SessionDirectory> session = tools.sessionDirectory();
 				return session.isPresent() && RequestServer.serves(session.get(), tools);

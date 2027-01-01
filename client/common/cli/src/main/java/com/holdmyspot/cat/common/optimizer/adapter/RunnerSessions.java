@@ -177,15 +177,17 @@ public abstract class RunnerSessions implements SessionPort
 	 * @param harnesses the harnesses running the optimizer command
 	 * @param installed finds the installed copies of CAT, which name the request server that a copy of CAT refused for
 	 *   lacking one points to
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
 	 * @return the bridge
 	 * @throws NullPointerException if any argument is null
 	 */
 	protected static Bridge productionBridge(Settings settings, String harness, Set<String> harnesses,
-		InstalledCopies installed)
+		InstalledCopies installed, Consumer<String> linkNotices)
 	{
 		requireThat(settings, "settings").isNotNull();
 		requireThat(harness, "harness").isNotNull();
 		requireThat(installed, "installed").isNotNull();
+		requireThat(linkNotices, "linkNotices").isNotNull();
 		Set<String> running = Set.copyOf(harnesses);
 		return requestBridge(settings, harness, arguments ->
 		{
@@ -193,7 +195,7 @@ public abstract class RunnerSessions implements SessionPort
 				settings.environment()))
 			{
 				case LaunchRoute.Served _ -> new OwnerRequestRoute(SessionRequestForwarder.Route.SERVER,
-					servedRequests(settings, installed));
+					servedRequests(settings, installed, linkNotices));
 				case LaunchRoute.Forward(Path requests) -> new OwnerRequestRoute(SessionRequestForwarder.Route.RUN,
 					requests);
 				case LaunchRoute.Refused(String reason) -> throw new LaunchRefusedException(reason);
@@ -1377,19 +1379,22 @@ public abstract class RunnerSessions implements SessionPort
 	 *
 	 * @param settings how the runner is configured
 	 * @param installed finds the installed copies of CAT
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
 	 * @return the server's requests directory
-	 * @throws NullPointerException    if {@code settings} is null
+	 * @throws NullPointerException    if any argument is null
 	 * @throws LaunchRefusedException  if the environment names no host session, or no request server serves it; the
 	 *                                 message names the command of the settings' CAT artifact that starts the server
 	 * @throws IOException             if the host session's CAT session directory or the server's lock file cannot
 	 *                                 be opened
 	 */
-	protected static Path servedRequests(Settings settings, InstalledCopies installed) throws IOException
+	protected static Path servedRequests(Settings settings, InstalledCopies installed, Consumer<String> linkNotices)
+		throws IOException
 	{
 		requireThat(settings, "settings").isNotNull();
 		requireThat(installed, "installed").isNotNull();
+		requireThat(linkNotices, "linkNotices").isNotNull();
 		try (ToolScope tools = ToolScope.forSession(settings.environment(), SessionHarness.installed(),
-			settings.scope().waiting()))
+			settings.scope().waiting(), linkNotices))
 		{
 			Optional<Path> requests = RequestServer.servedRequests(tools);
 			if (requests.isEmpty())

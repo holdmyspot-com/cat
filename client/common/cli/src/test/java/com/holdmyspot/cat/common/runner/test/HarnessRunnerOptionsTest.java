@@ -1370,7 +1370,7 @@ public final class HarnessRunnerOptionsTest
 			SessionRecords.write(HARNESS_B, home.resolve(".harness-b"), SESSION_ID, project);
 			try (ToolScope scope = ToolScope.forSession(Map.of(HARNESS_B.sessionVariable(), SESSION_ID,
 				"HOME", home.toString(), "USERPROFILE", home.toString()), List.of(HARNESS_A, HARNESS_B),
-					Yielding.waiting(), GitProjects.IGNORING))
+					Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(), "harness", HarnessTemporaryRoot.from(scope));
 
@@ -1399,7 +1399,7 @@ public final class HarnessRunnerOptionsTest
 			Files.createDirectories(project.resolve(".cat"));
 			SessionRecords.write(HARNESS_B, project.resolve(".harness-b"), SESSION_ID, project);
 			try (ToolScope scope = ToolScope.forSession(Map.of(HARNESS_B.sessionVariable(), SESSION_ID,
-				"HOME", project.toString()), List.of(HARNESS_A, HARNESS_B), Yielding.waiting(), GitProjects.IGNORING))
+				"HOME", project.toString()), List.of(HARNESS_A, HARNESS_B), Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch("--results", absolute("results")),
 					"harness", HarnessTemporaryRoot.from(scope));
@@ -1424,7 +1424,7 @@ public final class HarnessRunnerOptionsTest
 			Path project = cleanup.add(Files.createTempDirectory("cat-runner-options-"));
 			Files.createDirectories(project.resolve(".cat"));
 			try (ToolScope scope = ToolScope.forSession(Map.of("HOME", project.toString()), List.of(HARNESS_A, HARNESS_B),
-				Yielding.waiting(), GitProjects.IGNORING))
+				Yielding.waiting(), GitProjects.IGNORING, _ -> {}))
 			{
 				HarnessTemporaryRoot temporaryRoot = HarnessTemporaryRoot.from(scope);
 				try

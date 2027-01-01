@@ -16,9 +16,13 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -108,6 +112,40 @@ public final class SessionDirectoryLinkTest
 	}
 
 	/**
+	 * Verifies that a project that is named by its Windows short name is opened as the project itself: the session's
+	 * directory is in it, and a link there is the only link that is removed and named, under the name that the caller
+	 * used.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void openReachesProjectByShortName() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-session-link-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("longprojectname"));
+			// The short name that Windows gives the first such name in a directory, on a volume that makes short names
+			Path shortProject = root.resolve("LONGPR~1");
+			if (!Files.isDirectory(shortProject))
+				throw new SkipException("The file system gives the names in " + root + " no short names");
+			Path directory = Files.createDirectories(project.resolve(".cat/sessions/" + SESSION_ID));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			WindowsJunctions.create(directory.resolve("temp"), outside);
+
+			SessionDirectory session = openSession(shortProject);
+
+			requireEmpty(outside);
+			requireThat(Files.isDirectory(directory.resolve("temp"), LinkOption.NOFOLLOW_LINKS), "tempIsFolder").
+				isTrue();
+			requireThat(directory.resolve("session.json"), "marker").isRegularFile();
+			requireThat(session.linkNotice(), "linkNotice").isEqualTo(Optional.of("CAT removed a link at " +
+				shortProject.resolve(".cat/sessions/" + SESSION_ID + "/temp") +
+				" and left what it led to unchanged."));
+		}
+	}
+
+	/**
 	 * Verifies that opening a session whose temporary directory is a link creates a real directory and creates nothing
 	 * where the link led.
 	 *
@@ -163,6 +201,27 @@ public final class SessionDirectoryLinkTest
 			{
 				requireEmpty(outside);
 			}
+		}
+	}
+
+	/**
+	 * Verifies that only its owner may read or write a session's marker.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void markerIsReadableByOwnerOnly() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-session-link-"));
+			if (!root.getFileSystem().supportedFileAttributeViews().contains("posix"))
+				throw new SkipException("The file system holds no POSIX permissions");
+
+			SessionDirectory session = openSession(Files.createDirectory(root.resolve("project")));
+
+			requireThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(session.marker())),
+				"permissions").isEqualTo("rw-------");
 		}
 	}
 
@@ -287,7 +346,7 @@ public final class SessionDirectoryLinkTest
 			try
 			{
 				SessionDirectorySecrets.getSessionDirectoryAccess().writeRulesFile(session, "rules",
-					() -> swapForLink(session.directory(), moved, link, outside), () -> {});
+					() -> link.swapIn(session.directory(), moved, outside), () -> {});
 				requireRegularFile(moved.resolve("rules.md"), "rules");
 			}
 			catch (IOException e)
@@ -319,7 +378,7 @@ public final class SessionDirectoryLinkTest
 			try
 			{
 				SessionDirectorySecrets.getSessionDirectoryAccess().writeRulesFile(session, "rules",
-					() -> swapForLink(session.directory(), moved, link, outside),
+					() -> link.swapIn(session.directory(), moved, outside),
 					() -> swapBack(session.directory(), moved));
 				requireRegularFile(session.rulesFile(), "rules");
 			}
@@ -366,29 +425,122 @@ public final class SessionDirectoryLinkTest
 	}
 
 	/**
-	 * Moves a folder away and puts a link in its place.
+	 * Returns each place of a link on the way to a temporary folder, with each kind of link.
 	 *
-	 * @param folder the folder
-	 * @param moved  where to move it
-	 * @param link   the kind of link
-	 * @param target the folder that the link leads to
-	 * @throws UncheckedIOException if the folder cannot be moved or the link cannot be created
+	 * @return the link, the temporary folder, both relative to the test's folder, and the kind of link
 	 */
-	private static void swapForLink(Path folder, Path moved, FolderLink link, Path target)
+	@DataProvider
+	public Object[][] replacedTemporaryFolders()
 	{
-		try
+		return new Object[][]
 		{
-			Files.move(folder, moved);
-			link.create(folder, target);
-		}
-		catch (IOException e)
+			{"tmp", "tmp", FolderLink.SYMBOLIC_LINK},
+			{"tmp", "tmp", FolderLink.JUNCTION},
+			{"parent", "parent/tmp", FolderLink.SYMBOLIC_LINK},
+			{"parent", "parent/tmp", FolderLink.JUNCTION}
+		};
+	}
+
+	/**
+	 * Verifies that creating an empty file in a temporary folder outside every session, when a link that the user can
+	 * replace stands on the way to the folder, is refused by name and creates nothing where the link leads.
+	 *
+	 * @param linkName  the link, relative to the test's folder
+	 * @param temporary the temporary folder, relative to the test's folder
+	 * @param link      the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "replacedTemporaryFolders")
+	public void createEmptyFileRefusesReplacedFolder(String linkName, String temporary, FolderLink link)
+		throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			throw new UncheckedIOException(e);
+			Path root = cleanup.add(Files.createTempDirectory("cat-session-link-")).toRealPath();
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			link.create(root.resolve(linkName), outside);
+			// The folder that the link leads to holds the rest of the path, so that a write through the link would succeed
+			Path reached = Files.createDirectories(outside.resolve(Path.of(linkName).relativize(Path.of(temporary))));
+			String refusal = "";
+
+			try
+			{
+				SessionDirectory.createEmptyFile(root.resolve(temporary).resolve("record"), Yielding.waiting());
+			}
+			catch (IOException e)
+			{
+				refusal = e.getMessage();
+			}
+
+			requireEmpty(reached);
+			requireThat(refusal, "refusal").
+				contains(root.resolve(linkName) + " is a link, and CAT writes nothing through it.");
 		}
 	}
 
 	/**
-	 * Undoes {@link #swapForLink(Path, Path, FolderLink, Path)}.
+	 * Verifies that creating an empty file in a temporary folder whose path passes a link in a folder that the user
+	 * cannot write, as {@code /tmp} of macOS does, creates the file where the link leads.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void createEmptyFileFollowsFixedLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-session-link-")).toRealPath();
+			if (!root.getFileSystem().supportedFileAttributeViews().contains("posix"))
+				throw new SkipException("The test cannot make a folder that its user cannot write without POSIX permissions");
+			Path real = Files.createDirectory(root.resolve("real"));
+			Path fixed = Files.createDirectory(root.resolve("fixed"));
+			Path link = Files.createSymbolicLink(fixed.resolve("tmp"), real);
+			Set<PosixFilePermission> writable = Files.getPosixFilePermissions(fixed);
+			Files.setPosixFilePermissions(fixed, PosixFilePermissions.fromString("r-x------"));
+			try
+			{
+				requireThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(fixed)), "permissions").
+					isEqualTo("r-x------");
+				if (Files.isWritable(fixed))
+					throw new SkipException("This user can write a folder whose permissions grant no writing");
+
+				SessionDirectory.createEmptyFile(link.resolve("record"), Yielding.waiting());
+
+				requireRegularFile(real.resolve("record"), "");
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(fixed, writable);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that creating an empty file outside every session, when a link stands at the file's own name, replaces
+	 * the link with the file, creates nothing where the link led, and returns a notice that names the link.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void createEmptyFileReplacesLinkedName() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-session-link-")).toRealPath();
+			Path temporary = Files.createDirectory(root.resolve("tmp"));
+			Path outside = root.resolve("outside");
+			Path record = Files.createSymbolicLink(temporary.resolve("record"), outside);
+
+			Optional<String> notice = SessionDirectory.createEmptyFile(record, Yielding.waiting());
+
+			requireRegularFile(record, "");
+			requireThat(Files.notExists(outside), "outsideMissing").isTrue();
+			requireThat(notice.orElse(""), "notice").contains(record.toString());
+		}
+	}
+
+	/**
+	 * Undoes {@link FolderLink#swapIn(Path, Path, Path)}.
 	 *
 	 * @param folder the path that holds the link
 	 * @param moved  the folder that was moved away

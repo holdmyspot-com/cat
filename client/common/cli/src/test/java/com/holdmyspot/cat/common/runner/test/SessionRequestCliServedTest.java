@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.testng.annotations.Test;
 
@@ -52,6 +53,38 @@ public final class SessionRequestCliServedTest
 	 */
 	public SessionRequestCliServedTest()
 	{
+	}
+
+	/**
+	 * Verifies that a request prints to its diagnostics, not to its result, the link that it removed from the session's
+	 * directory.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void namesRemovedLinkInErrors() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup);
+			Path plugin = Files.createDirectory(project.resolveSibling("plugin"));
+			Path prompt = Files.writeString(project.resolveSibling("prompt"), "prompt bytes");
+			Path outside = Files.createDirectory(project.resolveSibling("outside"));
+			Path directory = Files.createDirectories(sessionDirectory(project));
+			Path link = Files.createSymbolicLink(directory.resolve("temp"), outside);
+			StringWriter output = new StringWriter();
+			StringWriter errors = new StringWriter();
+
+			SessionRequestCli.executeServed(submission(project, prompt), plugin, () -> List.of(plugin),
+				scopes(project), new ManualClock(Instant.EPOCH), () ->
+				{
+					throw new AssertionError("Nothing waits");
+				}, new PrintWriter(output, true), new PrintWriter(errors, true));
+
+			requireThat(output.toString(), "output").isEmpty();
+			requireThat(errors.toString(), "errors").contains("CAT removed a link at " + link);
+		}
 	}
 
 	/**
@@ -516,10 +549,10 @@ public final class SessionRequestCliServedTest
 		Path home = project.resolveSibling("home");
 		Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID, "HOME", home.toString(),
 			"USERPROFILE", home.toString());
-		return () ->
+		return linkNotices ->
 		{
 			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
-			return new ObservedToolScope(environment, atServerCheck);
+			return new ObservedToolScope(environment, atServerCheck, linkNotices);
 		};
 	}
 
@@ -536,10 +569,11 @@ public final class SessionRequestCliServedTest
 		 *
 		 * @param environment   the command's environment
 		 * @param atServerCheck the action
+		 * @param linkNotices   receives what opening the session directory says about the links that it removed there
 		 */
-		private ObservedToolScope(Map<String, String> environment, Runnable atServerCheck)
+		private ObservedToolScope(Map<String, String> environment, Runnable atServerCheck, Consumer<String> linkNotices)
 		{
-			super(new TestJvmScope(), environment, List.of(HARNESS_A), GitProjects.IGNORING);
+			super(new TestJvmScope(), environment, List.of(HARNESS_A), GitProjects.IGNORING, linkNotices);
 			this.atServerCheck = atServerCheck;
 		}
 

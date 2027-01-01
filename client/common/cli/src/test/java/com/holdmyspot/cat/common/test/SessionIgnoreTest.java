@@ -2,8 +2,11 @@ package com.holdmyspot.cat.common.test;
 
 import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.FileLinks;
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
@@ -13,10 +16,12 @@ import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.secrets.SessionIgnoreSecrets;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +32,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -350,6 +356,94 @@ public final class SessionIgnoreTest
 	}
 
 	/**
+	 * Verifies that a hard link to another file that takes the place of {@code .gitignore} after it was checked leaves
+	 * the other file as it was, and that {@code .gitignore} is then no second name of it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void hardLinkPlantedAfterCheckIsNotWritten() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-ignore-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path gitignore = Files.writeString(project.resolve(".gitignore"), "build/\n", UTF_8);
+			Path outside = Files.writeString(root.resolve("outside"), "theirs", UTF_8);
+
+			SessionIgnoreSecrets.getSessionIgnoreAccess().ensure(project, GitProjects.NOT_IGNORING,
+				FileReplacer.retrying(Yielding.waiting()), () -> linkInPlace(gitignore, outside));
+
+			requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
+			requireThat(FileLinks.linkCount(outside), "linkCount").isEqualTo(1L);
+		}
+	}
+
+	/**
+	 * Verifies that adding CAT's lines keeps the bytes that {@code .gitignore} holds, here one that is no UTF-8, and
+	 * the file's permissions.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void addingKeepsBytesAndPermissions() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = Files.createDirectories(cleanup.add(Files.createTempDirectory("cat-ignore-")).
+				resolve("project"));
+			Path gitignore = project.resolve(".gitignore");
+			Files.write(gitignore, new byte[]{'#', (byte) 0xe9, '\n'});
+			boolean posix = project.getFileSystem().supportedFileAttributeViews().contains("posix");
+			if (posix)
+				Files.setPosixFilePermissions(gitignore, PosixFilePermissions.fromString("rw-r-----"));
+
+			open(project, GitProjects.NOT_IGNORING);
+
+			requireThat(Files.readString(gitignore, ISO_8859_1), "gitignore").isEqualTo("#\u00e9\n" + LINES);
+			if (posix)
+			{
+				requireThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(gitignore)), "permissions").
+					isEqualTo("rw-r-----");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a {@code .gitignore} that its user made read-only stays unchanged and is reported.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void readOnlyGitignoreIsNotChanged() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = Files.createDirectories(cleanup.add(Files.createTempDirectory("cat-ignore-")).
+				resolve("project"));
+			Path gitignore = Files.writeString(project.resolve(".gitignore"), "build/\n", UTF_8);
+			requireThat(gitignore.toFile().setWritable(false), "madeReadOnly").isTrue();
+			if (Files.isWritable(gitignore))
+				throw new SkipException("This account can write a file that is read-only");
+
+			SessionDirectory session;
+			try
+			{
+				session = open(project, GitProjects.NOT_IGNORING);
+			}
+			finally
+			{
+				// Windows does not delete a read-only file, so the cleanup fails if this does
+				gitignore.toFile().setWritable(true);
+			}
+
+			requireThat(Files.readString(gitignore, UTF_8), "gitignore").isEqualTo("build/\n");
+			requireThat(session.ignoreNotice().orElseThrow().forUser(), "notice").
+				contains("CAT could not add /.cat/sessions/ to " + gitignore + ": ");
+		}
+	}
+
+	/**
 	 * Returns the ways that a {@code .gitignore} can be another name of a file outside the project.
 	 *
 	 * @return one case for a link to an existing file, one for a link to a missing file and one for a hard link
@@ -478,5 +572,25 @@ public final class SessionIgnoreTest
 	{
 		return git.open(project, UUID.randomUUID().toString(), HARNESS_A, project.resolve("configuration"), CREATED,
 			JsonMapper.builder().build());
+	}
+
+	/**
+	 * Replaces a file with a hard link to another file.
+	 *
+	 * @param file   the file
+	 * @param target the other file
+	 * @throws UncheckedIOException if the file cannot be replaced
+	 */
+	private static void linkInPlace(Path file, Path target)
+	{
+		try
+		{
+			Files.delete(file);
+			Files.createLink(file, target);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 	}
 }

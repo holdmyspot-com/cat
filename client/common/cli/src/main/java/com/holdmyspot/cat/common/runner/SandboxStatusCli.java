@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -104,7 +105,8 @@ public final class SandboxStatusCli
 			try (JvmScope scope = new MainJvmScope(platformEnvironment, waiting))
 			{
 				return execute(plugin, SessionHarness.installedCopies(platformEnvironment),
-					() -> ToolScope.forSession(platformEnvironment, SessionHarness.installed(), scope.waiting()),
+					linkNotices -> ToolScope.forSession(platformEnvironment, SessionHarness.installed(),
+						scope.waiting(), linkNotices),
 					scope.json(), waiting.every(POLL), Platform.current(), output, errors);
 			}
 		}, errors);
@@ -141,7 +143,7 @@ public final class SandboxStatusCli
 		requireThat(errors, "errors").isNotNull();
 		WorktreeRequestClient.Router router = () ->
 		{
-			try (ToolScope tools = scopes.open())
+			try (ToolScope tools = scopes.open(errors::println))
 			{
 				if (tools.sessionDirectory().isEmpty())
 				{
@@ -149,7 +151,7 @@ public final class SandboxStatusCli
 						"a Claude Code or Codex session for the sandbox status of that session.");
 				}
 				Optional<Path> requests = RequestServer.servedRequests(tools);
-				return requests.map(path -> new ServerChannel(path, scopes));
+				return requests.map(path -> new ServerChannel(path, scopes, errors::println));
 			}
 		};
 		Optional<String> report;
@@ -179,14 +181,15 @@ public final class SandboxStatusCli
 	 *
 	 * @param requests the server's requests directory
 	 * @param scopes   opens the command's tool scope, which tells whether the server still serves the session
+	 * @param linkNotices receives what opening the session directory says about the links that it removed there
 	 */
-	private record ServerChannel(Path requests, RequestServer.SessionScope scopes)
+	private record ServerChannel(Path requests, RequestServer.SessionScope scopes, Consumer<String> linkNotices)
 		implements WorktreeRequestClient.Channel
 	{
 		@Override
 		public boolean isServed() throws IOException
 		{
-			try (ToolScope tools = scopes.open())
+			try (ToolScope tools = scopes.open(linkNotices))
 			{
 				Optional<SessionDirectory> session = tools.sessionDirectory();
 				return session.isPresent() && RequestServer.serves(session.get(), tools);
