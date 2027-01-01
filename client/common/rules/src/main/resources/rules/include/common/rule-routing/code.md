@@ -44,6 +44,8 @@ result, a workflow that chooses, stops, or changes strategy based on a predicted
 benefit, or other future outcome, or a feature that relies on another program's or service's records, events or
 receipts to prove a fact, lazy load `../design-feasibility.md`.
 
+Before designing a check that is meant to refuse, hide or restrict something, lazy load `../requirement-coverage.md`.
+
 When declaring a type, method, function, or constructor, creating a script, command, or configuration entry, or
 changing the signature of one, lazy load `../../documentation/interface-contracts.md`.
 

@@ -50,8 +50,8 @@ and material architecture/design classification; that rule decides which decisio
 concrete alternatives, their consequences, and your recommendation. A question about missing information qualifies only
 when that information is needed to settle such a decision.
 
-Before asking the user a question, and when a user's instruction differs from an earlier decision of that user, lazy
-load `user-decisions.md`.
+Before asking the user a question or listing a question or decision as open, including one that another agent returned,
+and when a user's instruction differs from an earlier decision of that user, lazy load `user-decisions.md`.
 
 Open each question with the context: what the item is in plain terms, the situation that raised it and what the user
 already settled that bears on it. Until you ask a question, write no heading or sentence that refers to it, such as

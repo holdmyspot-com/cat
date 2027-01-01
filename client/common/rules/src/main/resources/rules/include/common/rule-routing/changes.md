@@ -28,6 +28,9 @@ when the user reports a recurring or representative violation of an established 
 When writing or changing code, comments, tests, commit messages or shipped text while a planning document that the
 project does not ship describes the work, lazy load `../planning-references.md`.
 
+Before an agent records or acts on a plan or design that it wrote itself for agents to execute, or that decides what
+something does, lazy load `../implementation-planning.md`.
+
 ### Adopting From Elsewhere
 
 When a request asks you to adopt, copy, port, or bring over rules, guidelines, or prompt text from another project or an
