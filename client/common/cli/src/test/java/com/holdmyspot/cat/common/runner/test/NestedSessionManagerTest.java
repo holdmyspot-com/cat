@@ -1943,7 +1943,7 @@ public final class NestedSessionManagerTest
 		Git git = new Git(repository);
 		git.run("add", "--all", "--force");
 		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
-			"--quiet", "--message", message);
+			"--quiet", "--allow-empty", "--message", message);
 	}
 
 	/**

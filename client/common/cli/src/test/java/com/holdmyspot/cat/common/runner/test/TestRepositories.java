@@ -50,7 +50,7 @@ final class TestRepositories
 			""".formatted(excludes), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
 		Files.writeString(project.resolve(".gitignore"), "/.cat/sessions/\n");
 		git.run("add", "--all");
-		git.run("commit", "--quiet", "-m", "initial");
+		git.run("commit", "--quiet", "--allow-empty", "-m", "initial");
 		return git;
 	}
 

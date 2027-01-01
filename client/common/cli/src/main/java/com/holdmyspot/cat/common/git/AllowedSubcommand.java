@@ -53,10 +53,10 @@ enum AllowedSubcommand
 	 * Starts a signing program: {@code --no-gpg-sign}. Starts merge drivers when it replays the recorded resolution of a
 	 * conflict: {@code rerere.enabled=false}. Starts filters, which are replaced, and a submodule's programs when Git
 	 * lists the changed files, either for the text that an editor receives, which {@code --no-status} leaves out, or to
-	 * explain that nothing is staged, which Git does not do with {@code --allow-empty}.
+	 * explain that nothing is staged, which Git does not do with {@code --allow-empty}: a command must pass that option.
 	 */
 	COMMIT("commit", List.of("--all", "--allow-empty", "--no-verify", "--quiet"), List.of("--message", "-m"),
-		"--no-gpg-sign", "--no-status", "--allow-empty"),
+		"--no-gpg-sign", "--no-status"),
 	/**
 	 * Starts no further program.
 	 */
@@ -200,8 +200,8 @@ enum AllowedSubcommand
 	 *                        none
 	 * @return the subcommand's constant
 	 * @throws UnsupportedOperationException if the command has no subcommand or an unlisted one, passes a setting or an
-	 *                                       option that is not listed, or removes a worktree without passing
-	 *                                       {@code --force}
+	 *                                       option that is not listed, commits without passing {@code --allow-empty},
+	 *                                       or removes a worktree without passing {@code --force}
 	 */
 	static AllowedSubcommand resolve(List<String> command, int subcommandIndex)
 	{
@@ -278,6 +278,11 @@ enum AllowedSubcommand
 				passed.add(argument);
 			else
 				throw refusal(command, refusedOption(argument));
+		}
+		if (this == COMMIT && !passed.contains("--allow-empty"))
+		{
+			throw refusal(command, "a \"git commit\" must pass \"--allow-empty\". Without it, Git lists the changed files " +
+				"when nothing is staged, which runs the programs that a submodule names.");
 		}
 		if (this == WORKTREE && !operands.isEmpty() && operands.getFirst().equals("remove") && !passed.contains("--force"))
 		{

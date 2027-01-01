@@ -354,7 +354,7 @@ public final class GitTest
 			Files.writeString(directory.resolve("file.txt"), "content", UTF_8);
 			git.run("add", "file.txt");
 			git.run("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit",
-				"--quiet", "--message", "file");
+				"--quiet", "--allow-empty", "--message", "file");
 			String tree = git.lines("rev-parse", "HEAD^{tree}").getFirst();
 			Path object = gitDirectory.resolve("objects").resolve(tree.substring(0, 2)).resolve(tree.substring(2));
 			// Windows refuses to delete a file that is read-only, as Git makes its objects
@@ -398,7 +398,7 @@ public final class GitTest
 			Git git = new Git(project);
 
 			git.run("add", "--all");
-			git.run("commit", "--quiet", "--no-verify", "--message", "files");
+			git.run("commit", "--quiet", "--allow-empty", "--no-verify", "--message", "files");
 
 			requireThat(programs.ran(), "ran").isEmpty();
 			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").isEqualTo(List.of("file.txt"));
@@ -881,7 +881,7 @@ public final class GitTest
 			requireThat(git.lines("status", "--porcelain"), "porcelain").contains("D  module/old.md");
 			requireThat(git.lines("diff", "--name-only", "HEAD"), "changedFiles").contains("module/old.md");
 
-			git.run("commit", "--quiet", "-m", "replace the folder");
+			git.run("commit", "--quiet", "--allow-empty", "-m", "replace the folder");
 			requireThat(git.lines("diff", "--name-only", "HEAD~1", "HEAD", "--", "."), "committedFiles").
 				contains("module/old.md");
 		}
@@ -1003,7 +1003,7 @@ public final class GitTest
 			MarkerPrograms.addAttributes(project, "*.marker diff=marker");
 			git.run("add", "--all");
 
-			int status = git.status("commit");
+			int status = git.status("commit", "--allow-empty");
 
 			requireThat(programs.ran(), "ran").isEmpty();
 			requireThat(status, "status").isEqualTo(1);
@@ -1171,6 +1171,36 @@ public final class GitTest
 	}
 
 	/**
+	 * Verifies that a commit that does not ask for an empty commit is refused before it changes anything or lists the
+	 * changes, which would start the filter of a submodule with changed files.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void refusesCommitWithoutAllowEmpty() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = projectWithSubmodule(root);
+			Path submodule = project.resolve("module");
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			programs.nameAsFilter(submodule, "nested", "*.md");
+			// Git reads a file through its clean filter when the file's time differs from the recorded one
+			Files.setLastModifiedTime(submodule.resolve("part.md"), FileTime.fromMillis(0));
+			Git git = new Git(project);
+			String head = git.lines("rev-parse", "HEAD").getFirst();
+
+			UnsupportedOperationException refusal = expectThrows(UnsupportedOperationException.class,
+				() -> git.status("commit", "--quiet", "--message", "nothing"));
+
+			requireThat(refusal.getMessage(), "message").contains("--allow-empty");
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(git.lines("rev-parse", "HEAD").getFirst(), "head").isEqualTo(head);
+		}
+	}
+
+	/**
 	 * Verifies that cloning a repository over another protocol than the local one fails and starts no program that the
 	 * environment names for that protocol.
 	 *
@@ -1283,10 +1313,10 @@ public final class GitTest
 	{
 		return new Object[][]
 			{
-				// With nothing to commit, Git explains why
-				{new String[]{"commit", "--quiet", "--message", "nothing"}},
+				// Nothing is staged, so Git records an empty commit without listing the changes to explain that
+				{new String[]{"commit", "--quiet", "--allow-empty", "--message", "empty"}},
 				// The text that the editor receives lists the changes
-				{new String[]{"commit"}},
+				{new String[]{"commit", "--allow-empty"}},
 				{new String[]{"checkout", "--detach", "HEAD"}}
 			};
 	}
@@ -1310,7 +1340,7 @@ public final class GitTest
 			"[submodule \"module\"]\n\tpath = module\n\turl = ./module\n\tignore = none\n", UTF_8);
 		Git git = new Git(project);
 		git.run("add", "module", ".gitmodules");
-		git.run("commit", "--quiet", "-m", "add module");
+		git.run("commit", "--quiet", "--allow-empty", "-m", "add module");
 		return project;
 	}
 

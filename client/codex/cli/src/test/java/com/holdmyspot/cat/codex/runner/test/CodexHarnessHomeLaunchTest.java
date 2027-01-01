@@ -1569,7 +1569,7 @@ public final class CodexHarnessHomeLaunchTest
 			launch.deniedReads = List.of(secret);
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 				"--quiet", "--message", "notes");
@@ -1612,7 +1612,7 @@ public final class CodexHarnessHomeLaunchTest
 			launch.start(launch.fakeCodex(true), workspace).close();
 			Launch.endOwner(project.getParent());
 			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 				"--quiet", "--message", "notes");
@@ -1734,7 +1734,7 @@ public final class CodexHarnessHomeLaunchTest
 			Path answer = Files.writeString(responses.resolve("answer.txt"), "a sibling's answer\n");
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(answer));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 				"--quiet", "--message", "notes");
@@ -1777,7 +1777,7 @@ public final class CodexHarnessHomeLaunchTest
 				"the request's own input\n");
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(input));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 				"--quiet", "--message", "notes");
@@ -1819,7 +1819,7 @@ public final class CodexHarnessHomeLaunchTest
 			launch.readOnlyEvidence = List.of(evidence);
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(evidence));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 				"--quiet", "--message", "notes");
@@ -1870,7 +1870,7 @@ public final class CodexHarnessHomeLaunchTest
 			if (!inProject)
 			{
 				Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-				Git git = new Git(project);
+				Git git = GitWorkTrees.inTestRepository(project);
 				git.run("add", "--", "notes.txt");
 				git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 					"--quiet", "--message", "notes");
@@ -1917,7 +1917,7 @@ public final class CodexHarnessHomeLaunchTest
 			launch.policyDenials = List.of(kept);
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(kept));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 				"--quiet", "--message", "notes");
@@ -1977,7 +1977,7 @@ public final class CodexHarnessHomeLaunchTest
 
 			Path project = session.resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 				"--quiet", "--message", "notes");
@@ -2309,7 +2309,7 @@ public final class CodexHarnessHomeLaunchTest
 	private static void commitNotes(Path project, String content) throws IOException
 	{
 		Files.writeString(project.resolve("notes.txt"), content);
-		Git git = new Git(project);
+		Git git = GitWorkTrees.inTestRepository(project);
 		git.run("add", "--", "notes.txt");
 		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 			"--quiet", "--message", "notes");
@@ -4767,7 +4767,7 @@ public final class CodexHarnessHomeLaunchTest
 		Path own = project.resolve(file);
 		Files.createDirectories(own.getParent());
 		Files.writeString(own, "committed own file");
-		Git git = new Git(project);
+		Git git = GitWorkTrees.inTestRepository(project);
 		git.run("add", "--force", "--", file);
 		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
 			"--quiet", "--message", "own file");
@@ -4808,7 +4808,7 @@ public final class CodexHarnessHomeLaunchTest
 		Path written = Files.writeString(repository.resolve(file), content);
 		git.run("add", "--all", "--force");
 		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
-			"--quiet", "--message", "add");
+			"--quiet", "--allow-empty", "--message", "add");
 		return written;
 	}
 

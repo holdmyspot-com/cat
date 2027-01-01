@@ -3002,7 +3002,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		Path own = project.resolve(file);
 		Files.createDirectories(own.getParent());
 		Files.writeString(own, "the session's own file");
-		Git git = new Git(project);
+		Git git = GitWorkTrees.inTestRepository(project);
 		git.run("add", "--force", "--", file);
 		if (place.equals("commit"))
 			commit(git, "--message", "own file");
@@ -3136,7 +3136,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			launch.deniedReads = List.of(secret);
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 
@@ -3171,7 +3171,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			launch.start(launch.fakeClaude(), workspace).close();
 			Launch.endOwner(project.getParent());
 			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 
@@ -3272,7 +3272,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			Path answer = Files.writeString(responses.resolve("answer.txt"), "a sibling's answer\n");
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(answer));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 
@@ -3310,7 +3310,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			launch.confine();
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(evidence));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 
@@ -3337,7 +3337,7 @@ public final class ClaudeHarnessHomeLaunchTest
 				"the request's own input\n");
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(input));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 
@@ -3385,7 +3385,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			if (!inProject)
 			{
 				Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-				Git git = new Git(project);
+				Git git = GitWorkTrees.inTestRepository(project);
 				git.run("add", "--", "notes.txt");
 				commit(git, "--message", "notes");
 			}
@@ -3423,7 +3423,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			launch.sandboxBound = launch.boundDenying(List.of(kept));
 			Path project = startResumable(launch, workspace).resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(kept));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 
@@ -3474,7 +3474,7 @@ public final class ClaudeHarnessHomeLaunchTest
 
 			Path project = session.resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 
@@ -3639,7 +3639,7 @@ public final class ClaudeHarnessHomeLaunchTest
 	private static void commitNotes(Path project, String content) throws IOException, InterruptedException
 	{
 		Files.writeString(project.resolve("notes.txt"), content);
-		Git git = new Git(project);
+		Git git = GitWorkTrees.inTestRepository(project);
 		git.run("add", "--", "notes.txt");
 		commit(git, "--message", "notes");
 	}
@@ -3677,7 +3677,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			Path session = startResumable(launch, workspace);
 			Path project = session.resolve("project");
 			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 			Path record = session.resolve("control/denied-reads.json");
@@ -4637,7 +4637,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		Path written = Files.writeString(repository.resolve(file), content);
 		git.run("add", "--all", "--force");
 		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
-			"--quiet", "--message", "add");
+			"--quiet", "--allow-empty", "--message", "add");
 		return written;
 	}
 

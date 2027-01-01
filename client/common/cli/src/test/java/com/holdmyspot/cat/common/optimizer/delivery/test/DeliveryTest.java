@@ -2829,7 +2829,7 @@ public final class DeliveryTest
 			Git git = new Git(base);
 			git.run("add", "--all");
 			git.run("-c", "user.name=CAT Test", "-c", "user.email=cat-test@example.com", "-c", "commit.gpgsign=false",
-				"commit", "--quiet", "--no-verify", "--message", "Recorded files");
+				"commit", "--quiet", "--allow-empty", "--no-verify", "--message", "Recorded files");
 		}
 
 		/**

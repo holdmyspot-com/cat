@@ -78,7 +78,7 @@ public final class SessionIgnoreTest
 			Path project = GitWorkTrees.create(cleanup.add(Files.createTempDirectory("cat-ignore-")).resolve("project"));
 			Files.writeString(project.resolve(".gitignore"), "build/", UTF_8);
 			new Git(project).run("add", ".gitignore");
-			new Git(project).run("commit", "--quiet", "-m", "ignore");
+			new Git(project).run("commit", "--quiet", "--allow-empty", "-m", "ignore");
 
 			SessionDirectory session = open(project);
 

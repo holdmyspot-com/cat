@@ -40,8 +40,8 @@ import java.util.concurrent.Future;
  * and {@code -c} only with {@code commit.gpgSign=false}, {@code core.commitGraph=false}, {@code index.threads=false},
  * {@code user.name} or {@code user.email}. After the subcommand and before {@code --}, each accepts only the options
  * that CAT passes to it, each written in full; the failure for another option names the accepted ones. A {@code commit}
- * with nothing staged records an empty commit, and a {@code worktree remove} must pass {@code --force}. Any other
- * command fails before Git starts.
+ * must pass {@code --allow-empty}, so one with nothing staged records an empty commit, and a {@code worktree remove}
+ * must pass {@code --force}. Any other command fails before Git starts.
  * <p>
  * No command opens an editor, so a {@code commit} without a message fails. A {@code commit} is not signed and replays
  * no recorded resolution of a conflict. A {@code show} prints a commit in Git's "medium" format, whatever format the
