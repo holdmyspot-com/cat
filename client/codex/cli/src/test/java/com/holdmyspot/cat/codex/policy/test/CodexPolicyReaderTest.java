@@ -366,6 +366,105 @@ public final class CodexPolicyReaderTest
 	}
 
 	/**
+	 * Verifies that a Windows session that is denied a read gets no sandbox selection while its commands could create a
+	 * configuration file that decides it.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses, as the test expects
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*lets its commands write .*requirements\\.toml.*")
+	public void selectionRefusesCreatableConfiguration() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			Path systemFolder = session.folder("ProgramData/OpenAI/Codex");
+			session.write("home/.codex/config.toml", denyingProfile(session.folder("project/secret"), systemFolder));
+
+			session.readSandboxSelection("exec", "summarize");
+		}
+	}
+
+	/**
+	 * Verifies that a Windows session that is denied a read gets its sandbox selection when its commands can change none
+	 * of the configuration files that decide it, also a trusted project's file that does not exist.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses
+	 */
+	@Test
+	public void selectionAcceptsReadOnlyConfiguration() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("home/.codex/config.toml", denyingProfile(session.folder("project/secret"),
+				session.folder("other/extra")) + """
+				[windows]
+				sandbox = "elevated"
+				[projects.%s]
+				trust_level = "trusted"
+				""".formatted(toml(session.project())));
+
+			requireThat(session.readSandboxSelection("exec", "summarize"), "selection").
+				isEqualTo(Map.of("windows.sandbox", "elevated"));
+		}
+	}
+
+	/**
+	 * Verifies that a session whose commands could change a configuration file gets its sandbox selection where the
+	 * selection cannot cost it a read denial: on Windows when it is denied no read, and off Windows.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses
+	 */
+	@Test
+	public void selectionUncheckedWithoutDenialAtStake() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession windows = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			windows.onWindows((key, name) -> Optional.empty());
+			windows.write("home/.codex/config.toml", LEGACY_WITH_NETWORK + "writable_roots = [" +
+				toml(windows.folder("ProgramData/OpenAI/Codex")) + "]\n");
+			requireThat(windows.readSandboxSelection("exec", "summarize"), "noReadDenial").isEmpty();
+
+			CodexParentSession linux = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			linux.write("home/.codex/config.toml", denyingProfile(linux.folder("project/secret"),
+				linux.folder("etc-codex")));
+			requireThat(linux.readSandboxSelection("exec", "summarize"), "offWindows").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns a user configuration whose permissions profile denies the commands reading a path and lets them write a
+	 * folder besides the workspace.
+	 *
+	 * @param denied   the path that the commands may not read
+	 * @param writable the folder that the commands may write
+	 * @return the configuration
+	 */
+	private static String denyingProfile(Path denied, Path writable)
+	{
+		return """
+			default_permissions = "p"
+			[permissions.p]
+			extends = ":workspace"
+			[permissions.p.filesystem]
+			%s = "none"
+			%s = "write"
+			[permissions.p.network]
+			enabled = true
+			""".formatted(toml(denied), toml(writable));
+	}
+
+	/**
 	 * Verifies that {@code -p} layers the named profile file over the user's configuration.
 	 */
 	@Test

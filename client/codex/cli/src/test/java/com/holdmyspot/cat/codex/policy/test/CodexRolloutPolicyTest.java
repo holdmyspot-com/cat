@@ -614,6 +614,38 @@ public final class CodexRolloutPolicyTest
 	}
 
 	/**
+	 * Verifies that a Windows session of Codex's shared background server that is denied a read gets no sandbox
+	 * selection while its commands may write a configuration file that decides it, which the reading of its policy,
+	 * from rollouts alone, does not check.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses, as the test expects
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*lets its commands write .*config\\.toml.*")
+	public void sharedServerRefusesWritableConfig() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("home/.codex/config.toml", """
+				[windows]
+				sandbox = "elevated"
+				""");
+			String entries = """
+				{"path":{"type":"special","value":{"kind":"root"}},"access":"read"},
+				{"path":{"type":"path","path":%s},"access":"write"},
+				{"path":{"type":"path","path":%s},"access":"deny"}""".formatted(json(session.codexHome()),
+				json(session.folder("project/secret")));
+			session.transcript(session.write("project/rollout.jsonl", turnContext(session, entries)));
+
+			session.readSandboxSelection(sharedServer());
+		}
+	}
+
+	/**
 	 * Verifies that a rollout that the session's commands may write is refused.
 	 */
 	@Test(expectedExceptions = PolicyRefusal.class, expectedExceptionsMessageRegExp = ".*lets its commands write.*")

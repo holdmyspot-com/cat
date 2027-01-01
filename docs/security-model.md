@@ -1610,8 +1610,11 @@ Where the settings decide:
 	sandbox (see [Sandboxes on native Windows](#sandboxes-on-native-windows)). On native Windows the configuration of a
 	Codex session that CAT starts holds the `[windows] sandbox`, `[windows] allow_mxc` and `[features] prefer_mxc` that
 	apply to the session that started it, from its configuration files, its profile and its `-c` overrides, so that Codex
-	picks the new session's implementation from the same settings. CAT never sets `mxc` itself. CAT refuses to start a
-	Codex child session on native Windows when no layer sets `[windows] sandbox` and the requirements set neither
+	picks the new session's implementation from the same settings. Those settings decide whether the new session is
+	denied what the asking session is denied reading. So when the asking session's sandbox denies it reading a path, CAT
+	refuses the request if the asking session's commands can change, or create, a configuration file or requirements file
+	that it reads the settings from, and names the file. CAT never sets `mxc` itself. CAT refuses to start a Codex child
+	session on native Windows when no layer sets `[windows] sandbox` and the requirements set neither
 	`[windows] require_mxc` nor `allowed_sandbox_implementations`, and its message asks for `[windows] sandbox`. CAT's
 	reason is that Codex then runs the session read-only and rejects every command; that is CAT's understanding of
 	Codex, not a behaviour that CAT's checks verified.

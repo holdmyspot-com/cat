@@ -190,7 +190,7 @@ public final class CodexServedSession
 				throws IOException, PolicyRefusal
 			{
 				requireThat(askingThread, "askingThread").isNotNull();
-				return reader.readSandboxSelection(running());
+				return reader.readSandboxSelection(running(), askingThread, Platform.current());
 			}
 
 			@Override

@@ -37,12 +37,15 @@ import tools.jackson.dataformat.toml.TomlMapper;
  * names of the files and which layer overrides which. Tables merge key by key; other values replace those of lower
  * layers.
  *
- * @param layers        the layers that exist, the lowest first
- * @param merged        the merged values
- * @param trustDecision {@code true} if the user's configuration trusts or distrusts the working directory
- * @param sources       the files that the layers and the requirements come from
+ * @param layers          the layers that exist, the lowest first
+ * @param merged          the merged values
+ * @param trustDecision   {@code true} if the user's configuration trusts or distrusts the working directory
+ * @param sources         the files that the layers and the requirements come from
+ * @param possibleSources each file that a layer or the requirements come from if it exists: the files of
+ *                        {@code sources} and those that do not exist, whose creation would change the configuration
  */
-public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean trustDecision, List<Path> sources)
+public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean trustDecision, List<Path> sources,
+	List<Path> possibleSources)
 {
 	private static final TomlMapper TOML = TomlMapper.builder().build();
 	/**
@@ -59,10 +62,11 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	/**
 	 * Creates a configuration.
 	 *
-	 * @param layers        the layers that exist, the lowest first
-	 * @param merged        the merged values
-	 * @param trustDecision {@code true} if the user's configuration trusts or distrusts the working directory
-	 * @param sources       the files that the layers and the requirements come from
+	 * @param layers          the layers that exist, the lowest first
+	 * @param merged          the merged values
+	 * @param trustDecision   {@code true} if the user's configuration trusts or distrusts the working directory
+	 * @param sources         the files that the layers and the requirements come from
+	 * @param possibleSources each file that a layer or the requirements come from if it exists
 	 * @throws NullPointerException if any argument is null
 	 */
 	public CodexConfiguration
@@ -70,6 +74,7 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 		layers = List.copyOf(layers);
 		requireThat(merged, "merged").isNotNull();
 		sources = List.copyOf(sources);
+		possibleSources = List.copyOf(possibleSources);
 	}
 
 	/**
@@ -117,6 +122,7 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	{
 		ConfigurationLayout layout = CodexReleaseFacts.layout(differences.selection());
 		List<Path> sources = new ArrayList<>();
+		List<Path> possibleSources = new ArrayList<>();
 		CodexSystemFolder system = systemFiles.system();
 		Optional<String> unsure = system.fallbackCause();
 		if (unsure.isPresent())
@@ -135,18 +141,18 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 			throw new PolicyRefusal("CAT cannot tell where Codex reads its requirements file from: " + e.getMessage(),
 				"Make the registry value readable, or remove it, then start a new Codex session");
 		}
-		Optional<ObjectNode> requirementValues = readFile(requirements, sources);
+		Optional<ObjectNode> requirementValues = readFile(requirements, sources, possibleSources);
 		if (requirementValues.isPresent())
 			requireUninterpretedRequirements(requirements, requirementValues.get());
 
 		Map<ConfigurationScope, List<Layer>> scopes = new EnumMap<>(ConfigurationScope.class);
 		for (ConfigurationScope scope : ConfigurationScope.values())
 			scopes.put(scope, new ArrayList<>());
-		addFileLayer(system.config(), system.folder(), scopes.get(ConfigurationScope.SYSTEM), sources);
+		addFileLayer(system.config(), system.folder(), scopes.get(ConfigurationScope.SYSTEM), sources, possibleSources);
 		if (!launch.ignoreUserConfig())
 		{
 			addFileLayer(codexHome.resolve(layout.userConfiguration()), codexHome, scopes.get(ConfigurationScope.USER),
-				sources);
+				sources, possibleSources);
 		}
 		if (launch.profile().isPresent())
 		{
@@ -157,13 +163,16 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 					"find", "Name a profile of letters, digits, \"_\" and \"-\", then start a new Codex session");
 			}
 			addFileLayer(codexHome.resolve(profile + layout.profileSuffix()), codexHome,
-				scopes.get(ConfigurationScope.PROFILE), sources);
+				scopes.get(ConfigurationScope.PROFILE), sources, possibleSources);
 		}
 		Layer flags = new Layer(overrideLayer(launch.overrides(), cwd, differences), true, Optional.empty());
 		scopes.get(ConfigurationScope.COMMAND_LINE).add(flags);
 		Optional<Path> managed = system.managedConfig();
 		if (managed.isPresent())
-			addFileLayer(managed.get(), system.folder(), scopes.get(ConfigurationScope.MANAGED), sources);
+		{
+			addFileLayer(managed.get(), system.folder(), scopes.get(ConfigurationScope.MANAGED), sources,
+				possibleSources);
+		}
 
 		// No project layer is loaded yet: the other layers decide which project folders are trusted
 		ObjectNode beforeProjects = merge(inOrder(layout, scopes));
@@ -172,16 +181,16 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 		{
 			Path file = folder.resolve(layout.projectConfiguration());
 			Path base = file.getParent();
-			if (!Files.isDirectory(base) || sameFile(base, codexHome) || !trust.trusts(folder))
+			if (sameFile(base, codexHome) || !trust.trusts(folder))
 				continue;
-			Optional<ObjectNode> values = readFile(file, sources);
+			Optional<ObjectNode> values = readFile(file, sources, possibleSources);
 			if (values.isEmpty())
 				continue;
 			resolveRelativePaths(values.get(), base);
 			scopes.get(ConfigurationScope.PROJECT).add(new Layer(values.get(), false, Optional.of(file)));
 		}
 		List<Layer> layers = inOrder(layout, scopes);
-		return new CodexConfiguration(layers, merge(layers), trust.decides(cwd), sources);
+		return new CodexConfiguration(layers, merge(layers), trust.decides(cwd), sources, possibleSources);
 	}
 
 	/**
@@ -225,17 +234,18 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	/**
 	 * Adds the layer of a configuration file if the file exists.
 	 *
-	 * @param file    the file
-	 * @param base    the folder that the file's relative paths are relative to
-	 * @param layers  the layers to add to
-	 * @param sources the source files to add to
+	 * @param file            the file
+	 * @param base            the folder that the file's relative paths are relative to
+	 * @param layers          the layers to add to
+	 * @param sources         the source files, which the file joins if it exists
+	 * @param possibleSources the possible source files, which the file joins
 	 * @throws IOException   if the file cannot be read
 	 * @throws PolicyRefusal if the file cannot be parsed
 	 */
-	private static void addFileLayer(Path file, Path base, List<Layer> layers, List<Path> sources)
-		throws IOException, PolicyRefusal
+	private static void addFileLayer(Path file, Path base, List<Layer> layers, List<Path> sources,
+		List<Path> possibleSources) throws IOException, PolicyRefusal
 	{
-		Optional<ObjectNode> values = readFile(file, sources);
+		Optional<ObjectNode> values = readFile(file, sources, possibleSources);
 		if (values.isEmpty())
 			return;
 		resolveRelativePaths(values.get(), base);
@@ -245,14 +255,17 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	/**
 	 * Reads a TOML file if it exists.
 	 *
-	 * @param file    the file
-	 * @param sources the source files, which the file joins if it exists
+	 * @param file            the file
+	 * @param sources         the source files, which the file joins if it exists
+	 * @param possibleSources the possible source files, which the file joins
 	 * @return the file's values, or empty if it does not exist
 	 * @throws IOException   if the file cannot be read
 	 * @throws PolicyRefusal if the file cannot be parsed
 	 */
-	private static Optional<ObjectNode> readFile(Path file, List<Path> sources) throws IOException, PolicyRefusal
+	private static Optional<ObjectNode> readFile(Path file, List<Path> sources, List<Path> possibleSources)
+		throws IOException, PolicyRefusal
 	{
+		possibleSources.add(file);
 		if (!Files.exists(file))
 			return Optional.empty();
 		sources.add(file);

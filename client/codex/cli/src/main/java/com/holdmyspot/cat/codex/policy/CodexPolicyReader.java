@@ -205,24 +205,43 @@ public final class CodexPolicyReader
 	 * {@code [features] prefer_mxc}, in the session's merged configuration, its profile file and {@code -c} overrides
 	 * included. A session that Codex's shared background server runs, whose command line names neither, takes them
 	 * from the configuration files alone.
+	 * <p>
+	 * On Windows, these settings choose the implementation that enforces the read denials of a session that this one
+	 * asks for. So when this session's own policy denies a read there, this session's commands must be unable to change
+	 * or create any file that the configuration is read from.
 	 *
-	 * @param session the session
+	 * @param session  the session
+	 * @param threadId the thread that asks, or empty for the session's main thread
+	 * @param platform the platform that the session runs on
 	 * @return each setting that the configuration sets, by dotted name, and its value as TOML spells a string or a
 	 *   boolean; empty if it sets none
-	 * @throws NullPointerException if {@code session} is null
+	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a file cannot be read
-	 * @throws PolicyRefusal        if the configuration cannot be read safely
+	 * @throws PolicyRefusal        if the configuration cannot be read safely; on Windows, also if the session's policy
+	 *                              cannot be read safely, or it denies a read and the session's commands may change or
+	 *                              create a file that the configuration is read from
 	 */
-	public Map<String, String> readSandboxSelection(CodexSession session) throws IOException, PolicyRefusal
+	public Map<String, String> readSandboxSelection(CodexSession session, Optional<String> threadId, Platform platform)
+		throws IOException, PolicyRefusal
 	{
 		requireThat(session, "session").isNotNull();
-		VersionDifferences differences = detected.reading(versionFacts(session, Optional.empty()));
+		requireThat(threadId, "threadId").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		VersionDifferences differences = detected.reading(versionFacts(session, threadId));
 		List<String> arguments = codexArguments(session);
 		if (CodexCommandLine.runsSharedServer(arguments, differences.selection()))
 			arguments = List.of();
 		CodexLaunch launch = CodexCommandLine.parse(arguments, differences);
 		Path codexHome = CodexInstallation.resolveHome(session.environment(), session.accountHome(), session.cwd());
-		JsonNode merged = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch, differences).merged();
+		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch,
+			differences);
+		if (platform.isWindows())
+		{
+			PolicyReading reading = readSession(session, threadId, differences);
+			if (!reading.policy().readDenials().isEmpty())
+				requireTrustedSources(configuration.possibleSources(), reading.claims());
+		}
+		JsonNode merged = configuration.merged();
 		Map<String, String> selection = new TreeMap<>();
 		for (String key : SANDBOX_SELECTION)
 		{
