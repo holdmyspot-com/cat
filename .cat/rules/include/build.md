@@ -63,11 +63,14 @@ only a macOS runner runs go unrun, and releases ship without macOS packages. Say
 
 ### Starting hosted builds
 
-After each merged fix, run the full local build (`client/mvnw -q -f client/pom.xml verify`) and push it, so that the
-Build runs while other work continues; do not batch merged fixes (user ruling, 2027-01-01). A change to path, link or
-process handling that adds or changes tests is run on Windows, on a `debug/` branch, before it is pushed to `v1.0`
-(user ruling, 2027-01-01). The exception is a release commit whose Build is pending: push nothing else
-to the branch until it passes, as `${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md` states.
+Push each integrated work item that touches platform code, such as Windows or macOS behavior, as soon as it is
+integrated, so that the Build runs while other work continues. After each merged fix, run the full local build, gate 1
+of `plan.md`, and push it once the build passes; do not batch merged fixes (user ruling, 2027-01-01). Do not collect
+hundreds of commits into one push. The exception is a release commit whose Build is pending: push nothing else to the
+branch until it passes, as `${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md` states.
+
+A change to path, link or process handling that adds or changes tests is run on Windows, on a `debug/` branch, before it
+is pushed to `v1.0` (user ruling, 2027-01-01).
 
 ### Building in a clone while other builds run
 

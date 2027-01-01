@@ -20,6 +20,7 @@ run with full diagnostics from its first attempt:
 
 `diagnostic-runs.md` governs the runs that follow a failure; this rule governs the first run.
 
-Before you push a change to how paths, links or processes are handled, when the change adds or changes a test for a
-platform that the local build cannot run, run that test on that platform first, such as on a temporary branch when you
-are authorized to push one. Push the change to a shared or release branch only after that run passes.
+Before you push a change to how paths, links or processes are handled to a shared or release branch, when the change
+adds or changes a test for a platform that the local build cannot run, run that test on that platform, such as on a
+temporary branch when you are authorized to push one. Push the change to the shared or release branch only after that
+run passes.

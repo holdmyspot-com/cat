@@ -78,5 +78,5 @@ gate is skipped, substituted, or weakened, lazy load `../workflow-error-reportin
 
 ### Protections
 
-When a review, test or investigation finds a case that gets past a check that is meant to refuse, hide or restrict
+When a review, test, investigation or user finds a case that gets past a check that is meant to refuse, hide or restrict
 something, lazy load `../requirement-coverage.md`.
