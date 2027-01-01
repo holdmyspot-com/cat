@@ -53,6 +53,17 @@ public interface LinkFreeFolderAccess
 	LinkFreeFolder newByPath(Path projectRoot, Waiting waiting);
 
 	/**
+	 * Creates the access to a project's files that reaches every entry by path and gives a complete file its name with a
+	 * hard link, as on Windows.
+	 *
+	 * @param projectRoot the project folder
+	 * @param waiting     how a write waits between its attempts to replace a file that another process holds open
+	 * @return the access
+	 * @throws NullPointerException if any argument is null
+	 */
+	LinkFreeFolder newByPathNamingByHardLink(Path projectRoot, Waiting waiting);
+
+	/**
 	 * Creates a folder as {@link LinkFreeFolder#createFolder(Path)} does, running an action before each folder below the
 	 * project is opened.
 	 *

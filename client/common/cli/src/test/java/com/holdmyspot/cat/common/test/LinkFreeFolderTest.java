@@ -296,7 +296,8 @@ public final class LinkFreeFolderTest
 
 	/**
 	 * Verifies that a session's folder that is swapped for a link after the file's content is written, and before the
-	 * file gets its name, gives the file its name in the folder that was checked.
+	 * file gets its name, gives the file its name in the folder that was checked. Windows names a file by its path, so
+	 * there CAT refuses the link.
 	 *
 	 * @param link the kind of link
 	 * @throws IOException if the test filesystem cannot be used
@@ -313,25 +314,99 @@ public final class LinkFreeFolderTest
 			Path moved = root.resolve("moved");
 			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
 
+			Exception refusal = null;
 			try
 			{
 				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, session.resolve("session.json"),
 					"ours".getBytes(UTF_8), _ -> {}, _ -> link.swapIn(session, moved, outside));
-				requireRegularFile(moved.resolve("session.json"), "ours");
 			}
-			catch (IOException e)
+			catch (LinkRefusedException e)
 			{
-				// Windows names a file by its path, which no longer holds the file
-				if (!Platform.current().isWindows())
-					throw e;
+				refusal = e;
+			}
+
+			if (Platform.current().isWindows())
+				requireLinkRefused(refusal);
+			else
+			{
+				requireThat(refusal, "refusal").isNull();
+				requireRegularFile(moved.resolve("session.json"), "ours");
 			}
 			requireEmpty(outside);
 		}
 	}
 
 	/**
+	 * Verifies that where a complete file is named with a hard link by its path, as on Windows, a session's folder that
+	 * is swapped for a link after the file is closed, and before it gets its name, is refused, and that nothing is
+	 * created where the link leads.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the link is refused
+	 */
+	@Test(dataProvider = "folderLinks", expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT writes nothing through it")
+	public void hardLinkNamingRefusesSwappedFolder(FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path moved = root.resolve("moved");
+			LinkFreeFolder folder = LinkFreeFolderSecrets.getLinkFreeFolderAccess().
+				newByPathNamingByHardLink(project, Yielding.waiting());
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, session.resolve("session.json"),
+					"ours".getBytes(UTF_8), _ -> {}, _ -> link.swapIn(session, moved, outside));
+			}
+			finally
+			{
+				requireEmpty(outside);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that where a complete file is named with a hard link by its path, as on Windows, a file that is swapped
+	 * for a link before it gets its name is refused, and that no file is created under that name.
+	 *
+	 * @throws IOException if the link is refused
+	 */
+	@Test(expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT writes nothing through it")
+	public void hardLinkNamingRefusesSwappedFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.writeString(root.resolve("outside.json"), "theirs", UTF_8);
+			Path file = session.resolve("session.json");
+			LinkFreeFolder folder = LinkFreeFolderSecrets.getLinkFreeFolderAccess().
+				newByPathNamingByHardLink(project, Yielding.waiting());
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, file, "ours".getBytes(UTF_8),
+					_ -> {}, partial -> swapForFileLink(partial, outside));
+			}
+			finally
+			{
+				requireThat(Files.notExists(file, LinkOption.NOFOLLOW_LINKS), "fileIsMissing").isTrue();
+				requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a partial file that is swapped for a link before it is named leaves the file that the link leads to
-	 * as it was, and does not make the created file a second name of it.
+	 * as it was, and does not make the created file a second name of it. Windows names a file by its path, so there CAT
+	 * refuses the link.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -347,9 +422,21 @@ public final class LinkFreeFolderTest
 			Path file = session.resolve("session.json");
 			LinkFreeFolder folder = new LinkFreeFolder(project, Yielding.waiting());
 
-			LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, file, "ours".getBytes(UTF_8),
-				_ -> {}, partial -> swapForFileLink(partial, outside));
+			Exception refusal = null;
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().createIfMissing(folder, file, "ours".getBytes(UTF_8),
+					_ -> {}, partial -> swapForFileLink(partial, outside));
+			}
+			catch (LinkRefusedException e)
+			{
+				refusal = e;
+			}
 
+			if (Platform.current().isWindows())
+				requireLinkRefused(refusal);
+			else
+				requireThat(refusal, "refusal").isNull();
 			requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
 			Files.writeString(outside, "changed", UTF_8);
 			if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
@@ -512,10 +599,7 @@ public final class LinkFreeFolderTest
 			if (Platform.current().isWindows())
 				requireSwapRefusedByWindows(refusal);
 			else
-			{
-				requireThat(refusal, "refusal").isInstanceOf(LinkRefusedException.class);
-				requireThat(refusal.getMessage(), "message").endsWith(" is a link, and CAT writes nothing through it");
-			}
+				requireLinkRefused(refusal);
 			requireEmpty(outside);
 		}
 	}
@@ -786,6 +870,17 @@ public final class LinkFreeFolderTest
 		if (byPath)
 			return LinkFreeFolderSecrets.getLinkFreeFolderAccess().newByPath(project, Yielding.waiting());
 		return new LinkFreeFolder(project, Yielding.waiting());
+	}
+
+	/**
+	 * Checks that CAT refused a link.
+	 *
+	 * @param failure how the write during which the link was swapped in failed, or {@code null} if it did not fail
+	 */
+	private static void requireLinkRefused(Exception failure)
+	{
+		requireThat(failure, "failure").isInstanceOf(LinkRefusedException.class);
+		requireThat(failure.getMessage(), "message").endsWith(" is a link, and CAT writes nothing through it");
 	}
 
 	/**

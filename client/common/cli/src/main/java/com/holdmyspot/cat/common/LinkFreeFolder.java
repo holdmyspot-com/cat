@@ -58,8 +58,10 @@ import java.util.function.Function;
  * nothing. A swap while a folder is being created can leave an empty folder where the link leads.
  * <p>
  * Elsewhere, as on Windows, a file is created empty by its path, the path is checked, and only then is the content
- * written. A process that swaps a folder for a link and back more than once, at the moments between those steps, can
- * still receive content where the link leads, and a swap while a file is being created can leave an empty file there.
+ * written. Where {@link #createIfMissing(Path, byte[])} writes a file under another name first, it checks that path
+ * again before the file gets its own name. A process that swaps a folder for a link and back more than once, at the
+ * moments between those steps, can still receive content where the link leads, and a swap while a file is being created
+ * can leave an empty file there.
  */
 public final class LinkFreeFolder
 {
@@ -75,6 +77,13 @@ public final class LinkFreeFolder
 	 * whether every entry is reached by path.
 	 */
 	private final boolean holdsFolders;
+	/**
+	 * Indicates whether a folder that is reached by path may give a complete file its name with a hard link, which the
+	 * system must then give to that file and not to one that a link in place of it leads to. The hard link of some
+	 * systems, such as macOS, follows a link in its source, which would give a file outside the project a second name
+	 * inside it; the one of Windows does not.
+	 */
+	private final boolean namesByHardLink;
 	/**
 	 * The project folder's path without links, resolved by the first operation, so that every operation reaches the same
 	 * folder although a link that names the project is changed; {@code null} before it.
@@ -103,6 +112,12 @@ public final class LinkFreeFolder
 			public LinkFreeFolder newByPath(Path projectRoot, Waiting waiting)
 			{
 				return byPath(projectRoot, waiting);
+			}
+
+			@Override
+			public LinkFreeFolder newByPathNamingByHardLink(Path projectRoot, Waiting waiting)
+			{
+				return byPathNamingByHardLink(projectRoot, waiting);
 			}
 
 			@Override
@@ -155,11 +170,28 @@ public final class LinkFreeFolder
 	 */
 	private LinkFreeFolder(Path projectRoot, FileReplacer replacer, boolean holdsFolders)
 	{
+		this(projectRoot, replacer, holdsFolders, Platform.current().isWindows());
+	}
+
+	/**
+	 * Creates the access to a project's files.
+	 *
+	 * @param projectRoot     the project folder
+	 * @param replacer        replaces a file
+	 * @param holdsFolders    indicates whether folders are held open where the file system can reach entries relative to
+	 *                        an open folder
+	 * @param namesByHardLink indicates whether a folder that is reached by path may give a complete file its name with a
+	 *                        hard link
+	 * @throws NullPointerException if any argument is null
+	 */
+	private LinkFreeFolder(Path projectRoot, FileReplacer replacer, boolean holdsFolders, boolean namesByHardLink)
+	{
 		requireThat(projectRoot, "projectRoot").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
 		this.projectRoot = projectRoot.toAbsolutePath().normalize();
 		this.replacer = replacer;
 		this.holdsFolders = holdsFolders;
+		this.namesByHardLink = namesByHardLink;
 	}
 
 	/**
@@ -174,6 +206,20 @@ public final class LinkFreeFolder
 	static LinkFreeFolder byPath(Path projectRoot, Waiting waiting)
 	{
 		return new LinkFreeFolder(projectRoot, FileReplacer.retrying(waiting), false);
+	}
+
+	/**
+	 * Creates the access to a project's files that reaches every entry by path and gives a complete file its name with a
+	 * hard link, as on Windows.
+	 *
+	 * @param projectRoot the project folder
+	 * @param waiting     how a write waits between its attempts to replace a file that another process holds open
+	 * @return the access
+	 * @throws NullPointerException if any argument is null
+	 */
+	static LinkFreeFolder byPathNamingByHardLink(Path projectRoot, Waiting waiting)
+	{
+		return new LinkFreeFolder(projectRoot, FileReplacer.retrying(waiting), false, true);
 	}
 
 	/**
@@ -554,7 +600,7 @@ public final class LinkFreeFolder
 		if (holdsFolders && entries instanceof SecureDirectoryStream<Path> secure)
 			return new OpenFolder(path, secure);
 		entries.close();
-		return new PathFolder(path, path, replacer);
+		return new PathFolder(path, path, replacer, namesByHardLink);
 	}
 
 	/**
@@ -1074,11 +1120,14 @@ public final class LinkFreeFolder
 	/**
 	 * A folder whose entries are reached by path, on a platform that cannot reach them relative to an open folder.
 	 *
-	 * @param projectRoot the project folder
-	 * @param path        the folder's path, the project folder or a folder below it
-	 * @param replacer    replaces a file
+	 * @param projectRoot                the project folder
+	 * @param path                       the folder's path, the project folder or a folder below it
+	 * @param replacer                   replaces a file
+	 * @param namesWithoutFollowingLinks indicates whether a hard link gives a complete file its name without giving one
+	 *                                   to a file that a link in place of it leads to
 	 */
-	private record PathFolder(Path projectRoot, Path path, FileReplacer replacer) implements Folder
+	private record PathFolder(Path projectRoot, Path path, FileReplacer replacer, boolean namesWithoutFollowingLinks)
+		implements Folder
 	{
 		@Override
 		public Optional<BasicFileAttributes> attributes(Path name) throws IOException
@@ -1104,7 +1153,7 @@ public final class LinkFreeFolder
 		public Folder open(Path name) throws IOException
 		{
 			requireNoLink(name);
-			return new PathFolder(projectRoot, path.resolve(name), replacer);
+			return new PathFolder(projectRoot, path.resolve(name), replacer, namesWithoutFollowingLinks);
 		}
 
 		@Override
@@ -1145,16 +1194,11 @@ public final class LinkFreeFolder
 		}
 
 		@Override
-		public boolean namesWithoutFollowingLinks()
-		{
-			// The hard link of some systems, such as macOS, follows a link in its source, which would give a file outside
-			// the project a second name inside it; the one of Windows does not
-			return Platform.current().isWindows();
-		}
-
-		@Override
 		public void nameIfMissing(Path source, Path target) throws IOException
 		{
+			// The file is closed, so even Windows now lets another process swap a folder of its path, or the file, for a
+			// link, which would give the name to a file where the link leads, or to the link itself
+			requireNoLink(source);
 			try
 			{
 				try
