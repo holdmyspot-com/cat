@@ -229,8 +229,8 @@ public final class CodexPolicyReader
 	 * @throws PolicyRefusal        if the configuration cannot be read safely; on Windows, also if the session's policy
 	 *                              cannot be read safely, or that policy or an earlier one denies a read and the
 	 *                              commands of one of them may change, create or replace a file that the configuration
-	 *                              is or could be read from, or a file that it could be read from sets one of these
-	 *                              settings
+	 *                              is or could be read from, or a file that Codex does not read for the session sets
+	 *                              one of these settings to another value than the session's configuration gives it
 	 */
 	public Map<String, String> readSandboxSelection(CodexSession session, Optional<String> threadId, Platform platform,
 		List<ParentPolicy> earlierPolicies) throws IOException, PolicyRefusal
@@ -309,8 +309,9 @@ public final class CodexPolicyReader
 				throw new PolicyRefusal("the Codex configuration file " + file + " sets \"" + key + "\" to another value " +
 					"than the new session would get, and Codex does not read that file for this session, which is denied " +
 					"a read and could have caused that by creating a project root marker or .git below the file's folder",
-					"Remove \"" + key + "\" from " + file + ", or give it the value that this session runs with, or remove " +
-					"the project root marker or .git that keeps Codex from reading the file, then start a new session");
+					"Remove \"" + key + "\" from " + file + ", or, if this session's configuration sets \"" + key +
+					"\", give it the same value in that file, or remove the project root marker or .git that keeps " +
+					"Codex from reading the file, then start a new session");
 			}
 		}
 	}

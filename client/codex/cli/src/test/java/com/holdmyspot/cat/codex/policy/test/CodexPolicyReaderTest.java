@@ -514,7 +514,8 @@ public final class CodexPolicyReaderTest
 
 	/**
 	 * Verifies that a Windows session that is denied a read gets no sandbox selection while a configuration file of a
-	 * trusted location, which Codex does not read for the session, sets one.
+	 * trusted location, which Codex does not read for the session, sets a sandbox setting to another value than the
+	 * session's configuration gives it.
 	 *
 	 * @param file the configuration file, as a name below the session's files
 	 * @throws IOException   if a file cannot be written
@@ -534,6 +535,33 @@ public final class CodexPolicyReaderTest
 			session.write(file, """
 				[windows]
 				sandbox = "unelevated"
+				""");
+
+			session.readSandboxSelection("exec", "summarize");
+		}
+	}
+
+	/**
+	 * Verifies that a Windows session that is denied a read gets no sandbox selection while a configuration file that
+	 * Codex does not read for the session sets a sandbox setting that the session's configuration does not set.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses, as the test expects
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = "(?s).*\\.codex[/\\\\]config\\.toml sets \"windows\\.allow_mxc\".*")
+	public void selectionRefusesUnreadUnsetSetting() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I42, R-I49
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("home/.codex/config.toml", trustedParentConfiguration(session,
+				session.folder("other/extra")));
+			session.write(".codex/config.toml", """
+				[windows]
+				allow_mxc = true
 				""");
 
 			session.readSandboxSelection("exec", "summarize");
@@ -564,8 +592,8 @@ public final class CodexPolicyReaderTest
 
 	/**
 	 * Verifies that a configuration file that Codex does not read for a session leaves the sandbox selection of a
-	 * Windows session that is denied a read in place when it selects nothing, or when the configuration distrusts its
-	 * folder.
+	 * Windows session that is denied a read in place when each sandbox setting that the file sets has the value that
+	 * the session's configuration gives it, or when the configuration distrusts the file's folder.
 	 *
 	 * @throws IOException   if a file cannot be written
 	 * @throws PolicyRefusal if the reader refuses
