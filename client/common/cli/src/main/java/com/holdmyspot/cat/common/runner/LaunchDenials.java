@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -30,6 +31,7 @@ import java.util.stream.Stream;
  */
 public final class LaunchDenials
 {
+	private final ParentPolicy bound;
 	private final List<Path> namedDenials;
 	private final List<Path> policyDenials;
 	private final List<Path> policyReallowances;
@@ -38,15 +40,17 @@ public final class LaunchDenials
 	/**
 	 * Creates the denials.
 	 *
+	 * @param bound              the policy of the session that asks for the launch
 	 * @param namedDenials       the real paths that the launch's {@code --deny-read} names
 	 * @param policyDenials      the real paths that the asking session's sandbox denies reading
 	 * @param policyReallowances the real paths inside {@code policyDenials} that the asking session reads nonetheless
 	 * @param catFolders         the real paths of the session's folders and of CAT's folders, which these denials do not
 	 *                           cover when such a folder lies below them
 	 */
-	private LaunchDenials(List<Path> namedDenials, List<Path> policyDenials, List<Path> policyReallowances,
-		List<Path> catFolders)
+	private LaunchDenials(ParentPolicy bound, List<Path> namedDenials, List<Path> policyDenials,
+		List<Path> policyReallowances, List<Path> catFolders)
 	{
+		this.bound = bound;
 		this.namedDenials = List.copyOf(namedDenials);
 		this.policyDenials = List.copyOf(policyDenials);
 		this.policyReallowances = List.copyOf(policyReallowances);
@@ -106,7 +110,7 @@ public final class LaunchDenials
 			policyDenials.removeAll(catFolders);
 			policyReallowances = RealPaths.resolveAll(bound.readReallowances());
 		}
-		return new LaunchDenials(namedDenials, policyDenials, policyReallowances, catFolders);
+		return new LaunchDenials(bound, namedDenials, policyDenials, policyReallowances, catFolders);
 	}
 
 	/**
@@ -206,15 +210,18 @@ public final class LaunchDenials
 	}
 
 	/**
-	 * Indicates whether the sandbox of the session that asks for the launch denies that session reading a path.
+	 * Returns a test of which files the session that asks for the launch may read itself, as its sandbox decides: those
+	 * outside what that sandbox denies it, which includes the folders of other requested sessions when it is confined to
+	 * its own folder, and in its own folder those that no denial inside that folder names. Neither the exceptions that a
+	 * folder of CAT's makes from these denials nor the session's folder of the launch counts.
 	 *
-	 * @param path a real path
-	 * @return {@code true} if a denial of that sandbox names {@code path} or a folder that holds it, no folder of CAT's
-	 *   between the two holds {@code path}, and that session does not read it nonetheless
+	 * @return a test of a path that is absolute and reaches its file through no symbolic link, which holds for every path
+	 *   when that session is not sandboxed
+	 * @throws IOException if a symbolic link in a path cannot be read, or a path follows more than 40 links
 	 */
-	boolean isDeniedByPolicy(Path path)
+	Predicate<Path> findRequesterReadable() throws IOException
 	{
-		return findPolicyDenialOf(path).isPresent();
+		return bound.readCoverageWithSessionFoldersOpen().negate();
 	}
 
 	/**

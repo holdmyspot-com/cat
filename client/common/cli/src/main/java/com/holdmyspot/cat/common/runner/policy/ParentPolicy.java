@@ -457,6 +457,33 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 	 */
 	public Predicate<Path> readCoverage() throws IOException
 	{
+		return readCoverage(List.of());
+	}
+
+	/**
+	 * Returns a test of which files and folders the parent's commands are denied reading themselves, as
+	 * {@link #readCoverage()} does, for a parent whose sandbox opens its confining session folders. The policy of such a
+	 * parent can list a read denial that holds a confining session folder, and that denial does not apply inside the
+	 * folder. A denial inside a session folder applies.
+	 *
+	 * @return a test of a path that is absolute and reaches its file through no symbolic link, which holds for no path
+	 *   when the parent is not sandboxed
+	 * @throws IOException if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	public Predicate<Path> readCoverageWithSessionFoldersOpen() throws IOException
+	{
+		return readCoverage(confiningSessionFolders);
+	}
+
+	/**
+	 * Returns a test of which files and folders the parent's commands are denied reading themselves.
+	 *
+	 * @param openFolders the folders inside which a read denial that holds the folder does not apply
+	 * @return the test, as {@link #readCoverage()} describes it
+	 * @throws IOException if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	private Predicate<Path> readCoverage(List<Path> openFolders) throws IOException
+	{
 		if (!sandboxed)
 			return _ -> false;
 		List<Predicate<Path>> confinements = new ArrayList<>();
@@ -468,12 +495,27 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		}
 		List<Path> reallowed = RealPaths.resolveAll(readReallowances);
 		List<Path> denied = RealPaths.resolveAll(readDenials);
+		List<Path> open = RealPaths.resolveAll(openFolders);
 		return path ->
 		{
 			// A re-allowance opens no folder of another requested session
 			boolean isAnotherSessions = confinements.stream().anyMatch(confinement -> confinement.test(path));
-			return isAnotherSessions || (!RealPaths.isInsideAny(path, reallowed) && RealPaths.isInsideAny(path, denied));
+			return isAnotherSessions || (!RealPaths.isInsideAny(path, reallowed) &&
+				denied.stream().anyMatch(denial -> path.startsWith(denial) && !isOpened(path, denial, open)));
 		};
+	}
+
+	/**
+	 * Indicates whether a folder that the parent's sandbox opens keeps a read denial from a path.
+	 *
+	 * @param path   a real path
+	 * @param denial a real denied path
+	 * @param open   the real paths of the folders that the sandbox opens
+	 * @return {@code true} if a folder of {@code open} holds {@code path} and {@code denial} holds that folder
+	 */
+	private static boolean isOpened(Path path, Path denial, List<Path> open)
+	{
+		return open.stream().anyMatch(folder -> path.startsWith(folder) && folder.startsWith(denial));
 	}
 
 	/**

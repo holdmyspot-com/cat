@@ -1611,11 +1611,14 @@ public final class NestedSessionManager
 	 * A denial of the sandbox of the session that asks for the resume is newly denied in the same way, except for what
 	 * that sandbox allows again.
 	 * <p>
-	 * CAT reads the content of no file that the sandbox of the asking session denies that session, which could otherwise
-	 * learn from the refusal whether its guess of the content is in the repository. When a newly denied path, whether
-	 * the resume's caller, CAT's options or that sandbox names it, holds such a file that the search cannot leave out,
-	 * even an empty one, the resume is refused before the repository is searched, with the same message whatever the
-	 * repository holds. The folders that CAT itself hides from the asking session are not such files.
+	 * CAT reads the content of no file that the asking session may not read itself, as its sandbox decides, because that
+	 * session could otherwise learn from the refusal whether its guess of the content is in the repository. That
+	 * sandbox opens the asking session's own folder and, to a session that it confines to its folder, no folder of
+	 * another requested session. When a newly denied path, whether the resume's caller, {@code --cat-deny-read}, CAT's
+	 * login files or that sandbox names it, holds such a file that the search cannot leave out, even an empty one, the
+	 * resume is refused before the repository is searched, with the same message whatever the repository holds. Such a
+	 * file that only a folder of {@link CatDenials#soleFolders()} holds is neither read nor looked for, and the resume
+	 * is not refused for it, so CAT does not notice content of it that the repository already holds.
 	 * <p>
 	 * A path of {@code catDenials} is newly denied unless every launch so far kept the session from reading it, and only
 	 * when the resume enforces read denials. The search looks only for the content of such a path's files, leaving out
@@ -1762,17 +1765,19 @@ public final class NestedSessionManager
 		catTargets.removeAll(policyDenied);
 		List<Path> deniedContent = new ArrayList<>(denied);
 		deniedContent.addAll(policyDenied);
+		Map<Boolean, List<Path>> catContent = catDenied.stream().
+			collect(Collectors.partitioningBy(catDenials.soleFolders()::contains));
 		SessionRepositorySearch search = new SessionRepositorySearch(sessionProject, parentEnvironment, executables,
 			Platform.current(), clock, SessionRepositorySearch.Limits.DEFAULT, (target, path) ->
 			{
 				if (catTargets.contains(target))
 					return RealPaths.isInsideAny(path, given) || earlierLaunches.isHidden(target, path, opened);
 				return earlierLaunches.isSettled(target, path, stillReadable);
-			}, path -> !launchDenials.isDeniedByPolicy(path));
+			}, launchDenials.findRequesterReadable());
 		SessionRepositorySearch.Findings findings;
 		try
 		{
-			findings = search.find(places, deniedContent, catDenied, supplied, isOwn);
+			findings = search.find(places, deniedContent, catContent.get(false), catContent.get(true), supplied, isOwn);
 		}
 		catch (IOException e)
 		{

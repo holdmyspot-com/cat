@@ -1952,6 +1952,131 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns the ways in which a folder can be hidden from the session that asks for a resume, and the ways in which the
+	 * resume can name what that folder holds.
+	 *
+	 * @return for each case, whether the asking session is confined to its own folder, rather than denied the folder by
+	 *   its sandbox, whether CAT's {@code --cat-folder-deny-read} names the folder, and whether
+	 *   {@code --cat-deny-read} names the folder, rather than the file in it
+	 */
+	@DataProvider
+	public static Object[][] hiddenFromRequester()
+	{
+		return new Object[][]{{false, true, false}, {false, true, true}, {true, false, false}};
+	}
+
+	/**
+	 * Verifies that a resume that names a file in a folder that is hidden from the session that asks for it is refused
+	 * with one message, whether or not the session's project repository holds the file's content, so that the asking
+	 * session cannot test a guess of it.
+	 *
+	 * @param confined          indicates whether the asking session is confined to its own folder from the start, rather
+	 *                          than denied the folder by its sandbox after the start
+	 * @param namedAsCatFolder  indicates whether CAT's {@code --cat-folder-deny-read} names the folder
+	 * @param namesWholeFolder  indicates whether {@code --cat-deny-read} names the folder, rather than the file in it
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "hiddenFromRequester", timeOut = 60_000)
+	public void resumeRefusesGuessOfHiddenFile(boolean confined, boolean namedAsCatFolder, boolean namesWholeFolder)
+		throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path sessions = Files.createDirectories(launch.root.resolve(".cat/nested/codex"));
+			Path hidden = Files.createDirectories(sessions.resolve("other/session"));
+			Path guessed = Files.writeString(hidden.resolve("guess.txt"), "the hidden answer\n");
+			if (confined)
+				launch.confiningFolders = List.of(Files.createDirectories(sessions.resolve("requester/session")));
+			Path project = startResumable(launch, workspace).resolve("project");
+			// The sandbox comes to deny the folder only now, so the resume newly denies it
+			if (!confined)
+				launch.policyDenials = List.of(hidden);
+			Path named = guessed;
+			if (namesWholeFolder)
+				named = hidden;
+			launch.catDeniedReads = List.of(named);
+			if (namedAsCatFolder)
+				launch.catFolders = List.of(hidden);
+
+			SessionRefusedException wrongGuess = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			commitNotes(project, Files.readString(guessed));
+			SessionRefusedException rightGuess = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			launch.login.close();
+
+			requireThat(rightGuess.getMessage(), "rightGuess").isEqualTo(wrongGuess.getMessage()).
+				contains(named.toString()).contains("may not read");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is accepted whose asking session is confined to its own folder, and whose
+	 * {@code --cat-folder-deny-read} names a folder that the start did not name and that the asking session may not read,
+	 * although the session's project repository holds the content of a file of that folder, which CAT neither reads nor
+	 * compares.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSkipsNewHiddenCatFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path sessions = Files.createDirectories(launch.root.resolve(".cat/nested/codex"));
+			launch.confiningFolders = List.of(Files.createDirectories(sessions.resolve("requester/session")));
+			Path responses = sessions.resolve("server/responses");
+			launch.catFolders = List.of(Files.createDirectories(responses.resolve("first")));
+			Path project = startResumable(launch, workspace).resolve("project");
+			Path second = Files.createDirectories(responses.resolve("second"));
+			Path answer = Files.writeString(second.resolve("answer.txt"), "a sibling's answer\n");
+			commitNotes(project, Files.readString(answer));
+
+			launch.catFolders = List.of(second);
+			launch.start(launch.fakeCodex(true), workspace).close();
+		}
+	}
+
+	/**
+	 * Commits a file with some content to a session's project repository.
+	 *
+	 * @param project the session's project folder
+	 * @param content the file's content
+	 * @throws IOException if the file cannot be written or Git fails
+	 */
+	private static void commitNotes(Path project, String content) throws IOException
+	{
+		Files.writeString(project.resolve("notes.txt"), content);
+		Git git = new Git(project);
+		git.run("add", "--", "notes.txt");
+		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+			"--quiet", "--message", "notes");
+	}
+
+	/**
 	 * Verifies that a resume is refused that denies a file of the session's project that the start left out of the
 	 * project but that the workspace supplied.
 	 *
@@ -5010,6 +5135,10 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private List<Path> policyReallowances = List.of();
 		/**
+		 * The folders to which the sandbox of the session that asks for the sessions that start is confined, or none.
+		 */
+		private List<Path> confiningFolders = List.of();
+		/**
 		 * The read-only evidence of the sessions that start.
 		 */
 		private List<Path> readOnlyEvidence = List.of();
@@ -5175,6 +5304,8 @@ public final class CodexHarnessHomeLaunchTest
 			login = authentication.open(environment);
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), policyDenials, policyReallowances,
 				login.modelHosts(), false).withParentWrites(parentWrites);
+			if (!confiningFolders.isEmpty())
+				bound = bound.confinedTo(confiningFolders);
 			boolean usesHarnessHome = sandboxedInHarnessHome;
 			if (!sandboxed)
 			{

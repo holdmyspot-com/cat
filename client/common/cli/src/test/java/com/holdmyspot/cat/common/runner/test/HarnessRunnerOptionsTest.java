@@ -974,21 +974,25 @@ public final class HarnessRunnerOptionsTest
 
 	/**
 	 * Verifies that {@code --cat-folder-deny-read} and {@code --cat-deny-read} deny reading what they name, that only
-	 * the former names a folder of CAT's, and that a path that {@code --deny-read} also names counts as neither.
+	 * the former names a folder of CAT's, that a folder that the latter also names is not one that only CAT chose, and
+	 * that a path that {@code --deny-read} also names counts as neither.
 	 */
 	@Test
 	public void parsesCatFolderDeniedRead()
 	{
 		HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION,
 			absolute("responses"), RunnerArguments.CAT_DENY_READ_OPTION, absolute("host-project"),
-			RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, absolute("held-out"), "--deny-read", absolute("held-out")),
-			"harness", SESSION);
+			RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, absolute("held-out"), "--deny-read", absolute("held-out"),
+			RunnerArguments.CAT_FOLDER_DENY_READ_OPTION, absolute("slots"), RunnerArguments.CAT_DENY_READ_OPTION,
+			absolute("slots")), "harness", SESSION);
 
 		requireThat(result.deniedReads(), "deniedReads").
-			containsExactly(List.of(path("responses"), path("host-project"), path("held-out")));
+			containsExactly(List.of(path("responses"), path("host-project"), path("held-out"), path("slots")));
 		requireThat(result.catDenials().paths(), "catPaths").
-			containsExactly(List.of(path("responses"), path("host-project")));
-		requireThat(result.catDenials().folders(), "catFolders").containsExactly(List.of(path("responses")));
+			containsExactly(List.of(path("responses"), path("host-project"), path("slots")));
+		requireThat(result.catDenials().folders(), "catFolders").
+			containsExactly(List.of(path("responses"), path("slots")));
+		requireThat(result.catDenials().soleFolders(), "soleFolders").containsExactly(List.of(path("responses")));
 	}
 
 	/**

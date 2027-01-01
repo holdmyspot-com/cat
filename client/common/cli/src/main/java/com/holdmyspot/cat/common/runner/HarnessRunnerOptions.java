@@ -498,7 +498,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			else if (option.equals("--deny-read"))
 				options.denyRead(Path.of(value));
 			else if (option.equals(RunnerArguments.CAT_DENY_READ_OPTION))
-				options.denyReadForCat(Path.of(value));
+				options.denyReadForCatPath(Path.of(value));
 			else if (option.equals(RunnerArguments.CAT_FOLDER_DENY_READ_OPTION))
 				options.denyReadForCatFolder(Path.of(value));
 			else if (option.equals(RunnerArguments.CAT_LOGIN_DENY_READ_OPTION))
@@ -1735,8 +1735,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 					requesterLoginFiles.add(deniedCopy);
 			}
 		}
-		return withDenials(List.copyOf(all),
-			new CatDenials(catPaths, catDenials.folders(), loginFiles, requesterLoginFiles, catDenials.requestInputs()));
+		return withDenials(List.copyOf(all), new CatDenials(catPaths, catDenials.folders(), catDenials.soleFolders(),
+			loginFiles, requesterLoginFiles, catDenials.requestInputs()));
 	}
 
 	/**
@@ -1905,9 +1905,13 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		 */
 		private final Set<Path> namedDeniedReads = new HashSet<>();
 		/**
-		 * The denied reads that {@code --cat-deny-read} names.
+		 * The denied reads that {@code --cat-deny-read} or {@code --cat-folder-deny-read} names.
 		 */
 		private final Set<Path> catReads = new LinkedHashSet<>();
+		/**
+		 * The denied reads that {@code --cat-deny-read} names.
+		 */
+		private final Set<Path> catPathReads = new HashSet<>();
 		/**
 		 * The denied reads that {@code --cat-folder-deny-read} names.
 		 */
@@ -1955,6 +1959,17 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		}
 
 		/**
+		 * Records a path that {@code --cat-deny-read} names, which a session request can choose.
+		 *
+		 * @param path the denied path
+		 */
+		private void denyReadForCatPath(Path path)
+		{
+			denyReadForCat(path);
+			catPathReads.add(path);
+		}
+
+		/**
 		 * Records a folder that CAT's request server or broker chose and denies reading.
 		 *
 		 * @param path the denied folder
@@ -1992,9 +2007,11 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			List<Path> folders = new ArrayList<>(catFolderReads);
 			folders.removeAll(namedDeniedReads);
 			folders.removeAll(requesterLoginFiles);
+			List<Path> soleFolders = new ArrayList<>(folders);
+			soleFolders.removeAll(catPathReads);
 			Optional<Path> requestInputs = Optional.ofNullable(output).
 				map(transcript -> transcript.resolveSibling(SessionRequestBroker.INPUTS));
-			return new CatDenials(paths, folders, List.of(), requesterLoginFiles, requestInputs);
+			return new CatDenials(paths, folders, soleFolders, List.of(), requesterLoginFiles, requestInputs);
 		}
 	}
 }

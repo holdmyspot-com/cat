@@ -1328,21 +1328,29 @@ session.
 	example, you add a read denial of the project's `notes.txt` to your settings after the session started, and the
 	start committed that file: the resume is refused.
 
-	CAT never reads or hashes a file that the asking session's own sandbox denies that session. Otherwise the session
-	could learn whether its guess of the file's content is right: it could name the file with `--cat-deny-read`, or
-	remove it from the record of what earlier launches denied, put the guess in the repository, and see whether CAT
-	refuses the resume. So when a resume would have to compare the content of such a file, however the resume names the
-	file, CAT refuses it before it searches the repository, with the same message whatever the repository holds. An empty
-	file counts too. A file that the record lists as denied at every earlier launch is not read and does not refuse the
-	resume. For example, you add a read denial of `~/notes.txt` to your settings after a sandboxed session started a
-	nested session: when the first session asks to resume the nested one, CAT refuses, even if the nested session never
-	held that content, and the way on is to start a new session. CAT searches as described above for the files that the
-	asking session may read, for a resume that no sandboxed session asks for, and for the folders that CAT itself hides
-	from the asking session, which hold copies of what sessions were given.
+	CAT never reads or hashes a file that the asking session's own sandbox does not let that session read. Otherwise the
+	session could learn whether its guess of the file's content is right: it could name the file with `--cat-deny-read`,
+	or remove it from the record of what earlier launches denied, put the guess in the repository, and see whether CAT
+	refuses the resume. So when a resume would have to compare the content of such a file, CAT refuses it before it
+	searches the repository, with the same message whatever the repository holds, unless the next paragraph applies. This
+	holds for a file that `--deny-read`, `--cat-deny-read`, CAT's login denials or that sandbox names, also for an empty
+	file. A file that the record lists as denied at every earlier launch is not read and does not refuse the resume. For
+	example, you add a read denial of `~/notes.txt` to your settings after a sandboxed session started a nested session:
+	when the first session asks to resume the nested one, CAT refuses, even if the nested session never held that content,
+	and the way on is to start a new session. A nested session that asks for a resume can read its own folder, also where
+	its settings deny a folder that holds it, such as `~/.cat/nested`. One that is confined to its own folder cannot read
+	the folders of other requested sessions, so the refusal applies to their files too.
 
-	CAT refuses a resume that it searches when it cannot tell what the repository holds, names what failed, and says that the session
-	can be resumed once that is repaired. The refusal names a denied path only as the launch or the settings name it,
-	never an entry below a denied folder. This happens when:
+	A folder that CAT's `--cat-folder-deny-read` names, and that neither `--deny-read` nor `--cat-deny-read` names, is the
+	exception: CAT neither reads nor compares what the asking session may not read in it, and does not refuse the resume
+	for it. CAT passes that option itself and can name new folders at each resume, so a refusal would stop ordinary
+	resumes. The cost is that CAT does not notice when the session's project repository already holds content of a file in
+	such a folder. When `--cat-deny-read` names the folder too, or names a file in it, CAT refuses as the paragraph above
+	describes. For a resume that no sandboxed session asks for, CAT reads every file that it has to compare.
+
+	CAT refuses a resume that it searches when it cannot tell what the repository holds, names what failed, and says that
+	the session can be resumed once that is repaired. The refusal names a denied path only as the launch or the settings
+	name it, never an entry below a denied folder. This happens when:
 	- a newly denied file, or one below a newly denied folder, cannot be read or hashed;
 	- anything below the session project's `.git` folder cannot be read, or is a link, a Windows junction or a special
 		file, such as a named pipe;

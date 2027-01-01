@@ -145,28 +145,34 @@ public final class SessionRepositorySearch
 	 * Finds which of the places, and which of the denied files' content, the repository holds. A commit counts whether
 	 * or not a ref or a reflog entry reaches it. The search ends at the first file that it finds at a place, and at the
 	 * first object that holds a denied file's content, so the result names only what it found up to then. With no place
-	 * and no denied file, nothing is searched. Nothing of the repository is searched either when a newly denied file that
-	 * the search cannot leave out is one that the session that asked for the resume may not read.
+	 * and no denied file, nothing is searched. Nothing of the repository is searched either when a file of
+	 * {@code deniedFiles} or {@code catDeniedFiles} that the search cannot leave out is one that the session that asked
+	 * for the resume may not read.
 	 *
-	 * @param places         the places of the repository to look at
-	 * @param deniedFiles    the files and folders that the resume's caller newly denies the session reading, and the
-	 *                       login and key files, whose content is looked for
-	 * @param catDeniedFiles the files and folders that only CAT's own options newly deny the session reading, whose
-	 *                       content is looked for unless a file of {@code suppliedFiles} holds it too
-	 * @param suppliedFiles  the files and folders whose content the session was given, such as the copy of its project
-	 *                       that its start made and its evidence
-	 * @param isWithheld     indicates whether the start withheld the session's project's file at a path, with {@code /}
-	 *                       between names, from the session, so that the content of the file there now is not looked for
+	 * @param places           the places of the repository to look at
+	 * @param deniedFiles      the files and folders that the resume's caller newly denies the session reading, and the
+	 *                         login and key files, whose content is looked for
+	 * @param catDeniedFiles   the files and folders that only CAT's own options newly deny the session reading, whose
+	 *                         content is looked for unless a file of {@code suppliedFiles} holds it too
+	 * @param catDeniedFolders the folders that CAT itself chose to hide and newly denies the session reading, whose
+	 *                         content is looked for as that of {@code catDeniedFiles} is, except that what the session
+	 *                         that asked for the resume may not read in them is neither read nor looked for
+	 * @param suppliedFiles    the files and folders whose content the session was given, such as the copy of its project
+	 *                         that its start made and its evidence
+	 * @param isWithheld       indicates whether the start withheld the session's project's file at a path, with
+	 *                         {@code /} between names, from the session, so that the content of the file there now is not
+	 *                         looked for
 	 * @return what the repository holds
 	 * @throws IOException if the search cannot tell what the repository holds; its message holds nothing that Git
 	 *                     printed
 	 */
 	public Findings find(Collection<Place> places, Collection<Path> deniedFiles, Collection<Path> catDeniedFiles,
-		Collection<Path> suppliedFiles, Predicate<String> isWithheld) throws IOException
+		Collection<Path> catDeniedFolders, Collection<Path> suppliedFiles, Predicate<String> isWithheld)
+		throws IOException
 	{
 		Findings findings = new Findings(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>(),
 			new LinkedHashSet<>());
-		if (places.isEmpty() && deniedFiles.isEmpty() && catDeniedFiles.isEmpty())
+		if (places.isEmpty() && deniedFiles.isEmpty() && catDeniedFiles.isEmpty() && catDeniedFolders.isEmpty())
 			return findings;
 
 		SearchDeadline deadline = new SearchDeadline(clock, limits.time());
@@ -190,8 +196,10 @@ public final class SessionRepositorySearch
 					requireReadableHistory(git, gitFolder);
 				Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, isWithheld, isSettled,
 					mayRead, deadline);
-				Map<String, Path> catById = DeniedBlobs.findIds(git, project, catDeniedFiles, isWithheld, isSettled,
-					mayRead, deadline);
+				List<Path> catDenied = new ArrayList<>(catDeniedFiles);
+				catDenied.addAll(catDeniedFolders);
+				Map<String, Path> catById = DeniedBlobs.findIds(git, project, catDenied, isWithheld, isSettled, mayRead,
+					deadline);
 				// CAT's folders hold copies of what sessions were given, which the resume does not keep from this one
 				if (!catById.isEmpty())
 				{

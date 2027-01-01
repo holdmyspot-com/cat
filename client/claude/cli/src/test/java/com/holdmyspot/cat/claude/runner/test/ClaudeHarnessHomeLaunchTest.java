@@ -3511,6 +3511,140 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns the ways in which a resume can name what a folder holds that is hidden from the session that asks for it.
+	 *
+	 * @return for each case, whether {@code --cat-deny-read} names the folder, rather than the file in it
+	 */
+	@DataProvider
+	public static Object[][] hiddenFromRequester()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a resume that names a file in a folder that CAT's {@code --cat-folder-deny-read} names, and that the
+	 * asking session's sandbox denies reading, is refused with one message, whether or not the session's project
+	 * repository holds the file's content, so that the asking session cannot test a guess of it.
+	 *
+	 * @param namesWholeFolder indicates whether {@code --cat-deny-read} names the folder, rather than the file in it
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "hiddenFromRequester", timeOut = 60_000)
+	public void resumeRefusesGuessOfHiddenFile(boolean namesWholeFolder) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path hidden = Files.createDirectories(launch.root.resolve("responses"));
+			Path guessed = Files.writeString(hidden.resolve("guess.txt"), "the hidden answer\n");
+			launch.confine();
+			launch.sandboxBound = launch.boundDenying(List.of());
+			Path project = startResumable(launch, workspace).resolve("project");
+			// The sandbox comes to deny the folder only now, so the resume newly denies it
+			launch.sandboxBound = launch.boundDenying(List.of(hidden));
+			Path named = guessed;
+			if (namesWholeFolder)
+				named = hidden;
+			launch.catDeniedReads = List.of(named);
+			launch.catFolders = List.of(hidden);
+
+			SessionRefusedException wrongGuess = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			commitNotes(project, Files.readString(guessed));
+			SessionRefusedException rightGuess = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(rightGuess.getMessage(), "rightGuess").isEqualTo(wrongGuess.getMessage()).
+				contains(named.toString()).contains("may not read");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is accepted whose asking session is confined to its own folder and denied the folder of all
+	 * requested sessions, and whose {@code --cat-folder-deny-read} names a folder there that the start did not name,
+	 * although the session's project repository holds the content of a file of that folder, which CAT neither reads nor
+	 * compares.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSkipsNewHiddenCatFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path nested = Files.createDirectories(launch.root.resolve(".cat/nested"));
+			Path own = Files.createDirectories(nested.resolve("claude/requester/session"));
+			Path responses = nested.resolve("claude/server/responses");
+			launch.confine();
+			launch.sandboxBound = launch.boundDenying(List.of(nested)).confinedTo(List.of(own));
+			launch.catFolders = List.of(Files.createDirectories(responses.resolve("first")));
+			Path project = startResumable(launch, workspace).resolve("project");
+			Path second = Files.createDirectories(responses.resolve("second"));
+			Path answer = Files.writeString(second.resolve("answer.txt"), "a sibling's answer\n");
+			commitNotes(project, Files.readString(answer));
+
+			launch.catFolders = List.of(second);
+			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
+	 * Verifies that a resume that newly denies the folder of all requested sessions, which holds the asking session's own
+	 * folder, compares the files of that own folder with the session's project repository: the asking session's sandbox
+	 * opens its own folder, although the session's policy lists the denial.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesRequesterFolderFile() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path nested = Files.createDirectories(launch.root.resolve(".cat/nested"));
+			Path own = Files.createDirectories(nested.resolve("claude/requester/session"));
+			Path notes = Files.writeString(own.resolve("notes.txt"), "the requester's own notes\n");
+			launch.confine();
+			launch.sandboxBound = launch.boundDenying(List.of(nested)).confinedTo(List.of(own));
+			Path session = startResumable(launch, workspace);
+			removeFromRecord(session, nested);
+
+			launch.start(launch.fakeClaude(), workspace).close();
+			Launch.endOwner(session);
+
+			commitNotes(session.resolve("project"), Files.readString(notes));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains("holds its content in its project's repository");
+		}
+	}
+
+	/**
+	 * Commits a file with some content to a session's project repository.
+	 *
+	 * @param project the session's project folder
+	 * @param content the file's content
+	 * @throws IOException          if the file cannot be written or Git fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static void commitNotes(Path project, String content) throws IOException, InterruptedException
+	{
+		Files.writeString(project.resolve("notes.txt"), content);
+		Git git = new Git(project);
+		git.run("add", "--", "notes.txt");
+		commit(git, "--message", "notes");
+	}
+
+	/**
 	 * Returns the ways in which the record of what a session's start denied can be lost.
 	 *
 	 * @return for each case, whether the record is deleted, rather than overwritten with text that is not a record

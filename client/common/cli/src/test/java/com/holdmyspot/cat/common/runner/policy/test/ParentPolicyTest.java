@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.testng.annotations.Test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -980,6 +981,33 @@ public final class ParentPolicyTest
 			requireThat(confined.mayRead(own.resolve("notes.md")), "own").isTrue();
 			requireThat(confined.mayRead(home.resolve("project/notes.md")), "outside").isTrue();
 			requireThat(ParentPolicy.UNSANDBOXED.confinedTo(List.of(own)).mayRead(sibling), "unsandboxed").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that the coverage for a policy whose sandbox opens its session folder leaves out a read denial that holds
+	 * that folder, inside the folder only, and keeps a denial inside it and the confinement from other sessions' folders.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void coverageOpensOwnSessionFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path root = NestedSessionFolders.root(home);
+			Path own = Files.createDirectories(root.resolve("harness-a/session-1/slot-1"));
+			Path key = own.resolve("key");
+			ParentPolicy confined = new ParentPolicy(true, List.of(), List.of(), List.of(root, key), List.of(),
+				HostAccess.ALL, false, List.of()).confinedTo(List.of(own));
+
+			Predicate<Path> denied = confined.readCoverageWithSessionFoldersOpen();
+
+			requireThat(denied.test(own.resolve("notes.md")), "own").isFalse();
+			requireThat(denied.test(key), "keyInOwn").isTrue();
+			requireThat(denied.test(root.resolve("harness-a/session-1/slot-2/notes.md")), "sibling").isTrue();
+			requireThat(confined.readCoverage().test(own.resolve("notes.md")), "ownWithoutOpening").isTrue();
 		}
 	}
 
