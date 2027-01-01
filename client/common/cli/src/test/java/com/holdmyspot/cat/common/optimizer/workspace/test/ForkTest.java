@@ -826,9 +826,10 @@ public final class ForkTest
 	}
 
 	/**
-	 * Verifies that creating a fork starts no program that checks a signature when the base records {@code .gitignore}
-	 * as a submodule that names a signed commit, and the configuration's default format prints the result of that
-	 * check. The base is refused as changed, because a repository at another commit lies in the submodule's folder.
+	 * Verifies that creating a fork prints no object with {@code git show} and starts no program that checks a signature
+	 * when the base records {@code .gitignore} as a submodule that names a signed commit, and the configuration's default
+	 * format prints the result of that check. The base is refused as changed, because a repository at another commit
+	 * lies in the submodule's folder.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -852,12 +853,26 @@ public final class ForkTest
 			git.run("config", "gpg.program", programs.writeProgram(root.resolve("verifier"), "verifier").toString());
 			git.run("config", "format.pretty", "format:%GG");
 			Path campaign = base.resolve(CAMPAIGNS + "/c1");
+			Path commands = root.resolve("commands");
+			// Only a shell script passes every argument on unchanged. Windows would start a batch file, and cmd.exe reads
+			// the "|" and "^" in the patterns that Git receives as its own operators.
+			boolean recordsCommands = PortableFiles.hasModes(root);
 
-			IOException refusal = expectThrows(IOException.class,
-				() -> Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR));
+			try (Git.ProgramChoice _ = recordingGit(root, commands, recordsCommands))
+			{
+				IOException refusal = expectThrows(IOException.class,
+					() -> Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR));
 
-			requireThat(refusal.getMessage(), "message").contains(".gitignore");
-			requireThat(programs.ran(), "ran").isEmpty();
+				if (recordsCommands)
+				{
+					List<String> words = List.of(Files.readString(commands, UTF_8).split("\\s+"));
+					// "status" shows that the commands of this fork are recorded
+					requireThat(words, "words").contains("status").doesNotContain("show");
+				}
+				requireThat(refusal, "refusal").isInstanceOf(WorkspaceException.class);
+				requireThat(refusal.getMessage(), "message").contains(".gitignore");
+				requireThat(programs.ran(), "ran").isEmpty();
+			}
 		}
 	}
 
@@ -1507,6 +1522,30 @@ public final class ForkTest
 	private static Path excludeFile(Path base)
 	{
 		return base.resolve(".git/info/exclude");
+	}
+
+	/**
+	 * Has the calling thread start, in place of Git, a shell script that records the arguments of each start and then
+	 * runs the {@code git} on {@code PATH} with them.
+	 *
+	 * @param directory the directory that receives the script, outside every repository
+	 * @param record    the file to which the script appends one line for each start, holding its arguments
+	 * @param records   {@code false} to keep the calling thread's Git program, as on a system that cannot run the script
+	 * @return the choice, whose closing restores the calling thread's Git program
+	 * @throws IOException if the script cannot be written
+	 */
+	private static Git.ProgramChoice recordingGit(Path directory, Path record, boolean records) throws IOException
+	{
+		if (!records)
+		{
+			return () ->
+			{
+			};
+		}
+		Path script = directory.resolve("recording-git");
+		Files.writeString(script, "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'" + record + "'\nexec git \"$@\"\n", UTF_8);
+		requireThat(script.toFile().setExecutable(true), "executable").isTrue();
+		return Git.useProgram(script);
 	}
 
 	/**
