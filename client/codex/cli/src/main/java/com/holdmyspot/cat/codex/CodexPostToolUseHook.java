@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.secrets.CodexPostToolUseHookSecrets;
 import com.holdmyspot.cat.common.LinkRefusedException;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
@@ -59,7 +60,9 @@ import tools.jackson.databind.json.JsonMapper;
  * lies in a folder that this user can write.
  * <p>
  * When recording a cut removes a link, or refuses to write through one, the response names the link in its
- * {@code systemMessage}, which Codex shows the user as a warning rather than giving it to the agent.
+ * {@code systemMessage}, which Codex shows the user as a warning rather than giving it to the agent. When recording a
+ * cut creates the thread's CAT session directory and CAT adds its lines to the project's {@code .gitignore}, or cannot,
+ * that message says so too.
  * <p>
  * The position at which the repeated part starts is the one that the first {@code read-part} call of the command names.
  * The words of a call end at an unquoted line break, at a redirection or at a character that ends a command, and a call
@@ -190,6 +193,24 @@ public final class CodexPostToolUseHook
 		void empty(Path folder) throws IOException;
 	}
 
+	static
+	{
+		CodexPostToolUseHookSecrets.setCodexPostToolUseHookAccess((args, shell, environment, emptying, input, output,
+			error, waiting, git) ->
+		{
+			requireThat(args, "args").isNotNull();
+			requireThat(shell, "shell").isNotNull();
+			requireThat(environment, "environment").isNotNull();
+			requireThat(emptying, "emptying").isNotNull();
+			requireThat(input, "input").isNotNull();
+			requireThat(output, "output").isNotNull();
+			requireThat(error, "error").isNotNull();
+			requireThat(waiting, "waiting").isNotNull();
+			requireThat(git, "git").isNotNull();
+			process(args, shell, environment, emptying, input, output, error, waiting, git);
+		});
+	}
+
 	/**
 	 * Runs the harness PostToolUse hook.
 	 *
@@ -209,9 +230,10 @@ public final class CodexPostToolUseHook
 	 * that prints it again. Every other failure leaves the result unchanged: a saved output that cannot be deleted
 	 * stays, and {@code <path>.deleted} is not created for it.
 	 * <p>
-	 * The hook writes a response only to replace a cut result, through {@code decision} and {@code reason}, or to name
-	 * the links that it removed or refused to write through, through {@code systemMessage}. One response holds both when
-	 * both apply, and a response that holds only {@code systemMessage} leaves the result unchanged.
+	 * The hook writes a response only to replace a cut result, through {@code decision} and {@code reason}, or to tell
+	 * the user through {@code systemMessage} about the links that it removed or refused to write through, and about the
+	 * project's {@code .gitignore} when it creates the thread's CAT session directory. One response holds both when both
+	 * apply, and a response that holds only {@code systemMessage} leaves the result unchanged.
 	 *
 	 * @param args a non-null empty command-line argument array
 	 * @param shell the shell that ran the agent's command, and that runs the command that the repaired result names
@@ -236,9 +258,29 @@ public final class CodexPostToolUseHook
 		requireThat(output, "output").isNotNull();
 		requireThat(error, "error").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
+		process(args, shell, environment, emptying, input, output, error, waiting, SessionIgnore.GIT_PROCESS);
+	}
+
+	/**
+	 * Processes one event as {@link #run} does, asking a given Git what it ignores in the project.
+	 *
+	 * @param args        a non-null empty command-line argument array
+	 * @param shell       the shell that ran the agent's command
+	 * @param environment the hook's environment
+	 * @param emptying    deletes the files of a saved output's folder
+	 * @param input       the hook input
+	 * @param output      the hook output
+	 * @param error       the diagnostic output
+	 * @param waiting     how the hook waits between the attempts of a retried operation
+	 * @param git         answers what Git ignores in the project
+	 */
+	private static void process(String[] args, CommandShell shell, Map<String, String> environment,
+		FolderEmptying emptying, InputStream input, OutputStream output, PrintStream error, Waiting waiting,
+		SessionIgnore.GitQueries git)
+	{
 		JsonMapper json = JsonMapper.builder().build();
 		String reason = "";
-		List<String> linkNotices = new ArrayList<>();
+		List<String> notices = new ArrayList<>();
 		try
 		{
 			if (args.length != 0)
@@ -254,7 +296,7 @@ public final class CodexPostToolUseHook
 			boolean wasCut = CUT.matcher(result.stringValue()).find();
 			// Any command can read a saved output, so this does not depend on the program that the command runs
 			if (wasCut)
-				recordCut(event, environment, linkNotices, error, waiting);
+				recordCut(event, environment, notices, error, waiting, git);
 			// The command without the input of run-part, whose text runs no program in this call
 			String calls = withoutRunPartInput(shell, command.stringValue());
 			Matcher script = SCRIPT.matcher(calls);
@@ -282,22 +324,22 @@ public final class CodexPostToolUseHook
 		}
 		finally
 		{
-			// Every path ends here, since a failed or unrepaired call can still have links to name
-			writeResponse(json, reason, linkNotices, output, error);
+			// Every path ends here, since a failed or unrepaired call can still have something to tell the user
+			writeResponse(json, reason, notices, output, error);
 		}
 	}
 
 	/**
 	 * Writes the hook's response, if it has anything to say.
 	 *
-	 * @param json        writes the response
-	 * @param reason      what Codex shows the model in place of the result, or an empty string to leave the result
+	 * @param json    writes the response
+	 * @param reason  what Codex shows the model in place of the result, or an empty string to leave the result
 	 *   unchanged
-	 * @param linkNotices what the user is told about links, which may be none
-	 * @param output      receives the response
-	 * @param error       receives why the response could not be written
+	 * @param notices what the user is told, which may be nothing
+	 * @param output  receives the response
+	 * @param error   receives why the response could not be written
 	 */
-	private static void writeResponse(JsonMapper json, String reason, List<String> linkNotices, OutputStream output,
+	private static void writeResponse(JsonMapper json, String reason, List<String> notices, OutputStream output,
 		PrintStream error)
 	{
 		Map<String, Object> response = new LinkedHashMap<>();
@@ -306,8 +348,8 @@ public final class CodexPostToolUseHook
 			response.put("decision", "block");
 			response.put("reason", reason);
 		}
-		if (!linkNotices.isEmpty())
-			response.put("systemMessage", String.join("\n\n", linkNotices));
+		if (!notices.isEmpty())
+			response.put("systemMessage", String.join("\n\n", notices));
 		if (response.isEmpty())
 			return;
 		try
@@ -433,39 +475,42 @@ public final class CodexPostToolUseHook
 	 *
 	 * @param event the event
 	 * @param environment the hook's environment
-	 * @param linkNotices receives what the user is to be told about each link that this call removes or refuses
+	 * @param notices receives what the user is to be told about each link that this call removes or refuses, and about
+	 *   the project's {@code .gitignore} if this call creates the thread's CAT session directory
 	 * @param error receives the reports, the notice about the project's {@code .gitignore} if this call creates the
 	 *   thread's CAT session directory, and the name of each link that this call removes
 	 * @param waiting how the hook waits between the attempts of a retried operation
+	 * @param git answers what Git ignores in the project
 	 */
-	private static void recordCut(JsonNode event, Map<String, String> environment, List<String> linkNotices,
-		PrintStream error, Waiting waiting)
+	private static void recordCut(JsonNode event, Map<String, String> environment, List<String> notices,
+		PrintStream error, Waiting waiting, SessionIgnore.GitQueries git)
 	{
 		String threadId = threadId(event);
 		Map<String, String> variables = new HashMap<>(environment);
 		variables.put("CODEX_THREAD_ID", threadId);
 		try
 		{
-			createRecord(CodexRunPart.fallbackFolder(environment), threadId, linkNotices, error, waiting);
+			createRecord(CodexRunPart.fallbackFolder(environment), threadId, notices, error, waiting);
 		}
 		catch (IOException | InvalidPathException e)
 		{
-			reportUnrecorded(e, linkNotices, error);
+			reportUnrecorded(e, notices, error);
 		}
-		try (ToolScope scope = ToolScope.forSession(variables, List.of(CodexSessionHarness.HARNESS), waiting,
-			SessionIgnore.GIT_PROCESS, _ -> {}))
+		try (ToolScope scope = ToolScope.forSession(variables, List.of(CodexSessionHarness.HARNESS), waiting, git,
+			_ -> {}))
 		{
 			// A thread without a CAT session directory saves its output in the folder that has its record already
 			Optional<SessionDirectory> session = CodexRunPart.openSessionDirectory(scope, error);
 			if (session.isPresent())
 			{
-				session.get().linkNotice().ifPresent(linkNotices::add);
-				createRecord(session.get().temp(), threadId, linkNotices, error, waiting);
+				session.get().ignoreNotice().ifPresent(notice -> notices.add(notice.forUser()));
+				session.get().linkNotice().ifPresent(notices::add);
+				createRecord(session.get().temp(), threadId, notices, error, waiting);
 			}
 		}
 		catch (IOException | InvalidPathException e)
 		{
-			reportUnrecorded(e, linkNotices, error);
+			reportUnrecorded(e, notices, error);
 		}
 	}
 
@@ -474,12 +519,12 @@ public final class CodexPostToolUseHook
 	 *
 	 * @param temporary the folder
 	 * @param threadId the thread's ID
-	 * @param linkNotices receives what the user is to be told about each link that this call removes
+	 * @param notices receives what the user is to be told about each link that this call removes
 	 * @param error receives the name of each link that this call removes
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @throws IOException if the record cannot be created
 	 */
-	private static void createRecord(Path temporary, String threadId, List<String> linkNotices, PrintStream error,
+	private static void createRecord(Path temporary, String threadId, List<String> notices, PrintStream error,
 		Waiting waiting) throws IOException
 	{
 		Optional<String> notice =
@@ -487,7 +532,7 @@ public final class CodexPostToolUseHook
 		notice.ifPresent(links ->
 		{
 			error.println("CAT " + EVENT_NAME + ": " + links);
-			linkNotices.add(links);
+			notices.add(links);
 		});
 	}
 
@@ -495,13 +540,13 @@ public final class CodexPostToolUseHook
 	 * Reports a cut that could not be recorded.
 	 *
 	 * @param cause why it could not
-	 * @param linkNotices receives the cause if it is a link that CAT refused to write through
+	 * @param notices receives the cause if it is a link that CAT refused to write through
 	 * @param error receives the report
 	 */
-	private static void reportUnrecorded(Exception cause, List<String> linkNotices, PrintStream error)
+	private static void reportUnrecorded(Exception cause, List<String> notices, PrintStream error)
 	{
 		if (cause instanceof LinkRefusedException)
-			linkNotices.add(cause.getMessage());
+			notices.add(cause.getMessage());
 		error.println("CAT " + EVENT_NAME + ": Cannot record that Codex cut a result, so saved outputs may still be " +
 			"deleted: " + cause);
 	}

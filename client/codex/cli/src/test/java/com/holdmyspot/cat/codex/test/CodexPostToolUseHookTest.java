@@ -8,8 +8,10 @@ import com.holdmyspot.cat.codex.CodexPostToolUseHook;
 import com.holdmyspot.cat.codex.CodexPostToolUseHook.FolderEmptying;
 import com.holdmyspot.cat.codex.CodexReadPart;
 import com.holdmyspot.cat.codex.CommandShell;
+import com.holdmyspot.cat.codex.secrets.CodexPostToolUseHookSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -771,6 +773,62 @@ public final class CodexPostToolUseHookTest
 			requireThat(hook.error(), "error").contains(link + " is a link, and CAT writes nothing through it.");
 			requireThat(JSON.readTree(hook.output()).path("systemMessage").asString(), "systemMessage").
 				contains(link + " is a link, and CAT writes nothing through it.");
+		}
+	}
+
+	/**
+	 * Returns how the project's {@code .gitignore} can stand when the hook creates the thread's CAT session directory.
+	 *
+	 * @return one case for a link, which CAT leaves unchanged, and one for no file, which CAT creates, each with the
+	 *   start of what the user is told
+	 */
+	@DataProvider
+	public Object[][] gitignoreStates()
+	{
+		return new Object[][]
+		{
+			{true, "CAT could not add /.cat/sessions/ to "},
+			{false, "CAT added /.cat/sessions/ to "}
+		};
+	}
+
+	/**
+	 * Verifies that a cut result whose recording creates the thread's CAT session directory tells the user, through
+	 * {@code systemMessage}, what CAT did about the project's {@code .gitignore}, and writes nothing through a
+	 * {@code .gitignore} that is a link.
+	 *
+	 * @param linked {@code true} if {@code .gitignore} is a link
+	 * @param told the start of what the user is told, which the file's path follows
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test(dataProvider = "gitignoreStates")
+	public void cutTellsUserAboutGitignore(boolean linked, String told) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("post-tool-use-test-")).toRealPath();
+			Path project = root.resolve("project");
+			Map<String, String> environment = new HashMap<>(codexHome(project, root.resolve("home")));
+			environment.put("TMPDIR", Files.createDirectory(root.resolve("tmp")).toString());
+			Path session = project.resolve(".cat/sessions").resolve(SESSION_ID);
+			Files.delete(session.resolve("temp"));
+			Files.delete(session);
+			Path gitignore = project.resolve(".gitignore");
+			Path outside = Files.writeString(root.resolve("outside"), "build/\n");
+			if (linked)
+				Files.createSymbolicLink(gitignore, outside);
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+
+			CodexPostToolUseHookSecrets.getCodexPostToolUseHookAccess().run(new String[0], CommandShell.POSIX,
+				environment, TemporaryDirectories::deleteContents,
+				new ByteArrayInputStream(event("cat notes.md", cut("x\n"))), output,
+				new PrintStream(error, true, UTF_8), Yielding.waiting(), GitProjects.NOT_IGNORING);
+
+			JsonNode response = JSON.readTree(output.toString(UTF_8));
+			requireThat(response.path("systemMessage").asString(), "systemMessage").
+				withContext(error.toString(UTF_8), "error").contains(told + gitignore);
+			requireThat(Files.readString(outside), "outside").isEqualTo("build/\n");
 		}
 	}
 
