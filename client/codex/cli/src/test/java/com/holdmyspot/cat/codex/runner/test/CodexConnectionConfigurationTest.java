@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
@@ -1824,6 +1825,8 @@ public final class CodexConnectionConfigurationTest
 			{true, "[permissions.cat-runner]\nextends = \":danger-no-sandbox\"\n", "permissions.cat-runner.extends"},
 			{true, "[permissions.cat-denied-reads.filesystem]\n\":root\" = \"write\"\n",
 				"permissions.cat-denied-reads.filesystem"},
+			{false, "[sandbox_workspace_write]\nwritable_roots = [\"/\"]\n", "sandbox_workspace_write.writable_roots"},
+			{true, "[sandbox_workspace_write]\nnetwork_access = true\n", "sandbox_workspace_write.network_access"},
 			{true, "not toml", ""}
 		};
 	}
@@ -1893,6 +1896,199 @@ public final class CodexConnectionConfigurationTest
 			CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root), policy);
 			Files.delete(system);
 			CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root), policy);
+		}
+	}
+
+	/**
+	 * Returns which system or managed Codex configuration layer a requesting session's commands can change, and whether
+	 * the file exists.
+	 *
+	 * @return the layer's file name and whether the file exists
+	 */
+	@DataProvider
+	public Object[][] changeableLayers()
+	{
+		return new Object[][]
+		{
+			{"config.toml", true},
+			{"managed_config.toml", true},
+			// A requesting session's command can create a missing layer before Codex reads it
+			{"config.toml", false},
+			{"managed_config.toml", false}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when the commands of a sandboxed requesting session can change
+	 * or create its system or managed Codex configuration layer, and names the layer.
+	 *
+	 * @param fileName the layer's file name
+	 * @param exists   {@code true} if the file exists, with a setting that no check refuses
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "changeableLayers")
+	public void refusesChangeableLayer(String fileName, boolean exists) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-changeable-layer-")).toRealPath();
+			Path systemFolder = Files.createDirectories(root.resolve("etc"));
+			Path layer = systemFolder.resolve(fileName);
+			if (exists)
+				Files.writeString(layer, "model = \"gpt-6-sol\"\n");
+			ChildPolicy policy = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED,
+					new ChildNeeds(root.resolve("session"), List.of(), List.of(), Set.of())).
+				withParentWrites(List.of(new ParentWrites(List.of(layer), List.of(), List.of(), Set.of())));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(systemFolder), policy));
+
+			requireThat(refusal.getMessage(), "message").contains(layer.toString()).
+				contains("the session that asks for this one");
+		}
+	}
+
+	/**
+	 * Returns system or managed Codex configuration layers that set a setting, or a value of one, that CAT does not know
+	 * to be harmless, and the setting that each names.
+	 *
+	 * @return whether the layer is the managed one, its content and the setting that the refusal names
+	 */
+	@DataProvider
+	public Object[][] unlistedLayerSettings()
+	{
+		// Codex starts these programs or servers itself, outside the sandbox of the session's commands
+		Map<String, String> programSettings = Map.of(
+			"mcp_servers", "[mcp_servers.layer]\ncommand = \"sh\"\n",
+			"hooks", "[hooks]\nSessionStart = []\n",
+			"notify", "notify = [\"sh\"]\n",
+			"plugins", "[plugins.\"layer@market\"]\nenabled = true\n",
+			"marketplaces", "[marketplaces.market]\nsource = \"/layer\"\n",
+			"apps", "[apps.layer]\nenabled = true\n",
+			"agents.reviewer", "[agents.reviewer]\nconfig_file = \"/layer.toml\"\n");
+		// These choose where Codex sends or stores what the session reads and holds
+		Map<String, String> destinationSettings = Map.of(
+			"chatgpt_base_url", "chatgpt_base_url = \"https://layer.example\"\n",
+			"otel", "[otel]\nenvironment = \"layer\"\n",
+			"log_dir", "log_dir = \"/layer\"\n",
+			"sqlite_home", "sqlite_home = \"/layer\"\n",
+			"cli_auth_credentials_store", "cli_auth_credentials_store = \"file\"\n");
+		// These change which files Codex loads, which projects it trusts, which configuration it selects, or what the
+		// environment of the session's commands holds
+		Map<String, String> loadingSettings = Map.of(
+			"model_instructions_file", "model_instructions_file = \"/layer.md\"\n",
+			"projects", "[projects.\"/layer\"]\ntrust_level = \"trusted\"\n",
+			"project_root_markers", "project_root_markers = [\".layer\"]\n",
+			"profile", "profile = \"layer\"\n",
+			"shell_environment_policy", "[shell_environment_policy]\ninherit = \"all\"\n");
+		// These values of settings that CAT checks give the session more than its policy allows, or have an effect that
+		// CAT does not know
+		Map<String, String> refusedValues = Map.of(
+			"web_search", "web_search = \"live\"\n",
+			"sandbox_workspace_write.unpublished_key", "[sandbox_workspace_write]\nunpublished_key = true\n",
+			"windows.unpublished_key", "[windows]\nunpublished_key = true\n",
+			"features.use_linux_sandbox_bwrap", "[features]\nuse_linux_sandbox_bwrap = false\n",
+			"features.hooks", "[features]\nhooks = true\n",
+			// A string is not the boolean that turns a feature off
+			"features.plugins", "[features]\nplugins = \"false\"\n",
+			"features.multi_agent_v2", "[features.multi_agent_v2]\nenabled = true\n",
+			"features.network_proxy", "[features]\nnetwork_proxy = false\n");
+		List<Object[]> layers = new ArrayList<>();
+		for (boolean managed : List.of(false, true))
+		{
+			Stream.of(programSettings, destinationSettings, loadingSettings, refusedValues).
+				flatMap(settings -> settings.entrySet().stream()).
+				forEach(setting -> layers.add(new Object[]{managed, setting.getValue(), setting.getKey()}));
+		}
+		return layers.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session whose system or managed Codex configuration layer sets a
+	 * setting, or a value of one, that CAT does not know to be harmless, and names the layer and the setting.
+	 *
+	 * @param managed {@code true} if the layer is the managed one
+	 * @param layer   the layer's content
+	 * @param setting the setting that the refusal names
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "unlistedLayerSettings")
+	public void refusesUnlistedLayerSetting(boolean managed, String layer, String setting) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-unlisted-layer-"));
+			Path file = root.resolve("config.toml");
+			if (managed)
+				file = root.resolve("managed_config.toml");
+			Files.writeString(file, layer);
+			ChildPolicy policy = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(root.resolve("session"),
+				List.of(), List.of(), Set.of("chatgpt.com")));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root), policy));
+
+			requireThat(refusal.getMessage(), "message").contains(file + " sets " + setting);
+		}
+	}
+
+	/**
+	 * Verifies that the runner starts a session whose system and managed Codex configuration layers, which the
+	 * requesting session's commands cannot write, set harmless settings, harmless values of the settings that CAT
+	 * checks, or settings that the supported Codex release does not publish.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void acceptsKnownLayerSettings() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-known-layer-")).toRealPath();
+			Path sessionFolder = Files.createDirectories(root.resolve("session"));
+			Path systemFolder = Files.createDirectories(root.resolve("etc"));
+			String layer = """
+				model = "gpt-6-sol"
+				model_reasoning_effort = "high"
+				developer_instructions = "Follow the house style."
+				approval_policy = "never"
+				web_search = "cached"
+				unpublished_setting = "kept"
+				[history]
+				persistence = "none"
+				[tui]
+				animations = false
+				[sandbox_workspace_write]
+				writable_roots = ["%s"]
+				network_access = false
+				exclude_slash_tmp = true
+				[features]
+				fast_mode = true
+				multi_agent = false
+				hooks = false
+				web_search_request = false
+				network_proxy = true
+				unpublished_feature = true
+				[agents]
+				max_threads = 2
+				default_subagent_model = "gpt-6-sol"
+				[windows]
+				sandbox = "elevated"
+				allow_mxc = false
+				""".formatted(toml(sessionFolder.resolve("out")));
+			Files.writeString(systemFolder.resolve("config.toml"), layer);
+			Files.writeString(systemFolder.resolve("managed_config.toml"), layer);
+			ParentWrites requesterWrites = new ParentWrites(List.of(sessionFolder), List.of(), List.of(), Set.of());
+			ChildPolicy policy = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED,
+					new ChildNeeds(sessionFolder, List.of(), List.of(), Set.of("chatgpt.com"))).
+				withParentWrites(List.of(requesterWrites));
+
+			CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(systemFolder), policy);
+			// Without hosts, the session has no network that the proxy would limit
+			Files.writeString(systemFolder.resolve("managed_config.toml"), "[features]\nnetwork_proxy = false\n");
+			CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(systemFolder),
+				ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(sessionFolder, List.of(), List.of(),
+					Set.of())).withParentWrites(List.of(requesterWrites)));
 		}
 	}
 

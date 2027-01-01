@@ -14,6 +14,8 @@ import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentWrites;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
@@ -39,6 +41,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -91,6 +94,150 @@ public final class CodexConnectionConfiguration
 	 */
 	private static final Set<String> AGENT_LIMITS = Set.of("enabled", "max_threads",
 		"max_concurrent_threads_per_session", "max_depth", "job_max_runtime_seconds", "interrupt_message");
+	/**
+	 * The {@code [agents]} entries that a system or managed layer may set: the subagent limits and the model and
+	 * reasoning effort of a subagent whose start names none. Every other entry declares a role, which can name a
+	 * configuration file that Codex loads.
+	 */
+	private static final Set<String> HARMLESS_AGENT_KEYS = Stream.concat(AGENT_LIMITS.stream(),
+		Stream.of("default_subagent_model", "default_subagent_reasoning_effort")).
+		collect(Collectors.toUnmodifiableSet());
+	/**
+	 * Every top-level setting that the configuration schema of Codex {@code rust-v0.180.0}
+	 * ({@code codex-rs/core/config.schema.json}) publishes. A system or managed layer may set one of them only if
+	 * {@link #HARMLESS_LAYER_SETTINGS} lists it or {@code requireNarrowingSetting} checks its value. A setting that
+	 * the schema does not publish passes, because CAT knows no effect of it.
+	 */
+	private static final Set<String> PUBLISHED_LAYER_SETTINGS = Set.of("""
+		agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer apps
+		apps_mcp_product_sku audio auto_review background_terminal_max_timeout browser_use chatgpt_base_url
+		check_for_update_on_startup cli_auth_credentials_store cloud code_mode compact_prompt computer_use daybreak
+		default_permissions desktop developer_instructions disable_paste_burst experimental_compact_prompt_file
+		experimental_realtime_start_instructions experimental_realtime_webrtc_call_base_url
+		experimental_realtime_ws_backend_prompt experimental_realtime_ws_base_url experimental_realtime_ws_model
+		experimental_realtime_ws_startup_context experimental_thread_store experimental_use_unified_exec_tool features
+		feedback file_opener forced_chatgpt_workspace_id forced_login_method ghost_snapshot goals hide_agent_reasoning
+		history hooks include_apps_instructions include_collaboration_mode_instructions include_environment_context
+		include_environment_context_time include_permissions_instructions instructions log_dir marketplaces
+		mcp_enterprise_managed_auth mcp_oauth_callback_port mcp_oauth_callback_url mcp_oauth_credentials_store
+		mcp_optional_startup_grace_ms mcp_servers memories model model_auto_compact_token_limit
+		model_auto_compact_token_limit_scope model_catalog_json model_context_window model_instructions_file
+		model_post_turn_compact_threshold_percent model_provider model_providers model_reasoning_effort
+		model_reasoning_summary model_verbosity notice notify openai_base_url orchestrator oss_provider otel permissions
+		personality plan_mode_reasoning_effort plugins profile profiles project_doc_fallback_filenames
+		project_doc_max_bytes project_root_markers projects realtime responses responses_api_metadata review_model
+		rollout_trace sandbox_mode sandbox_workspace_write service_tier shell_environment_policy
+		show_raw_agent_reasoning skills sqlite_home suppress_unstable_features_warning thread_unload_delay_secs
+		tool_output_token_limit tool_suggest tools tui web_search windows
+		""".strip().split("\\s+"));
+	/**
+	 * The top-level settings that a system or managed layer may set to any value. They choose the model and how it
+	 * answers, its instructions, what Codex records and reports, and how Codex's terminal interface looks, which no
+	 * session of CAT's shows. None lets a command reach more, chooses a file, a server or a destination that Codex
+	 * uses, or names a program that Codex starts. CAT names the approval policy on each thread that it starts, in
+	 * place of a layer's {@code approval_policy}.
+	 */
+	private static final Set<String> HARMLESS_LAYER_SETTINGS = Set.of("allow_login_shell", "analytics",
+		"approval_policy", "background_terminal_max_timeout", "check_for_update_on_startup", "compact_prompt",
+		"developer_instructions", "disable_paste_burst", "feedback", "file_opener", "forced_chatgpt_workspace_id",
+		"ghost_snapshot", "hide_agent_reasoning", "history", "include_apps_instructions",
+		"include_collaboration_mode_instructions", "include_environment_context", "include_environment_context_time",
+		"include_permissions_instructions", "instructions", "model", "model_auto_compact_token_limit",
+		"model_auto_compact_token_limit_scope", "model_context_window", "model_post_turn_compact_threshold_percent",
+		"model_reasoning_effort", "model_reasoning_summary", "model_verbosity", "notice", "personality",
+		"plan_mode_reasoning_effort", "project_doc_max_bytes", "review_model", "service_tier",
+		"show_raw_agent_reasoning", "suppress_unstable_features_warning", "thread_unload_delay_secs",
+		"tool_output_token_limit", "tui");
+	/**
+	 * Every {@code [features]} entry that the configuration schema of Codex {@code rust-v0.180.0} publishes. A system
+	 * or managed layer may set one of them only to a boolean that {@link #SELECTABLE_FEATURES} or
+	 * {@link #REMOVABLE_FEATURES} allows, and {@code network_proxy} only as {@code requireHarmlessFeatures} says. An
+	 * entry that the schema does not publish passes, because CAT knows no effect of it.
+	 */
+	private static final Set<String> PUBLISHED_FEATURES = Set.of("""
+		agent_message_board agent_message_board_mcp analytics_plan_history api_key_cyber_access_programs
+		api_key_model_discovery app_server_websocket_compression apply_patch_freeform apply_patch_preserve_line_endings
+		apply_patch_streaming_events apps apps_early_resource_discovery apps_mcp_path_override async_compaction
+		async_compaction_root_only auth_elicitation background_paginated_rollout_migration bedrock_setup_wizard
+		browser_annotation_api browser_use browser_use_external browser_use_full_cdp_access catalog_apps_instructions
+		chatgpt_account_switching chronicle cli_daybreak cli_resume_account_check code_mode code_mode_all_tools_schema
+		code_mode_buffered_exec code_mode_host code_mode_host_grpc code_mode_host_output_truncation code_mode_interrupt
+		code_mode_mcp_result_dedup code_mode_only code_mode_only_strict_3p_tools code_mode_prewarm
+		code_mode_schema_composition code_mode_tool_description_first code_mode_tool_search codex_apps_mcp_2026_07_28
+		codex_git_commit codex_hooks collab collaboration_modes command_sessions_world_state compact_filesystem_context
+		compaction_image_budget compress_skill_paths computer_use concurrent_reasoning_summaries config_tools
+		connector_tool_result_passthrough connectors content_item_kinds context_management credential_masking
+		critical_path_timing current_time_reminder cwd_relative_turn_diffs daemon_auto_start daemon_updates
+		daybreak_program_propagation default_mode_request_user_input defer_async_user_messaging defer_current_time_tool
+		defer_environment_context defer_goal_tools defer_image_generation defer_mailbox_preemption deferred_executor
+		deferred_tool_world_state elevated_windows_sandbox enable_experimental_windows_sandbox enable_fanout
+		enable_mcp_apps enable_request_compression exec_permission_approvals executed_tool_call_metadata
+		executor_capability_discovery executor_capability_discovery_v2 experimental_use_unified_exec_tool
+		experimental_windows_sandbox external_agent_memory_import external_migration fast_mode file_backed_tool_audio
+		gateway_setup_wizard gcp_setup_wizard goals guardian_approval guardian_audio_transcription
+		guardian_conversation_history_tools guardian_denial_reconsideration guardian_enhanced_node_repl_transcripts
+		guardian_ext guardian_include_additional_context guardian_native_action_framing
+		guardian_native_multi_agent_history guardian_nested_approval_context guardian_node_repl_transcript_images
+		guardian_recorded_items guardian_reuse_parent_compaction guardian_root_handoff_context
+		guardian_trust_orchestrator_connectors guardianv2 guardianv2_decisions_comparison guardianv3
+		hide_model_catalog_in_context hooks host_skills_read image_detail_original image_generation
+		image_generation_animation image_resize_notice imagegenext in_app_browser in_app_chat in_app_dictation
+		in_app_local_automation in_app_updates in_app_voice incremental_exec_tools incremental_tools
+		incremental_tools_legacy instant_interrupt interrupt_on_cancel item_ids js_repl js_repl_tools_only
+		local_thread_store_compression local_thread_store_shared_compression login_shell_package_path mcp_2026_07_28
+		mcp_connection_sharing mcp_direct_call_mixed_output mcp_lazy_stdio_startup mcp_oauth_refresh_coordination
+		mcp_refresh_reason_telemetry mcp_shared_repl_cwd mcp_tool_list_changed memories memory_tool mentions_v2
+		model_catalog_in_context model_catalog_lookup multi_agent multi_agent_mode multi_agent_v2
+		multi_agent_v2_dynamic_tools multi_env_copy_file multi_environment_mcp network_proxy non_prefixed_mcp_tool_names
+		nonfatal_clock_read_errors omit_app_server_notification_media omit_skill_descriptions
+		omit_tool_namespace_descriptions output_token_replay pathless_host_skills per_environment_context personality
+		pets pets_creation plugin_discovery_prefetch plugin_hooks plugin_sharing plugins powershell_shell_version
+		prediction_preserve_parent_tools prefer_mxc prefer_search_mcp prevent_idle_sleep psp realtime_conversation
+		realtime_frames_local reasoning_effort_override recommended_plugins remote_compaction_v2 remote_control
+		remote_models remote_plugin request_permissions request_permissions_tool request_rule resize_all_images
+		respect_system_proxy responses_websockets responses_websockets_v2 restored_history_prewarm
+		retain_client_developer_messages retain_client_tool_outputs reuse_executor_config_for_mcp rollout_budget
+		rollout_image_blobs runtime_agent_instances runtime_metrics safe_image_decoder search_tool secret_auth_storage
+		send_async_message send_message_to_user_async shell_snapshot shell_snapshot_v2 shell_tool shell_zsh_fork
+		simplified_selection_hints skill_catalog_deltas skill_env_var_dependency_prompt skill_mcp_dependency_install
+		skill_search skip_host_skill_discovery sleep_tool sqlite stable_environment_tools standalone_web_search
+		statsig_gates steer step_model_switching subagent_default_context_limits subagent_thread_environments
+		suppress_model_change_announcements system_proxy_fallback telepathy terminal_resize_reflow
+		terminal_visualization_instructions token_budget tool_call_mcp_elicitation tool_registry tool_search
+		tool_search_always_defer_mcp_tools tool_suggest transcript_v2 tui_app_server tui_dots tui_extensions_statusline
+		tui_multi_backend tui_workspace ultrafast_mode unavailable_dummy_tools unbounded_connection_retries undo
+		unified_exec unified_exec_tty unified_exec_zsh_fork unified_image_budget untrusted_as_tool_output
+		use_agent_identity use_legacy_landlock use_linux_sandbox_bwrap use_xaa utc_environment_date view_image
+		wake_on_agent_messages web_search web_search_cached web_search_indexed_default web_search_request
+		windows_sandbox_service workspace_dependencies workspace_owner_usage_nudge worktrees write_stdin_approval
+		""".strip().split("\\s+"));
+	/**
+	 * The features that a system or managed layer may turn on or off: they change how fast the model answers, whether
+	 * the session may start subagents and which Windows sandbox its commands run in.
+	 */
+	private static final Set<String> SELECTABLE_FEATURES = Set.of("fast_mode", "multi_agent", "multi_agent_v2",
+		"prefer_mxc", "ultrafast_mode");
+	/**
+	 * The features that a system or managed layer may turn off but not on: each gives the model or Codex a
+	 * capability, such as a tool, plugins, hooks or a way to ask for more permissions, which turning it off takes
+	 * away.
+	 */
+	private static final Set<String> REMOVABLE_FEATURES = Set.of("apps", "browser_use", "browser_use_external",
+		"browser_use_full_cdp_access", "chronicle", "code_mode", "code_mode_host", "codex_hooks", "computer_use",
+		"connectors", "deferred_executor", "enable_mcp_apps", "exec_permission_approvals", "external_migration",
+		"goals", "hooks", "image_generation", "imagegenext", "in_app_browser", "js_repl", "memories", "memory_tool",
+		"plugin_hooks", "plugin_sharing", "plugins", "remote_control", "remote_plugin", "request_permissions",
+		"request_permissions_tool", "request_rule", "search_tool", "shell_tool", "standalone_web_search", "telepathy",
+		"unified_exec", "view_image", "web_search", "web_search_cached", "web_search_request");
+	/**
+	 * The {@code web_search} values that a system or managed layer may set, under which Codex fetches no live page.
+	 */
+	private static final Set<String> HARMLESS_WEB_SEARCH_MODES = Set.of("disabled", "cached");
+	/**
+	 * The {@code [windows]} entries that a system or managed layer may set: the ones that choose the Windows sandbox
+	 * implementation, which CAT reads when it chooses the session's.
+	 */
+	private static final Set<String> WINDOWS_SELECTION_KEYS = Set.of("sandbox", "allow_mxc");
 	static final List<String> CAT_HOOK_KEYS = List.of("cat@cat:hooks/hooks.json:session_start:0:0",
 		"cat@cat:hooks/hooks.json:subagent_start:0:0", "cat@cat:hooks/hooks.json:post_tool_use:0:0");
 	private static final Pattern TRUSTED_HASH = Pattern.compile("sha256:[0-9a-f]{64}");
@@ -164,23 +311,44 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
-	 * Refuses a session whose system or managed Codex configuration layer would give it more than its policy allows.
+	 * Refuses a session whose system or managed Codex configuration layer a requesting session's commands can change,
+	 * would give the session more than its policy allows, or sets something that CAT does not know to be harmless.
 	 * Codex merges each layer into the session's own configuration: the system layer under it and the managed layer
-	 * over it. A layer widens the session if it lets one of the session's permission profiles write outside the
+	 * over it.
+	 * <p>
+	 * A layer is refused, whether or not its file exists, if the commands of a sandboxed session above this one can
+	 * change or create it, as {@link ParentPolicy#requireTrustedWithParents(Path, String)} decides.
+	 * <p>
+	 * Either layer is refused if it sets {@code openai_base_url}, {@code forced_login_method}, {@code model_provider}
+	 * or {@code model_providers}, which would replace the credential or the model host that the session takes from its
+	 * source home. Of the other top-level settings that the configuration schema of Codex {@code rust-v0.180.0}
+	 * publishes, either layer may set only these; a setting that the schema does not publish passes:
+	 * <ul>
+	 * <li>{@code permissions}: an entry of one of the session's permission profiles may not let it write outside the
 	 * policy's writes or inside its denials, read inside its read denials, reach a host outside its hosts, turn on its
-	 * network without hosts or bind local addresses without the policy's permission, or names a profile entry whose
-	 * effect CAT does not know. The managed layer also widens it if it replaces a profile's {@code extends}, names
-	 * another {@code default_permissions} or a configuration {@code profile}, or sets {@code sandbox_mode} to
-	 * {@code danger-full-access}. Either layer is also refused if it sets {@code openai_base_url},
-	 * {@code forced_login_method}, {@code model_provider} or {@code model_providers}, which would replace the credential
-	 * or the model host that the session takes from its source home.
+	 * network without hosts or bind local addresses without the policy's permission, and may not be one whose effect
+	 * CAT does not know. The managed layer may not replace a profile's {@code extends}.</li>
+	 * <li>{@code default_permissions} and {@code sandbox_mode}: the managed layer may not name another permission
+	 * profile than the session's, or set {@code danger-full-access}.</li>
+	 * <li>{@code sandbox_workspace_write}: {@code writable_roots} that are absolute paths that the session may write,
+	 * {@code network_access = false}, {@code exclude_slash_tmp} and {@code exclude_tmpdir_env_var}.</li>
+	 * <li>{@code features}: a published feature only as a boolean that turns off a capability, that chooses the model's
+	 * speed, subagents or the Windows sandbox, or that sets {@code network_proxy}, which a session with hosts needs on;
+	 * a feature that the schema does not publish passes.</li>
+	 * <li>{@code agents}: subagent limits and default model, and no role.</li>
+	 * <li>{@code web_search}: {@code "disabled"} or {@code "cached"}.</li>
+	 * <li>{@code windows}: {@code sandbox} and {@code allow_mxc}.</li>
+	 * <li>Settings of the model, its instructions, Codex's records and its terminal interface.</li>
+	 * </ul>
 	 *
 	 * @param system the machine-wide folder, which holds the system layer, and on a platform that has one the managed
 	 *               layer, each of which may not exist
 	 * @param policy the session's policy
 	 * @throws NullPointerException    if any of the arguments are null
-	 * @throws SessionRefusedException if a layer cannot be parsed, would widen the session or sets a credential setting
-	 * @throws IOException             if a layer cannot be read
+	 * @throws SessionRefusedException if a requesting session's commands can change a layer, or a layer cannot be
+	 *                                 parsed, would widen the session, or sets a credential setting or one that CAT
+	 *                                 does not know to be harmless
+	 * @throws IOException             if a layer or a symbolic link on the way to it cannot be read
 	 */
 	public static void requireNarrowingLayers(CodexSystemFolder system, ChildPolicy policy) throws IOException
 	{
@@ -235,16 +403,20 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
-	 * Refuses a session whose Codex configuration layer would give it more than its policy allows.
+	 * Refuses a session whose Codex configuration layer a requesting session's commands can change, would give it more
+	 * than its policy allows, or sets something that CAT does not know to be harmless.
 	 *
 	 * @param layer   the layer, which may not exist
 	 * @param managed {@code true} if the layer's values override the session's own configuration
 	 * @param policy  the session's policy
-	 * @throws SessionRefusedException if the layer cannot be parsed or would widen the session
-	 * @throws IOException             if the layer cannot be read
+	 * @throws SessionRefusedException if the layer is refused
+	 * @throws IOException             if the layer or a symbolic link on the way to it cannot be read
 	 */
 	private static void requireNarrowingLayer(Path layer, boolean managed, ChildPolicy policy) throws IOException
 	{
+		// Ahead of the existence check: a command can create a missing layer before Codex reads it
+		for (ParentWrites writes : policy.parentWrites())
+			requireUnchangeableLayer(layer, writes);
 		if (!Files.isRegularFile(layer))
 			return;
 		String text = BoundedInput.readUtf8(layer, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration layer");
@@ -265,19 +437,93 @@ public final class CodexConnectionConfiguration
 			if (values.has(setting))
 				throw credentialLayer(layer, setting);
 		}
-		if (managed)
+		for (Entry<String, JsonNode> setting : values.properties())
+			requireNarrowingSetting(layer, managed, setting.getKey(), setting.getValue(), policy);
+	}
+
+	/**
+	 * Refuses a configuration layer that a requesting session's commands can change or create.
+	 *
+	 * @param layer  the layer, which may not exist
+	 * @param writes what the requesting session's commands may write
+	 * @throws SessionRefusedException if the commands can change or create the layer
+	 * @throws IOException             if a symbolic link on the way to the layer cannot be read
+	 */
+	private static void requireUnchangeableLayer(Path layer, ParentWrites writes) throws IOException
+	{
+		try
 		{
-			if (values.path("sandbox_mode").asString("").equals("danger-full-access"))
-				throw wideningLayer(layer, "sandbox_mode", values.get("sandbox_mode"));
-			if (values.has("default_permissions") &&
-				!values.path("default_permissions").asString("").equals(RUNNER_PERMISSION_PROFILE))
-			{
-				throw wideningLayer(layer, "default_permissions", values.get("default_permissions"));
-			}
-			if (values.has("profile"))
-				throw wideningLayer(layer, "profile", values.get("profile"));
+			writes.asParentPolicy().requireTrustedWithParents(layer, "Keep the commands of the session that asks for " +
+				"this one from writing " + layer + " or a folder above it, then start the session again");
 		}
-		JsonNode permissions = values.path("permissions");
+		catch (PolicyRefusal e)
+		{
+			throw new SessionRefusedException("CAT does not start the session: Codex merges the configuration layer " +
+				layer + " into the session's configuration, and CAT cannot rely on that file while the session that " +
+				"asks for this one runs commands: " + e.reason() + ". " + e.fix() + ".", e);
+		}
+	}
+
+	/**
+	 * Refuses a top-level setting of a Codex configuration layer that would give the session more than its policy
+	 * allows, or that CAT does not know to be harmless.
+	 *
+	 * @param layer   the layer
+	 * @param managed {@code true} if the layer's values override the session's own configuration
+	 * @param setting the setting's name, which is no credential setting
+	 * @param value   the setting's value
+	 * @param policy  the session's policy
+	 * @throws SessionRefusedException if the setting is refused
+	 * @throws IOException             if the real path of a folder that the setting names cannot be read
+	 */
+	private static void requireNarrowingSetting(Path layer, boolean managed, String setting, JsonNode value,
+		ChildPolicy policy) throws IOException
+	{
+		switch (setting)
+		{
+			case "sandbox_mode" ->
+			{
+				if (managed && value.asString("").equals(FULL_ACCESS_MODE))
+					throw wideningLayer(layer, setting, value);
+			}
+			case "default_permissions" ->
+			{
+				if (managed && !value.asString("").equals(RUNNER_PERMISSION_PROFILE))
+					throw wideningLayer(layer, setting, value);
+			}
+			case "permissions" -> requireNarrowingProfiles(layer, managed, value, policy);
+			case "sandbox_workspace_write" -> requireNarrowingWorkspaceWrite(layer, value, policy);
+			case "features" -> requireHarmlessFeatures(layer, value, policy);
+			case "agents" -> requireHarmlessKeys(layer, setting, value, HARMLESS_AGENT_KEYS);
+			case "windows" -> requireHarmlessKeys(layer, setting, value, WINDOWS_SELECTION_KEYS);
+			case "web_search" ->
+			{
+				if (!HARMLESS_WEB_SEARCH_MODES.contains(value.asString("")))
+					throw unknownEffectLayer(layer, setting);
+			}
+			default ->
+			{
+				boolean isRefused = PUBLISHED_LAYER_SETTINGS.contains(setting) &&
+					!HARMLESS_LAYER_SETTINGS.contains(setting);
+				if (isRefused)
+					throw unknownEffectLayer(layer, setting);
+			}
+		}
+	}
+
+	/**
+	 * Refuses a layer's entries of the session's permission profiles that would widen the session.
+	 *
+	 * @param layer       the layer
+	 * @param managed     {@code true} if the layer's values override the session's own configuration
+	 * @param permissions the layer's {@code permissions} value
+	 * @param policy      the session's policy
+	 * @throws SessionRefusedException if an entry would widen the session
+	 * @throws IOException             if the real path of an entry cannot be read
+	 */
+	private static void requireNarrowingProfiles(Path layer, boolean managed, JsonNode permissions,
+		ChildPolicy policy) throws IOException
+	{
 		for (String profile : SESSION_PERMISSION_PROFILES)
 		{
 			JsonNode entries = permissions.path(profile);
@@ -301,6 +547,160 @@ public final class CodexConnectionConfiguration
 					default -> throw wideningLayer(layer, name, entry.getValue());
 				}
 			}
+		}
+	}
+
+	/**
+	 * Refuses a layer's {@code [sandbox_workspace_write]} entries that would widen the session or that CAT does not
+	 * know to be harmless.
+	 *
+	 * @param layer  the layer
+	 * @param table  the layer's {@code sandbox_workspace_write} value
+	 * @param policy the session's policy
+	 * @throws SessionRefusedException if an entry is refused
+	 * @throws IOException             if the real path of a writable root cannot be read
+	 */
+	private static void requireNarrowingWorkspaceWrite(Path layer, JsonNode table, ChildPolicy policy)
+		throws IOException
+	{
+		if (!table.isObject())
+			throw unknownEffectLayer(layer, "sandbox_workspace_write");
+		for (Entry<String, JsonNode> entry : table.properties())
+		{
+			String name = "sandbox_workspace_write." + entry.getKey();
+			JsonNode value = entry.getValue();
+			switch (entry.getKey())
+			{
+				case "writable_roots" -> requireSessionWrites(layer, name, value, policy);
+				case "network_access" ->
+				{
+					if (!value.isBoolean())
+						throw unknownEffectLayer(layer, name);
+					if (value.asBoolean())
+						throw wideningLayer(layer, name, value);
+				}
+				case "exclude_slash_tmp", "exclude_tmpdir_env_var" ->
+				{
+					// CAT excludes neither temporary folder, so no value gives the session more
+				}
+				default -> throw unknownEffectLayer(layer, name);
+			}
+		}
+	}
+
+	/**
+	 * Refuses a layer's writable roots that the session may not write.
+	 *
+	 * @param layer   the layer
+	 * @param setting the name of the setting that holds the roots
+	 * @param roots   the setting's value
+	 * @param policy  the session's policy
+	 * @throws SessionRefusedException if the value is not a list of absolute paths that the session may write
+	 * @throws IOException             if the real path of a root cannot be read
+	 */
+	private static void requireSessionWrites(Path layer, String setting, JsonNode roots, ChildPolicy policy)
+		throws IOException
+	{
+		if (!roots.isArray())
+			throw unknownEffectLayer(layer, setting);
+		for (JsonNode root : roots)
+		{
+			// Only an absolute path names the same folder to CAT as to Codex
+			Optional<Path> folder = absolutePath(root);
+			if (folder.isEmpty())
+				throw unknownEffectLayer(layer, setting);
+			if (!isWritableBySession(RealPaths.resolve(folder.orElseThrow()), policy))
+				throw wideningLayer(layer, setting, roots);
+		}
+	}
+
+	/**
+	 * Returns the absolute path that a setting's value spells.
+	 *
+	 * @param value the value
+	 * @return the path, or empty if the value is not a string that spells an absolute path
+	 */
+	private static Optional<Path> absolutePath(JsonNode value)
+	{
+		if (!value.isString())
+			return Optional.empty();
+		try
+		{
+			return Optional.of(Path.of(value.asString())).filter(Path::isAbsolute);
+		}
+		catch (InvalidPathException _)
+		{
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Indicates whether the session may write a path: it is inside the policy's writes and outside its write and read
+	 * denials.
+	 *
+	 * @param path   the real path
+	 * @param policy the session's policy
+	 * @return {@code true} if the session may write the path
+	 * @throws IOException if the real path of a denial cannot be read
+	 */
+	private static boolean isWritableBySession(Path path, ChildPolicy policy) throws IOException
+	{
+		return RealPaths.isInsideAny(path, policy.writeRoots()) &&
+			!RealPaths.isInsideAny(path, policy.writeDenials()) &&
+			!RealPaths.isInsideAny(path, policy.readDenials());
+	}
+
+	/**
+	 * Refuses a layer's {@code [features]} entries that would widen the session or that CAT does not know to be
+	 * harmless. A layer may set {@code network_proxy} to {@code true}, and to {@code false} for a session without
+	 * hosts.
+	 *
+	 * @param layer    the layer
+	 * @param features the layer's {@code features} value
+	 * @param policy   the session's policy
+	 * @throws SessionRefusedException if an entry is refused
+	 */
+	private static void requireHarmlessFeatures(Path layer, JsonNode features, ChildPolicy policy)
+		throws SessionRefusedException
+	{
+		if (!features.isObject())
+			throw unknownEffectLayer(layer, "features");
+		for (Entry<String, JsonNode> entry : features.properties())
+		{
+			String feature = entry.getKey();
+			String name = "features." + feature;
+			JsonNode value = entry.getValue();
+			boolean isProxy = feature.equals(NETWORK_PROXY_FEATURE);
+			boolean turnsOff = value.isBoolean() && !value.asBoolean();
+			// Without the proxy, Codex does not limit the session's network to its hosts
+			if (isProxy && turnsOff && !policy.hosts().isEmpty())
+				throw wideningLayer(layer, name, value);
+
+			boolean isHarmless = value.isBoolean() && (isProxy || SELECTABLE_FEATURES.contains(feature) ||
+				(turnsOff && REMOVABLE_FEATURES.contains(feature)));
+			if (PUBLISHED_FEATURES.contains(feature) && !isHarmless)
+				throw unknownEffectLayer(layer, name);
+		}
+	}
+
+	/**
+	 * Refuses a layer's table that has an entry that CAT does not know to be harmless.
+	 *
+	 * @param layer    the layer
+	 * @param setting  the name of the table
+	 * @param table    the table's value
+	 * @param harmless the names of the entries that the layer may set
+	 * @throws SessionRefusedException if the value is not a table or has another entry
+	 */
+	private static void requireHarmlessKeys(Path layer, String setting, JsonNode table, Set<String> harmless)
+		throws SessionRefusedException
+	{
+		if (!table.isObject())
+			throw unknownEffectLayer(layer, setting);
+		for (String key : table.propertyNames())
+		{
+			if (!harmless.contains(key))
+				throw unknownEffectLayer(layer, setting + "." + key);
 		}
 	}
 
@@ -346,13 +746,8 @@ public final class CodexConnectionConfiguration
 						continue;
 					if (entry.getKey().startsWith(":"))
 						throw wideningLayer(layer, name, entry.getValue());
-					Path path = RealPaths.resolve(Path.of(entry.getKey()).toAbsolutePath());
-					if (!RealPaths.isInsideAny(path, policy.writeRoots()) ||
-						RealPaths.isInsideAny(path, policy.writeDenials()) ||
-						RealPaths.isInsideAny(path, policy.readDenials()))
-					{
+					if (!isWritableBySession(RealPaths.resolve(Path.of(entry.getKey()).toAbsolutePath()), policy))
 						throw wideningLayer(layer, name, entry.getValue());
-					}
 				}
 				default -> throw wideningLayer(layer, name, entry.getValue());
 			}
@@ -421,6 +816,21 @@ public final class CodexConnectionConfiguration
 			" sets " + setting + ", which Codex merges into the session's configuration and which would replace the " +
 			"credential or the model host that the session takes from its source home. Remove the setting from " +
 			layer + ", then start the session again.");
+	}
+
+	/**
+	 * Returns the refusal of a session whose Codex configuration layer sets a setting that CAT does not know to be
+	 * harmless. The refusal does not quote the setting's value, which may hold a secret.
+	 *
+	 * @param layer   the layer
+	 * @param setting the setting
+	 * @return the refusal
+	 */
+	private static SessionRefusedException unknownEffectLayer(Path layer, String setting)
+	{
+		return new SessionRefusedException("CAT does not start the session: the Codex configuration layer " + layer +
+			" sets " + setting + ", which Codex merges into the session's configuration and which CAT does not know " +
+			"to be harmless. Remove the setting from " + layer + ", then start the session again.");
 	}
 
 	/**
