@@ -219,6 +219,84 @@ public final class GitTest
 	}
 
 	/**
+	 * Returns the environment variables with which Git takes a repository, a part of one, or a configuration file from
+	 * somewhere other than the folder that it runs in: those that Git binds to one repository, without the ones that
+	 * hold the parent's settings.
+	 *
+	 * @return one variable per row
+	 */
+	@DataProvider
+	public static Object[][] repositoryLocalVariables()
+	{
+		return new Object[][]
+			{
+				{"GIT_ALTERNATE_OBJECT_DIRECTORIES"},
+				{"GIT_COMMON_DIR"},
+				{"GIT_CONFIG"},
+				{"GIT_DIR"},
+				{"GIT_GRAFT_FILE"},
+				{"GIT_IMPLICIT_WORK_TREE"},
+				{"GIT_INDEX_FILE"},
+				{"GIT_OBJECT_DIRECTORY"},
+				{"GIT_PREFIX"},
+				{"GIT_REPLACE_REF_BASE"},
+				{"GIT_SHALLOW_FILE"},
+				{"GIT_WORK_TREE"}
+			};
+	}
+
+	/**
+	 * Verifies that Git does not receive an inherited variable that would have it use another repository than the one of
+	 * its folder, and still receives the ones that hold the parent's settings.
+	 *
+	 * @param variable the variable that the command's environment holds
+	 * @throws IOException if the folder cannot be created
+	 */
+	@Test(dataProvider = "repositoryLocalVariables")
+	public void dropsInheritedRepositoryVariables(String variable) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-git-"));
+			AtomicReference<Map<String, String>> observed = new AtomicReference<>();
+			Map<String, String> inherited = Map.of(variable, directory.resolve("other").toString(),
+				"GIT_CONFIG_NOSYSTEM", "1", "GIT_CONFIG_COUNT", "0");
+			Git git = new Git(directory, inherited, builder ->
+			{
+				observed.set(Map.copyOf(builder.environment()));
+				throw new IOException("captured");
+			});
+
+			expectThrows(IOException.class, () -> git.run("rev-parse", "--git-dir"));
+
+			requireThat(observed.get().keySet(), "environmentNames").doesNotContain(variable).
+				contains("GIT_CONFIG_NOSYSTEM").contains("GIT_CONFIG_COUNT");
+		}
+	}
+
+	/**
+	 * Verifies that a command reads the index file that its caller names, although CAT drops an inherited
+	 * {@code GIT_INDEX_FILE}.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void readsIndexFileThatCallerNames() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Files.writeString(project.resolve("staged.md"), "staged", UTF_8);
+			GitWorkTrees.recordFiles(project);
+			Git git = new Git(project);
+
+			requireThat(git.lines(root.resolve("absent-index"), "ls-files"), "namedIndex").isEmpty();
+			requireThat(git.lines("ls-files"), "ownIndex").contains("staged.md");
+		}
+	}
+
+	/**
 	 * Verifies that Git starts the chosen program on the choosing thread and on a thread that it creates while the choice
 	 * is open, and the {@code git} on {@code PATH} once the choice is closed.
 	 *

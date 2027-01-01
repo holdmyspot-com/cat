@@ -53,9 +53,15 @@ final class RepositoryPrograms
 	 */
 	private static final Set<String> SCOPES_OUTSIDE_REPOSITORY = Set.of("system", "global", "command");
 	/**
-	 * The variable that has {@code git config} read the file that it names in place of the repository's configuration.
+	 * The variables with which Git takes a repository, or a part of one such as its work tree, index, objects, history or
+	 * configuration file, from somewhere other than the folder that it runs in. A command does not inherit them. They
+	 * are the ones that {@code git rev-parse --local-env-vars} lists, except {@code GIT_CONFIG_COUNT} and
+	 * {@code GIT_CONFIG_PARAMETERS}, which hold settings of the parent process, and {@code GIT_NO_REPLACE_OBJECTS}, which
+	 * only has Git ignore the repository's replacement objects.
 	 */
-	private static final String CONFIG_FILE_VARIABLE = "GIT_CONFIG";
+	private static final Set<String> REPOSITORY_LOCAL_VARIABLES = Set.of("GIT_ALTERNATE_OBJECT_DIRECTORIES",
+		"GIT_COMMON_DIR", "GIT_CONFIG", "GIT_DIR", "GIT_GRAFT_FILE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
+		"GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE");
 	/**
 	 * How {@code git ls-files --stage} starts the entry of a submodule.
 	 */
@@ -76,6 +82,19 @@ final class RepositoryPrograms
 	 * to run in it: far more than a project uses, and few enough to hold and to turn off on a command line.
 	 */
 	private static final int MAXIMUM_CONFIGURED_NAMES = 1000;
+
+	/**
+	 * Removes the variables with which Git uses another repository than the one of the folder that it runs in, or a part
+	 * of another one. The process that starts CAT can hold them, for example because Git exports them to the hooks that
+	 * it runs.
+	 *
+	 * @param environment the environment that a command inherits, which this method changes
+	 */
+	static void removeRepositoryLocalVariables(Map<String, String> environment)
+	{
+		// Removing by name follows the map's rule for the case of a name, which Windows ignores in an environment
+		REPOSITORY_LOCAL_VARIABLES.forEach(environment::remove);
+	}
 
 	/**
 	 * Changes a Git command so that it runs no program that the repository names, and keeps it out of submodules. To
@@ -517,7 +536,6 @@ final class RepositoryPrograms
 		ProcessBuilder builder = new ProcessBuilder(words).directory(command.directory());
 		builder.environment().clear();
 		builder.environment().putAll(command.environment());
-		builder.environment().remove(CONFIG_FILE_VARIABLE);
 		return builder;
 	}
 

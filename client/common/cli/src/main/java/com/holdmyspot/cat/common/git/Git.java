@@ -32,6 +32,10 @@ import java.util.concurrent.Future;
  * configuration names still run. A command cannot reach a remote, so one that needs an object that the repository lacks
  * fails.
  * <p>
+ * A command uses the repository of its folder: it does not inherit a variable with which Git takes a repository, a part
+ * of one or a configuration file from elsewhere, such as {@code GIT_DIR}, {@code GIT_WORK_TREE},
+ * {@code GIT_INDEX_FILE} or {@code GIT_CONFIG}. A caller names another index file with {@link #lines(Path, String...)}.
+ * <p>
  * Only these subcommands run: {@code add}, {@code cat-file}, {@code check-ignore}, {@code checkout}, {@code clone},
  * {@code commit-tree}, {@code config}, {@code diff}, {@code hash-object}, {@code init}, {@code ls-files},
  * {@code ls-tree}, {@code read-tree}, {@code reset}, {@code rev-list}, {@code rev-parse}, {@code show}, {@code status},
@@ -558,13 +562,17 @@ public final class Git
 		command.addAll(List.of(arguments));
 		ProcessBuilder builder = new ProcessBuilder(command).directory(repository.toFile()).
 			redirectErrorStream(mergesStderr);
-		if (this.environment == null)
-			builder.environment().putAll(environment);
-		else
+		if (this.environment != null)
 		{
 			builder.environment().clear();
 			builder.environment().putAll(this.environment);
 		}
+		// Before the command's own variables, so that a caller can still name an index file
+		if (blocksRepositoryPrograms)
+			RepositoryPrograms.removeRepositoryLocalVariables(builder.environment());
+		if (this.environment == null)
+			builder.environment().putAll(environment);
+
 		if (blocksRepositoryPrograms)
 			RepositoryPrograms.block(builder, launcher);
 		return builder;
