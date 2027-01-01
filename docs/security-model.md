@@ -1357,6 +1357,8 @@ session.
 		`git sparse-checkout set --sparse-index` writes it, holds more than 10 million entries or more than 256 MiB of names,
 		or is not a file that CAT can read as a Git index;
 	- Git cannot read the history, an index or an object;
+	- a commit or an index lists a path at a denied place with a `..` part, which would name a file outside the folder that
+		holds it;
 	- CAT cannot create the search's empty Git home below `.cat/search-homes` in your home directory, which keeps every
 		Git configuration outside the repository from applying;
 	- the search takes more than 5 minutes, or Git lists more than 10 million entries.

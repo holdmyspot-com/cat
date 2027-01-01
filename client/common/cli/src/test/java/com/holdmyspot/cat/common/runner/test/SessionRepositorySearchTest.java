@@ -778,6 +778,63 @@ public final class SessionRepositorySearchTest
 	}
 
 	/**
+	 * Returns each listing of Git that can hold a path with a {@code ..} part, with a platform that reads the path as one
+	 * that leaves its folder.
+	 *
+	 * @return the Git subcommand that lists the path, the platform and the path
+	 */
+	@DataProvider(name = "pathsWithParentPart")
+	public static Object[][] pathsWithParentPart()
+	{
+		return new Object[][]
+		{
+			{"ls-tree", Platform.LINUX_X64, "keys/../../outside.key"},
+			{"ls-files", Platform.LINUX_X64, "keys/../../outside.key"},
+			// Windows also separates names with a backslash
+			{"ls-tree", Platform.WINDOWS_X64, "keys/name\\..\\..\\..\\outside.key"}
+		};
+	}
+
+	/**
+	 * Verifies that a path that a commit or the index lists with a {@code ..} part refuses the search, so that CAT never
+	 * resolves it to a file outside the folder that it names.
+	 *
+	 * @param listing  the Git subcommand that lists the path
+	 * @param platform the platform of the search
+	 * @param path     the listed path
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "pathsWithParentPart")
+	public void refusesListedPathWithParentPart(String listing, Platform platform, String path) throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-parent-"));
+			Files.createDirectories(root.resolve("project/.git"));
+			String id = "3".repeat(40);
+			// "ls-tree -r -z" writes "<mode> <type> <id>\t<path>", and "ls-files --stage -z" "<mode> <id> <stage>\t<path>"
+			Map<String, String> listed = Map.of("ls-tree", "100644 blob " + id + "\t" + path + "\0",
+				"ls-files", "100644 " + id + " 0\t" + path + "\0");
+			SessionRepositorySearch search = search(root, scripted(new ArrayList<>(), command ->
+			{
+				if (command.contains("cat-file"))
+					return new ScriptedGit(0, "commit " + "1".repeat(40) + "\n");
+				if (command.contains("rev-parse"))
+					return new ScriptedGit(0, "2".repeat(40) + "\n");
+				if (command.contains(listing))
+					return new ScriptedGit(0, listed.get(listing));
+				return new ScriptedGit(0, "");
+			}), platform);
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(place("keys")), List.of(), List.of(), List.of(), _ -> false));
+
+			requireThat(refusal.getMessage(), "message").contains("\"..\" part").doesNotContain("outside");
+		}
+	}
+
+	/**
 	 * Verifies that the search stops at the first object that holds a denied file's content, so that what Git lists
 	 * after it is not read. The scripted listing holds that object and then output that no search can read.
 	 *

@@ -59,6 +59,14 @@ public final class SessionRepositorySearch
 	private static final Pattern OBJECT_LINE = Pattern.compile(
 		"(?<type>commit|tree|blob|tag) (?<id>[0-9a-f]{40}|[0-9a-f]{64})");
 	/**
+	 * What separates the names of a path that Git lists.
+	 */
+	private static final Pattern SEPARATOR = Pattern.compile("/");
+	/**
+	 * What separates the names of such a path on Windows, which also reads a backslash as a separator.
+	 */
+	private static final Pattern WINDOWS_SEPARATOR = Pattern.compile("[/\\\\]");
+	/**
 	 * The folder below the user's home directory in which each search creates the home of its Git. It lies outside every
 	 * folder that CAT lets a sandboxed session write.
 	 */
@@ -433,12 +441,15 @@ public final class SessionRepositorySearch
 	 * @param file      the entry's path
 	 * @param gitFolder the Git folder that listed it
 	 * @param places    the places that were searched
-	 * @throws SearchRefusal if no place covers the entry
+	 * @throws SearchRefusal if the entry's path has a {@code ..} part, or no place covers the entry
 	 * @throws SearchStop    if a place that covers the entry does not withhold it
 	 */
 	private void addRegularFile(Set<HeldEntry> entries, String mode, String file, String gitFolder,
 		Collection<Place> places) throws SearchRefusal, SearchStop
 	{
+		// A tree or an index that the session made can name "..", which would lead the checks of the path to another file
+		if (hasParentPart(file))
+			throw new SearchRefusal(gitFolder + " of the session's project lists a path with a \"..\" part");
 		List<Place> matching = places.stream().filter(place -> covers(place.path(), file)).toList();
 		if (matching.isEmpty())
 			throw refuseUnlisted(gitFolder);
@@ -452,6 +463,20 @@ public final class SessionRepositorySearch
 		// One such file refuses the resume, so the search reads and keeps no more of what the repository holds
 		if (!entries.isEmpty())
 			throw new SearchStop();
+	}
+
+	/**
+	 * Indicates whether a path has a {@code ..} part, as the platform separates names.
+	 *
+	 * @param file a path in the repository
+	 * @return {@code true} if one of its names is {@code ..}
+	 */
+	private boolean hasParentPart(String file)
+	{
+		Pattern separator = SEPARATOR;
+		if (platform.isWindows())
+			separator = WINDOWS_SEPARATOR;
+		return separator.splitAsStream(file).anyMatch(".."::equals);
 	}
 
 	/**
