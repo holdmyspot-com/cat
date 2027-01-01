@@ -5070,6 +5070,9 @@ Code runs itself, refuses the session as one that sets `apiKeyHelper` does, nami
 ruling, 2026-12-29; D383). `customHeadersHelper` is not refused there, because Claude Code reads it from user and managed
 settings only.
 
+Other settings of these files pass only as "Settings, hooks and `.claude` entries that a Claude session may load"
+describes.
+
 A source file holds a secret when it is CAT's credential file, a file that `apiKeyHelper` names, meaning each word of
 its command that is an absolute path, a path under `~/` or a relative path and names an existing regular file (a relative
 path is taken from the folder in which the helper runs; user ruling, 2026-12-29), or `settings.json` when its `env`
@@ -5383,8 +5386,8 @@ with that reason reaches the user as written.
 hook registrations that the contract author's request lists, out of the startup-hook comparison of `start` and out of
 the derived prompt sources. `start` therefore refuses nothing for one of them. The list of what the user's own sessions
 load keeps the project files that they run, and the proposal shows those that trials do not load, grouped by directory. A file that trials
-load for another reason, such as an instruction file, stays in both lists. Claude Code's project hooks and MCP servers
-are part of its trials.
+load for another reason, such as an instruction file, stays in both lists. Claude Code's project MCP servers are part of its trials,
+and so are the project hooks that the user listed; an unlisted one refuses the trial.
 
 **A harness home of the caller's choice (user ruling, 2026-12-04: "add the --harness-home option and test it. make sure
 that the runner does not remove the custom harness home"):** `claude-runner` and `codex-runner` accept
@@ -6519,10 +6522,83 @@ each resume, the runner refuses the session with status 2 unless all of the foll
 - The new session's project has its own `.git` directory.
 
 CAT does not compare other files, such as `CLAUDE.md`, `.claude/rules` or the scripts that a hook or MCP server runs.
+`.claude/workflows`, `routines`, `scheduled_tasks.json`, `launch.json` and `loop.md` are compared too, and the next
+section says which settings, hooks and entries a session may load at all.
 The new session's own files and the copies of added folders lie where the requesting session's commands cannot write
 (D352), and CAT checks those copies. It does not check whether the requesting session can create a `.mcp.json` that is
 absent above both projects. Prompt tests are not exempt. Codex sessions are not checked. `docs/security-model.md` states
 the same for users. Not verified on Windows, macOS or a live Claude Code.
+
+#### Settings, hooks and `.claude` entries that a Claude session may load
+
+**The user's security decision of 2026-12-29, applied 2027-01-01 (D405).** CAT starts a Claude Code session only when it knows what each
+setting of the project's settings files does. An unknown setting is refused there, and below `sandbox` and
+`permissions` in every settings file. A project's hooks run only if the user lists them. Nothing in a project can extend
+what is allowed. The check runs at every start and resume, for every requester and for none, before Claude Code starts.
+It reads the session's copy of the project, and a refusal ends the launch with status 2.
+
+1. **One table.** `ClaudeSettingsTable` holds the settings of Claude Code 2.1.337, the newest release that CAT scanned,
+   from https://code.claude.com/docs/en/settings-reference.md (read 2027-01-01) and the scanned program. It gives each
+   setting, and each entry of `.claude`, one treatment. Both the settings check and the comparison with a requester's
+   project read it.
+
+   | Treatment | Project files | Managed and harness-home files |
+   |---|---|---|
+   | Harmless | Passes | Passes |
+   | Checked against the session's policy | Passes if the check does | The same |
+   | Needs the user's list | Refused unless listed | Passes |
+   | Always refused | Refused, listed or not | As D383 and the login rules say |
+   | Not read from project files | Passes, without effect | Passes |
+   | Unknown | Refused unless listed | Passes, but refused below `sandbox` and `permissions` unless listed |
+
+   An object other than `sandbox`, `permissions` and `env` is judged as a whole by its top-level name. A setting of a
+   newer release is unknown until the table names it.
+2. **Variables.** An `env` entry of a project file passes only if the table names the variable or the user lists it. A
+   name that equals a credential variable, ignoring case, is always refused.
+3. **The user's list** is `~/.cat/allowed_harness_settings.json`. It is a file of its own because installed releases
+   refuse an unknown field in `key_helper_programs.json`:
+
+   {"format_version": 1, "folders": [
+     {"harness": "claude", "folder": "/home/me/shop",
+      "settings": {"env.NODE_ENV": "test"},
+      "entries": ["workflows"],
+      "hooks": [{"event": "PreToolUse", "matcher": "Bash",
+        "hook": {"type": "command", "command": "/home/me/bin/check"}}]}]}
+
+   `folder` is the real absolute path of the user's project, not of the session's copy. For a managed or harness-home
+   file it is the folder that holds `managed-settings.json` or `settings.json`. `settings` maps a dotted name to the
+   exact value, and a hook matches by its event, matcher and whole handler, so a project that changes a listed command
+   is refused again. `settings`, `entries` and `hooks` are optional. Any other field, another version, a relative
+   folder, two entries for one harness and folder, over 64 KiB, or text that is not JSON makes the whole file unusable,
+   and the refusal says why. A missing or empty file lists nothing.
+4. **Who can change the list.** CAT reads only the file in the user's home. Installation makes it read-only to sandboxed
+   commands and to the harness's file tools, as it does `key_helper_programs.json`. CAT does not read the list when a
+   requesting session's commands can change or replace it. CAT reads it only when something would be refused without it.
+5. **What a listing cannot allow:** a credential variable, `apiKeyHelper`, the five commands of D383, or a value that a
+   check against the session's policy refuses.
+6. **A project's hooks** are those of its settings files and of the frontmatter of its skills, commands and agents, also
+   in folders below the project and in added folders. Frontmatter that CAT cannot parse is refused.
+7. **A listed hook of a sandboxed session** must also run a program that the session's commands, and those of a
+   requesting session, cannot change, because Claude Code runs it outside the sandbox. Its command gets the checks of
+   `apiKeyHelper`: a plain program with arguments, and no file named there that those commands can write. A script inside
+   the project does not pass, because the session can write its project. Listed `statusLine` and `fileSuggestion`
+   commands get the same checks. What the program itself reads or starts is the user's responsibility. Once requested
+   sessions are launched without their project's hooks, this check leaves those hooks out.
+8. **Entries of `.claude`.** Entries that can make Claude Code start programs or tasks, such as `workflows`, need the
+   user's list, and the comparison with the requester's project covers them. Any other entry that the table does not
+   name is refused unless listed. An empty file or folder counts as absent.
+9. **Managed and harness-home files that a requesting session's commands can change** are refused, whatever they hold.
+   When CAT cannot tell what those commands may write, every such file counts as changeable, as in the comparison above.
+10. **The refusal** names the file, the setting, entry or hook, what it could do, and the text to add to the list. It
+    shows the names of settings, events and matchers, but no value or command, because those can hold secrets.
+
+The list is common to both harnesses: `AllowedHarnessSettings` in the common module finds entries by harness and folder
+and names no harness. Codex needs no such check, because it refuses unknown settings of its layers and does not trust a
+requested project.
+
+Not covered: MCP servers of `.mcp.json` and of agent frontmatter in a launch from outside a sandbox, the files of a
+plugin that the user listed, commands that a skill's text runs, files that the session itself adds to `.claude` while it
+runs (a resume checks them), and skills of a folder outside the project that a link leads to.
 
 A server that takes the session's lock first answers, before its first scan, every request that an ended server took
 and did not answer: the request failed because the server ended, launch again. It removes those requests' archives.
@@ -7488,6 +7564,7 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 | D402 | From the security-gap decision: copies leave out files identical to a denied file, found by comparing bytes. | Counting hard links: misses renamed copies and needs native code on Windows. | An identical harmless file is also left out, and copies with a denial take longer. |
 | D403 | From the security-gap decision: a requester's documented built-in read limits bind the sessions it requests. | Reading only explicit denials: a requested session can read more than its requester. | Requested sessions lose access to the requester's hidden credential folders. |
 | D404 | User ruling, 2027-01-01: key and token commands are accepted only in a few fixed forms when a session is sandboxed. The forms are in WI-520 and await approval. | Checking any shell text for known bad constructs: extended repeatedly and still passes some cases. | Commands with shell syntax and unregistered scripts stop working until registered. |
+| D405 | CAT starts a Claude Code session only with settings, `.claude` entries and project hooks that one table knows to be harmless, that pass a check against the session's policy, or that the user listed by exact value for that folder in `~/.cat/allowed_harness_settings.json` (the user's security decision of 2026-12-29, applied 2027-01-01) | Refuse known bad settings only: every new setting passes; list names only: a project could swap the command behind a listed name; a list in the project: the project would allow itself; a new field in `key_helper_programs.json`: installed releases refuse the file | A setting of a newer Claude Code release in a project file refuses the session until CAT's table or the user's list names it; project hooks need a listing |
 | D382 | User ruling, 2026-12-29: a file that a key helper or token command names must be readable only by its owner when the user owns it; a system file that everyone can read passes. | Keeping the owner-only check for every named file: a helper that names a system certificate file is refused, and the user has to wrap it in a script. | The user's own key files must still be private. |
 | D383 | User ruling, 2026-12-29: a launch refuses a project's or local `.claude` settings that set `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper` or `proxyAuthHelper`, as it refuses `apiKeyHelper`. `customHeadersHelper` is not refused there, because Claude Code reads it from user and managed settings only. | Refusing `apiKeyHelper` only. | A project that sets one of these commands cannot be used for a requested session. |
 | D384 | User ruling, 2026-12-29: `repoint-cat-paths` also skips every folder whose name ends in `-reports` or `-results`. | Skipping only the folders named `log`, `logs`, `report`, `reports`, `result` and `results`. | A saved script below such a folder keeps its old path. |

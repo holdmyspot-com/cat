@@ -13967,7 +13967,7 @@ items below cite.
 - **Tests first:** `ClaudeConnectionSettingsTest.refusesUnknownSettingsKey`, `acceptsEveryKnownHarmlessKey`, `acceptsKeyThatUserAllows`, `ClaudeConnectionSettingsTest.projectCannotExtendAllowedKeys`, `RequesterProjectFilesTest.refusesUnknownClaudeEntry`.
 - **Gate:** the common checks. Also list which keys of the current settings reference the new list refuses, for the user to see before the merge.
 - **Needs:** the answer to Q5.
-- **Status:** not started.
+- **Status:** in progress. Design: D405 in `design.md`, which also merges this item's tests with the other list item's and moves the `.claude` entry test to `ClaudeConnectionSettingsTest`.
 
 **Common gate for WI-520 to WI-528** (insert once, ahead of the items):
 
@@ -14064,7 +14064,7 @@ items below cite.
 
 - **Gate:** common gate. If the user chooses another settings answer, change the first two rows before the item starts.
 - **Tier and dependencies:** executor-high. Needs the decision on unknown settings.
-- **Status:** not started.
+- **Status:** in progress. Design: D405 in `design.md`, which also merges this item's tests with the other list item's and moves the `.claude` entry test to `ClaudeConnectionSettingsTest`.
 
 ### WI-524 — A requested Claude session runs no command that its project names
 
