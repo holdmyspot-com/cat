@@ -18,12 +18,14 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -105,6 +107,147 @@ public final class GitWorktreeRegistrarTest
 
 			requireThat(failed, "failed").isTrue();
 			requireThat(worktree.resolve(".git"), "gitFile").isRegularFile();
+			requireThat(registeredWorktrees(project), "registeredWorktrees").isEqualTo(2L);
+		}
+	}
+
+	/**
+	 * Verifies that removing a worktree that lost its {@code .git} file, while its registration is locked, is refused
+	 * with the lock file to delete, and keeps the worktree's files and its registration.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void keepsLockedWorktreeWithoutGitFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = repository(cleanup.add(Files.createTempDirectory("cat-registrar-")));
+			Path campaign = campaign(project);
+			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
+			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
+			registrar.add(project, campaign);
+			Path document = document(worktree);
+			new Git(project).run("worktree", "lock", worktree.toString());
+			Files.delete(worktree.resolve(".git"));
+
+			String refusal = removalRefusal(registrar, project, campaign);
+
+			requireThat(refusal, "refusal").contains("Delete " + project.resolve(".git/worktrees/worktree/locked"));
+			requireThat(document, "document").isRegularFile();
+			requireThat(registeredWorktrees(project), "registeredWorktrees").isEqualTo(2L);
+		}
+	}
+
+	/**
+	 * Returns each entry of a repository that CAT reads to tell whether a locked registration names a worktree: the
+	 * folder of the registrations, one registration's folder and that registration's {@code gitdir} file.
+	 *
+	 * @return one case for each entry, relative to the project
+	 */
+	@DataProvider
+	public Object[][] registrationEntries()
+	{
+		return new Object[][]{{".git/worktrees"}, {".git/worktrees/worktree"}, {".git/worktrees/worktree/gitdir"}};
+	}
+
+	/**
+	 * Verifies that removing a worktree that lost its {@code .git} file is refused, and names what cannot be read,
+	 * when the user may not read an entry that tells whether a locked registration names the worktree.
+	 *
+	 * @param entry the entry, relative to the project
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "registrationEntries")
+	public void keepsWorktreeWithUnreadableRegistration(String entry) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = repository(cleanup.add(Files.createTempDirectory("cat-registrar-")));
+			if (!project.getFileSystem().supportedFileAttributeViews().contains("posix"))
+				throw new SkipException("The test cannot make a file unreadable without POSIX permissions");
+			Path campaign = campaign(project);
+			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
+			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
+			registrar.add(project, campaign);
+			Path document = document(worktree);
+			new Git(project).run("worktree", "lock", worktree.toString());
+			Files.delete(worktree.resolve(".git"));
+			Path unreadable = project.resolve(entry);
+			Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(unreadable);
+
+			Files.setPosixFilePermissions(unreadable, Set.of());
+			try
+			{
+				requireThat(Files.getPosixFilePermissions(unreadable), "unreadablePermissions").isEmpty();
+				if (Files.isReadable(unreadable))
+					throw new SkipException("This user can read a file whose permissions grant no reading");
+
+				String refusal = removalRefusal(registrar, project, campaign);
+
+				requireThat(refusal, "refusal").contains("cannot read " + unreadable);
+				requireThat(document, "document").isRegularFile();
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(unreadable, permissions);
+			}
+			requireThat(registeredWorktrees(project), "registeredWorktrees").isEqualTo(2L);
+		}
+	}
+
+	/**
+	 * Verifies that removing a worktree that lost its {@code .git} file deletes it when the only locked registration
+	 * names another worktree, also with a stray file among the registrations, and keeps that registration.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void deletesWorktreeWhenAnotherIsLocked() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
+			Path project = repository(root);
+			Path campaign = campaign(project);
+			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
+			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
+			registrar.add(project, campaign);
+			Path other = root.resolve("other");
+			Git git = new Git(project);
+			git.run("worktree", "add", "--detach", other.toString(), "HEAD");
+			git.run("worktree", "lock", other.toString());
+			Files.delete(worktree.resolve(".git"));
+			Files.writeString(project.resolve(".git/worktrees/stray"), "");
+
+			registrar.remove(project, campaign);
+
+			requireThat(Files.exists(worktree, LinkOption.NOFOLLOW_LINKS), "worktreeExists").isFalse();
+			requireThat(project.resolve(".git/worktrees/other/locked"), "otherLock").isRegularFile();
+			requireThat(registeredWorktrees(project), "registeredWorktrees").isEqualTo(2L);
+		}
+	}
+
+	/**
+	 * Verifies that removing a worktree that no longer exists succeeds, and keeps its locked registration.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void removalOfMissingWorktreeKeepsLock() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = repository(cleanup.add(Files.createTempDirectory("cat-registrar-")));
+			Path campaign = campaign(project);
+			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
+			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
+			registrar.add(project, campaign);
+			new Git(project).run("worktree", "lock", worktree.toString());
+			TemporaryDirectories.deleteRecursively(worktree);
+
+			registrar.remove(project, campaign);
+
 			requireThat(registeredWorktrees(project), "registeredWorktrees").isEqualTo(2L);
 		}
 	}
@@ -527,6 +670,29 @@ public final class GitWorktreeRegistrarTest
 			case REMOVE -> registrar.remove(project, campaign);
 			case RECREATE -> registrar.recreate(project, campaign);
 			case REPAIR -> registrar.repair(project, campaign);
+		}
+	}
+
+	/**
+	 * Removes a campaign's worktree and returns why the registrar refused to.
+	 *
+	 * @param registrar the registrar
+	 * @param project   the project
+	 * @param campaign  the campaign directory
+	 * @return the refusal's message, or an empty string if the removal succeeded
+	 * @throws IOException if the removal fails without being refused
+	 */
+	private static String removalRefusal(GitWorktreeRegistrar registrar, Path project, Path campaign)
+		throws IOException
+	{
+		try
+		{
+			registrar.remove(project, campaign);
+			return "";
+		}
+		catch (WorktreeRefusedException e)
+		{
+			return e.getMessage();
 		}
 	}
 

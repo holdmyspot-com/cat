@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.workspace;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import java.io.IOException;
 
 /**
@@ -19,5 +21,19 @@ public final class WorktreeRefusedException extends IOException
 	public WorktreeRefusedException(String message)
 	{
 		super(message);
+	}
+
+	/**
+	 * Creates an exception for a refusal that a failure led to.
+	 *
+	 * @param message why the operation is refused and what the user can do
+	 * @param cause   the failure that led to the refusal
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public WorktreeRefusedException(String message, Throwable cause)
+	{
+		super(message, cause);
+		requireThat(message, "message").isNotNull();
+		requireThat(cause, "cause").isNotNull();
 	}
 }

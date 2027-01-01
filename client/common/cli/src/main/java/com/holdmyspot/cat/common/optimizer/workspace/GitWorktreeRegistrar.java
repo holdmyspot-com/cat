@@ -12,12 +12,14 @@ import com.holdmyspot.cat.common.secrets.GitWorktreeRegistrarSecrets;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -52,6 +54,18 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	 * The text that precedes the registration's path in a worktree's {@code .git} file.
 	 */
 	private static final String GIT_FILE_PREFIX = "gitdir:";
+
+	/**
+	 * The name of Git's file, in a registration of a linked worktree, that holds the path of the worktree's {@code .git}
+	 * file.
+	 */
+	private static final String BACKLINK_FILE = "gitdir";
+
+	/**
+	 * The name of Git's file whose presence in a registration of a linked worktree locks it, which tells Git to keep the
+	 * worktree and the registration.
+	 */
+	private static final String LOCK_FILE = "locked";
 
 	static
 	{
@@ -271,25 +285,38 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		Path folder = registrationsFolder(common);
 		if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS))
 			return List.of();
-		// The ".git" file is compared by its name, so a link in its place does not stand for another worktree's file
-		Path dotGit = RealPaths.resolve(worktree).resolve(".git");
 		List<Path> naming = new ArrayList<>();
 		try (DirectoryStream<Path> registrations = Files.newDirectoryStream(folder))
 		{
 			for (Path registration : registrations)
 			{
-				Optional<Path> backlink = Links.linkedPath(registration.resolve("gitdir"), "", registration);
-				if (backlink.isEmpty() || !backlink.get().endsWith(".git"))
-					continue;
-				Path parent = backlink.get().getParent();
-				if (parent != null && RealPaths.resolve(parent).resolve(".git").equals(dotGit) &&
-					Files.notExists(registration.resolve("locked"), LinkOption.NOFOLLOW_LINKS))
+				if (isNaming(registration, worktree) &&
+					Files.notExists(registration.resolve(LOCK_FILE), LinkOption.NOFOLLOW_LINKS))
 				{
 					naming.add(registration);
 				}
 			}
 		}
 		return naming;
+	}
+
+	/**
+	 * Indicates whether a registration names a worktree: its {@code gitdir} file names the worktree's {@code .git} file,
+	 * whether or not that file exists.
+	 *
+	 * @param registration the registration's directory
+	 * @param worktree     the normalized absolute worktree
+	 * @return {@code true} if the registration names the worktree
+	 * @throws IOException if the {@code gitdir} file cannot be read, or a path cannot be resolved
+	 */
+	private static boolean isNaming(Path registration, Path worktree) throws IOException
+	{
+		Optional<Path> backlink = Links.linkedPath(registration.resolve(BACKLINK_FILE), "", registration);
+		if (backlink.isEmpty() || !backlink.get().endsWith(".git"))
+			return false;
+		// The ".git" file is compared by its name, so a link in its place does not stand for another worktree's file
+		Path parent = backlink.get().getParent();
+		return parent != null && RealPaths.resolve(parent).equals(RealPaths.resolve(worktree));
 	}
 
 	/**
@@ -312,13 +339,14 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	}
 
 	/**
-	 * Refuses to delete a campaign's worktree through a link, or while the worktree's registration is locked, which
-	 * tells Git to keep the worktree.
+	 * Refuses to delete a campaign's worktree through a link, while the worktree's registration is locked, which tells
+	 * Git to keep the worktree, or when CAT cannot read the registrations to tell whether a locked one names it. A locked
+	 * registration can name a worktree that has no {@code .git} file.
 	 *
 	 * @param project  the normalized absolute project
 	 * @param campaign the normalized absolute campaign directory
-	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or the repository's registrations, or
-	 *                                  the worktree's registration is locked
+	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or the repository's registrations, the
+	 *                                  worktree's registration is locked, or CAT cannot read the registrations
 	 * @throws IOException              if Git fails or a link cannot be read
 	 */
 	private static void requireDeletable(Path project, Path campaign) throws IOException
@@ -327,19 +355,122 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		requireNoLinks(linkFreeRoot(project, campaign), worktree);
 		Path common = commonDirectory(project);
 		requireNoLinks(common, registrationsFolder(common));
+		// Removing a worktree that is gone deletes no locked registration, so no lock stops that removal
+		if (!Files.notExists(worktree, LinkOption.NOFOLLOW_LINKS))
+		{
+			Optional<Path> namingLock = findNamingLock(common, worktree);
+			if (namingLock.isPresent())
+				throw lockedRefusal(worktree, namingLock.get());
+		}
+
 		Optional<Links> read = Links.read(project, campaign);
 		if (read.isEmpty())
 			return;
 		Links links = read.get();
-		Path lock = links.registration().resolve("locked");
-		// A registration that names another worktree is not this worktree's, so its lock does not keep this one
+		Path lock = links.registration().resolve(LOCK_FILE);
+		// The ".git" file also names a registration that still holds the path of the project before it was copied. A
+		// registration that names another worktree is not this worktree's, so its lock does not keep this one.
 		boolean isLocked = Files.exists(lock, LinkOption.NOFOLLOW_LINKS) &&
 			(links.isIntact() || links.isRepairable(project));
 		if (isLocked)
+			throw lockedRefusal(worktree, lock);
+	}
+
+	/**
+	 * Finds the lock file of a locked registration that names a worktree.
+	 *
+	 * @param common   the common directory of the project's repository, below which no link stands on the way to the
+	 *                 folder of registrations
+	 * @param worktree the normalized absolute worktree, on the way to which no link stands below the project
+	 * @return the lock file, or empty if no locked registration names the worktree
+	 * @throws WorktreeRefusedException if the folder of registrations cannot be listed, or a registration's lock, or a
+	 *                                  locked registration's {@code gitdir} file, cannot be read
+	 */
+	private static Optional<Path> findNamingLock(Path common, Path worktree) throws WorktreeRefusedException
+	{
+		Path folder = registrationsFolder(common);
+		// Unlike a test for a directory, this lets a folder that cannot be examined reach the listing, which fails
+		if (Files.notExists(folder, LinkOption.NOFOLLOW_LINKS))
+			return Optional.empty();
+		Path examined = folder;
+		try (DirectoryStream<Path> registrations = Files.newDirectoryStream(folder))
 		{
-			throw new WorktreeRefusedException("Git's registration of " + worktree + " is locked, so CAT leaves the " +
-				"worktree in place. Delete " + lock + " to unlock it, then try again.");
+			for (Path registration : registrations)
+			{
+				examined = registration;
+				// A stray file among the registrations is not one, and has no lock to read
+				boolean isFolder = findAttributes(registration).map(BasicFileAttributes::isDirectory).orElse(false);
+				if (!isFolder)
+					continue;
+				Path lock = registration.resolve(LOCK_FILE);
+				examined = lock;
+				if (findAttributes(lock, LinkOption.NOFOLLOW_LINKS).isEmpty())
+					continue;
+				Path backlink = registration.resolve(BACKLINK_FILE);
+				examined = backlink;
+				// isNaming() takes a file that cannot be examined for a missing one, so this examines the file first
+				if (findAttributes(backlink, LinkOption.NOFOLLOW_LINKS).isPresent() && isNaming(registration, worktree))
+					return Optional.of(lock);
+			}
 		}
+		catch (DirectoryIteratorException e)
+		{
+			throw unreadableRefusal(worktree, folder, e.getCause());
+		}
+		catch (IOException e)
+		{
+			throw unreadableRefusal(worktree, examined, e);
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * Reads the attributes of a file. Unlike {@link Files#exists}, which reports no file when the file cannot be
+	 * examined, this method then fails.
+	 *
+	 * @param file    the file
+	 * @param options how to treat a link
+	 * @return the attributes, or empty if there is no such file
+	 * @throws IOException if the file cannot be examined
+	 */
+	private static Optional<BasicFileAttributes> findAttributes(Path file, LinkOption... options) throws IOException
+	{
+		try
+		{
+			return Optional.of(Files.readAttributes(file, BasicFileAttributes.class, options));
+		}
+		catch (NoSuchFileException _)
+		{
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Creates the refusal to delete a worktree when CAT cannot tell whether a locked registration names it.
+	 *
+	 * @param worktree   the worktree
+	 * @param unreadable the file or folder that cannot be read
+	 * @param cause      the failure to read it
+	 * @return the refusal, which names what cannot be read
+	 */
+	private static WorktreeRefusedException unreadableRefusal(Path worktree, Path unreadable, IOException cause)
+	{
+		return new WorktreeRefusedException("CAT cannot read " + unreadable + ", so it cannot tell whether a locked " +
+			"registration names " + worktree + ", and leaves the worktree in place (" + cause.getClass().getSimpleName() +
+			": " + cause.getMessage() + "). Let CAT read it, then try again.", cause);
+	}
+
+	/**
+	 * Creates the refusal to delete a worktree whose registration is locked.
+	 *
+	 * @param worktree the worktree
+	 * @param lock     the registration's lock file
+	 * @return the refusal, which names the lock file to delete
+	 */
+	private static WorktreeRefusedException lockedRefusal(Path worktree, Path lock)
+	{
+		return new WorktreeRefusedException("Git's registration of " + worktree + " is locked, so CAT leaves the " +
+			"worktree in place. Delete " + lock + " to unlock it, then try again.");
 	}
 
 	/**
@@ -393,7 +524,7 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		String registrationLink = GIT_FILE_PREFIX + " " + gitText(links.registration().toRealPath()) + "\n";
 		new LinkFreeFolder(root, replacer).write(dotGit, registrationLink.getBytes(UTF_8));
 		String backlink = gitText(dotGit.toRealPath()) + "\n";
-		new LinkFreeFolder(links.common(), replacer).write(links.registration().resolve("gitdir"),
+		new LinkFreeFolder(links.common(), replacer).write(links.registration().resolve(BACKLINK_FILE),
 			backlink.getBytes(UTF_8));
 		return true;
 	}
@@ -446,7 +577,7 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 			if (!Files.isRegularFile(registration.resolve("HEAD"), LinkOption.NOFOLLOW_LINKS))
 				return Optional.empty();
 			return Optional.of(new Links(dotGit, named.get(), common, registration,
-				linkedPath(registration.resolve("gitdir"), "", registration)));
+				linkedPath(registration.resolve(BACKLINK_FILE), "", registration)));
 		}
 
 		/**

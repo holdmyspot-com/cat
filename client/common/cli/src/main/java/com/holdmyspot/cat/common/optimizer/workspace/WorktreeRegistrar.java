@@ -30,15 +30,15 @@ public interface WorktreeRegistrar
 
 	/**
 	 * Removes the campaign's worktree and its registration as {@link #remove(Path, Path)} does, and adds the worktree
-	 * again as {@link #add(Path, Path)} does. A worktree whose registration is locked is left in place. The caller then
-	 * writes the files that the worktree must hold.
+	 * again as {@link #add(Path, Path)} does. A worktree that {@link #remove(Path, Path)} leaves in place because of a
+	 * lock is not added again. The caller then writes the files that the worktree must hold.
 	 *
 	 * @param project  the project, which is the top-level directory of its repository
 	 * @param campaign the campaign directory
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or the repository's registrations,
-	 *                                  its registration is locked, or the operation is otherwise refused before it
-	 *                                  changes anything
+	 *                                  its registration is locked or cannot be read, or the operation is otherwise
+	 *                                  refused before it changes anything
 	 * @throws IOException              if the worktree cannot be deleted or Git fails
 	 */
 	void recreate(Path project, Path campaign) throws IOException;
@@ -47,16 +47,17 @@ public interface WorktreeRegistrar
 	 * Removes the campaign's worktree and Git's registration of it. The worktree's files are deleted following no link
 	 * among them. The registrations removed are those whose {@code gitdir} file names the worktree, and the one that the
 	 * worktree's {@code .git} file names when {@link #repair(Path, Path)} could give it to this worktree, as in a copied
-	 * project. A registration of another worktree stays, also while that worktree's directory is missing. A worktree
-	 * whose registration is locked is left in place. A worktree that does not exist leaves only the removal of the
-	 * registrations that name it.
+	 * project. A registration of another worktree stays, also while that worktree's directory is missing. A worktree is
+	 * left in place while one of the registrations to remove is locked, also when it has no {@code .git} file, and when
+	 * the registrations cannot be read to tell whether one is locked. A worktree that does not exist leaves only the
+	 * removal of the registrations that name it and are not locked.
 	 *
 	 * @param project  the project, which is the top-level directory of its repository
 	 * @param campaign the campaign directory
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or the repository's registrations,
-	 *                                  its registration is locked, or the operation is otherwise refused before it
-	 *                                  changes anything
+	 *                                  its registration is locked or cannot be read, or the operation is otherwise
+	 *                                  refused before it changes anything
 	 * @throws IOException              if the worktree cannot be deleted or Git fails
 	 */
 	void remove(Path project, Path campaign) throws IOException;

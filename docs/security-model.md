@@ -418,8 +418,7 @@ CAT also deletes files below the project: when a session starts, the folders of 
 longer keeps, with the worktrees of their prompt optimizer campaigns; when a Claude Code session ends, its rules files;
 a campaign's worktree that a command removes or creates again; and the outputs that it saved for a Codex agent. A link
 could send a deletion elsewhere: if the `temp` folder of an earlier session led to your home folder, a removal of that
-session's folder that followed the link would delete your files. When it makes these removals, CAT deletes nothing
-behind a link in the project:
+session's folder that followed the link would delete your files. What CAT does when it makes these removals:
 
 | What CAT finds | What it does |
 | --- | --- |
