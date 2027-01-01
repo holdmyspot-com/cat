@@ -222,7 +222,7 @@ public final class CodexSessionSandboxTest
 			CodexSystemFolder system = machineLayers(root, machine, managed, requirements);
 			for (Platform platform : List.of(Platform.WINDOWS_X64, Platform.WINDOWS_ARM64))
 			{
-				ReadDenials denials = CodexSessionSandbox.readDenials(platform, selection, system);
+				ReadDenials denials = CodexSessionSandbox.readDenials(platform, selection, system, List.of());
 
 				requireThat(denials, "denials").withContext(platform, "platform").isEqualTo(ReadDenials.NONE);
 			}
@@ -284,7 +284,8 @@ public final class CodexSessionSandboxTest
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-sandbox-"));
 			CodexSystemFolder system = machineLayers(root, machine, managed, requirements);
 
-			ReadDenials denials = CodexSessionSandbox.readDenials(Platform.WINDOWS_X64, selection, system);
+			ReadDenials denials = CodexSessionSandbox.readDenials(Platform.WINDOWS_X64, selection, system,
+				List.of());
 
 			requireThat(denials, "denials").isEqualTo(expected);
 		}
@@ -307,7 +308,7 @@ public final class CodexSessionSandboxTest
 				Platform.MACOS_ARM64))
 			{
 				ReadDenials denials = CodexSessionSandbox.readDenials(platform, Map.of("windows.sandbox", "elevated"),
-					system);
+					system, List.of());
 
 				requireThat(denials, "denials").withContext(platform, "platform").isEqualTo(ReadDenials.WHOLE_FOLDERS);
 			}

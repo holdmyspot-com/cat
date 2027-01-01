@@ -87,52 +87,68 @@ public final class CodexSessionSandbox
 	}
 
 	/**
-	 * Returns how the configuration of a session denies its commands reads. Codex's {@code unelevated} Windows
-	 * implementation cannot deny a read and refuses a configuration that denies one, so a session that Codex runs in it
-	 * is denied none. Its {@code elevated} implementation denies a folder through an entry that the folder's descendants
-	 * inherit, and a denied ancestor of a session's working folder makes the commands fail with error 267, so a session
-	 * in it is denied the entries beside the chain to its working folder. A session in another implementation, one whose
-	 * implementation CAT cannot tell, and every session off native Windows are denied their folders whole.
+	 * Returns how the configuration that Codex runs commands under denies them reads. Codex's {@code unelevated} Windows
+	 * implementation cannot deny a read and refuses a configuration that denies one, so commands that Codex runs in it
+	 * are denied none. Its {@code elevated} implementation denies a folder through an entry that the folder's descendants
+	 * inherit, and a denied ancestor of the commands' working folder makes them fail with error 267, so under it they are
+	 * denied the entries beside the chain to their working folder. Under another implementation, one whose
+	 * implementation CAT cannot tell, and off native Windows, they are denied their folders whole.
 	 * <p>
-	 * The implementation is the one that {@link CodexWindowsSandbox#implementation} reads from the session's selection,
-	 * which the session's configuration carries as its own settings, under the machine-wide configuration, managed
+	 * The implementation is the one that {@link CodexWindowsSandbox#implementation} reads from the asking session's
+	 * selection, which the configuration carries as its own settings, under the machine-wide configuration, managed
 	 * configuration and requirements.
+	 * <p>
+	 * Refuses commands that would be denied no read although the policy of the session that asks for them denies a
+	 * read, whether or not the denied path exists, because they could read what the asking session cannot. So
+	 * {@link ReadDenials#NONE} is returned only where the asking session is denied no read.
 	 *
-	 * @param platform  the platform that the session runs on
-	 * @param selection the parent's settings that select the Windows sandbox implementation, by dotted setting name
-	 * @param system    the machine-wide folder
-	 * @return how the session is denied reads
-	 * @throws NullPointerException if any of the arguments are null
+	 * @param platform      the platform that the commands run on
+	 * @param selection     the asking session's settings that select the Windows sandbox implementation, by dotted
+	 *                      setting name
+	 * @param system        the machine-wide folder
+	 * @param deniedToAsker the paths that the asking session's own policy denies reading
+	 * @return how the commands are denied reads
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if the Windows sandbox implementation cannot deny a read and
+	 *                                 {@code deniedToAsker} holds a path
 	 */
-	public static ReadDenials readDenials(Platform platform, Map<String, String> selection, CodexSystemFolder system)
+	public static ReadDenials readDenials(Platform platform, Map<String, String> selection, CodexSystemFolder system,
+		List<Path> deniedToAsker) throws SessionRefusedException
 	{
 		requireThat(platform, "platform").isNotNull();
 		requireThat(selection, "selection").isNotNull();
 		requireThat(system, "system").isNotNull();
+		requireThat(deniedToAsker, "deniedToAsker").isNotNull();
 		if (!platform.isWindows() || system.fallbackCause().isPresent())
 			return ReadDenials.WHOLE_FOLDERS;
 		List<String> overrides = new ArrayList<>();
 		for (Map.Entry<String, String> setting : selection.entrySet())
 			overrides.add(setting.getKey() + "=" + setting.getValue());
-		// The session's own configuration holds only the selection, so no other user configuration applies
+		// The commands' own configuration holds only the selection, so no other user configuration applies
 		CodexWriteGrants.Launch launch = new CodexWriteGrants.Launch(overrides, Optional.empty(), Optional.empty(),
 			false, List.of(), true);
 		Optional<String> implementation = CodexWindowsSandbox.implementation(system, system.config(), launch);
-		if (implementation.equals(Optional.of(UNELEVATED)))
-			return ReadDenials.NONE;
 		if (implementation.equals(Optional.of(ELEVATED)))
 			return ReadDenials.BESIDE_THE_CHAIN;
-		return ReadDenials.WHOLE_FOLDERS;
+		if (!implementation.equals(Optional.of(UNELEVATED)))
+			return ReadDenials.WHOLE_FOLDERS;
+		if (deniedToAsker.isEmpty())
+			return ReadDenials.NONE;
+
+		String count = "";
+		if (deniedToAsker.size() > 1)
+			count = " (one of " + deniedToAsker.size() + " such paths)";
+		throw new SessionRefusedException("CAT does not run the commands: Codex's unelevated Windows sandbox cannot " +
+			"deny a read, and the asking session is denied reading " + deniedToAsker.getFirst() + count + ", which the " +
+			"commands could then read. Set [windows] sandbox = \"mxc\" or \"elevated\" in the Codex configuration, or " +
+			"remove the read denials of the asking session, then try again.");
 	}
 
 	/**
 	 * Returns how the configuration of a session that a launch starts or resumes denies its commands reads: as
-	 * {@link #readDenials} returns it for the bound's selection when the bound has a sandbox, and
-	 * {@link ReadDenials#WHOLE_FOLDERS} when it has none.
-	 * <p>
-	 * Refuses a launch whose session would be denied no read although the policy of the session that asks for it denies
-	 * a read, whether or not the denied path exists, because the new session could read what the asking session cannot.
-	 * A denial that only the launch or CAT adds is no reason to refuse.
+	 * {@link #readDenials} returns it for the bound's selection and the asking session's read denials when the bound has
+	 * a sandbox, and {@link ReadDenials#WHOLE_FOLDERS} when it has none. A denial that only the launch or CAT adds is no
+	 * reason to refuse.
 	 *
 	 * @param platform the platform that the session runs on
 	 * @param bound    the policy that bounds the launch
@@ -150,18 +166,7 @@ public final class CodexSessionSandbox
 		requireThat(system, "system").isNotNull();
 		if (!bound.sandboxed())
 			return ReadDenials.WHOLE_FOLDERS;
-		ReadDenials denials = readDenials(platform, bound.sandboxSelection(), system);
-		List<Path> inherited = bound.parentReadDenials();
-		if (denials != ReadDenials.NONE || inherited.isEmpty())
-			return denials;
-
-		String count = "";
-		if (inherited.size() > 1)
-			count = " (one of " + inherited.size() + " such paths)";
-		throw new SessionRefusedException("CAT does not start the session: Codex's unelevated Windows sandbox cannot " +
-			"deny a read, and the asking session is denied reading " + inherited.getFirst() + count + ", which the " +
-			"session could then read. Set [windows] sandbox = \"mxc\" or \"elevated\" in the Codex configuration, or " +
-			"remove the read denials of the asking session, then start the session again.");
+		return readDenials(platform, bound.sandboxSelection(), system, bound.parentReadDenials());
 	}
 
 	/**

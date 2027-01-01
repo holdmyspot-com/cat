@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
@@ -274,6 +275,31 @@ public final class CodexStartupHookComparisonTest
 				}
 				requireThat(writable, "writable").isEqualTo(List.of(fixture.home.toString()));
 			}
+		}
+	}
+
+	/**
+	 * Under Codex's unelevated Windows sandbox, which cannot deny a read, the comparison of an owner that is denied a
+	 * read starts no Codex process, neither to install the plugins nor to inspect their hooks.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesUnelevatedDeniedComparison() throws IOException
+	{
+		// Requirement: R-I51
+		try (Fixture fixture = new Fixture(false))
+		{
+			Path denied = Files.createDirectory(fixture.root.resolve("denied"));
+			CodexHookConfinement sandbox = new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(
+				Platform.WINDOWS_X64, fixture.bin.resolve("codex"), Map.of("windows.sandbox", "unelevated"),
+				CodexSystemFolder.at(fixture.root)));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				fixture.resolve(List.of(denied), List.of(), Optional.of(sandbox)));
+
+			requireThat(refusal.getMessage(), "message").contains("unelevated").contains(denied.toString());
+			requireThat(fixture.commands, "launches").isEmpty();
 		}
 	}
 

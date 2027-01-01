@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -185,9 +186,11 @@ public final class CodexHookProcess
 	 * @param sandbox   the native Codex executable and the settings that choose its Windows implementation
 	 * @param policy    the authenticated owner's command policy
 	 * @param json      the sandbox state mapper
-	 * @throws IOException   if the paths or network permissions cannot be confined by the native sandbox
-	 * @throws PolicyRefusal if the owner could replace a native executable, a link that leads to it or the helpers that
-	 *                       it starts
+	 * @throws IOException             if the paths or network permissions cannot be confined by the native sandbox
+	 * @throws SessionRefusedException if the sandbox's Windows implementation cannot deny a read and {@code policy}
+	 *                                 denies one
+	 * @throws PolicyRefusal           if the owner could replace a native executable, a link that leads to it or the
+	 *                                 helpers that it starts
 	 */
 	public static void prepare(ProcessBuilder builder, Path scratch, Optional<Path> trialHome, Sandbox sandbox,
 		ParentPolicy policy, JsonMapper json) throws IOException, PolicyRefusal
@@ -221,11 +224,13 @@ public final class CodexHookProcess
 	 * @param sandbox         the native Codex executable and the settings that choose its Windows implementation
 	 * @param policy          the authenticated owner's command policy
 	 * @param json            the sandbox state mapper
-	 * @throws IOException   if the owner cannot write a path, or the paths or network permissions cannot be confined
-	 *                       by the native sandbox, or the Codex executable is npm's launcher and its native program is
-	 *                       missing
-	 * @throws PolicyRefusal if the owner could replace a native executable, a link that leads to it or the helpers that
-	 *                       it starts
+	 * @throws IOException             if the owner cannot write a path, or the paths or network permissions cannot be
+	 *                                 confined by the native sandbox, or the Codex executable is npm's launcher and its
+	 *                                 native program is missing
+	 * @throws SessionRefusedException if the sandbox's Windows implementation cannot deny a read and {@code policy}
+	 *                                 denies one
+	 * @throws PolicyRefusal           if the owner could replace a native executable, a link that leads to it or the
+	 *                                 helpers that it starts
 	 */
 	public static void confine(ProcessBuilder builder, List<Path> writable, List<String> variables,
 		Path sandboxesParent, Sandbox sandbox, ParentPolicy policy, JsonMapper json) throws IOException, PolicyRefusal
@@ -253,9 +258,11 @@ public final class CodexHookProcess
 			for (String directory : NATIVE_PATH.split(":"))
 				policy.requireTrustedTree(Path.of(directory));
 		}
-		// Codex's unelevated Windows implementation cannot deny a read and refuses a profile that denies one, and its
-		// elevated implementation fails the hook's commands when a folder that holds their working folder is denied
-		ReadDenials denials = CodexSessionSandbox.readDenials(platform, sandbox.selection(), sandbox.system());
+		// Codex's unelevated Windows implementation cannot deny a read and refuses a profile that denies one, so a hook
+		// that it would run without the owner's read denials is refused. Its elevated implementation fails the hook's
+		// commands when a folder that holds their working folder is denied
+		ReadDenials denials = CodexSessionSandbox.readDenials(platform, sandbox.selection(), sandbox.system(),
+			policy.readDenials());
 		String state = state(json, workspace, writable, policy, denials).toString();
 
 		String projectTrust = "projects={\"" + TomlStrings.escape(workspace.toString()) +

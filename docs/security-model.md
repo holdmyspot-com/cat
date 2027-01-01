@@ -1629,10 +1629,10 @@ parent's already do, and the limits that only a sandbox enforces do not hold for
 login copy and key file. Claude Code's permission rules still govern its file tools.
 
 A Codex session on native Windows that runs in Codex's `unelevated` sandbox is the one other exception to those limits:
-that sandbox cannot deny reads. CAT refuses to start or resume such a session when its parent's sandbox denies reading a
-path. Otherwise it starts the session without denied reads, and the session's commands could read its own login copies
-and key file, and every other file that CAT otherwise denies, as its parent's commands can read your files (see
-[Sandboxes on native Windows](#sandboxes-on-native-windows)).
+that sandbox cannot deny reads. CAT refuses to start or resume such a session, and to run a hook in that sandbox, when
+the parent's sandbox denies reading a path. Otherwise it starts the session without denied reads, and the session's
+commands could read its own login copies and key file, and every other file that CAT otherwise denies, as its parent's
+commands can read your files (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 **Prompt optimization needs a sandbox.** Each trial runs in the same type of sandbox as the session that runs the prompt
 optimizer, and the sandbox is what keeps a trial from reading the held-out test cases or changing files outside its
@@ -1644,7 +1644,8 @@ session on native Windows, or when the transcript of a Claude Code session holds
 server also refuses each trial that the prompt optimizer requests from a session without a sandbox. On Windows, run
 prompt optimization from Claude Code inside WSL2 ([install WSL](https://learn.microsoft.com/windows/wsl/install)).
 From Codex, CAT allows it under any of Codex's Windows sandboxes, but use `mxc` or `elevated`, because under
-`unelevated` CAT gives a trial no denied reads, so its commands could read the held-out test cases. No Windows sandbox
+`unelevated` CAT gives a trial no denied reads, so its commands could read the held-out test cases, and CAT runs no
+hook of a trial there when the asking session is denied reading a path. No Windows sandbox
 has yet run a prompt optimizer trial in CAT's checks (see
 [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
@@ -1800,7 +1801,9 @@ isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/win
 	([Codex's test](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/tests/windows_sandbox.rs)). So when
 	the asking session's sandbox denies it reading a path, CAT refuses to start or resume a session that Codex would run
 	under `unelevated`, also when nothing exists at the path. The refusal names a denied path: select `mxc` or `elevated`,
-	or remove the asking session's read denials, then start the session again. Otherwise CAT starts the session without
+	or remove the asking session's read denials, then start the session again. CAT refuses in the same way, and with the
+	same message, to run a hook in Codex's sandbox, such as a hook of a prompt optimizer trial. Otherwise CAT starts the
+	session without
 	any denied read, whether the launch names it with `--deny-read` or CAT adds it on every platform. Nothing keeps the
 	session's commands from reading its own login copies and key file, the results folder and the session log, as the
 	commands of the session that started it can read your files, and a prompt optimizer trial under `unelevated` could

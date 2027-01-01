@@ -16,12 +16,14 @@ import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookPair;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
+import com.holdmyspot.cat.common.test.ExitedProcess;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.policy.WriteUncertainty;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 
@@ -255,14 +257,71 @@ public final class CodexHookProcessTest
 	}
 
 	/**
-	 * Verifies that a hook that Windows runs under {@code unelevated}, which cannot deny a read and refuses a profile
-	 * that denies one, gets no denied reads.
+	 * Verifies that a hook of an owner that is denied a read does not start under {@code unelevated}, which cannot deny
+	 * a read, and that the process is left without a command that runs it without the denial.
 	 *
 	 * @throws IOException   if the fixture cannot be created
 	 * @throws PolicyRefusal if the owner could replace the executable
 	 */
 	@Test
-	public void unelevatedHookHasNoDeniedReads() throws IOException, PolicyRefusal
+	public void unelevatedRefusesDeniedHook() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I51
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			ProcessBuilder builder = fixture.builder();
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
+				CodexHookProcess.prepare(builder, fixture.scratch, Optional.empty(),
+					fixture.sandbox(Platform.WINDOWS_X64, Map.of("windows.sandbox", "unelevated")),
+					fixture.policy(List.of(fixture.denied)), JSON));
+
+			requireThat(refusal.getMessage(), "message").contains("unelevated").contains(fixture.denied.toString());
+			requireThat(builder.command(), "command").isEqualTo(HOOK);
+		}
+	}
+
+	/**
+	 * Verifies that the launcher of a comparison's hooks starts no process for an owner that is denied a read under
+	 * {@code unelevated}.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void unelevatedLaunchesNoDeniedHook() throws IOException
+	{
+		// Requirement: R-I51
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			List<ProcessBuilder> started = new ArrayList<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() ->
+			{
+			}, Clock.systemUTC(), builder ->
+			{
+				started.add(builder);
+				return new ExitedProcess(builder, 0, "", "");
+			});
+			HookCheck.Launcher launcher = CodexHookProcess.launcher(
+				fixture.sandbox(Platform.WINDOWS_X64, Map.of("windows.sandbox", "unelevated")),
+				fixture.policy(List.of(fixture.denied)), JSON, executables);
+
+			expectThrows(SessionRefusedException.class, () ->
+				launcher.start(fixture.builder(), fixture.scratch, Optional.empty()));
+
+			requireThat(started, "started").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a hook of an owner that is denied no read starts in the sandbox under {@code unelevated}.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the owner could replace the executable
+	 */
+	@Test
+	public void unelevatedRunsHookWithoutDenials() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I51
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -272,8 +331,11 @@ public final class CodexHookProcessTest
 
 			CodexHookProcess.prepare(builder, fixture.scratch, Optional.empty(),
 				fixture.sandbox(Platform.WINDOWS_X64, Map.of("windows.sandbox", "unelevated")),
-				fixture.policy(List.of(fixture.denied)), JSON);
+				fixture.policy(List.of()), JSON);
 
+			List<String> command = received(Platform.WINDOWS_X64, builder.command());
+			requireThat(command.get(1), "subcommand").isEqualTo("sandbox");
+			requireThat(command.subList(command.lastIndexOf("--") + 1, command.size()), "hook").isEqualTo(HOOK);
 			requireThat(accesses(builder), "accesses").doesNotContain("deny");
 		}
 	}
