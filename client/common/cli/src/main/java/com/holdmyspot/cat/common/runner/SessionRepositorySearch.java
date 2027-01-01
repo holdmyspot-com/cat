@@ -126,8 +126,9 @@ public final class SessionRepositorySearch
 
 	/**
 	 * Finds which of the places, and which of the denied files' content, the repository holds. A commit counts whether
-	 * or not a ref or a reflog entry reaches it. The search ends at the first file that it finds at a place, so the
-	 * result names only what it found up to then. With no place and no denied file, nothing is searched.
+	 * or not a ref or a reflog entry reaches it. The search ends at the first file that it finds at a place, and at the
+	 * first object that holds a denied file's content, so the result names only what it found up to then. With no place
+	 * and no denied file, nothing is searched.
 	 *
 	 * @param places         the places of the repository to look at
 	 * @param deniedFiles    the files and folders that the resume's caller newly denies the session reading, and the
@@ -296,7 +297,11 @@ public final class SessionRepositorySearch
 			String type = object.group("type");
 			Path denied = deniedById.get(object.group("id"));
 			if (type.equals("blob") && denied != null)
+			{
 				findings.stored().add(denied);
+				// One such object refuses the resume, so the search reads no more of what the repository holds
+				throw new SearchStop();
+			}
 			if (type.equals("commit") && !places.isEmpty())
 			{
 				commits.add(object.group("id"));

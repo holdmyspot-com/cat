@@ -1296,7 +1296,7 @@ session.
 	the session started. The record covers nothing once a launch left the denied files readable, as an unsandboxed launch
 	does, when the resume does not leave them readable, and when the record is missing or cannot be read.
 
-	The search looks in these places, and ends at the first file that it finds at a denied path's place:
+	The search looks in these places, and ends at its first finding:
 	- every commit that the repository's object store holds, whether or not a branch, another ref or a reflog entry
 		reaches it, for a file at the place that a newly denied path has in the project, the workspace or the session's
 		project;

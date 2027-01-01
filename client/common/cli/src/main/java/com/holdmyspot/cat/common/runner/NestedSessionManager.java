@@ -1619,9 +1619,9 @@ public final class NestedSessionManager
 	 * <p>
 	 * The search looks at every commit of the repository's object store, whether or not a ref or a reflog entry reaches
 	 * it, and every index, including those of linked work trees, for the places of the newly denied paths that lie in the
-	 * project, the workspace or the session's project, and ends at the first file that it finds. A denied folder covers
-	 * the files below it, a file need not exist, and on macOS and Windows a place covers names that differ only in letter
-	 * case. It also refuses if the object store holds the content of a newly denied file that exists, under any name.
+	 * project, the workspace or the session's project, and ends at its first finding. A denied folder covers the files
+	 * below it, a file need not exist, and on macOS and Windows a place covers names that differ only in letter case. It
+	 * also refuses if the object store holds the content of a newly denied file that exists, under any name.
 	 * <p>
 	 * A file whose copy the session's start removed does not count, whatever the session has since committed or staged at
 	 * its place, and neither does one that the copy of its folder never takes. In the session's project, a file at or

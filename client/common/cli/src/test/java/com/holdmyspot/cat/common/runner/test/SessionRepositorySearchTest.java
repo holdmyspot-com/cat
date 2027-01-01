@@ -695,6 +695,37 @@ public final class SessionRepositorySearchTest
 	}
 
 	/**
+	 * Verifies that the search stops at the first object that holds a denied file's content, so that what Git lists
+	 * after it is not read. The scripted listing holds that object and then output that no search can read.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void stopsAtFirstDeniedContent() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-content-stop-"));
+			Files.createDirectories(root.resolve("project/.git"));
+			Path denied = Files.writeString(root.resolve("denied.key"), SECRET, UTF_8);
+			String id = "3".repeat(40);
+			SessionRepositorySearch search = search(root, scripted(new ArrayList<>(), command ->
+			{
+				if (command.contains("hash-object"))
+					return new ScriptedGit(0, id + "\n");
+				if (command.contains("cat-file"))
+					return new ScriptedGit(0, "blob " + id + "\nunreadable\n");
+				return new ScriptedGit(0, "");
+			}), Platform.current());
+
+			Findings findings = search.find(List.of(), List.of(denied), List.of(), List.of(), _ -> false);
+
+			requireThat(findings.stored(), "stored").isEqualTo(Set.of(denied));
+		}
+	}
+
+	/**
 	 * Verifies that a search is refused when Git lists more entries than the limit, also when each of them is withheld.
 	 * A few trees that reuse each other make one commit list many more files than the repository holds objects.
 	 *
