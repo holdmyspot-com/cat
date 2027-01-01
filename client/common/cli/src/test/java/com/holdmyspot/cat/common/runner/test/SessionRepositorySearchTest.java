@@ -473,6 +473,37 @@ public final class SessionRepositorySearchTest
 	}
 
 	/**
+	 * Verifies that the search does not compare a file that the session was given and that the session that asked for the
+	 * resume may not read, so a file that CAT's options deny with the same content still counts as held by the
+	 * repository.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void comparesNoUnreadableSuppliedFile() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-supplied-"));
+			Path project = repositoryWithCommit(root);
+			write(project.resolve("notes.txt"), SECRET);
+			new Git(project).run("hash-object", "-w", "--", "notes.txt");
+			Path denied = Files.writeString(root.resolve("secret.key"), SECRET, UTF_8);
+			Path supplied = Files.writeString(root.resolve("copy.key"), SECRET, UTF_8);
+			Path unreadable = supplied.toRealPath();
+			String home = root.resolve("user-home").toString();
+			SessionRepositorySearch search = new SessionRepositorySearch(project,
+				Map.of("PATH", System.getenv("PATH"), "HOME", home, "USERPROFILE", home), Yielding.executableFiles(),
+				Platform.current(), Clock.systemUTC(), Limits.DEFAULT, (_, _) -> false, path -> !path.equals(unreadable));
+
+			Findings findings = search.find(List.of(), List.of(), List.of(denied), List.of(supplied), _ -> false);
+
+			requireThat(findings.stored(), "stored").isEqualTo(Set.of(denied));
+		}
+	}
+
+	/**
 	 * Verifies that a denied file whose content cannot be read makes the search refuse, because it cannot tell whether
 	 * the repository holds that content.
 	 *
