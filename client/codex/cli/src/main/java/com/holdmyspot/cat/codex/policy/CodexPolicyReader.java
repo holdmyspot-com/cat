@@ -211,6 +211,11 @@ public final class CodexPolicyReader
 	 * denies a read there, the commands of each of those policies must be unable to change or create any file that the
 	 * configuration is read from, or to put another file in its place by moving a folder above it. This includes a
 	 * trusted project folder's configuration file.
+	 * <p>
+	 * A session can also change which project folders' files Codex reads, by creating a project root marker or
+	 * {@code .git} in its working directory. The same therefore holds for a file that Codex does not read now although
+	 * the trust entries could make it, as {@link CodexConfiguration#findUnreadProjectSources} finds them, and such a
+	 * file must set none of these settings.
 	 *
 	 * @param session         the session
 	 * @param threadId        the thread that asks, or empty for the session's main thread
@@ -224,7 +229,8 @@ public final class CodexPolicyReader
 	 * @throws PolicyRefusal        if the configuration cannot be read safely; on Windows, also if the session's policy
 	 *                              cannot be read safely, or that policy or an earlier one denies a read and the
 	 *                              commands of one of them may change, create or replace a file that the configuration
-	 *                              is read from
+	 *                              is or could be read from, or a file that it could be read from sets one of these
+	 *                              settings
 	 */
 	public Map<String, String> readSandboxSelection(CodexSession session, Optional<String> threadId, Platform platform,
 		List<ParentPolicy> earlierPolicies) throws IOException, PolicyRefusal
@@ -250,19 +256,60 @@ public final class CodexPolicyReader
 			{
 				List<ParentPolicy> claims = new ArrayList<>(reading.claims());
 				claims.addAll(earlierPolicies);
+				List<Path> unreadSources = configuration.findUnreadProjectSources(
+					CodexReleaseFacts.layout(differences.selection()), codexHome, session.cwd());
 				requireImmovableSources(configuration.possibleSources(), claims);
+				requireImmovableSources(unreadSources, claims);
+				requireNoSandboxSelection(unreadSources);
 			}
 		}
-		JsonNode merged = configuration.merged();
+		return sandboxSelection(configuration.merged());
+	}
+
+	/**
+	 * Returns the settings of a configuration that select the Windows sandbox implementation.
+	 *
+	 * @param values the configuration's values
+	 * @return each such setting that the values hold as a string or a boolean, by dotted name, and its value
+	 */
+	private static Map<String, String> sandboxSelection(JsonNode values)
+	{
 		Map<String, String> selection = new TreeMap<>();
 		for (String key : SANDBOX_SELECTION)
 		{
 			int dot = key.indexOf('.');
-			JsonNode value = merged.path(key.substring(0, dot)).path(key.substring(dot + 1));
+			JsonNode value = values.path(key.substring(0, dot)).path(key.substring(dot + 1));
 			if (value.isString() || value.isBoolean())
 				selection.put(key, value.asString());
 		}
 		return selection;
+	}
+
+	/**
+	 * Requires that none of the configuration files that Codex does not read, but could, selects the Windows sandbox
+	 * implementation.
+	 *
+	 * @param files the files, which need not exist
+	 * @throws IOException   if a file cannot be read
+	 * @throws PolicyRefusal if a file cannot be parsed or sets a sandbox selection
+	 */
+	private static void requireNoSandboxSelection(List<Path> files) throws IOException, PolicyRefusal
+	{
+		for (Path file : files)
+		{
+			if (!Files.exists(file))
+				continue;
+			Optional<String> selected = sandboxSelection(CodexConfiguration.parse(file)).keySet().stream().findFirst();
+			if (selected.isPresent())
+			{
+				String key = selected.get();
+				throw new PolicyRefusal("the Codex configuration file " + file + " sets \"" + key + "\", but Codex " +
+					"does not read that file for this session, which is denied a read and could have caused that by " +
+					"creating a project root marker or .git below the file's folder", "Remove \"" + key + "\" from " +
+					file + ", setting it in Codex's user configuration if you need it, or remove the project root " +
+					"marker or .git that keeps Codex from reading the file, then start a new session");
+			}
+		}
 	}
 
 	/**
@@ -705,10 +752,10 @@ public final class CodexPolicyReader
 	}
 
 	/**
-	 * Requires that the commands of none of the given policies can change or create a file that a configuration is read
-	 * from, or put another file in its place by moving a folder above it.
+	 * Requires that the commands of none of the given policies can change or create a file that a configuration is or
+	 * could be read from, or put another file in its place by moving a folder above it.
 	 *
-	 * @param files  the files that the configuration is read from, which need not exist
+	 * @param files  the files, which need not exist
 	 * @param claims the policies that bound the commands
 	 * @throws IOException   if a symbolic link in a path cannot be read
 	 * @throws PolicyRefusal if the commands of a policy may change, create or replace one of the files

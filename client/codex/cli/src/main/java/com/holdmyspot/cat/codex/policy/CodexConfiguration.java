@@ -39,13 +39,15 @@ import tools.jackson.dataformat.toml.TomlMapper;
  *
  * @param layers          the layers that exist, the lowest first
  * @param merged          the merged values
+ * @param trustValues     the merged values of the layers other than the project folders' ones, which decide the
+ *                        project root and the trusted folders
  * @param trustDecision   {@code true} if the user's configuration trusts or distrusts the working directory
  * @param sources         the files that the layers and the requirements come from
  * @param possibleSources each file that a layer or the requirements come from if it exists: the files of
  *                        {@code sources} and those that do not exist, whose creation would change the configuration
  */
-public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean trustDecision, List<Path> sources,
-	List<Path> possibleSources)
+public record CodexConfiguration(List<Layer> layers, ObjectNode merged, ObjectNode trustValues,
+	boolean trustDecision, List<Path> sources, List<Path> possibleSources)
 {
 	private static final TomlMapper TOML = TomlMapper.builder().build();
 	/**
@@ -64,6 +66,7 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	 *
 	 * @param layers          the layers that exist, the lowest first
 	 * @param merged          the merged values
+	 * @param trustValues     the merged values of the layers other than the project folders' ones
 	 * @param trustDecision   {@code true} if the user's configuration trusts or distrusts the working directory
 	 * @param sources         the files that the layers and the requirements come from
 	 * @param possibleSources each file that a layer or the requirements come from if it exists
@@ -73,6 +76,7 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	{
 		layers = List.copyOf(layers);
 		requireThat(merged, "merged").isNotNull();
+		requireThat(trustValues, "trustValues").isNotNull();
 		sources = List.copyOf(sources);
 		possibleSources = List.copyOf(possibleSources);
 	}
@@ -190,7 +194,49 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 			scopes.get(ConfigurationScope.PROJECT).add(new Layer(values.get(), false, Optional.of(file)));
 		}
 		List<Layer> layers = inOrder(layout, scopes);
-		return new CodexConfiguration(layers, merge(layers), trust.decides(cwd), sources, possibleSources);
+		return new CodexConfiguration(layers, merge(layers), beforeProjects, trust.decides(cwd), sources,
+			possibleSources);
+	}
+
+	/**
+	 * Returns the project configuration files that no layer comes from, although the trust entries could make Codex
+	 * read them.
+	 * <p>
+	 * Codex reads a project folder's file only from the project root down to the working directory, and only if the
+	 * folder is trusted. A file or folder that a session creates, such as a {@code project_root_markers} entry or
+	 * {@code .git} in its working directory, moves the project root or the Git repository root, and so drops files that
+	 * Codex read before. A file is therefore returned if the configuration would trust its folder, or a folder above
+	 * it, as a working directory. The file of a folder whose own entry distrusts it is not returned, since no such
+	 * change makes Codex read it.
+	 *
+	 * @param layout    which file of a project folder Codex reads
+	 * @param codexHome Codex's home, whose file is the user's own
+	 * @param cwd       the session's working directory
+	 * @return the files, whether or not they exist, the outermost first
+	 * @throws IOException if a folder's real path or a {@code .git} file cannot be read
+	 */
+	List<Path> findUnreadProjectSources(ConfigurationLayout layout, Path codexHome, Path cwd) throws IOException
+	{
+		Map<Path, String> levels = CodexProjectTrust.of(trustValues, cwd).levels();
+		List<Path> folders = new ArrayList<>();
+		for (Path folder = cwd; folder != null; folder = folder.getParent())
+			folders.addFirst(folder);
+		List<Path> files = new ArrayList<>();
+		boolean isAtOrBelowTrusted = false;
+		for (Path folder : folders)
+		{
+			isAtOrBelowTrusted = isAtOrBelowTrusted ||
+				CodexProjectTrust.of(trustValues, folder).trusts(folder);
+			if (!isAtOrBelowTrusted)
+				continue;
+
+			Path file = folder.resolve(layout.projectConfiguration());
+			boolean isRead = possibleSources.contains(file) || sameFile(file.getParent(), codexHome);
+			boolean isDistrusted = Files.exists(folder) && "untrusted".equals(levels.get(folder.toRealPath()));
+			if (!isRead && !isDistrusted)
+				files.add(file);
+		}
+		return files;
 	}
 
 	/**
@@ -269,13 +315,26 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 		if (!Files.exists(file))
 			return Optional.empty();
 		sources.add(file);
+		return Optional.of(parse(file));
+	}
+
+	/**
+	 * Parses a TOML file.
+	 *
+	 * @param file the file
+	 * @return the file's values
+	 * @throws IOException   if the file cannot be read
+	 * @throws PolicyRefusal if the file cannot be parsed
+	 */
+	static ObjectNode parse(Path file) throws IOException, PolicyRefusal
+	{
 		String text = Files.readString(file);
 		try
 		{
 			JsonNode values = TOML.readTree(text);
 			if (values instanceof ObjectNode table)
-				return Optional.of(table);
-			return Optional.of(JsonNodeFactory.instance.objectNode());
+				return table;
+			return JsonNodeFactory.instance.objectNode();
 		}
 		catch (JacksonException e)
 		{

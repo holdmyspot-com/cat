@@ -496,6 +496,136 @@ public final class CodexPolicyReaderTest
 	}
 
 	/**
+	 * Returns configuration files that Codex does not read for a session whose working folder, {@code project}, is its
+	 * own project root, while the folder that holds {@code project} is trusted. A session can bring that state about by
+	 * marking its working folder as a project root or a Git repository.
+	 *
+	 * @return the files, as names below the session's files
+	 */
+	@DataProvider
+	public Object[][] unreadConfigurationFiles()
+	{
+		return new Object[][]
+		{
+			{".codex/config.toml"},
+			{"project/.codex/config.toml"}
+		};
+	}
+
+	/**
+	 * Verifies that a Windows session that is denied a read gets no sandbox selection while a configuration file of a
+	 * trusted location, which Codex does not read for the session, sets one.
+	 *
+	 * @param file the configuration file, as a name below the session's files
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses, as the test expects
+	 */
+	@Test(dataProvider = "unreadConfigurationFiles", expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = "(?s).*\\.codex[/\\\\]config\\.toml sets \"windows\\.sandbox\".*")
+	public void selectionRefusesUnreadSelection(String file) throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("home/.codex/config.toml", trustedParentConfiguration(session,
+				session.folder("other/extra")));
+			session.write(file, """
+				[windows]
+				sandbox = "unelevated"
+				""");
+
+			session.readSandboxSelection("exec", "summarize");
+		}
+	}
+
+	/**
+	 * Verifies that a Windows session that is denied a read gets no sandbox selection while its commands could create
+	 * the configuration file of a trusted location that Codex does not read for the session.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses, as the test expects
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = "(?s).*lets its commands write .*\\.codex[/\\\\]config\\.toml.*")
+	public void selectionRefusesCreatableUnreadFile() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("home/.codex/config.toml", trustedParentConfiguration(session, session.folder(".codex")));
+
+			session.readSandboxSelection("exec", "summarize");
+		}
+	}
+
+	/**
+	 * Verifies that a configuration file that Codex does not read for a session leaves the sandbox selection of a
+	 * Windows session that is denied a read in place when it selects nothing, or when the configuration distrusts its
+	 * folder.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses
+	 */
+	@Test
+	public void selectionAcceptsHarmlessUnreadFiles() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("home/.codex/config.toml", trustedParentConfiguration(session,
+				session.folder("other/extra")) + """
+				[projects.%s]
+				trust_level = "untrusted"
+				""".formatted(toml(session.project())));
+			session.write(".codex/config.toml", """
+				model = "gpt-5"
+				""");
+			session.write("project/.codex/config.toml", """
+				[windows]
+				sandbox = "unelevated"
+				""");
+
+			requireThat(session.readSandboxSelection("exec", "summarize"), "selection").
+				isEqualTo(Map.of("windows.sandbox", "elevated"));
+		}
+	}
+
+	/**
+	 * Returns the user configuration of a Windows session that selects the {@code elevated} Windows sandbox, denies
+	 * the commands reading {@code project/secret}, lets them write only one folder and trusts the folder that holds
+	 * the project.
+	 *
+	 * @param session  the session
+	 * @param writable the folder that the commands may write
+	 * @return the configuration
+	 * @throws IOException if the denied folder cannot be created
+	 */
+	private static String trustedParentConfiguration(CodexParentSession session, Path writable) throws IOException
+	{
+		return """
+			default_permissions = "p"
+			[permissions.p]
+			extends = ":read-only"
+			[permissions.p.filesystem]
+			%s = "none"
+			%s = "write"
+			[permissions.p.network]
+			enabled = true
+			[windows]
+			sandbox = "elevated"
+			[projects.%s]
+			trust_level = "trusted"
+			""".formatted(toml(session.folder("project/secret")), toml(writable),
+			toml(session.project().getParent()));
+	}
+
+	/**
 	 * Verifies that a Windows session that is denied a read gets its sandbox selection when its commands can change none
 	 * of the configuration files that decide it, also a trusted project's file that does not exist.
 	 *
