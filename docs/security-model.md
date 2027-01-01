@@ -436,7 +436,9 @@ creates the file empty, checks the path and only then writes the content, and it
 process that swaps a folder for a link and back more than once, between the steps of a write, can still receive content
 outside the project, and one that swaps a folder for a link between the check and the deletion can still delete a file
 there. On every platform, Git creates a campaign's worktree by its path, so a folder that a process swaps for a link
-after CAT checked it can still receive the worktree's files.
+after CAT checked it can still receive the worktree's files. CAT checks a campaign's files out only into the worktree's
+folder, also when the repository's configuration names another work tree (`core.worktree`), whose files the checkout
+would otherwise overwrite.
 
 CAT deletes an output that it saved for a Codex agent once the agent has read its last part. When Codex cuts a tool's
 result, CAT keeps the outputs instead. Codex's hook that runs after a tool call records the cut with an empty file in the

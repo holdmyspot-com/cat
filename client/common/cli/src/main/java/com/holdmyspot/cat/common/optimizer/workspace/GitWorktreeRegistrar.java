@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.CodeLoadingVariables;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.LinkFreeFolder;
 import com.holdmyspot.cat.common.git.Git;
@@ -21,7 +22,8 @@ import java.util.Optional;
 /**
  * The {@link WorktreeRegistrar} that runs Git itself, in place, with the file system access of the process that runs
  * it. Every Git operation runs through {@link Git}: the checkout of a new worktree's files in that worktree, and every
- * other operation in the project.
+ * other operation in the project. The checkout writes into that worktree, whatever work tree the repository's
+ * configuration names.
  * <p>
  * CAT writes the links of a moved worktree itself instead of running {@code git worktree repair}. That command also
  * rewrites the {@code .git} file of every other worktree that the repository registers, and in a copied project those
@@ -129,9 +131,17 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		// Git lists a filter that the configuration sets only for linked worktrees inside one of them, so the files are
 		// checked out by a command that runs in the new worktree, where that filter is overridden
 		git.run("worktree", "add", "--no-checkout", "--detach", worktree.toString(), "HEAD");
+		// "git worktree add" leaves "core.worktree" out of the new worktree's own configuration, so a value that the
+		// repository sets for its linked worktrees would make the reset write the files into the folder that it names.
+		// The variable overrides that value, which "-c core.worktree=" does not.
+		Git checkout = new Git(worktree, builder ->
+		{
+			builder.environment().put("GIT_WORK_TREE", worktree.toString());
+			return CodeLoadingVariables.start(builder);
+		});
 		try
 		{
-			new Git(worktree).run("reset", "--hard", "--quiet", "--no-recurse-submodules");
+			checkout.run("reset", "--hard", "--quiet", "--no-recurse-submodules");
 		}
 		catch (IOException e)
 		{

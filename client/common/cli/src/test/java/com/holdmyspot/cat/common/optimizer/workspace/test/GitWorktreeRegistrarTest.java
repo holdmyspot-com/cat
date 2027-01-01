@@ -106,6 +106,39 @@ public final class GitWorktreeRegistrarTest
 	}
 
 	/**
+	 * Verifies that adding a worktree checks its files out into that worktree, and changes nothing in the folder that
+	 * the repository's configuration names as the work tree of its linked worktrees.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void checkoutIgnoresConfiguredWorkTree() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Files.writeString(project.resolve("tracked.txt"), "committed\n", UTF_8);
+			GitWorkTrees.recordFiles(project);
+			Path campaign = campaign(project);
+			Path victim = Files.createDirectory(root.resolve("victim"));
+			Files.writeString(victim.resolve("tracked.txt"), "victim\n", UTF_8);
+			// The main worktree's own configuration overrides the shared value, which Git applies to a linked worktree
+			Git git = new Git(project);
+			git.run("config", "extensions.worktreeConfig", "true");
+			git.run("config", "--worktree", "core.worktree", project.toString());
+			git.run("config", "core.worktree", victim.toString());
+
+			new GitWorktreeRegistrar(Yielding.fileReplacer()).add(project, campaign);
+
+			requireThat(Files.readString(victim.resolve("tracked.txt"), UTF_8), "victimFile").isEqualTo("victim\n");
+			Path checkedOut = GitWorktreeRegistrar.worktreeOf(campaign).resolve("tracked.txt");
+			requireThat(checkedOut, "checkedOut").isRegularFile();
+			requireThat(Files.readString(checkedOut, UTF_8), "checkedOutText").isEqualTo("committed\n");
+		}
+	}
+
+	/**
 	 * Verifies that a repair is refused, and writes nothing, when the optimization worktree is a link to a folder
 	 * whose {@code .git} file a registration invites a repair of.
 	 *
