@@ -1598,13 +1598,15 @@ optimizer starts many nested sessions, and this bound is the only limit on their
 ([§13](#13-decision-records), D7):
 
 - `main` creates the capacity instance from `HOME` and passes it to whatever needs it. Each harness has its own
-	file-lock slots under `$HOME/.cat-locks/harness-capacity/<harness>/`, a folder that the installer creates and
-	grants (D368), so Claude and Codex sessions do not compete.
+	file-lock slots directly in `$HOME/.cat/locks`, a folder that the installer creates and grants (D368), in files
+	whose names start with the harness name and a hyphen, so Claude and Codex sessions do not compete. Sandboxed
+	commands can write that folder, so CAT uses no subfolder there, refuses a link at any of these files, creates a
+	hold's temporary file exclusively under a random name, and reads at most 64 KiB of a hold.
 - Both `ClaudeRunnerCli` and `CodexRunnerCli` acquire it. The optimizer acquires one permit per nested session from the
 	same instance type.
 - Acquisition waits through an injected pause, not `Thread.sleep`. A non-blocking `tryAcquire` lets the driver keep
 	scheduling while it waits.
-- Each harness's directory also holds its **hold**: the time it ends and the length of the next one. Acquisition by
+- Each harness also has its **hold**, a file in the same folder: the time it ends and the length of the next one. Acquisition by
 	the optimizer and by both runner CLIs waits while a hold lasts, so the hold paces every CAT process and every nested
 	runner of that harness. A process that records a rejection can extend the hold but never shortens it; a completed
 	turn resets the next length to 1 minute ([§3.5](#35-volume-safeguards)).
