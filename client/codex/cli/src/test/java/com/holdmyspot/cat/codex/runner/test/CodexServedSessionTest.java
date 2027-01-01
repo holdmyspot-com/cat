@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.codex.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.codex.policy.test.CodexParentSession;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
@@ -127,7 +128,8 @@ public final class CodexServedSessionTest
 
 			RequestServer.Session session = CodexServedSession.sessions(environment, PLUGIN, fixture.home,
 				NO_PROCESSES, fixture.ancestors(), fixture.reader()).find();
-			Path probes = SandboxProbes.folder(SessionDirectory.resolve(fixture.project, SESSION_ID, JSON),
+			Path probes = SandboxProbes.folder(SessionDirectory.resolve(fixture.project, SESSION_ID, JSON,
+				Yielding.waiting()),
 				session.configurationDirectory(), JSON);
 			SandboxProbes.recreate(probes);
 			ObjectNode manifest = JSON.createObjectNode();
@@ -161,7 +163,8 @@ public final class CodexServedSessionTest
 
 			RequestServer.Session session = CodexServedSession.sessions(fixture.environment(), PLUGIN, fixture.home,
 				NO_PROCESSES, fixture.ancestors(), fixture.reader()).find();
-			Path probes = SandboxProbes.folder(SessionDirectory.resolve(fixture.project, SESSION_ID, JSON),
+			Path probes = SandboxProbes.folder(SessionDirectory.resolve(fixture.project, SESSION_ID, JSON,
+				Yielding.waiting()),
 				session.configurationDirectory(), JSON);
 			SandboxProbes.recreate(probes);
 			ObjectNode manifest = JSON.createObjectNode();

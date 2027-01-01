@@ -7,6 +7,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.claude.optimizer.ClaudeRuleVariables;
 import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.HookScope;
+import com.holdmyspot.cat.common.LinkedSessionFolderException;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.RelativeRuleReference;
@@ -18,7 +19,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -93,13 +93,15 @@ final class ClaudeRuleInjectionHook
 	 * directory and tells the user how to fix it, and the session's
 	 * {@link SessionDirectory#relativeRuleReferencesFile()} lists every such reference. When the event created the
 	 * session's CAT session directory, the {@code systemMessage} also tells the user that CAT added the CAT session
-	 * directories to the project's {@code .gitignore}, or could not and why.
+	 * directories to the project's {@code .gitignore}, or could not and why. At either event, the
+	 * {@code systemMessage} names each link that the hook removed from the CAT session directory.
 	 * <p>
 	 * A session whose project directory is the user's home folder or contains it, which {@link HomeProject} refuses as
 	 * a CAT project, gets no rules and no CAT session directory. Because the hook cannot stop the session, it reports
 	 * the refusal on {@code error} as it reports every other failure, shows the user the reason through the response's
 	 * {@code systemMessage}, and tells the agent through its {@code additionalContext} that CAT is not active in this
-	 * session, why, and that the user should open a folder below the home folder.
+	 * session, why, and that the user should open a folder below the home folder. A project whose {@code .cat} or
+	 * {@code .cat/sessions} is a link gets no rules either, and the hook reports the link in the same three places.
 	 *
 	 * @param eventName the Claude hook event name
 	 * @param args the hook command-line arguments
@@ -120,18 +122,11 @@ final class ClaudeRuleInjectionHook
 				throw new IllegalArgumentException(eventName + " accepts no arguments");
 			JsonNode event = scope.readEvent(eventName, input);
 			Path projectDir = ClaudeHookScope.projectDir(scope, event, environment);
-			Optional<String> homeRefusal = HomeProject.refusal(projectDir,
-				Platform.current().homeDirectory(environment));
-			if (homeRefusal.isPresent())
-			{
-				error.println("CAT " + eventName + ": " + homeRefusal.get());
-				output.write(json.writeValueAsBytes(refusedProjectResponse(eventName, homeRefusal.get())));
-				output.write('\n');
+			Optional<SessionDirectory> opened =
+				openSession(scope, eventName, event, projectDir, environment, output, error);
+			if (opened.isEmpty())
 				return;
-			}
-			// A Claude Code subagent's input carries its parent's session_id, and its shells the parent's
-			// CLAUDE_CODE_SESSION_ID, so the subagent shares its parent's CAT session directory
-			SessionDirectory session = scope.sessionDirectory(projectDir, event, "session_id");
+			SessionDirectory session = opened.get();
 			boolean compacted = event.path("source").asString("").equals("compact");
 			// Claude Code runs SessionStart inside a subagent after compacting the subagent's conversation, with the
 			// subagent's agent_id in the input. Treating it as the main agent's SessionStart would rewrite the main
@@ -154,13 +149,15 @@ final class ClaudeRuleInjectionHook
 			if (inSubagent)
 			{
 				rules = loader.loadForSubagent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, scope.subagentType(event),
-					session.ruleCopies());
+					session);
 				rules = SessionRules.withTimezone(rules, ZoneId.systemDefault());
 			}
 			else
-				rules = loader.loadForMainAgent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, session.ruleCopies());
-			Files.createDirectories(rulesFile.getParent());
-			Files.writeString(rulesFile, session.insertSessionId(rules), UTF_8);
+				rules = loader.loadForMainAgent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, session);
+			if (inSubagent)
+				session.writeSubagentRulesFile(agentId(event), session.insertSessionId(rules));
+			else
+				session.writeRulesFile(session.insertSessionId(rules));
 			String context;
 			if (compacted)
 				context = COMPACTED_CONTEXT_FILE_INSTRUCTION.formatted(rulesFile);
@@ -168,15 +165,7 @@ final class ClaudeRuleInjectionHook
 				context = CONTEXT_FILE_INSTRUCTION.formatted(eventName, rulesFile);
 			Map<String, Object> response = new LinkedHashMap<>();
 			response.put("hookSpecificOutput", Map.of("hookEventName", eventName, "additionalContext", context));
-			List<String> notices = new ArrayList<>();
-			session.ignoreNotice().ifPresent(notice -> notices.add(notice.forUser()));
-			if (!inSubagent)
-			{
-				String warning = RelativeRuleReference.sessionWarning(userRulesRoot, projectDir,
-					session.relativeRuleReferencesFile(), error);
-				if (!warning.isEmpty())
-					notices.add(warning);
-			}
+			List<String> notices = userNotices(session, inSubagent, userRulesRoot, projectDir, error);
 			if (!notices.isEmpty())
 				response.put("systemMessage", String.join("\n\n", notices));
 			output.write(json.writeValueAsBytes(response));
@@ -197,20 +186,88 @@ final class ClaudeRuleInjectionHook
 	}
 
 	/**
-	 * Returns the response to an event whose project folder cannot be a CAT project.
+	 * Opens the CAT session directory of an event's session, or reports why CAT is not active in the session.
 	 *
-	 * @param eventName the Claude hook event name
-	 * @param refusal   why the project folder cannot be a CAT project, as {@link HomeProject} states it to the user
-	 * @return a response that shows the user {@code refusal} and tells the agent that CAT is not active in this session
+	 * @param scope       the hook scope
+	 * @param eventName   the Claude hook event name
+	 * @param event       the event's input
+	 * @param projectDir  the session's project folder
+	 * @param environment the hook environment
+	 * @param output      receives the response if CAT is not active
+	 * @param error       receives the reason if CAT is not active
+	 * @return the directory, or empty if CAT is not active and the response has been written
+	 * @throws IOException if the directory cannot be opened, or the response cannot be written
 	 */
-	private static Map<String, Object> refusedProjectResponse(String eventName, String refusal)
+	private static Optional<SessionDirectory> openSession(HookScope scope, String eventName, JsonNode event,
+		Path projectDir, Map<String, String> environment, OutputStream output, PrintStream error) throws IOException
 	{
+		Optional<String> homeRefusal = HomeProject.refusal(projectDir,
+			Platform.current().homeDirectory(environment));
+		if (homeRefusal.isPresent())
+		{
+			reportRefusal(scope.json(), eventName, homeRefusal.get(),
+				" The user should open a folder below the home folder to use CAT.", output, error);
+			return Optional.empty();
+		}
+		try
+		{
+			// A Claude Code subagent's input carries its parent's session_id, and its shells the parent's
+			// CLAUDE_CODE_SESSION_ID, so the subagent shares its parent's CAT session directory
+			return Optional.of(scope.sessionDirectory(projectDir, event, "session_id"));
+		}
+		catch (LinkedSessionFolderException e)
+		{
+			reportRefusal(scope.json(), eventName, e.getMessage(), "", output, error);
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Reports that CAT is not active in a session: to the host, and through the response to the user and the agent.
+	 *
+	 * @param json      the JSON mapper that writes the response
+	 * @param eventName the Claude hook event name
+	 * @param refusal   why the project folder cannot be a CAT project, as stated to the user
+	 * @param remedy    what the agent is told the user should do, beyond what {@code refusal} says
+	 * @param output    receives the response
+	 * @param error     receives {@code refusal}
+	 * @throws IOException if the response cannot be written
+	 */
+	private static void reportRefusal(JsonMapper json, String eventName, String refusal, String remedy,
+		OutputStream output, PrintStream error) throws IOException
+	{
+		error.println("CAT " + eventName + ": " + refusal);
 		Map<String, Object> response = new LinkedHashMap<>();
 		response.put("hookSpecificOutput", Map.of("hookEventName", eventName, "additionalContext",
-			"CAT is not active in this session, so no CAT rules apply. CAT showed the user why: " + refusal +
-				" The user should open a folder below the home folder to use CAT."));
+			"CAT is not active in this session, so no CAT rules apply. CAT showed the user why: " + refusal + remedy));
 		response.put("systemMessage", "CAT is not active in this session. " + refusal);
-		return response;
+		output.write(json.writeValueAsBytes(response));
+		output.write('\n');
+	}
+
+	/**
+	 * Returns what the response to an event that wrote its rules tells the user.
+	 *
+	 * @param session       the session's CAT session directory, after every write of the event
+	 * @param inSubagent    indicates whether the event is a subagent's
+	 * @param userRulesRoot the folder that holds the user's rules
+	 * @param projectDir    the session's project folder
+	 * @param error         receives diagnostics
+	 * @return the notices, which may be none
+	 */
+	private static List<String> userNotices(SessionDirectory session, boolean inSubagent, Path userRulesRoot,
+		Path projectDir, PrintStream error)
+	{
+		String warning = "";
+		if (!inSubagent)
+			warning = RelativeRuleReference.sessionWarning(userRulesRoot, projectDir, session, error);
+		List<String> notices = new ArrayList<>();
+		session.ignoreNotice().ifPresent(notice -> notices.add(notice.forUser()));
+		// Read after the warning, whose list of references is the event's last write
+		session.linkNotice().ifPresent(notices::add);
+		if (!warning.isEmpty())
+			notices.add(warning);
+		return notices;
 	}
 
 	/**

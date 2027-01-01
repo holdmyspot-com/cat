@@ -212,6 +212,6 @@ public abstract class AbstractHookScope extends AbstractJvmScope implements Hook
 		if (!sessionId.isString())
 			throw new IOException("The hook input lacks " + property);
 		return SessionDirectory.open(projectDir, sessionId.stringValue(), harness, configurationDirectory,
-			clock().instant(), json(), git);
+			clock().instant(), json(), waiting(), git);
 	}
 }

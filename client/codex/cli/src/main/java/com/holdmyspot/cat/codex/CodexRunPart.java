@@ -791,7 +791,7 @@ public final class CodexRunPart
 	 *
 	 * @param environment the environment of the JVM
 	 * @param error receives the notice about the project's {@code .gitignore} when creating the CAT session directory
-	 *   changed that file or could not
+	 *   changed that file or could not, and the name of each link that opening that directory removed
 	 * @param waiting how the command waits between the attempts of a retried operation
 	 * @param git answers what Git ignores in the project, asked only when this call creates the CAT session directory
 	 * @param project the project that {@code --project} names, or null when the call names none
@@ -818,6 +818,7 @@ public final class CodexRunPart
 			if (session.isPresent())
 			{
 				session.get().ignoreNotice().ifPresent(notice -> error.println(notice.forAgent()));
+				session.get().linkNotice().ifPresent(error::println);
 				return session.get().temp();
 			}
 			reasons.add(scope.missingSession());

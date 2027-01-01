@@ -103,7 +103,7 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 		SessionProject session = SessionProject.resolve(harness, sessionId, configurationDirectory, json());
 		requireUsableProject(session.project());
 		sessionDirectory = SessionDirectory.open(session.project(), sessionId, harness, configurationDirectory,
-			clock().instant(), json(), git);
+			clock().instant(), json(), waiting(), git);
 		return Optional.of(sessionDirectory);
 	}
 
@@ -122,7 +122,7 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 		Optional<String> notFolder = notFolder(absoluteProject);
 		if (notFolder.isPresent())
 			return notFolder;
-		Path directory = SessionDirectory.resolve(absoluteProject, sessionId, json()).directory();
+		Path directory = SessionDirectory.resolve(absoluteProject, sessionId, json(), waiting()).directory();
 		notFolder = notFolder(directory);
 		if (notFolder.isPresent())
 			return notFolder;
@@ -135,7 +135,7 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 		}
 		Path configurationDirectory = harness.configurationDirectory(environment, Platform.current().homeVariable());
 		sessionDirectory = SessionDirectory.open(absoluteProject, sessionId, harness, configurationDirectory,
-			clock().instant(), json(), git);
+			clock().instant(), json(), waiting(), git);
 		return Optional.empty();
 	}
 

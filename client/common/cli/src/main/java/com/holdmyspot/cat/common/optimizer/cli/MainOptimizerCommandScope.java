@@ -345,7 +345,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	protected final SessionDirectory resolveSessionDirectory() throws CommandRefusedException, IOException
 	{
 		String sessionId = hostSessionId();
-		return SessionDirectory.resolve(sessionProject(sessionId), sessionId, json());
+		return SessionDirectory.resolve(sessionProject(sessionId), sessionId, json(), waiting());
 	}
 
 	/**
@@ -362,7 +362,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	{
 		String sessionId = hostSessionId();
 		return SessionDirectory.open(sessionProject(sessionId), sessionId, sessionHarness, configurationDirectory,
-			clock().instant(), json());
+			clock().instant(), json(), waiting());
 	}
 
 	/**

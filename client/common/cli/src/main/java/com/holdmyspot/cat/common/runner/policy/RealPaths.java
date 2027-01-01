@@ -148,14 +148,19 @@ public final class RealPaths
 	}
 
 	/**
-	 * Indicates whether an entry below folders that are no links is a link, as {@link #findPassedLink(Path)} defines.
+	 * Indicates whether an entry is a link itself, as {@link #findPassedLink(Path)} defines. The parts above the entry
+	 * are not tested, so the result is meaningful only when none of the parts that the caller cares about is a link.
 	 *
 	 * @param part an absolute path
 	 * @return {@code true} if the entry is a link; {@code false} if it is no link or does not exist
-	 * @throws IOException if the attributes of the entry itself cannot be read
+	 * @throws NullPointerException     if {@code part} is null
+	 * @throws IllegalArgumentException if {@code part} is relative
+	 * @throws IOException              if the attributes of the entry itself cannot be read
 	 */
-	private static boolean isPassedLink(Path part) throws IOException
+	public static boolean isPassedLink(Path part) throws IOException
 	{
+		requireThat(part, "part").isNotNull();
+		requireThat(part.isAbsolute(), "part.isAbsolute()").isTrue();
 		BasicFileAttributes attributes;
 		try
 		{

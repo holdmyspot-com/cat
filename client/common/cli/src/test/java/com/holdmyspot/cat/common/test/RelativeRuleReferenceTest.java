@@ -1,21 +1,27 @@
 package com.holdmyspot.cat.common.test;
 
+import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.RelativeRuleReference;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.TestToolScope;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.testng.annotations.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Tests {@link RelativeRuleReference}.
@@ -148,10 +154,11 @@ public final class RelativeRuleReferenceTest
 			for (int reference = 1; reference <= 25; ++reference)
 				team.append("Load `x.md`.\n");
 			write(project, ".cat/rules/include/team.md", team.toString());
-			Path listFile = project.resolve("relative-rule-references.md");
+			SessionDirectory session = openSession(project);
+			Path listFile = session.relativeRuleReferencesFile();
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 
-			String warning = RelativeRuleReference.sessionWarning(null, project, listFile,
+			String warning = RelativeRuleReference.sessionWarning(null, project, session,
 				new PrintStream(error, true, UTF_8));
 
 			Path rule = project.resolve(".cat/rules/include/team.md");
@@ -183,16 +190,46 @@ public final class RelativeRuleReferenceTest
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
 			write(project, ".cat/rules/include/x.md", "X guidance");
 			write(project, ".cat/rules/include/team.md", "# Team\n\nLoad `x.md`.\n");
-			Path listFile = project.resolve("relative-rule-references.md");
+			SessionDirectory session = openSession(project);
+			Path listFile = session.relativeRuleReferencesFile();
 			PrintStream error = new PrintStream(new ByteArrayOutputStream(), true, UTF_8);
-			RelativeRuleReference.sessionWarning(null, project, listFile, error);
+			RelativeRuleReference.sessionWarning(null, project, session, error);
 			requireThat(listFile, "listFile").isRegularFile();
 			write(project, ".cat/rules/include/team.md", "# Team\n\nLoad `${CAT_PROJECT_ROOT}/.cat/rules/include/x.md`.\n");
 
-			String warning = RelativeRuleReference.sessionWarning(null, project, listFile, error);
+			String warning = RelativeRuleReference.sessionWarning(null, project, session, error);
 
 			requireThat(warning, "warning").isEmpty();
 			requireThat(Files.exists(listFile), "listFileExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the list of relative rule references is written in place of a link at its path, and that what the
+	 * link led to stays as it was.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void writesListInPlaceOfLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path project = root.resolve("project");
+			write(project, ".cat/rules/include/x.md", "X guidance");
+			write(project, ".cat/rules/include/team.md", "# Team\n\nLoad `x.md`.\n");
+			Path outside = Files.writeString(root.resolve("outside"), "theirs");
+			SessionDirectory session = openSession(project);
+			Path listFile = session.relativeRuleReferencesFile();
+			Files.createSymbolicLink(listFile, outside);
+
+			RelativeRuleReference.sessionWarning(null, project, session,
+				new PrintStream(new ByteArrayOutputStream(), true, UTF_8));
+
+			requireThat(Files.readString(outside), "outside").isEqualTo("theirs");
+			requireThat(Files.isRegularFile(listFile, LinkOption.NOFOLLOW_LINKS), "listIsFile").isTrue();
+			requireThat(Files.readString(listFile), "list").contains("`x.md`");
 		}
 	}
 
@@ -209,17 +246,32 @@ public final class RelativeRuleReferenceTest
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
 			write(project, ".cat/rules/include/x.md", "X guidance");
 			write(project, ".cat/rules/include/team.md", "# Team\n\nLoad `x.md`.\n");
+			SessionDirectory session = openSession(project);
+			Path listFile = session.relativeRuleReferencesFile();
 			// A directory where the list file belongs makes writing the file fail
-			Path listFile = Files.createDirectories(project.resolve("relative-rule-references.md/blocked")).getParent();
+			Files.createDirectories(listFile.resolve("blocked"));
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 
-			String warning = RelativeRuleReference.sessionWarning(null, project, listFile,
+			String warning = RelativeRuleReference.sessionWarning(null, project, session,
 				new PrintStream(error, true, UTF_8));
 
 			requireThat(warning, "warning").contains(project.resolve(".cat/rules/include/team.md") + ":3: `x.md`");
 			requireThat(error.toString(UTF_8), "error").contains("CAT could not update the list of relative rule " +
 				"references in " + listFile);
 		}
+	}
+
+	/**
+	 * Opens a session's CAT session directory in a project.
+	 *
+	 * @param project the project
+	 * @return the CAT session directory
+	 * @throws IOException if the directory cannot be created
+	 */
+	private static SessionDirectory openSession(Path project) throws IOException
+	{
+		return GitProjects.openSession(project, "0c3e9e1a-5d3f-4d2b-9f51-2c8f6f0a7b11", HARNESS_A,
+			project.resolve("configuration"), Instant.parse("2026-01-01T00:00:00Z"), JsonMapper.builder().build());
 	}
 
 	/**

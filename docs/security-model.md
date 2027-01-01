@@ -391,6 +391,36 @@ It never deletes unrelated settings, agents that CAT does not own, or your own f
 When the harness program that the first install recorded no longer exists, uninstall cannot
 unregister the plugin: it removes everything else and reports `uninstalled` with `"unregistered": false`.
 
+## What CAT's hooks write in a project
+
+CAT's hooks write a session's files below `.cat/sessions/<session-id>/` in the project, and add the line
+`/.cat/sessions/` to the project's `.gitignore` when Git does not ignore that folder already. The project folder itself
+may be reached through a link.
+
+Hooks can run outside the shell sandbox, while a session that the sandbox confines can still put links below its
+project. A hook that wrote through such a link would change a file that the session may not write: a link at
+`.cat/sessions/<session-id>/rules.md` that leads to `~/.bashrc` would make the next write of the rules replace the
+content of `~/.bashrc`. CAT's hooks do not write through a link:
+
+| What a hook finds | What it does |
+| --- | --- |
+| `.cat` or `.cat/sessions` is a link | Writes nothing, so CAT is not active in the session, and names the link. Replace the link with a folder, then start a new session. |
+| Another link where a folder or file of the session belongs, such as a symbolic link or a Windows junction | Removes the link, creates a folder or file in its place, leaves what the link led to unchanged, and names the link. |
+| A file of the session is also another file (a hard link) | Never writes into it. To change it, puts a new file in its place, so the other file keeps its content. |
+| `.gitignore` is a link or a hard link | Leaves it unchanged, and gives the line to add. |
+
+A hook that runs when a session or a subagent starts shows you these messages. A hook that runs later writes them to its
+error output.
+
+On Linux, CAT creates and moves files relative to the folders that it checked and holds open, so a folder that another
+process swaps for a link after the check receives nothing. A swap while CAT creates a folder can leave an empty folder
+where the link leads. On Windows, and possibly on macOS, CAT reaches a file by its path: it creates the file empty,
+checks the path and only then writes the content. A process that swaps a folder for a link and back more than once,
+between those steps, can still receive content outside the project.
+
+This protection covers what the hooks create and change, not what CAT deletes, nor the empty file with which Codex's
+hook records that it deleted a saved output.
+
 ## Runners' isolation
 
 CAT's `claude-runner` and `codex-runner` start an isolated Claude Code or Codex session, which authenticates as

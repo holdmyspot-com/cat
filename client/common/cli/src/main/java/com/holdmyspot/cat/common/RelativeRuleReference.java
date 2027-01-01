@@ -106,15 +106,19 @@ public record RelativeRuleReference(Path rule, int line, String reference, Strin
 	 *
 	 * @param userRulesRoot the user rule directory, or {@code null} when the session has none
 	 * @param projectRoot   the project directory, whose {@code .cat/rules} directory is searched
-	 * @param listFile      the file that lists every reference, one {@link #message()} per line
-	 * @param error         the stream that receives a failure to write or delete {@code listFile}
+	 * @param session       the CAT session directory whose
+	 *   {@linkplain SessionDirectory#relativeRuleReferencesFile() reference list} holds every reference, one
+	 *   {@link #message()} per line
+	 * @param error         the stream that receives a failure to write or delete the list
 	 * @return the warning, or an empty string if there are no references
-	 * @throws NullPointerException if {@code projectRoot}, {@code listFile} or {@code error} is null
+	 * @throws NullPointerException if {@code projectRoot}, {@code session} or {@code error} is null
 	 */
-	public static String sessionWarning(Path userRulesRoot, Path projectRoot, Path listFile, PrintStream error)
+	public static String sessionWarning(Path userRulesRoot, Path projectRoot, SessionDirectory session,
+		PrintStream error)
 	{
-		requireThat(listFile, "listFile").isNotNull();
+		requireThat(session, "session").isNotNull();
 		requireThat(error, "error").isNotNull();
+		Path listFile = session.relativeRuleReferencesFile();
 		List<RelativeRuleReference> references = find(userRulesRoot, projectRoot);
 		StringJoiner list = new StringJoiner("\n", "", "\n");
 		for (RelativeRuleReference reference : references)
@@ -122,9 +126,9 @@ public record RelativeRuleReference(Path rule, int line, String reference, Strin
 		try
 		{
 			if (references.isEmpty())
-				Files.deleteIfExists(listFile);
+				session.deleteRelativeRuleReferences();
 			else
-				Files.writeString(listFile, list.toString(), UTF_8);
+				session.writeRelativeRuleReferences(list.toString());
 		}
 		catch (IOException e)
 		{

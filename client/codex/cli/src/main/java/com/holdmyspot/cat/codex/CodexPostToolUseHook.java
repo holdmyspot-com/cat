@@ -381,8 +381,8 @@ public final class CodexPostToolUseHook
 	 *
 	 * @param event the event
 	 * @param environment the hook's environment
-	 * @param error receives the reports, and the notice about the project's {@code .gitignore} if this call creates the
-	 *   thread's CAT session directory
+	 * @param error receives the reports, the notice about the project's {@code .gitignore} if this call creates the
+	 *   thread's CAT session directory, and the name of each link that this call removes from that directory
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 */
 	private static void recordCut(JsonNode event, Map<String, String> environment, PrintStream error,
@@ -393,7 +393,7 @@ public final class CodexPostToolUseHook
 		variables.put("CODEX_THREAD_ID", threadId);
 		try
 		{
-			createRecord(CodexRunPart.fallbackFolder(environment), threadId);
+			createRecord(CodexRunPart.fallbackFolder(environment), threadId, error, waiting);
 		}
 		catch (IOException | InvalidPathException e)
 		{
@@ -402,7 +402,7 @@ public final class CodexPostToolUseHook
 		try
 		{
 			createRecord(CodexRunPart.outputFolder(variables, error, waiting, SessionIgnore.GIT_PROCESS, null,
-				new ArrayList<>()), threadId);
+				new ArrayList<>()), threadId, error, waiting);
 		}
 		catch (IOException | InvalidPathException e)
 		{
@@ -415,19 +415,16 @@ public final class CodexPostToolUseHook
 	 *
 	 * @param temporary the folder
 	 * @param threadId the thread's ID
+	 * @param error receives the name of each link that this call removes
+	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @throws IOException if the record cannot be created
 	 */
-	private static void createRecord(Path temporary, String threadId) throws IOException
+	private static void createRecord(Path temporary, String threadId, PrintStream error, Waiting waiting)
+		throws IOException
 	{
-		Files.createDirectories(temporary);
-		try
-		{
-			Files.createFile(CodexRunPart.cutRecord(temporary, threadId));
-		}
-		catch (FileAlreadyExistsException _)
-		{
-			// Recorded by an earlier cut
-		}
+		Optional<String> notice =
+			SessionDirectory.createEmptyFile(CodexRunPart.cutRecord(temporary, threadId), waiting);
+		notice.ifPresent(links -> error.println("CAT " + EVENT_NAME + ": " + links));
 	}
 
 	/**

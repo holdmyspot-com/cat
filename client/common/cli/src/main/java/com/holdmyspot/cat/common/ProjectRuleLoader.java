@@ -4,8 +4,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.that;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
-import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
-import static java.nio.file.StandardOpenOption.CREATE_NEW;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -14,7 +12,6 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Deque;
@@ -25,7 +22,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
-import java.util.UUID;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import java.util.regex.Matcher;
@@ -45,8 +41,8 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * <p>
  * A project or user rule that the injected context sends an agent to lazy load is a source file, so an agent that
  * reads it sees the frontmatter, include directives and design goals that only the rule's developers need. A caller
- * that supplies a rule-copies folder to a {@code load} method receives a copy of each such rule, rendered the way the
- * loader renders an injected rule, and the context names the copies in place of the rule files: in the instruction
+ * that supplies a CAT session directory to a {@code load} method receives a copy of each such rule, rendered the way
+ * the loader renders an injected rule, and the context names the copies in place of the rule files: in the instruction
  * that loads a path-scoped rule, in the lazy-loading routes of the rules that declare prerequisites, and in each
  * backticked reference to such a rule. A rule that the loader reads for its own purposes, such as the sources that
  * {@link #sourcesForMainAgent(Path, Path, Path, String)} lists, keeps the rule's own path.
@@ -356,17 +352,17 @@ public final class ProjectRuleLoader
 	 * @param userRulesRoot the optional non-repository rule directory owned by the current user
 	 * @param projectRoot a non-null directory whose {@code .cat/rules} subdirectories are loaded
 	 * @param harness a non-blank lowercase harness identifier
-	 * @param ruleCopies the optional folder that receives the copies of the project and user rules that the context sends
-	 *   an agent to lazy load
+	 * @param session    the optional CAT session directory whose {@linkplain SessionDirectory#ruleCopies() rule-copies
+	 *   folder} receives the copies of the project and user rules that the context sends an agent to lazy load
 	 * @return the generated context
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, or {@code harness} are null
 	 * @throws IllegalArgumentException if {@code harness} is blank or invalid
 	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	public String loadForMainAgent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
-		Path ruleCopies) throws IOException
+		SessionDirectory session) throws IOException
 	{
-		return load(pluginRoot, userRulesRoot, projectRoot, harness, RuleAudience.primary(), ruleCopies);
+		return load(pluginRoot, userRulesRoot, projectRoot, harness, RuleAudience.primary(), session);
 	}
 
 	/**
@@ -399,8 +395,8 @@ public final class ProjectRuleLoader
 	 * @param userRulesRoot the optional non-repository rule directory owned by the current user
 	 * @param projectRoot a non-null directory whose {@code .cat/rules} subdirectories are loaded
 	 * @param harness a non-blank lowercase harness identifier
-	 * @param ruleCopies the optional folder that receives the copies of the project and user rules that the context sends
-	 *   an agent to lazy load
+	 * @param session    the optional CAT session directory whose {@linkplain SessionDirectory#ruleCopies() rule-copies
+	 *   folder} receives the copies of the project and user rules that the context sends an agent to lazy load
 	 * @return the rule on reading a file whole, or an empty value when the plugin lacks it, and every other rule in
 	 *         injection order
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, or {@code harness} are null
@@ -408,9 +404,9 @@ public final class ProjectRuleLoader
 	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	public SessionRules loadSessionForMainAgent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
-		Path ruleCopies) throws IOException
+		SessionDirectory session) throws IOException
 	{
-		return loadSession(pluginRoot, userRulesRoot, projectRoot, harness, RuleAudience.primary(), ruleCopies);
+		return loadSession(pluginRoot, userRulesRoot, projectRoot, harness, RuleAudience.primary(), session);
 	}
 
 	/**
@@ -446,8 +442,8 @@ public final class ProjectRuleLoader
 	 * @param projectRoot a non-null directory whose {@code .cat/rules} subdirectories are loaded
 	 * @param harness a non-blank lowercase harness identifier
 	 * @param agentType the harness subagent type, or blank when the host did not provide one
-	 * @param ruleCopies the optional folder that receives the copies of the project and user rules that the context sends
-	 *   an agent to lazy load
+	 * @param session    the optional CAT session directory whose {@linkplain SessionDirectory#ruleCopies() rule-copies
+	 *   folder} receives the copies of the project and user rules that the context sends an agent to lazy load
 	 * @return the rule on reading a file whole, or an empty value when the plugin lacks it, and every other rule in
 	 *         injection order
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, {@code harness}, or {@code agentType}
@@ -456,11 +452,11 @@ public final class ProjectRuleLoader
 	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	public SessionRules loadSessionForSubagent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
-		String agentType, Path ruleCopies) throws IOException
+		String agentType, SessionDirectory session) throws IOException
 	{
 		requireThat(agentType, "agentType").isNotNull();
 		return loadSession(pluginRoot, userRulesRoot, projectRoot, harness, RuleAudience.subagent(agentType),
-			ruleCopies);
+			session);
 	}
 
 	/**
@@ -471,15 +467,16 @@ public final class ProjectRuleLoader
 	 * @param projectRoot a non-null directory whose {@code .cat/rules} subdirectories are loaded
 	 * @param harness a non-blank lowercase harness identifier
 	 * @param audience the rule recipient
-	 * @param ruleCopies the optional folder that receives the rule copies
+	 * @param session    the optional CAT session directory whose {@linkplain SessionDirectory#ruleCopies() rule-copies
+	 *   folder} receives the rule copies
 	 * @return the rule on reading a file whole, or an empty value when the plugin lacks it, and every other rule in
 	 *         injection order
 	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	private SessionRules loadSession(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
-		RuleAudience audience, Path ruleCopies) throws IOException
+		RuleAudience audience, SessionDirectory session) throws IOException
 	{
-		return loadWithCopies(ruleCopies, userRulesRoot, projectRoot, copies ->
+		return loadWithCopies(session, userRulesRoot, projectRoot, copies ->
 		{
 			List<Rule> rules = orderedRules(pluginRoot, userRulesRoot, projectRoot, harness, audience, copies);
 			String readFilePath = "rules/" + harness + "/" + READ_FILE_RULE;
@@ -509,7 +506,7 @@ public final class ProjectRuleLoader
 	 * cannot be created or written, the loader renders the context once more, naming every rule itself.
 	 *
 	 * @param <T>           the type of the rendered context
-	 * @param ruleCopies    the optional folder that receives the copies
+	 * @param session       the optional CAT session directory whose rule-copies folder receives the copies
 	 * @param userRulesRoot the optional non-repository rule directory owned by the current user
 	 * @param projectRoot   a non-null directory whose {@code .cat/rules} subdirectories are loaded
 	 * @param context       renders the context, given the writer of the copies that it names, or {@code null} if it names
@@ -517,17 +514,17 @@ public final class ProjectRuleLoader
 	 * @return the rendered context
 	 * @throws IOException if {@code context} throws it
 	 */
-	private <T> T loadWithCopies(Path ruleCopies, Path userRulesRoot, Path projectRoot,
+	private <T> T loadWithCopies(SessionDirectory session, Path userRulesRoot, Path projectRoot,
 		ContextRenderer<T> context) throws IOException
 	{
-		if (ruleCopies == null)
+		if (session == null)
 			return context.render(null);
 		Set<Path> unavailable = new HashSet<>();
 		RuleCopyWriter copies;
 		T result;
 		do
 		{
-			copies = new RuleCopyWriter(ruleCopies, userRulesRoot, projectRoot, unavailable);
+			copies = new RuleCopyWriter(session, userRulesRoot, projectRoot, unavailable);
 			result = context.render(copies);
 			copies.writeQueued();
 		}
@@ -768,8 +765,8 @@ public final class ProjectRuleLoader
 	 * @param projectRoot a non-null directory whose {@code .cat/rules} subdirectories are loaded
 	 * @param harness a non-blank lowercase harness identifier
 	 * @param agentType the harness subagent type, or blank when the host did not provide one
-	 * @param ruleCopies the optional folder that receives the copies of the project and user rules that the context sends
-	 *   an agent to lazy load
+	 * @param session    the optional CAT session directory whose {@linkplain SessionDirectory#ruleCopies() rule-copies
+	 *   folder} receives the copies of the project and user rules that the context sends an agent to lazy load
 	 * @return the generated context
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, {@code harness}, or {@code agentType}
 	 *         are null
@@ -777,10 +774,10 @@ public final class ProjectRuleLoader
 	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	public String loadForSubagent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
-		String agentType, Path ruleCopies) throws IOException
+		String agentType, SessionDirectory session) throws IOException
 	{
 		requireThat(agentType, "agentType").isNotNull();
-		return load(pluginRoot, userRulesRoot, projectRoot, harness, RuleAudience.subagent(agentType), ruleCopies);
+		return load(pluginRoot, userRulesRoot, projectRoot, harness, RuleAudience.subagent(agentType), session);
 	}
 
 	/**
@@ -791,14 +788,15 @@ public final class ProjectRuleLoader
 	 * @param projectRoot a non-null directory whose {@code .cat/rules} subdirectories are loaded
 	 * @param harness a non-blank lowercase harness identifier
 	 * @param audience the rule recipient
-	 * @param ruleCopies the optional folder that receives the rule copies
+	 * @param session    the optional CAT session directory whose {@linkplain SessionDirectory#ruleCopies() rule-copies
+	 *   folder} receives the rule copies
 	 * @return the generated context
 	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	private String load(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness, RuleAudience audience,
-		Path ruleCopies) throws IOException
+		SessionDirectory session) throws IOException
 	{
-		return loadWithCopies(ruleCopies, userRulesRoot, projectRoot, copies ->
+		return loadWithCopies(session, userRulesRoot, projectRoot, copies ->
 		{
 			List<Rule> rules = orderedRules(pluginRoot, userRulesRoot, projectRoot, harness, audience, copies);
 			return context(rules, pluginRoot, userRulesRoot, projectRoot, audience, copies);
@@ -1780,6 +1778,7 @@ public final class ProjectRuleLoader
 	 */
 	private final class RuleCopyWriter
 	{
+		private final SessionDirectory session;
 		private final Path folder;
 		private final Path projectRoot;
 		private final Path projectRules;
@@ -1793,15 +1792,16 @@ public final class ProjectRuleLoader
 		/**
 		 * Creates a writer.
 		 *
-		 * @param folder        the folder that receives the copies
+		 * @param session       the CAT session directory whose rule-copies folder receives the copies
 		 * @param userRulesRoot the optional non-repository rule directory owned by the current user
 		 * @param projectRoot   the directory whose {@code .cat/rules} subdirectories are loaded
 		 * @param unavailable   the rules whose copies failed in an earlier writer of the same load, which this writer adds
 		 *   to when a copy fails
 		 */
-		private RuleCopyWriter(Path folder, Path userRulesRoot, Path projectRoot, Set<Path> unavailable)
+		private RuleCopyWriter(SessionDirectory session, Path userRulesRoot, Path projectRoot, Set<Path> unavailable)
 		{
-			this.folder = absolute(folder);
+			this.session = session;
+			this.folder = session.ruleCopies();
 			this.projectRoot = absolute(projectRoot);
 			this.projectRules = absolute(rulesDirectory(projectRoot));
 			if (userRulesRoot == null)
@@ -1896,7 +1896,7 @@ public final class ProjectRuleLoader
 				Path copy = copyByOriginal.get(rule.file());
 				try
 				{
-					writeCopy(copy, body);
+					session.writeRuleCopy(copy, body);
 				}
 				catch (IOException | RuntimeException e)
 				{
@@ -1956,8 +1956,7 @@ public final class ProjectRuleLoader
 		{
 			try
 			{
-				Files.createDirectories(folder);
-				Files.delete(Files.createTempFile(folder, "probe-", ".tmp"));
+				session.prepareRuleCopies();
 				return Optional.empty();
 			}
 			catch (IOException e)
@@ -2029,37 +2028,6 @@ public final class ProjectRuleLoader
 		 * @throws IOException if a rule that the context injects is invalid
 		 */
 		T render(RuleCopyWriter copies) throws IOException;
-	}
-
-	/**
-	 * Writes a copy of a rule to a temporary file in the copy's folder and then moves it over the copy, so that an agent
-	 * that reads the copy while the loader writes it reads the old content or the new content, never a part of it. A
-	 * copy that already holds the content stays as it is.
-	 *
-	 * @param copy    the copy's file
-	 * @param content the rendered rule
-	 * @throws IOException if the copy cannot be written
-	 */
-	private static void writeCopy(Path copy, String content) throws IOException
-	{
-		byte[] bytes = content.getBytes(UTF_8);
-		if (Files.isRegularFile(copy, NOFOLLOW_LINKS) && Files.size(copy) == bytes.length &&
-			Arrays.equals(Files.readAllBytes(copy), bytes))
-		{
-			return;
-		}
-		Path folder = copy.getParent();
-		Files.createDirectories(folder);
-		Path temporary = folder.resolve(copy.getFileName() + "." + UUID.randomUUID() + ".tmp");
-		try
-		{
-			Files.write(temporary, bytes, CREATE_NEW);
-			Files.move(temporary, copy, ATOMIC_MOVE);
-		}
-		finally
-		{
-			Files.deleteIfExists(temporary);
-		}
 	}
 
 	private record Frontmatter(JsonNode metadata, String body)

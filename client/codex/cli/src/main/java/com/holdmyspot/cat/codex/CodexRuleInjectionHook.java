@@ -17,7 +17,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -95,7 +94,8 @@ final class CodexRuleInjectionHook
 	 * reference that names a file relative to the rule's own directory and tells the user how to fix it, and the
 	 * session's {@link SessionDirectory#relativeRuleReferencesFile()} lists every such reference. When an event created
 	 * its agent's CAT session directory, the {@code systemMessage} also tells the user that CAT added the CAT session
-	 * directories to the project's {@code .gitignore}, or could not and why.
+	 * directories to the project's {@code .gitignore}, or could not and why. At every event, the
+	 * {@code systemMessage} names each link that the hook removed from the agent's CAT session directory.
 	 * <p>
 	 * When the SessionStart input's {@code source} is {@code compact}, the pointer instead says that the compaction
 	 * removed the rules from the conversation and that the agent must read the whole file again before any other tool
@@ -120,7 +120,7 @@ final class CodexRuleInjectionHook
 	 * <p>
 	 * A session whose project directory is the user's home folder or contains it, which {@link HomeProject} refuses as
 	 * a CAT project, gets no rules and no CAT session directory; the hook reports the refusal as it reports every other
-	 * failure.
+	 * failure. So does a project whose {@code .cat} or {@code .cat/sessions} is a link.
 	 *
 	 * @param eventName   the Codex hook event name
 	 * @param args        the hook command-line arguments
@@ -159,7 +159,7 @@ final class CodexRuleInjectionHook
 					directory = scope.sessionDirectory(projectDir, event, "session_id");
 					directory.sweep(Instant.now(), error);
 					SessionRules session = loader.loadSessionForMainAgent(pluginRoot, userRulesRoot, projectDir,
-						HARNESS_ID, directory.ruleCopies());
+						HARNESS_ID, directory);
 					if (event.path("source").asString("").equals("compact"))
 					{
 						context = context(directory, session, "CAT Rules After Compaction",
@@ -168,14 +168,14 @@ final class CodexRuleInjectionHook
 					else
 						context = context(directory, session, RULES_HEADING, RULES_FILE_POINTER::formatted);
 					warning = RelativeRuleReference.sessionWarning(userRulesRoot, projectDir,
-						directory.relativeRuleReferencesFile(), error);
+						directory, error);
 				}
 				else if (event.path("agent_id").isString())
 				{
 					directory = scope.sessionDirectory(projectDir, event, "agent_id");
 					Path parentRulesFile = directory.rulesFileOf(event.path("session_id").asString());
 					SessionRules session = loader.loadSessionForSubagent(pluginRoot, userRulesRoot, projectDir,
-						HARNESS_ID, scope.subagentType(event), directory.ruleCopies());
+						HARNESS_ID, scope.subagentType(event), directory);
 					session = new SessionRules(session.readingGuidance(),
 						SessionRules.withTimezone(session.rules(), ZoneId.systemDefault()));
 					context = context(directory, session, RULES_HEADING,
@@ -185,13 +185,15 @@ final class CodexRuleInjectionHook
 				{
 					directory = scope.sessionDirectory(projectDir, event, "session_id");
 					String rules = loader.loadForSubagent(pluginRoot, userRulesRoot, projectDir,
-						HARNESS_ID, scope.subagentType(event), directory.ruleCopies());
+						HARNESS_ID, scope.subagentType(event), directory);
 					context = directory.insertSessionId(SessionRules.withTimezone(rules, ZoneId.systemDefault()));
 				}
 				Map<String, Object> response = new LinkedHashMap<>();
 				response.put("hookSpecificOutput", Map.of("hookEventName", eventName, "additionalContext", context));
 				List<String> notices = new ArrayList<>();
 				directory.ignoreNotice().ifPresent(notice -> notices.add(notice.forUser()));
+				// Read after every write of the event, so that it names each link that they removed
+				directory.linkNotice().ifPresent(notices::add);
 				if (!warning.isEmpty())
 					notices.add(warning);
 				if (!notices.isEmpty())
@@ -228,7 +230,7 @@ final class CodexRuleInjectionHook
 		if (session.readingGuidance().isEmpty())
 			return directory.insertSessionId(session.rules());
 		Path rulesFile = directory.rulesFile();
-		Files.writeString(rulesFile, directory.insertSessionId(session.rules()), StandardCharsets.UTF_8);
+		directory.writeRulesFile(directory.insertSessionId(session.rules()));
 		return directory.insertSessionId(session.readingGuidance()) + "\n\n# " + heading + "\n\n" +
 			pointer.apply(rulesFile);
 	}

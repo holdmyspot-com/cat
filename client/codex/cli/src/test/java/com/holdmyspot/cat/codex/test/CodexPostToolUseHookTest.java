@@ -19,6 +19,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -33,6 +34,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -642,6 +644,56 @@ public final class CodexPostToolUseHookTest
 				endsWith(". The file was deleted]\n");
 			requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
 			fixture.requireGone();
+		}
+	}
+
+	/**
+	 * Returns the folders of a CAT session directory that a link can stand for when Codex cuts a result.
+	 *
+	 * @return each folder, relative to the session directory
+	 */
+	@DataProvider
+	public Object[][] linkedSessionFolders()
+	{
+		return new Object[][]{{""}, {"temp"}};
+	}
+
+	/**
+	 * Verifies that a cut result of a session whose directory or temporary folder is a link is recorded in a real folder
+	 * in the project, writes nothing where the link led, and reports the link.
+	 *
+	 * @param folder the folder that is a link, relative to the session directory
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test(dataProvider = "linkedSessionFolders")
+	public void cutIsNotRecordedThroughLink(String folder) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("post-tool-use-test-")).toRealPath();
+			Path project = root.resolve("project");
+			Path session = project.resolve(".cat/sessions").resolve(SESSION_ID);
+			Path linked = session.resolve(folder);
+			Files.createDirectories(linked.getParent());
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Files.createSymbolicLink(linked, outside);
+			Map<String, String> environment = new HashMap<>(codexHome(project, root.resolve("home")));
+			environment.put("TMPDIR", Files.createDirectory(root.resolve("tmp")).toString());
+
+			HookResult hook = invoke(CommandShell.POSIX, "cat notes.md", cut("x\n"), environment);
+
+			try (Stream<Path> entries = Files.list(outside))
+			{
+				requireThat(entries.toList(), "outsideEntries").isEmpty();
+			}
+			Path temp = session.resolve("temp");
+			requireThat(Files.isDirectory(linked, LinkOption.NOFOLLOW_LINKS), "linkedIsFolder").
+				withContext(hook.error(), "error").isTrue();
+			try (Stream<Path> records = Files.list(temp))
+			{
+				requireThat(records.toList(), "records").isNotEmpty();
+			}
+			requireThat(hook.error(), "error").contains(linked.toString());
 		}
 	}
 

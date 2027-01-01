@@ -710,7 +710,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	@Override
 	protected SessionDirectory resolveSessionDirectory() throws IOException
 	{
-		return SessionDirectory.resolve(sessionProject(), sessionId, json());
+		return SessionDirectory.resolve(sessionProject(), sessionId, json(), waiting());
 	}
 
 	/**

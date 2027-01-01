@@ -4,6 +4,7 @@ import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -26,6 +27,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -348,6 +350,53 @@ public final class SessionIgnoreTest
 	}
 
 	/**
+	 * Returns the ways that a {@code .gitignore} can be another name of a file outside the project.
+	 *
+	 * @return one case for a link to an existing file, one for a link to a missing file and one for a hard link
+	 */
+	@DataProvider
+	public Object[][] otherNames()
+	{
+		return new Object[][]{{"link"}, {"linkToMissing"}, {"hardLink"}};
+	}
+
+	/**
+	 * Verifies that a {@code .gitignore} that is a link, or a second name of another file, in a work tree whose Git does
+	 * not ignore the CAT session directories, leaves the other file as it was and tells the user the line to add.
+	 *
+	 * @param kind how the {@code .gitignore} names the other file
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "otherNames")
+	public void otherFileIsNotChanged(String kind) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-ignore-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path gitignore = project.resolve(".gitignore");
+			Path outside = root.resolve("outside");
+			if (!kind.equals("linkToMissing"))
+				Files.writeString(outside, "theirs", UTF_8);
+			if (kind.equals("hardLink"))
+				Files.createLink(gitignore, outside);
+			else
+				Files.createSymbolicLink(gitignore, outside);
+
+			SessionDirectory session = open(project, GitProjects.NOT_IGNORING);
+
+			if (kind.equals("linkToMissing"))
+				requireThat(Files.notExists(outside), "outsideMissing").isTrue();
+			else
+				requireThat(Files.readString(outside, UTF_8), "outside").isEqualTo("theirs");
+			requireThat(session.temp(), "temp").isDirectory();
+			requireThat(session.ignoreNotice().orElseThrow().forUser(), "notice").
+				contains("CAT could not add /.cat/sessions/ to " + gitignore + ": ").
+				contains("holds the line /.cat/sessions/");
+		}
+	}
+
+	/**
 	 * Verifies that the questions of {@link SessionIgnore#GIT_PROCESS} run {@code git check-ignore} and
 	 * {@code git rev-parse} in the project and report Git's exit status and output, for a project in each situation of
 	 * the {@link GitQueriesContract}. Each Git process is replaced by one that has already exited with Git's answer to
@@ -413,7 +462,7 @@ public final class SessionIgnoreTest
 	private static SessionDirectory open(Path project) throws IOException
 	{
 		return SessionDirectory.open(project, UUID.randomUUID().toString(), HARNESS_A, project.resolve("configuration"),
-			CREATED, JsonMapper.builder().build());
+			CREATED, JsonMapper.builder().build(), Yielding.waiting());
 	}
 
 	/**

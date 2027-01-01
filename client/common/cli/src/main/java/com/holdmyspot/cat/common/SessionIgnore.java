@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
@@ -14,6 +15,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.FileSystems;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -98,7 +100,9 @@ public final class SessionIgnore
 	 * Adds {@link #BLOCK} to the {@code .gitignore} of a project's root directory unless Git already ignores the CAT
 	 * session directories there, or the project is not in a Git work tree.
 	 *
-	 * A project on a file system other than the default one, where Git cannot run, counts as outside a Git work tree.
+	 * A project on a file system other than the default one, where Git cannot run, counts as outside a Git work tree. A
+	 * {@code .gitignore} that is a link, or one of several names of a file, stays unchanged, and the notice gives the
+	 * line to add.
 	 *
 	 * @param projectRoot the project's root directory
 	 * @return the notice that CAT added the lines, or that it could not add them and why; empty if CAT changed nothing
@@ -228,13 +232,16 @@ public final class SessionIgnore
 	 *
 	 * @param file the ignore file, which is created if absent
 	 * @return {@code true} if this call appended the lines
-	 * @throws IOException if the file cannot be opened, locked, read or written
+	 * @throws IOException if the file is a symbolic link, is one of several names of a file, or cannot be inspected,
+	 *                     opened, locked, read or written
 	 */
 	private static boolean append(Path file) throws IOException
 	{
 		synchronized (MONITOR)
 		{
-			try (FileChannel channel = FileChannel.open(file, CREATE, READ, WRITE);
+			requireOwnContent(file);
+			// NOFOLLOW_LINKS rejects a link that another process puts in place of the file after that check
+			try (FileChannel channel = FileChannel.open(file, CREATE, READ, WRITE, NOFOLLOW_LINKS);
 				FileLock _ = channel.lock())
 			{
 				String content = read(channel);
@@ -254,6 +261,21 @@ public final class SessionIgnore
 				return true;
 			}
 		}
+	}
+
+	/**
+	 * Refuses an ignore file that a write would reach through another path: a sandboxed session can make
+	 * {@code .gitignore} a link to, or a second name of, a file that the session may not write.
+	 *
+	 * @param file the ignore file, which may be missing
+	 * @throws IOException if the file is a symbolic link, is one of several names of a file, or cannot be inspected
+	 */
+	private static void requireOwnContent(Path file) throws IOException
+	{
+		if (Files.isSymbolicLink(file))
+			throw new IOException("the file is a link, and CAT does not write through it");
+		if (Files.isRegularFile(file, NOFOLLOW_LINKS) && FileLinks.linkCount(file) != 1)
+			throw new IOException("the file has another name (a hard link), and CAT does not change it");
 	}
 
 	/**

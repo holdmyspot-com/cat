@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.HookScope;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.Pause;
 import java.io.IOException;
@@ -57,7 +58,9 @@ public final class ClaudeSessionEndHook
 				throw new IllegalArgumentException("SessionEnd accepts no arguments");
 			JsonNode event = scope.readEvent("SessionEnd", input);
 			Path projectDir = ClaudeHookScope.projectDir(scope, event, environment);
-			scope.sessionDirectory(projectDir, event, "session_id").deleteRulesFiles();
+			SessionDirectory session = scope.sessionDirectory(projectDir, event, "session_id");
+			session.linkNotice().ifPresent(links -> error.println("CAT SessionEnd: " + links));
+			session.deleteRulesFiles();
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{

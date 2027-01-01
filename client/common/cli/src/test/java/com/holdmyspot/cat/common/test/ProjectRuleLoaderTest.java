@@ -1,19 +1,23 @@
 package com.holdmyspot.cat.common.test;
 
+import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.RuleSource;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionRules;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.TestToolScope;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
@@ -25,6 +29,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Tests {@link ProjectRuleLoader}.
@@ -1364,7 +1369,8 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
 			write(project, ".cat/rules/include/build.md", "---\nagents: [\"main\"]\n---\n## Design Goals\n\n" +
@@ -1372,7 +1378,7 @@ public final class ProjectRuleLoaderTest
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(),
 				Map.of("BUILD_TOOL", () -> "Maven"));
 
-			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 
 			Path copy = copies.resolve("project/include/build.md");
 			requireThat(context, "context").contains("`" + copy + "`").
@@ -1443,11 +1449,11 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
 			write(project, ".cat/rules/common/routing.md", "Before building, lazy load `bad\u0000name.md`.");
 
 			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa",
-				copies);
+				session);
 
 			requireThat(context, "context").contains("Before building, lazy load `bad\u0000name.md`.");
 		}
@@ -1510,13 +1516,14 @@ public final class ProjectRuleLoaderTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/java.md",
 				"---\npaths: [\"*.java\"]\n---\n## Design Goals\n\n- Source only.\n\n## Guidance\n\nJava guidance\n");
 			write(userRules, "common/text.md", "---\npaths: [\"*.txt\"]\n---\nText guidance");
 
 			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa",
-				copies);
+				session);
 
 			Path projectCopy = copies.resolve("project/common/java.md");
 			Path userCopy = copies.resolve("user/common/text.md");
@@ -1529,6 +1536,49 @@ public final class ProjectRuleLoaderTest
 			requireThat(Files.readString(projectCopy), "projectCopy").contains("Java guidance").doesNotContain("paths").
 				doesNotContain("Design Goals");
 			requireThat(Files.readString(userCopy), "userCopy").isEqualTo("Text guidance");
+		}
+	}
+
+	/**
+	 * Returns the folders of a CAT session directory that hold the rules' copies and that a link can stand for.
+	 *
+	 * @return each folder, relative to the session directory
+	 */
+	@DataProvider
+	public Object[][] linkedCopyFolders()
+	{
+		return new Object[][]{{"rule-copies"}, {"rule-copies/project"}};
+	}
+
+	/**
+	 * Verifies that a link in place of a folder of the rules' copies is replaced with a real folder, so that the copy is
+	 * written there and nothing is created where the link led.
+	 *
+	 * @param folder the folder that is a link, relative to the session directory
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test(dataProvider = "linkedCopyFolders")
+	public void replacesLinkedRuleCopiesFolder(String folder) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toRealPath();
+			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toRealPath();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path outside = cleanup.add(Files.createTempDirectory("cat-outside-"));
+			SessionDirectory session = openSession(project);
+			Path link = session.directory().resolve(folder);
+			Files.createDirectories(link.getParent());
+			Files.createSymbolicLink(link, outside);
+			write(project, ".cat/rules/common/java.md", "---\npaths: [\"*.java\"]\n---\nJava guidance\n");
+
+			new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa", session);
+
+			requireThat(copiedFiles(outside), "outsideFiles").isEmpty();
+			requireThat(Files.isDirectory(link, LinkOption.NOFOLLOW_LINKS), "linkIsFolder").isTrue();
+			requireThat(Files.readString(session.ruleCopies().resolve("project/common/java.md")), "copy").
+				contains("Java guidance");
+			requireThat(session.linkNotice().orElse(""), "linkNotice").contains(link.toString());
 		}
 	}
 
@@ -1546,7 +1596,8 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/a.md`.");
 			write(project, ".cat/rules/include/a.md",
@@ -1555,7 +1606,7 @@ public final class ProjectRuleLoaderTest
 			write(project, ".cat/rules/include/c.md", "C names no rule.");
 
 			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa",
-				copies);
+				session);
 
 			Path a = copies.resolve("project/include/a.md");
 			Path b = copies.resolve("project/include/b.md");
@@ -1582,14 +1633,15 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			String nested = "common/rule-coverage/plugin-rule-placement.md";
 			write(project, ".cat/rules/common/routing.md",
 				"Before placing a rule, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/" + nested + "`.");
 			write(project, ".cat/rules/" + nested, "Placement guidance");
 
 			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa",
-				copies);
+				session);
 
 			Path copy = copies.resolve("project/" + nested);
 			requireThat(context, "context").contains("`" + copy + "`");
@@ -1612,12 +1664,13 @@ public final class ProjectRuleLoaderTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(userRules, "common/rule-routing.md", "When troubleshooting, lazy load `${CAT_USER_RULES}/include/lb.md`.");
 			write(userRules, "include/lb.md", "---\nagents: [\"main\"]\n---\nLoad balancer guidance");
 
 			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa",
-				copies);
+				session);
 
 			Path copy = copies.resolve("user/include/lb.md");
 			requireThat(context, "context").contains("`" + copy + "`").doesNotContain("${CAT_USER_RULES}/include/lb.md").
@@ -1642,7 +1695,8 @@ public final class ProjectRuleLoaderTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			List<String> unchanged = List.of("${CAT_PLUGIN_ROOT}/rules/include/common/x.md",
 				"${CAT_PROJECT_ROOT}/docs/guide.md", "${CAT_USER_RULES}/include/u.md",
 				"${CAT_PROJECT_ROOT}/.cat/rules/include/missing.md", "../../../docs/guide.md");
@@ -1658,7 +1712,7 @@ public final class ProjectRuleLoaderTest
 			write(userRules, "common/personal.md", "Other root: `${CAT_PROJECT_ROOT}/.cat/rules/include/p.md`.");
 
 			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa",
-				copies);
+				session);
 
 			requireThat(context, "context").contains("Inside: `" + copies.resolve("project/include/inside.md") + "`.").
 				contains("Other root: `${CAT_PROJECT_ROOT}/.cat/rules/include/p.md`.");
@@ -1682,14 +1736,15 @@ public final class ProjectRuleLoaderTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/include/dependent.md", "---\ndepends-on: [prerequisite.md]\n---\nDependent");
 			write(project, ".cat/rules/include/prerequisite.md", "Prerequisite");
 			write(userRules, "include/personal.md", "---\ndepends-on: [base.md]\n---\nPersonal");
 			write(userRules, "include/base.md", "Base");
 
 			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa",
-				copies);
+				session);
 
 			requireThat(context, "context").contains("When lazy loading `" + copies.resolve("project/include/dependent.md") +
 					"`, first lazy load `" + copies.resolve("project/include/prerequisite.md") + "`.").
@@ -1714,7 +1769,8 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/main.md`.");
 			write(project, ".cat/rules/include/main.md",
@@ -1723,7 +1779,7 @@ public final class ProjectRuleLoaderTest
 				"## Design Goals\n\n- Source only.\n\n## Guidance\n\nFragment text naming `../include/ref.md`.\n");
 			write(project, ".cat/rules/include/ref.md", "Ref guidance");
 
-			new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa", copies);
+			new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa", session);
 
 			String main = Files.readString(copies.resolve("project/include/main.md"));
 			requireThat(main, "main").contains("Fragment text naming `" + copies.resolve("project/include/ref.md") + "`.").
@@ -1745,17 +1801,18 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
 			write(project, ".cat/rules/include/build.md", "Old guidance");
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
-			loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 			Path copy = copies.resolve("project/include/build.md");
 			requireThat(Files.readString(copy), "firstCopy").isEqualTo("Old guidance");
 
 			write(project, ".cat/rules/include/build.md", "New guidance");
-			loader.loadForSubagent(plugin, null, project, "harnessa", "worker", copies);
+			loader.loadForSubagent(plugin, null, project, "harnessa", "worker", session);
 
 			requireThat(Files.readString(copy), "secondCopy").isEqualTo("New guidance");
 			requireThat(copiedFiles(copies), "copiedFiles").isEqualTo(List.of("project/include/build.md"));
@@ -1775,15 +1832,16 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
 			write(project, ".cat/rules/include/build.md", "Build guidance");
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
 
-			loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 			List<String> afterFirstLoad = temporaryFiles(copies);
-			loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 			List<String> afterSecondLoad = temporaryFiles(copies);
 
 			requireThat(copiedFiles(copies), "copiedFiles").isEqualTo(List.of("project/include/build.md"));
@@ -1805,12 +1863,13 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
 			write(project, ".cat/rules/include/build.md", "Build guidance");
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
-			loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 			Path copy = copies.resolve("project/include/build.md");
 			// A rewrite sets the last-modified time to the time of the rewrite, which differs from this earlier time
 			FileTime earlier = FileTime.from(Instant.now().minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.SECONDS));
@@ -1819,7 +1878,7 @@ public final class ProjectRuleLoaderTest
 			// no fileKey for any file, so comparing file keys cannot tell a rewrite there from an untouched copy.
 			Path earlierFile = Files.createLink(plugin.resolve("earlier-copy.md"), copy);
 
-			loader.loadForSubagent(plugin, null, project, "harnessa", "worker", copies);
+			loader.loadForSubagent(plugin, null, project, "harnessa", "worker", session);
 
 			requireThat(Files.isSameFile(copy, earlierFile), "copyIsEarlierFile").isTrue();
 			requireThat(Files.getLastModifiedTime(copy), "lastModifiedTime").isEqualTo(earlier);
@@ -1842,7 +1901,8 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/other.md", "Other injected guidance");
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/good.md`. " +
@@ -1853,7 +1913,7 @@ public final class ProjectRuleLoaderTest
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(), Map.of(),
 				new PrintStream(errorBytes, true, StandardCharsets.UTF_8));
 
-			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 
 			String report = errorBytes.toString(StandardCharsets.UTF_8);
 			requireThat(context, "context").contains("Other injected guidance").
@@ -1897,7 +1957,8 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/other.md", "Other injected guidance");
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/good.md`. " +
@@ -1911,7 +1972,7 @@ public final class ProjectRuleLoaderTest
 					throw new IllegalArgumentException("Resolver refuses the value");
 				}), new PrintStream(errorBytes, true, StandardCharsets.UTF_8));
 
-			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 
 			String report = errorBytes.toString(StandardCharsets.UTF_8);
 			requireThat(context, "context").contains("Other injected guidance").
@@ -1938,7 +1999,8 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			Path target = write(project, "docs/linked-target.md", "---\ndepends-on: [prerequisite.md]\n---\nLinked");
 			write(project, ".cat/rules/include/prerequisite.md", "Prerequisite");
 			Files.createSymbolicLink(project.resolve(".cat/rules/include/linked.md"), target);
@@ -1946,7 +2008,7 @@ public final class ProjectRuleLoaderTest
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(), Map.of(),
 				new PrintStream(errorBytes, true, StandardCharsets.UTF_8));
 
-			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 
 			Path linked = project.resolve(".cat/rules/include/linked.md");
 			String report = errorBytes.toString(StandardCharsets.UTF_8);
@@ -1972,7 +2034,8 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
+			Path copies = session.ruleCopies();
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`. " +
 				"Before testing, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/test.md`.");
@@ -1984,7 +2047,7 @@ public final class ProjectRuleLoaderTest
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(), Map.of(),
 				new PrintStream(errorBytes, true, StandardCharsets.UTF_8));
 
-			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 
 			String report = errorBytes.toString(StandardCharsets.UTF_8);
 			requireThat(context, "context").contains("lazy load `" + copies.resolve("project/include/build.md") + "`.").
@@ -2011,9 +2074,9 @@ public final class ProjectRuleLoaderTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path scratch = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
 			// A regular file where the folder belongs
-			Path copies = Files.writeString(scratch.resolve("rule-copies"), "Not a folder");
+			Path copies = Files.writeString(session.ruleCopies(), "Not a folder");
 			write(project, ".cat/rules/common/other.md", "Other injected guidance");
 			write(project, ".cat/rules/common/routing.md",
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
@@ -2025,7 +2088,7 @@ public final class ProjectRuleLoaderTest
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(), Map.of(),
 				new PrintStream(errorBytes, true, StandardCharsets.UTF_8));
 
-			String context = loader.loadForMainAgent(plugin, userRules, project, "harnessa", copies);
+			String context = loader.loadForMainAgent(plugin, userRules, project, "harnessa", session);
 
 			String report = errorBytes.toString(StandardCharsets.UTF_8);
 			requireThat(context, "context").contains("Other injected guidance").
@@ -2053,9 +2116,9 @@ public final class ProjectRuleLoaderTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
-			Path scratch = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			SessionDirectory session = openSession(project);
 			// A regular file where the folder belongs
-			Path copies = Files.writeString(scratch.resolve("rule-copies"), "Not a folder");
+			Path copies = Files.writeString(session.ruleCopies(), "Not a folder");
 			write(project, ".cat/rules/common/routing.md",
 				"Before testing, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/guides/broken.md`. " +
 				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/good.md`.");
@@ -2065,7 +2128,7 @@ public final class ProjectRuleLoaderTest
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(), Map.of(),
 				new PrintStream(errorBytes, true, StandardCharsets.UTF_8));
 
-			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", session);
 
 			List<String> reportLines = errorBytes.toString(StandardCharsets.UTF_8).strip().lines().toList();
 			requireThat(context, "context").
@@ -2077,6 +2140,19 @@ public final class ProjectRuleLoaderTest
 				contains("NO_SUCH_VARIABLE");
 			requireThat(reportLines.get(1), "folderLine").contains(copies.toString());
 		}
+	}
+
+	/**
+	 * Opens a session's CAT session directory in a project.
+	 *
+	 * @param project the project
+	 * @return the CAT session directory
+	 * @throws IOException if the directory cannot be created
+	 */
+	private static SessionDirectory openSession(Path project) throws IOException
+	{
+		return GitProjects.openSession(project, "0c3e9e1a-5d3f-4d2b-9f51-2c8f6f0a7b11", HARNESS_A,
+			project.resolve("configuration"), Instant.parse("2026-01-01T00:00:00Z"), JsonMapper.builder().build());
 	}
 
 	/**

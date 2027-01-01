@@ -3,9 +3,11 @@ package com.holdmyspot.cat.common;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
+import com.holdmyspot.cat.common.secrets.SessionDirectoryAccess;
 import com.holdmyspot.cat.common.secrets.SessionDirectorySecrets;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.SortedMap;
+import java.util.StringJoiner;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -41,6 +44,9 @@ import tools.jackson.databind.json.JsonMapper;
  * transcript. A later use keeps the marker. The sweep removes the directories of sessions that their harness no longer
  * keeps.
  * <p>
+ * A session that runs in a sandbox can put a link in the place of any file or folder below its project. This class
+ * creates the directory and writes its files through {@link LinkFreeFolder}, which writes through no such link.
+ * <p>
  * The session's prompt-optimizer campaigns live in {@code optimizer/<campaign-id>/}, and the session folders of
  * the nested sessions that they start live below {@code optimizer-nested-sessions/}.
  */
@@ -48,7 +54,24 @@ public final class SessionDirectory
 {
 	static
 	{
-		SessionDirectorySecrets.setSessionDirectoryAccess(SessionDirectory::open);
+		SessionDirectorySecrets.setSessionDirectoryAccess(new SessionDirectoryAccess()
+		{
+			@Override
+			public SessionDirectory open(Path projectRoot, String sessionId, SessionHarness harness,
+				Path configurationDirectory, Instant now, JsonMapper json, Waiting waiting, SessionIgnore.GitQueries git)
+				throws IOException
+			{
+				return SessionDirectory.open(projectRoot, sessionId, harness, configurationDirectory, now, json, waiting,
+					git);
+			}
+
+			@Override
+			public void writeRulesFile(SessionDirectory session, String rules, Runnable afterCheck, Runnable afterCreate)
+				throws IOException
+			{
+				session.writeRulesFile(rules, afterCheck, afterCreate);
+			}
+		});
 	}
 
 	/**
@@ -90,6 +113,7 @@ public final class SessionDirectory
 	private final Path directory;
 	private final String sessionId;
 	private final JsonMapper json;
+	private final LinkFreeFolder files;
 	private final Optional<SessionIgnore.IgnoreNotice> ignoreNotice;
 
 	/**
@@ -99,16 +123,18 @@ public final class SessionDirectory
 	 * @param directory the session's directory
 	 * @param sessionId the session's ID
 	 * @param json the JSON mapper that reads markers
+	 * @param files the access that writes the directory's files
 	 * @param ignoreNotice the notice for the user about the project's {@code .gitignore}, if opening the directory
 	 *   changed it or failed to
 	 */
 	private SessionDirectory(Path projectRoot, Path directory, String sessionId, JsonMapper json,
-		Optional<SessionIgnore.IgnoreNotice> ignoreNotice)
+		LinkFreeFolder files, Optional<SessionIgnore.IgnoreNotice> ignoreNotice)
 	{
 		this.projectRoot = projectRoot;
 		this.directory = directory;
 		this.sessionId = sessionId;
 		this.json = json;
+		this.files = files;
 		this.ignoreNotice = ignoreNotice;
 	}
 
@@ -116,6 +142,8 @@ public final class SessionDirectory
 	 * Returns a session's CAT session directory, creating the directory, its {@code temp/} directory and its marker when
 	 * they are missing. The marker is written to a temporary file in the directory and then linked into place, so
 	 * concurrent first uses leave one complete marker, and an existing marker is never overwritten.
+	 * <p>
+	 * A link where the directory, {@code temp/} or the marker belongs is removed, and {@link #linkNotice()} names it.
 	 * <p>
 	 * When this call creates the directory, it also adds the CAT session directories to the project's
 	 * {@code .gitignore} through {@link SessionIgnore#ensure(Path)}, and {@link #ignoreNotice()} returns what the user
@@ -127,21 +155,24 @@ public final class SessionDirectory
 	 * @param configurationDirectory the harness's configuration directory
 	 * @param now the current time, which a new marker records
 	 * @param json the JSON mapper that writes and reads markers
+	 * @param waiting how a write waits between its attempts to replace a file that another process holds open
 	 * @return the CAT session directory
-	 * @throws NullPointerException if any argument is null
-	 * @throws IOException if {@code sessionId} is not a UUID in canonical form, or if the directory or marker cannot be
-	 *   created
+	 * @throws NullPointerException         if any argument is null
+	 * @throws IOException                  if {@code sessionId} is not a UUID in canonical form, or if the directory or
+	 *                                      marker cannot be created
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} are links
 	 */
 	public static SessionDirectory open(Path projectRoot, String sessionId, SessionHarness harness,
-		Path configurationDirectory, Instant now, JsonMapper json) throws IOException
+		Path configurationDirectory, Instant now, JsonMapper json, Waiting waiting) throws IOException
 	{
-		return open(projectRoot, sessionId, harness, configurationDirectory, now, json, SessionIgnore.GIT_PROCESS);
+		return open(projectRoot, sessionId, harness, configurationDirectory, now, json, waiting,
+			SessionIgnore.GIT_PROCESS);
 	}
 
 	/**
 	 * Returns a session's CAT session directory, as
-	 * {@link #open(Path, String, SessionHarness, Path, Instant, JsonMapper)} does, deciding whether to add the CAT
-	 * session directories to the project's {@code .gitignore} from the answers that a given Git gives.
+	 * {@link #open(Path, String, SessionHarness, Path, Instant, JsonMapper, Waiting)} does, deciding whether to add the
+	 * CAT session directories to the project's {@code .gitignore} from the answers that a given Git gives.
 	 *
 	 * @param projectRoot            the session's project
 	 * @param sessionId              the harness's session ID, a UUID in canonical form
@@ -149,15 +180,19 @@ public final class SessionDirectory
 	 * @param configurationDirectory the harness's configuration directory
 	 * @param now                    the current time, which a new marker records
 	 * @param json                   the JSON mapper that writes and reads markers
+	 * @param waiting                how a write waits between its attempts to replace a file that another process holds
+	 *                               open
 	 * @param git                    answers what Git ignores in the project, asked only when this call creates the
 	 *                               directory
 	 * @return the CAT session directory
-	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if {@code sessionId} is not a UUID in canonical form, or if the directory or marker
-	 *                              cannot be created
+	 * @throws NullPointerException         if any argument is null
+	 * @throws IOException                  if {@code sessionId} is not a UUID in canonical form, or if the directory or
+	 *                                      marker cannot be created
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} are links
 	 */
 	static SessionDirectory open(Path projectRoot, String sessionId, SessionHarness harness,
-		Path configurationDirectory, Instant now, JsonMapper json, SessionIgnore.GitQueries git) throws IOException
+		Path configurationDirectory, Instant now, JsonMapper json, Waiting waiting, SessionIgnore.GitQueries git)
+		throws IOException
 	{
 		requireThat(projectRoot, "projectRoot").isNotNull();
 		requireThat(sessionId, "sessionId").isNotNull();
@@ -165,22 +200,23 @@ public final class SessionDirectory
 		requireThat(configurationDirectory, "configurationDirectory").isNotNull();
 		requireThat(now, "now").isNotNull();
 		requireThat(json, "json").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
 		requireThat(git, "git").isNotNull();
 		if (!isSessionId(sessionId))
 			throw new IOException("The session ID is not a UUID in canonical form: " + sessionId);
-		Path directory = root(projectRoot).resolve(sessionId);
-		boolean created = Files.notExists(directory, LinkOption.NOFOLLOW_LINKS);
-		Files.createDirectories(directory.resolve(TEMP));
-		Path marker = directory.resolve(MARKER);
-		if (Files.notExists(marker, LinkOption.NOFOLLOW_LINKS))
-			writeMarker(marker, markerContent(sessionId, harness, configurationDirectory, now), json);
 		Path project = projectRoot.toAbsolutePath().normalize();
+		Path directory = root(project).resolve(sessionId);
+		boolean created = Files.notExists(directory, LinkOption.NOFOLLOW_LINKS);
+		LinkFreeFolder files = new LinkFreeFolder(project, waiting);
+		files.createFolder(directory.resolve(TEMP));
+		files.createIfMissing(directory.resolve(MARKER),
+			json.writeValueAsBytes(markerContent(sessionId, harness, configurationDirectory, now)));
 		Optional<SessionIgnore.IgnoreNotice> ignoreNotice;
 		if (created)
 			ignoreNotice = SessionIgnore.ensure(project, git);
 		else
 			ignoreNotice = Optional.empty();
-		return new SessionDirectory(project, directory, sessionId, json, ignoreNotice);
+		return new SessionDirectory(project, directory, sessionId, json, files, ignoreNotice);
 	}
 
 	/**
@@ -191,19 +227,23 @@ public final class SessionDirectory
 	 * @param projectRoot the session's project
 	 * @param sessionId the harness's session ID, a UUID in canonical form
 	 * @param json the JSON mapper that reads markers
+	 * @param waiting how a write waits between its attempts to replace a file that another process holds open
 	 * @return the CAT session directory, which may not exist
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException if {@code sessionId} is not a UUID in canonical form
 	 */
-	public static SessionDirectory resolve(Path projectRoot, String sessionId, JsonMapper json) throws IOException
+	public static SessionDirectory resolve(Path projectRoot, String sessionId, JsonMapper json, Waiting waiting)
+		throws IOException
 	{
 		requireThat(projectRoot, "projectRoot").isNotNull();
 		requireThat(sessionId, "sessionId").isNotNull();
 		requireThat(json, "json").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
 		if (!isSessionId(sessionId))
 			throw new IOException("The session ID is not a UUID in canonical form: " + sessionId);
-		return new SessionDirectory(projectRoot.toAbsolutePath().normalize(), root(projectRoot).resolve(sessionId),
-			sessionId, json, Optional.empty());
+		Path project = projectRoot.toAbsolutePath().normalize();
+		return new SessionDirectory(project, root(project).resolve(sessionId), sessionId, json,
+			new LinkFreeFolder(project, waiting), Optional.empty());
 	}
 
 	/**
@@ -259,40 +299,6 @@ public final class SessionDirectory
 	}
 
 	/**
-	 * Writes a marker unless one exists.
-	 *
-	 * @param marker the marker's path
-	 * @param content the marker's properties
-	 * @param json the JSON mapper
-	 * @throws IOException if the marker cannot be written
-	 */
-	private static void writeMarker(Path marker, Map<String, Object> content, JsonMapper json) throws IOException
-	{
-		Path partial = Files.createTempFile(marker.getParent(), MARKER + "-", ".tmp");
-		try
-		{
-			Files.write(partial, json.writeValueAsBytes(content));
-			try
-			{
-				// Unlike a move, a link fails when the marker exists, so a concurrent first use cannot replace it
-				Files.createLink(marker, partial);
-			}
-			catch (UnsupportedOperationException _)
-			{
-				Files.move(partial, marker);
-			}
-		}
-		catch (FileAlreadyExistsException _)
-		{
-			// Another first use wrote the marker
-		}
-		finally
-		{
-			Files.deleteIfExists(partial);
-		}
-	}
-
-	/**
 	 * Returns the notice for the user about the project's {@code .gitignore}: that the {@link #open open} that created
 	 * this directory added the CAT session directories to it, or could not and why.
 	 *
@@ -301,6 +307,33 @@ public final class SessionDirectory
 	public Optional<SessionIgnore.IgnoreNotice> ignoreNotice()
 	{
 		return ignoreNotice;
+	}
+
+	/**
+	 * Returns the notice for the user about the links that opening this directory and writing its files removed.
+	 *
+	 * @return the notice, which names each removed link, or empty if none was removed
+	 */
+	public Optional<String> linkNotice()
+	{
+		return linkNotice(files);
+	}
+
+	/**
+	 * Returns the notice for the user about the links that an access to a project's files removed.
+	 *
+	 * @param files the access
+	 * @return the notice, which names each removed link, or empty if none was removed
+	 */
+	private static Optional<String> linkNotice(LinkFreeFolder files)
+	{
+		List<Path> removedLinks = files.removedLinks();
+		if (removedLinks.isEmpty())
+			return Optional.empty();
+		StringJoiner notice = new StringJoiner("\n");
+		for (Path link : removedLinks)
+			notice.add("CAT removed a link at " + link + " and left what it led to unchanged.");
+		return Optional.of(notice.toString());
 	}
 
 	/**
@@ -532,6 +565,139 @@ public final class SessionDirectory
 	public Path relativeRuleReferencesFile()
 	{
 		return directory.resolve("relative-rule-references.md");
+	}
+
+	/**
+	 * Writes {@link #rulesFile()}, the file that holds the rules that the session's main agent reads, replacing what it
+	 * holds.
+	 *
+	 * @param rules the rules
+	 * @throws NullPointerException if {@code rules} is null
+	 * @throws IOException          if the file cannot be written
+	 */
+	public void writeRulesFile(String rules) throws IOException
+	{
+		writeRulesFile(rules, () -> {}, () -> {});
+	}
+
+	/**
+	 * Writes {@link #rulesFile()}, running the actions that
+	 * {@link SessionDirectoryAccess#writeRulesFile(SessionDirectory, String, Runnable, Runnable)} describes.
+	 *
+	 * @param rules       the rules
+	 * @param afterCheck  the action that runs after the folders are checked
+	 * @param afterCreate the action that runs after the empty file is created
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if the file cannot be written
+	 */
+	private void writeRulesFile(String rules, Runnable afterCheck, Runnable afterCreate) throws IOException
+	{
+		requireThat(rules, "rules").isNotNull();
+		files.write(rulesFile(), rules.getBytes(StandardCharsets.UTF_8), afterCheck, afterCreate);
+	}
+
+	/**
+	 * Writes the file that holds the rules that one of the session's subagents reads,
+	 * {@link #subagentRulesFile(String)}, replacing what it holds.
+	 *
+	 * @param agentId the harness's ID of the subagent
+	 * @param rules   the rules
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if {@code agentId} holds a character other than an ASCII letter, a digit or
+	 *                              {@code -}, or if the file cannot be written
+	 */
+	public void writeSubagentRulesFile(String agentId, String rules) throws IOException
+	{
+		requireThat(rules, "rules").isNotNull();
+		files.write(subagentRulesFile(agentId), rules.getBytes(StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * Creates the {@linkplain #ruleCopies() rule-copies folder} if it is missing, and checks that a file can be created
+	 * in it.
+	 *
+	 * @throws IOException if the folder cannot be created or written
+	 */
+	void prepareRuleCopies() throws IOException
+	{
+		Path probe = ruleCopies().resolve("probe-" + UUID.randomUUID() + ".tmp");
+		files.write(probe, new byte[0]);
+		Files.delete(probe);
+	}
+
+	/**
+	 * Writes a copy of a rule, so that an agent that reads the copy during the write reads the old content or the new
+	 * content, never a part of it. A copy that already holds the content stays as it is.
+	 *
+	 * @param copy    the copy's file, below {@link #ruleCopies()}
+	 * @param content the rendered rule
+	 * @throws IOException if the copy cannot be written
+	 */
+	void writeRuleCopy(Path copy, String content) throws IOException
+	{
+		assert copy.startsWith(ruleCopies()) : copy;
+		files.writeIfDifferent(copy, content.getBytes(StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * Writes {@link #relativeRuleReferencesFile()}, replacing what it holds.
+	 *
+	 * @param list the list of relative rule references
+	 * @throws NullPointerException if {@code list} is null
+	 * @throws IOException          if the file cannot be written
+	 */
+	void writeRelativeRuleReferences(String list) throws IOException
+	{
+		requireThat(list, "list").isNotNull();
+		files.write(relativeRuleReferencesFile(), list.getBytes(StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * Deletes {@link #relativeRuleReferencesFile()} if it exists.
+	 *
+	 * @throws IOException if the file cannot be deleted
+	 */
+	void deleteRelativeRuleReferences() throws IOException
+	{
+		Files.deleteIfExists(relativeRuleReferencesFile());
+	}
+
+	/**
+	 * Creates an empty file in a session's temporary directory, or in another folder, unless one exists. In a session's
+	 * temporary directory, the file is created through no link below the project, as {@link LinkFreeFolder} describes.
+	 *
+	 * @param file    the file
+	 * @param waiting how a write waits between its attempts to replace a file that another process holds open
+	 * @return the notice for the user about the links that this call removed, or empty if it removed none
+	 * @throws NullPointerException         if any argument is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} above the temporary directory are
+	 *                                      links
+	 * @throws IOException                  if the file cannot be created
+	 */
+	public static Optional<String> createEmptyFile(Path file, Waiting waiting) throws IOException
+	{
+		requireThat(file, "file").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
+		Path normalized = file.toAbsolutePath().normalize();
+		Path folder = normalized.getParent();
+		if (isTemporaryDirectory(folder))
+		{
+			// The temporary directory is <project>/.cat/sessions/<session-id>/temp
+			Path project = folder.getParent().getParent().getParent().getParent();
+			LinkFreeFolder files = new LinkFreeFolder(project, waiting);
+			files.createIfMissing(normalized, new byte[0]);
+			return linkNotice(files);
+		}
+		Files.createDirectories(folder);
+		try
+		{
+			Files.createFile(normalized);
+		}
+		catch (FileAlreadyExistsException _)
+		{
+			// The file records one fact, which it already records
+		}
+		return Optional.empty();
 	}
 
 	/**

@@ -103,7 +103,7 @@ public final class GitProjects implements SessionIgnore.GitQueries
 		Path configurationDirectory, Instant now, JsonMapper json) throws IOException
 	{
 		return SessionDirectorySecrets.getSessionDirectoryAccess().open(projectRoot, sessionId, harness,
-			configurationDirectory, now, json, this);
+			configurationDirectory, now, json, Yielding.waiting(), this);
 	}
 
 	@Override

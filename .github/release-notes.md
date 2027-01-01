@@ -18,4 +18,6 @@ irm https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/c
 
 This release's manifest, `cat-release-manifest.json`, is signed with the Ed25519 public key whose X.509 encoding has SHA-256 fingerprint `${CAT_KEY_FINGERPRINT}`. Compare this fingerprint through a source you trust before you run a command.
 
+CAT's hooks do not write through a link that they find in your project. If a project's `.cat` or `.cat/sessions` folder is a link, CAT is not active in that project: replace the link with a folder, then start a new session.
+
 For choosing where CAT installs, updating to another release, uninstalling, and notes for Windows, see the [getting-started guide](https://github.com/holdmyspot-com/cat/blob/${GITHUB_REF_NAME}/docs/installation.md). For how downloads are verified, see the [security model](https://github.com/holdmyspot-com/cat/blob/${GITHUB_REF_NAME}/docs/security-model.md).
