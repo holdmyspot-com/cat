@@ -3,13 +3,16 @@ package com.holdmyspot.cat.common.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.FileLocks;
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.LockFileOpener;
 import com.holdmyspot.cat.common.Pause;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessCapacityWaitExpiredException;
+import com.holdmyspot.cat.common.secrets.HarnessCapacityAccess.HoldReplacement;
 import com.holdmyspot.cat.common.secrets.HarnessCapacitySecrets;
 import com.holdmyspot.cat.common.test.ChildJvm;
 import java.io.IOException;
@@ -26,6 +29,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -593,6 +597,67 @@ public final class HarnessCapacityTest
 			requireThat(refusalOf(capacity::tryAcquire), "danglingRefusal").contains(file.toString()).
 				contains("symbolic link");
 			requireThat(fileNames(outside), "filesOutside").isEqualTo(Set.of());
+		}
+	}
+
+	/**
+	 * Verifies that each hold is written to a temporary file of its own, directly in the pool's directory.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void eachHoldWriteUsesItsOwnTemporaryFile() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-capacity-"));
+			ManualClock clock = new ManualClock(HOLD_START);
+			FileReplacer replacer = new FileReplacer(Platform.current(), unexpectedPause(), clock);
+			List<Path> temporaries = new ArrayList<>();
+			HoldReplacement recording = (temporary, target) ->
+			{
+				temporaries.add(temporary);
+				replacer.replace(temporary, target);
+			};
+			HarnessCapacity capacity = HarnessCapacitySecrets.getHarnessCapacityAccess().of(fileLocks, directory, 1,
+				unexpectedPause(), clock, UUID::randomUUID, recording);
+
+			capacity.reject(HOLD_START.plusSeconds(60));
+			capacity.reject(HOLD_START.plusSeconds(120));
+
+			requireThat(temporaries, "temporaries").doesNotContainDuplicates();
+			requireThat(temporaries.stream().map(Path::getParent).toList(), "parents").
+				isEqualTo(List.of(directory, directory));
+		}
+	}
+
+	/**
+	 * Verifies that a link that already has the name of the temporary hold file makes the hold's write fail with a
+	 * failure that names it, and that the link's target stays as it was.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void linkedTemporaryHoldFileIsNotWritten() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-E8
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-capacity-"));
+			Path outside = cleanup.add(Files.createTempDirectory("cat-capacity-outside-"));
+			Path target = Files.writeString(outside.resolve("target"), "untouched");
+			UUID name = UUID.fromString("00000000-0000-0000-0000-000000000001");
+			Path link = Files.createSymbolicLink(directory.resolve("hold-" + name + ".tmp"), target);
+			ManualClock clock = new ManualClock(HOLD_START);
+			FileReplacer replacer = new FileReplacer(Platform.current(), unexpectedPause(), clock);
+			HarnessCapacity capacity = HarnessCapacitySecrets.getHarnessCapacityAccess().of(fileLocks, directory, 1,
+				unexpectedPause(), clock, () -> name, replacer::replace);
+
+			requireThat(refusalOf(() -> capacity.reject(null)), "refusal").contains(link.toString());
+			requireThat(Files.readString(target), "target").isEqualTo("untouched");
 		}
 	}
 

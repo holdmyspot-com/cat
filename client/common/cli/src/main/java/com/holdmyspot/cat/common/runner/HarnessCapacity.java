@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.CapacityLocks;
 import com.holdmyspot.cat.common.secrets.HarnessCapacityAccess;
+import com.holdmyspot.cat.common.secrets.HarnessCapacityAccess.HoldReplacement;
 import com.holdmyspot.cat.common.secrets.HarnessCapacitySecrets;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -39,6 +40,7 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Bounds how many harness sessions run at once, across every CAT process that shares one lock directory, and holds
@@ -72,6 +74,14 @@ public final class HarnessCapacity
 				LockFileOpener opener)
 			{
 				return HarnessCapacity.of(fileLocks, lockDirectory, maximum, pause, clock, opener);
+			}
+
+			@Override
+			public HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, int maximum, Pause pause, Clock clock,
+				Supplier<UUID> holdNames, HoldReplacement holdReplacement)
+			{
+				return HarnessCapacity.of(fileLocks, lockDirectory, "", maximum, pause, clock, CREATING_OPENER,
+					holdNames, holdReplacement);
 			}
 		});
 	}
@@ -117,21 +127,31 @@ public final class HarnessCapacity
 	private final Pause pause;
 	private final Clock clock;
 	private final LockFileOpener opener;
-	private final FileReplacer replacer;
+	/**
+	 * Supplies the UUID in the name of each temporary hold file, or {@code null} for an unlimited pool.
+	 */
+	private final Supplier<UUID> holdNames;
+	/**
+	 * Moves each temporary hold file over the hold file, or {@code null} for an unlimited pool.
+	 */
+	private final HoldReplacement holdReplacement;
 
 	/**
 	 * Creates a capacity pool backed by lock files.
 	 *
-	 * @param fileLocks the process-owned lock coordinator, or {@code null} for an unlimited pool
-	 * @param lockDirectory the directory that holds the slot files, or {@code null} for an unlimited pool
-	 * @param filePrefix what starts the name of each of the pool's files
-	 * @param maximum the number of slots
-	 * @param pause the wait between attempts to acquire a slot or to replace the hold file
-	 * @param clock the clock that decides whether a hold lasts
-	 * @param opener opens the slot and hold lock files
+	 * @param fileLocks       the process-owned lock coordinator, or {@code null} for an unlimited pool
+	 * @param lockDirectory   the directory that holds the slot files, or {@code null} for an unlimited pool
+	 * @param filePrefix      what starts the name of each of the pool's files
+	 * @param maximum         the number of slots
+	 * @param pause           the wait between attempts to acquire a slot
+	 * @param clock           the clock that decides whether a hold lasts
+	 * @param opener          opens the slot and hold lock files
+	 * @param holdNames       supplies the UUID in the name of each temporary hold file, or {@code null} for an unlimited
+	 *   pool
+	 * @param holdReplacement moves each temporary hold file over the hold file, or {@code null} for an unlimited pool
 	 */
 	private HarnessCapacity(FileLocks fileLocks, Path lockDirectory, String filePrefix, int maximum, Pause pause,
-		Clock clock, LockFileOpener opener)
+		Clock clock, LockFileOpener opener, Supplier<UUID> holdNames, HoldReplacement holdReplacement)
 	{
 		this.fileLocks = fileLocks;
 		this.lockDirectory = lockDirectory;
@@ -140,7 +160,8 @@ public final class HarnessCapacity
 		this.pause = pause;
 		this.clock = clock;
 		this.opener = opener;
-		this.replacer = new FileReplacer(Platform.current(), pause, clock);
+		this.holdNames = holdNames;
+		this.holdReplacement = holdReplacement;
 	}
 
 	/**
@@ -199,14 +220,40 @@ public final class HarnessCapacity
 	private static HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, String filePrefix, int maximum,
 		Pause pause, Clock clock, LockFileOpener opener)
 	{
+		return of(fileLocks, lockDirectory, filePrefix, maximum, pause, clock, opener, UUID::randomUUID,
+			new FileReplacer(Platform.current(), pause, clock)::replace);
+	}
+
+	/**
+	 * Creates a capacity pool whose files are in a directory that other pools may share, naming and replacing its hold
+	 * files as given.
+	 *
+	 * @param fileLocks       the process-owned lock coordinator
+	 * @param lockDirectory   the directory that holds the pool's files. It is created on first use.
+	 * @param filePrefix      what starts the name of each of the pool's files
+	 * @param maximum         the number of permits that may be held at once, from 1 to {@link #MAXIMUM_CONCURRENCY}
+	 * @param pause           the wait that {@link #acquire()} performs between attempts
+	 * @param clock           the clock that decides whether a hold lasts
+	 * @param opener          opens the slot and hold lock files, creating them if needed
+	 * @param holdNames       supplies the UUID in the name of each temporary hold file
+	 * @param holdReplacement moves each temporary hold file over the hold file
+	 * @return the pool
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code maximum} is out of range
+	 */
+	private static HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, String filePrefix, int maximum,
+		Pause pause, Clock clock, LockFileOpener opener, Supplier<UUID> holdNames, HoldReplacement holdReplacement)
+	{
 		requireThat(fileLocks, "fileLocks").isNotNull();
 		requireThat(lockDirectory, "lockDirectory").isNotNull();
 		requireThat(maximum, "maximum").isBetween(1, MAXIMUM_CONCURRENCY + 1);
 		requireThat(pause, "pause").isNotNull();
 		requireThat(clock, "clock").isNotNull();
 		requireThat(opener, "opener").isNotNull();
+		requireThat(holdNames, "holdNames").isNotNull();
+		requireThat(holdReplacement, "holdReplacement").isNotNull();
 		return new HarnessCapacity(fileLocks, lockDirectory.toAbsolutePath().normalize(), filePrefix, maximum, pause,
-			clock, opener);
+			clock, opener, holdNames, holdReplacement);
 	}
 
 	/**
@@ -219,7 +266,7 @@ public final class HarnessCapacity
 		return new HarnessCapacity(null, null, "", MAXIMUM_CONCURRENCY, () ->
 		{
 			throw new AssertionError("An unlimited pool never waits");
-		}, Clock.systemUTC(), CREATING_OPENER);
+		}, Clock.systemUTC(), CREATING_OPENER, null, null);
 	}
 
 	/**
@@ -580,14 +627,14 @@ public final class HarnessCapacity
 		Path file = capacityFile(HOLD_FILE);
 		// A sandboxed command can write this directory, so the content goes only into a file that this call creates,
 		// under a name that cannot be planted in advance
-		Path temporary = capacityFile("hold-" + UUID.randomUUID() + ".tmp");
+		Path temporary = capacityFile("hold-" + holdNames.get() + ".tmp");
 		try
 		{
 			try (OutputStream output = PortableFiles.createNew(temporary))
 			{
 				output.write(JSON.writeValueAsBytes(root));
 			}
-			replacer.replace(temporary, file);
+			holdReplacement.replace(temporary, file);
 		}
 		catch (IOException e)
 		{
