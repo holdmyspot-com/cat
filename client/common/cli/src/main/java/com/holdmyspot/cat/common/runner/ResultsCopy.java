@@ -350,7 +350,7 @@ public final class ResultsCopy
 		requireNoLinks(List.of(sessionFolder, sessionFolder.resolve(SESSION_ARTIFACTS)));
 		for (Path folder : replacedTurnFolders(sessionFolder))
 		{
-			// A recursive deletion goes into the folder that a Windows junction leads to
+			// A link, a Windows junction included, is removed itself, and what it leads to is left as it is
 			if (RealPaths.isLink(folder))
 				Files.delete(folder);
 			else

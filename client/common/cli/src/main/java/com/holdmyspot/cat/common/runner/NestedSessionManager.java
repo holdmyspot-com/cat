@@ -2126,8 +2126,8 @@ public final class NestedSessionManager
 	 * link leads to inside a source folder is left out with it.
 	 * <p>
 	 * A Windows junction counts as a link. A launch that denies reading a path, inside a source folder or not, is
-	 * refused at a junction below a source folder that the copy would walk into. A hard link to a denied file is copied,
-	 * as nothing tells it apart from another file.
+	 * refused at a junction below a source folder that the copy does not leave out. A hard link to a denied file is
+	 * copied, as nothing tells it apart from another file.
 	 *
 	 * @param source        the source project directory
 	 * @param nestedSession the owned nested session
@@ -2396,7 +2396,7 @@ public final class NestedSessionManager
 	 * into the project nor through one of the project's links. The Git data that
 	 * {@link #copyProject(Path, NestedSession, CopyDenials)} describes is left out too. A workspace link that leads to
 	 * a left-out file is copied and leads nowhere. A launch that denies reading a path is refused at a junction below
-	 * the workspace that the copy would walk into.
+	 * the workspace that the copy does not leave out.
 	 *
 	 * @param source        the directory that holds the workspace files
 	 * @param nestedSession the owned nested session

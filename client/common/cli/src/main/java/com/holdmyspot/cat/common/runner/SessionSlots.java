@@ -1508,8 +1508,7 @@ public final class SessionSlots
 	}
 
 	/**
-	 * Indicates whether a path is a directory and not a link. On Windows, a junction reads as a directory even when
-	 * links are not followed.
+	 * Indicates whether a path is a directory and not a link. A Windows junction counts as a link.
 	 *
 	 * @param path the path
 	 * @return {@code true} if the path is a directory that is not a link
