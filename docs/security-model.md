@@ -454,6 +454,16 @@ you, and CAT may then delete a saved output that the session still needs. To pre
 folder that the link leads to. For the same reason, CAT leaves a saved output outside the project in place, and warns
 you, when such a link is on the way to it.
 
+## The repository that CAT's Git commands act on
+
+Before CAT runs a Git command on a repository that it did not create, such as your project's, it inspects the folder
+that the command runs in, so that no program that the repository's configuration names runs. CAT ignores the following
+variables that it inherits, so that the repository Git acts on is the folder CAT inspected before running the command:
+`GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_CONFIG`, `GIT_DIR`, `GIT_GRAFT_FILE`,
+`GIT_IMPLICIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_PREFIX`, `GIT_REPLACE_REF_BASE`,
+`GIT_SHALLOW_FILE` and `GIT_WORK_TREE`. For example, with `GIT_DIR` set to another repository, CAT still
+works on the repository of the folder that the command runs in.
+
 ## Runners' isolation
 
 CAT's `claude-runner` and `codex-runner` start an isolated Claude Code or Codex session, which authenticates as

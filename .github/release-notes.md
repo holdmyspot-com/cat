@@ -24,4 +24,6 @@ A link on the way to a prompt optimizer campaign's worktree, or to your reposito
 
 CAT keeps its capacity lock and hold files directly in `~/.cat/locks`, and refuses one that is a link, naming it. It does not count the locks that sessions of an older release hold, so until those sessions end, more sessions than your limit can run at once. It also ignores a hold that an older release recorded after a rate limit or a refused request.
 
+When CAT runs Git on your repository, it ignores the variables `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_CONFIG`, `GIT_DIR`, `GIT_GRAFT_FILE`, `GIT_IMPLICIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_PREFIX`, `GIT_REPLACE_REF_BASE`, `GIT_SHALLOW_FILE` and `GIT_WORK_TREE`, so that the repository Git acts on is the folder CAT inspected before running the command. For example, with `GIT_DIR` set to another repository, CAT still works on the repository of the folder that the command runs in.
+
 For choosing where CAT installs, updating to another release, uninstalling, and notes for Windows, see the [getting-started guide](https://github.com/holdmyspot-com/cat/blob/${GITHUB_REF_NAME}/docs/installation.md). For how downloads are verified, see the [security model](https://github.com/holdmyspot-com/cat/blob/${GITHUB_REF_NAME}/docs/security-model.md).
