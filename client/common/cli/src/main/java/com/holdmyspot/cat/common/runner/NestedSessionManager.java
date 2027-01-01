@@ -44,7 +44,6 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
@@ -146,14 +145,12 @@ public final class NestedSessionManager
 	 */
 	private static final String REMOVED_AT_START_FILE = "removed-at-start.json";
 	/**
-	 * The file of a nested session's control folder that records what the session's start denied it reading, as
-	 * {@link #recordDeniedAtStart} writes it: a JSON object with a {@code format_version} of {@code 1}, the boolean
-	 * {@code enforces_reads}, the array {@code paths} of what the start denied, and the array {@code absent_paths} of
-	 * what it did not deny because no file was there. Each path is absolute, because a denied file can lie anywhere on
-	 * the machine, and is written as the platform writes paths. {@link #requireDeniedNotInRepository} searches a session
-	 * project's repository only for what a resume denies beyond this record.
+	 * The file of a nested session's control folder that records what every launch of the session so far denied it
+	 * reading, as a {@link DeniedReadRecord} in JSON form. {@link #recordDeniedAtStart} creates it and
+	 * {@link #narrowRecordedDenials} narrows it at each later launch. {@link #requireDeniedNotInRepository} searches a
+	 * session project's repository only for what a resume denies beyond this record.
 	 */
-	private static final String DENIED_AT_START_FILE = "denied-at-start.json";
+	private static final String DENIED_READS_FILE = "denied-reads.json";
 	/**
 	 * The file of a nested session's control folder that names the denied paths that the copy of its project left out,
 	 * as a JSON object with a {@code format_version} of {@code 1} and the array {@code paths}. Each path is relative to
@@ -1419,11 +1416,13 @@ public final class NestedSessionManager
 
 	/**
 	 * Refuses a resume if the repository of the session's project holds a file that the resume newly denies the session
-	 * reading, which the session could then show through Git. By the record that {@link #recordDeniedAtStart} wrote, a
-	 * path is newly denied, wherever it lies, unless the start denied it or a folder that holds it, or no file was at
-	 * the path at the start and none is there now. A record of a start that enforced no read denial counts for nothing
-	 * when the resume enforces them, and so does a record that is missing or cannot be read. A resume that newly denies
-	 * nothing is not searched.
+	 * reading, which the session could then show through Git. By the record that {@link #recordDeniedAtStart} wrote and
+	 * {@link #narrowRecordedDenials} narrowed, a path is newly denied, wherever it lies, unless every launch so far
+	 * denied the session reading it, or no file was at the path at a launch that did not deny it and none is there now.
+	 * A launch did not deny the session reading a path that it let the session read below a folder that it denied, such
+	 * as its evidence. A record of launches of which one enforced no read denial counts for nothing when the resume
+	 * enforces them, and so does a record that is missing or cannot be read. A resume that newly denies nothing is not
+	 * searched.
 	 * <p>
 	 * The search looks at every commit of the repository's object store, whether or not a ref or a reflog entry reaches
 	 * it, and every index, including those of linked work trees, for the places of the newly denied paths that lie in the
@@ -1441,6 +1440,8 @@ public final class NestedSessionManager
 	 * @param workspace         the folder that its workspace was copied from, or null if it has none
 	 * @param namedReads        the files and folders that the resume's caller names as unreadable
 	 * @param loginFiles        the login and key files that CAT denies the session reading
+	 * @param openedPaths       the files and folders that the resume lets the session read even below a folder that it
+	 *                          denies, as {@link LaunchDenials#findOpened} returns them
 	 * @param enforcesReads     {@code true} if the resumed session's commands cannot read the denied files
 	 * @param parentEnvironment the environment resolved by the production entry point
 	 * @param executables       runs Git
@@ -1451,23 +1452,30 @@ public final class NestedSessionManager
 	 * @throws IOException             if a path or a record of what the start withheld cannot be read
 	 */
 	public void requireDeniedNotInRepository(NestedSession nestedSession, Path project, Path workspace,
-		Collection<Path> namedReads, Collection<Path> loginFiles, boolean enforcesReads,
+		Collection<Path> namedReads, Collection<Path> loginFiles, Collection<Path> openedPaths, boolean enforcesReads,
 		Map<String, String> parentEnvironment, ExecutableFiles executables) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(project, "project").isNotNull();
 		requireThat(namedReads, "namedReads").isNotNull();
 		requireThat(loginFiles, "loginFiles").isNotNull();
+		requireThat(openedPaths, "openedPaths").isNotNull();
 		requireThat(parentEnvironment, "parentEnvironment").isNotNull();
 		requireThat(executables, "executables").isNotNull();
 
 		Path folder = nestedSession.directory();
 		Path control = folder.resolve(CONTROL_DIRECTORY);
-		StartDenials atStart = findDeniedAtStart(control, enforcesReads);
+		DeniedReadRecord earlierLaunches = readDeniedReads(control).
+			filter(record -> !enforcesReads || record.enforcesReads()).
+			orElse(DeniedReadRecord.NOTHING);
+		List<Path> opened = new ArrayList<>();
+		for (Path path : openedPaths)
+			opened.add(RealPaths.resolve(path.toAbsolutePath()));
 		List<Path> denied = new ArrayList<>();
 		for (Path named : Stream.concat(namedReads.stream(), loginFiles.stream()).toList())
 		{
-			if (!atStart.covers(RealPaths.resolve(named.toAbsolutePath())))
+			Path real = RealPaths.resolve(named.toAbsolutePath());
+			if (!earlierLaunches.isSettled(real, real, opened))
 				denied.add(named);
 		}
 		if (denied.isEmpty())
@@ -1497,7 +1505,8 @@ public final class NestedSessionManager
 		places.addAll(findRepositoryPlaces(ownProject, ownWithheld, denied));
 
 		SessionRepositorySearch search = new SessionRepositorySearch(sessionProject, parentEnvironment, executables,
-			Platform.current(), clock, SessionRepositorySearch.Limits.DEFAULT, atStart.denied());
+			Platform.current(), clock, SessionRepositorySearch.Limits.DEFAULT,
+			(target, path) -> earlierLaunches.isSettled(target, path, opened));
 		SessionRepositorySearch.Findings findings;
 		try
 		{
@@ -1516,35 +1525,20 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Reads what the session's start denied it reading, as far as that covers the denials of a resume. A record that is
-	 * missing or cannot be read covers nothing, so that the resume is searched for all that it denies.
+	 * Reads the record of what every launch of a session so far denied it reading.
 	 *
-	 * @param control             the nested session's control folder
-	 * @param resumeEnforcesReads {@code true} if the resumed session's commands cannot read the denied files
-	 * @return the recorded denials, which cover nothing if the start enforced no denial and the resume does, or there is
-	 *         no readable record
+	 * @param control the nested session's control folder
+	 * @return the record, or empty if there is no readable record
 	 */
-	private static StartDenials findDeniedAtStart(Path control, boolean resumeEnforcesReads)
+	private static Optional<DeniedReadRecord> readDeniedReads(Path control)
 	{
-		StartDenials nothing = new StartDenials(List.of(), List.of());
 		try
 		{
-			JsonNode content = JsonMapper.builder().build().readTree(Files.readString(control.resolve(DENIED_AT_START_FILE)));
-			JsonNode version = content.path("format_version");
-			JsonNode enforcesReads = content.path("enforces_reads");
-			JsonNode denied = content.path("paths");
-			JsonNode absent = content.path("absent_paths");
-			boolean isRecord = content.size() == 4 && version.isInt() && version.intValue() == 1 &&
-				enforcesReads.isBoolean() && denied.isArray() && absent.isArray() &&
-				Stream.concat(denied.valueStream(), absent.valueStream()).allMatch(JsonNode::isString);
-			if (!isRecord || (resumeEnforcesReads && !enforcesReads.booleanValue()))
-				return nothing;
-			return new StartDenials(denied.valueStream().map(path -> Path.of(path.stringValue())).toList(),
-				absent.valueStream().map(path -> Path.of(path.stringValue())).toList());
+			return DeniedReadRecord.parse(Files.readString(control.resolve(DENIED_READS_FILE)));
 		}
-		catch (IOException | JacksonException | InvalidPathException _)
+		catch (IOException _)
 		{
-			return nothing;
+			return Optional.empty();
 		}
 	}
 
@@ -2878,28 +2872,6 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * What the record of a session's start says of its read denials.
-	 *
-	 * @param denied the real paths of the files and folders that the start denied the session reading
-	 * @param absent the real paths that the start did not deny because nothing was there
-	 */
-	private record StartDenials(List<Path> denied, List<Path> absent)
-	{
-		/**
-		 * Indicates whether the start already had a denial of a resume.
-		 *
-		 * @param path the real path that the resume denies
-		 * @return {@code true} if the start denied the path or a folder that holds it, or nothing was at the path at the
-		 *         start and nothing is there now
-		 */
-		boolean covers(Path path)
-		{
-			return denied.stream().anyMatch(path::startsWith) ||
-				(absent.contains(path) && Files.notExists(path, NOFOLLOW_LINKS));
-		}
-	}
-
-	/**
 	 * An overlay operation validated before any overlay entries are written.
 	 */
 	@FunctionalInterface
@@ -3316,48 +3288,73 @@ public final class NestedSessionManager
 
 	/**
 	 * Records what the start of an owned nested session denies it reading, so that {@link #requireDeniedNotInRepository}
-	 * searches only for what a resume denies beyond that. Call it when a session starts, and not when it resumes.
+	 * searches only for what a resume denies beyond that. Call it when a session starts, before the session's harness
+	 * reads anything. Each later launch calls {@link #narrowRecordedDenials} instead.
 	 *
 	 * @param nestedSession   the owned nested session
 	 * @param denied          the files and folders that the start denies the session reading whether or not a file is
-	 *                        there
+	 *                        there, apart from those that only CAT's options name
 	 * @param deniedIfPresent the files and folders that the start denies the session reading only if a file or folder is
 	 *                        there
+	 * @param openedPaths     the files and folders that the start lets the session read even below a folder that it
+	 *                        denies, such as its own folder and its evidence
 	 * @param enforcesReads   {@code true} if the session's commands cannot read what the start denies
 	 * @throws NullPointerException if any argument is null or a collection contains null
 	 * @throws IOException          if a path cannot be resolved or the record cannot be written
 	 */
 	public void recordDeniedAtStart(NestedSession nestedSession, Collection<Path> denied,
-		Collection<Path> deniedIfPresent, boolean enforcesReads) throws IOException
+		Collection<Path> deniedIfPresent, Collection<Path> openedPaths, boolean enforcesReads) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(denied, "denied").isNotNull();
 		requireThat(deniedIfPresent, "deniedIfPresent").isNotNull();
+		requireThat(openedPaths, "openedPaths").isNotNull();
 
-		Set<Path> deniedPaths = new LinkedHashSet<>();
-		for (Path path : denied)
-			deniedPaths.add(RealPaths.resolve(path.toAbsolutePath()));
-		Set<Path> absentPaths = new LinkedHashSet<>();
-		for (Path path : deniedIfPresent)
-		{
-			Path real = RealPaths.resolve(path.toAbsolutePath());
-			if (Files.notExists(real, NOFOLLOW_LINKS))
-				absentPaths.add(real);
-			else
-				deniedPaths.add(real);
-		}
-		absentPaths.removeAll(deniedPaths);
+		writeDeniedReads(nestedSession, DeniedReadRecord.of(denied, deniedIfPresent, openedPaths, enforcesReads));
+	}
 
-		JsonMapper json = JsonMapper.builder().build();
-		ObjectNode content = json.createObjectNode().put("format_version", 1).put("enforces_reads", enforcesReads);
-		ArrayNode recordedDenied = content.putArray("paths");
-		for (Path path : deniedPaths)
-			recordedDenied.add(path.toString());
-		ArrayNode recordedAbsent = content.putArray("absent_paths");
-		for (Path path : absentPaths)
-			recordedAbsent.add(path.toString());
+	/**
+	 * Narrows the record of what an owned nested session has been denied reading to what a launch that continues the
+	 * session denies it too. Call it when a session resumes, after {@link #requireDeniedNotInRepository} accepts the
+	 * resume and before the session's harness reads anything. A session without a readable record keeps none.
+	 *
+	 * @param nestedSession   the owned nested session
+	 * @param denied          the files and folders that the launch denies the session reading whether or not a file is
+	 *                        there, apart from those that only CAT's options name
+	 * @param deniedIfPresent the files and folders that the launch denies the session reading only if a file or folder
+	 *                        is there
+	 * @param openedPaths     the files and folders that the launch lets the session read even below a folder that it
+	 *                        denies, such as its own folder and its evidence
+	 * @param enforcesReads   {@code true} if the session's commands cannot read what the launch denies
+	 * @throws NullPointerException if any argument is null or a collection contains null
+	 * @throws IOException          if a path cannot be resolved or the record cannot be written
+	 */
+	public void narrowRecordedDenials(NestedSession nestedSession, Collection<Path> denied,
+		Collection<Path> deniedIfPresent, Collection<Path> openedPaths, boolean enforcesReads) throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(denied, "denied").isNotNull();
+		requireThat(deniedIfPresent, "deniedIfPresent").isNotNull();
+		requireThat(openedPaths, "openedPaths").isNotNull();
+
+		Optional<DeniedReadRecord> recorded = readDeniedReads(nestedSession.directory().resolve(CONTROL_DIRECTORY));
+		if (recorded.isEmpty())
+			return;
+		DeniedReadRecord launch = DeniedReadRecord.of(denied, deniedIfPresent, openedPaths, enforcesReads);
+		writeDeniedReads(nestedSession, recorded.get().narrowedBy(launch));
+	}
+
+	/**
+	 * Replaces a session's record of what it has been denied reading.
+	 *
+	 * @param nestedSession the owned nested session
+	 * @param record        the record
+	 * @throws IOException if the record cannot be written
+	 */
+	private void writeDeniedReads(NestedSession nestedSession, DeniedReadRecord record) throws IOException
+	{
 		Path control = Files.createDirectories(nestedSession.directory().resolve(CONTROL_DIRECTORY));
-		writeAtomically(control.resolve(DENIED_AT_START_FILE), json.writeValueAsString(content));
+		writeAtomically(control.resolve(DENIED_READS_FILE), record.toJson());
 	}
 
 	/**

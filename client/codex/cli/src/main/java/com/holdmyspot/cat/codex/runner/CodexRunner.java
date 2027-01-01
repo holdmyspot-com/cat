@@ -533,8 +533,10 @@ public final class CodexRunner
 			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading, session ->
 			{
 				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, deniedLoginFiles);
-				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, enforcesReads,
-					environment, ExecutableFiles.retrying(waiting));
+				List<Path> opened = LaunchDenials.of(deniedReads, catDenials, bound.asParentPolicy(),
+					session.directory().toAbsolutePath()).findOpened(session.directory(), readOnlyEvidence, List.of());
+				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, opened,
+					enforcesReads, environment, ExecutableFiles.retrying(waiting));
 			});
 		}
 		else
@@ -581,10 +583,6 @@ public final class CodexRunner
 			if (!resumes)
 			{
 				manager.recordRemovedAtStart(nestedSession, removedCopies);
-				// Codex's sandbox denies only a file that exists
-				List<Path> startDenials = new ArrayList<>(namedReads);
-				startDenials.addAll(loginDenials);
-				manager.recordDeniedAtStart(nestedSession, List.of(), startDenials, enforcesReads);
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
 					stubDirectory, secretCopies);
 			}
@@ -647,6 +645,17 @@ public final class CodexRunner
 				LinkGrantRecord.retainFirstGranted(nestedSession.directory(), List.of());
 			List<Path> linkTargets = grantedLinkTargets(manager, nestedSession, deniedReads, catDenials, hiddenFiles,
 				Platform.current(), environment, requestAccess, bound.asParentPolicy(), harnessHome);
+			// Before Codex reads anything, so that a later resume knows what this launch let the session read
+			List<Path> launchReads = new ArrayList<>(namedReads);
+			launchReads.addAll(loginDenials);
+			List<Path> opened = LaunchDenials.of(deniedReads, catDenials, bound.asParentPolicy(),
+				nestedSession.directory().toAbsolutePath()).findOpened(nestedSession.directory(), readOnlyEvidence,
+				linkTargets);
+			// Codex's sandbox denies only a file that exists
+			if (resumes)
+				manager.narrowRecordedDenials(nestedSession, List.of(), launchReads, opened, enforcesReads);
+			else
+				manager.recordDeniedAtStart(nestedSession, List.of(), launchReads, opened, enforcesReads);
 			List<Path> writableTargets = new ArrayList<>();
 			List<Path> readOnlyTargets = new ArrayList<>();
 			for (Path linkTarget : linkTargets)

@@ -1281,15 +1281,21 @@ session.
 	start committed it, `git show HEAD:later.key` would print it. The refusal names the denied path and says to start a
 	new session.
 
-	The session's start records what it denies the session reading, and a resume searches the repository only for what
-	it denies beyond that: a denied file that no recorded path covers, wherever the file lies, also outside the project
-	and workspace. A resume that denies nothing new is not searched.
+	CAT records what every launch of the session so far, its start and each resume, denied the session reading with
+	`--deny-read` or as a login file or key file. A resume searches the repository only for what it denies beyond that
+	record: a denied file that some earlier launch could have read, wherever the file lies, also outside the project and
+	workspace. A resume that denies nothing beyond the record is not searched. For example, the start denies
+	`notes.txt`, a resume allows it and a later resume denies it again: the last resume searches for it, because the
+	session could read it during the second launch. A folder that a launch denies does not cover what the launch still
+	let the session read inside it, such as the session's own folder: when the start denies the folder that holds the
+	session's folder and a resume's settings first name a key file that the session committed in its own project, the
+	resume searches for that file.
 
-	The start does not deny every path at which nothing is yet. Codex's sandbox denies only files that exist, and for a
-	Claude Code session CAT does not deny a login file that does not exist in a folder where Claude Code keeps a login. A
-	resume treats such a path as newly denied once a file is there, so it searches for a login that someone first stored
-	after the session started. The start's record counts for nothing when the start left the denied files readable, as an
-	unsandboxed start does, and the resume does not, or when the record is missing or cannot be read.
+	No launch denies every path at which nothing is yet. Codex's sandbox denies only files that exist, and for a Claude
+	Code session CAT does not deny a login file that does not exist in a folder where Claude Code keeps a login. A resume
+	treats such a path as newly denied once a file is there, so it searches for a login that someone first stored after
+	the session started. The record covers nothing once a launch left the denied files readable, as an unsandboxed launch
+	does, when the resume does not leave them readable, and when the record is missing or cannot be read.
 
 	The search looks in these places, and ends at the first file that it finds at a denied path's place:
 	- every commit that the repository's object store holds, whether or not a branch, another ref or a reflog entry
@@ -1325,18 +1331,17 @@ session.
 
 	A resume goes ahead when the copies do not hold the denied path and the search finds neither a file at its place nor
 	its content. The search does not find:
-	- content that no commit or index lists at the denied place, when the file has since changed or no longer exists, or
-		when Git stored the content with other bytes than the file has, such as with converted line endings;
+	- content that no commit or index lists at a denied place whose file counts, when the file has since changed or no
+		longer exists, or when Git stored the content with other bytes than the file has, such as with converted line
+		endings;
 	- content that a denied folder reaches only through a link to another folder, unless a commit or index lists it at a
 		place below the denied folder;
-	- a file that the session committed during an earlier resume that let it read the file, when the session's start
-		denied the file, or when no file was at its path at the start and none is there now;
 	- what the session holds outside its repository, such as in its conversation.
 
 	The search relies on records and on the copy of the project as the session received it, which the session's own
 	folder holds. A requested session's folder lies in a slot that the asking session can write, so an asking session can
-	change the records in `control` that name what the start denied and left out, and with them what the search looks
-	for. This limit stays while requested sessions' folders lie where a sandboxed asking session can write.
+	change the records in `control` that name what the launches denied and the start left out, and with them what the
+	search looks for. This limit stays while requested sessions' folders lie where a sandboxed asking session can write.
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
 - Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a

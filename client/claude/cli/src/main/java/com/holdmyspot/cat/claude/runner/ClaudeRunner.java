@@ -566,8 +566,10 @@ public final class ClaudeRunner
 		catDenials.requesterLoginFiles().forEach(copiedLoginFiles::remove);
 		List<Path> leftOut = new ArrayList<>(deniedReads);
 		leftOut.removeAll(copiedLoginFiles);
-		ParentPolicy denialBound = ParentPolicy.UNSANDBOXED;
-		if (bound != null)
+		ParentPolicy denialBound;
+		if (bound == null)
+			denialBound = ParentPolicy.UNSANDBOXED;
+		else
 			denialBound = bound.asParentPolicy();
 		boolean deniesReading = LaunchDenials.deniesReading(deniedReads, catDenials, denialBound);
 		NestedSession nestedSession;
@@ -579,8 +581,10 @@ public final class ClaudeRunner
 			{
 				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, copiedLoginFiles);
 				List<Path> loginDenials = findLoginDenials(login, catDenials, session.directory().resolve("project"));
-				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, confined,
-					environment, ExecutableFiles.retrying(waiting));
+				List<Path> opened = LaunchDenials.of(deniedReads, catDenials, denialBound,
+					session.directory().toAbsolutePath()).findOpened(session.directory(), readOnlyEvidence, List.of());
+				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, opened,
+					confined, environment, ExecutableFiles.retrying(waiting));
 			});
 		}
 		else
@@ -627,12 +631,6 @@ public final class ClaudeRunner
 			if (!resumes)
 			{
 				manager.recordRemovedAtStart(nestedSession, removedCopies);
-				// Claude Code's sandbox denies these whether or not a file is there, and the other login files only where they
-				// exist
-				List<Path> alwaysDenied = new ArrayList<>(deniedReads);
-				alwaysDenied.addAll(authentication.deniedFiles());
-				manager.recordDeniedAtStart(nestedSession, alwaysDenied,
-					findLoginDenials(authentication, catDenials, worktree), confined);
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
 					stubDirectory, secretCopies);
 			}
@@ -709,6 +707,14 @@ public final class ClaudeRunner
 				promptCacheTtl(role), sandboxed(role), tools(role), authentication, readOnlyLinks, harnessHome != null);
 			StubFunctionRemovalHook.addTo(scope.json(), settingsFile, stubbedCommands);
 			requireNoWidening(scope, Platform.current(), worktree, policy, isolatedProcessHome, harnessHome);
+			// Before Claude Code reads anything, so that a later resume knows what this launch let the session read
+			LaunchDenials launchDenials = LaunchDenials.of(deniedReads, catDenials, denialBound,
+				nestedSession.directory().toAbsolutePath());
+			// The first launch's grants are recorded, so this returns those of them that the project still links to
+			List<Path> grantedTargets = LinkGrantRecord.retainFirstGranted(nestedSession.directory(),
+				launchDenials.uncovered(NestedSessionManager.outsideLinkTargets(worktree)));
+			recordDeniedReads(manager, nestedSession, resumes, namedReads, authentication, catDenials,
+				launchDenials.findOpened(nestedSession.directory(), readOnlyEvidence, grantedTargets), confined);
 			policyListener.accept(policy);
 			// The copied project already has its owned baseline. A second initial commit
 			// would be empty, so Git would reject it before Claude can start.
@@ -933,6 +939,35 @@ public final class ClaudeRunner
 		requireThat(session, "session").isNotNull();
 		requireThat(claudeFolder, "claudeFolder").isNotNull();
 		return new KeyFileRemoval(session, claudeFolder);
+	}
+
+	/**
+	 * Records what a launch of a nested session lets it read, so that a later resume searches the session's repository
+	 * only for what it may have read. A start creates the record and each resume narrows it.
+	 *
+	 * @param manager       the nested-session manager
+	 * @param nestedSession the session's nested session
+	 * @param resumes       {@code true} if the launch resumes the session, or {@code false} if it starts it
+	 * @param namedReads    the files and folders that the launch's caller names as unreadable
+	 * @param login         the session's login
+	 * @param catDenials    the files that CAT denies the session itself
+	 * @param openedPaths   the files and folders that the launch lets the session read even below a folder that it denies
+	 * @param enforcesReads {@code true} if the session's commands cannot read what the launch denies
+	 * @throws IOException if a file cannot be read or the record cannot be written
+	 */
+	private static void recordDeniedReads(NestedSessionManager manager, NestedSession nestedSession, boolean resumes,
+		List<Path> namedReads, ClaudeAuthentication login, CatDenials catDenials, List<Path> openedPaths,
+		boolean enforcesReads) throws IOException
+	{
+		// Claude Code's sandbox denies these whether or not a file is there, and the other login files only where they
+		// exist
+		List<Path> alwaysDenied = new ArrayList<>(namedReads);
+		alwaysDenied.addAll(login.deniedFiles());
+		List<Path> loginDenials = findLoginDenials(login, catDenials, nestedSession.directory().resolve("project"));
+		if (resumes)
+			manager.narrowRecordedDenials(nestedSession, alwaysDenied, loginDenials, openedPaths, enforcesReads);
+		else
+			manager.recordDeniedAtStart(nestedSession, alwaysDenied, loginDenials, openedPaths, enforcesReads);
 	}
 
 	/**

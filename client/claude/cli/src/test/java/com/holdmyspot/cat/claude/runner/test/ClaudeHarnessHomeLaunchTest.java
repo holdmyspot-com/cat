@@ -3078,6 +3078,108 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume is refused that denies again a file outside the project that the start denied, an earlier
+	 * resume let the session read and the session then committed to its project repository.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesFileAllowedInBetween() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path secret = Files.writeString(launch.root.resolve("outside.secret"), "the outside secret\n");
+			launch.confine();
+			launch.deniedReads = List.of(secret);
+			Path project = startResumable(launch, workspace).resolve("project");
+			launch.deniedReads = List.of();
+			launch.start(launch.fakeClaude(), workspace).close();
+			Launch.endOwner(project.getParent());
+			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			commit(git, "--message", "notes");
+
+			launch.deniedReads = List.of(secret);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(secret.toString()).
+				contains("holds its content in its project's repository");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused whose settings first name a key file of the project that the session's
+	 * repository holds, although the start's {@code --cat-folder-deny-read} named a folder that holds the project. A
+	 * session can be given paths to read inside a folder that CAT names, so the start's record does not count it.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesKeyUnderCatFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home,
+				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			launch.catFolders = List.of(launch.root);
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "keys/late.key", "commit");
+			Files.delete(project.resolve("keys/late.key"));
+			Path key = SourceHomes.secret(launch.project.resolve("keys/late.key"));
+
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("in a commit");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused whose settings first name a key file that the session committed in its own
+	 * project, although the start's {@code --deny-read} named a folder that holds the session's folder: the session
+	 * reads its own folder whatever holds it.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesOwnKeyUnderDenial() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home,
+				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			launch.deniedReads = List.of(Files.createDirectories(launch.results));
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "keys/late.key", "commit");
+			Path key = project.resolve("keys/late.key");
+			// A command's key file that others can read is refused for that reason alone
+			Files.setPosixFilePermissions(key, PosixFilePermissions.fromString("rw-------"));
+
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("in a commit");
+		}
+	}
+
+	/**
 	 * Returns the ways in which the record of what a session's start denied can be lost.
 	 *
 	 * @return for each case, whether the record is deleted, rather than overwritten with text that is not a record
@@ -3113,7 +3215,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			Git git = new Git(project);
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
-			Path record = session.resolve("control/denied-at-start.json");
+			Path record = session.resolve("control/denied-reads.json");
 			if (deleted)
 				Files.delete(record);
 			else

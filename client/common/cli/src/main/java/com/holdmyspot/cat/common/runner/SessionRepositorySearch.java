@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -74,10 +75,11 @@ public final class SessionRepositorySearch
 	private final Clock clock;
 	private final Limits limits;
 	/**
-	 * The real paths that the session has been denied reading since its start, at and below which no file's content is
-	 * looked for.
+	 * Indicates whether the search can leave out a file's content, given the real path of the denied file or folder and
+	 * the real path of a file or folder that is it or lies below it. The search looks for no content at or below a path
+	 * that it can leave out.
 	 */
-	private final Collection<Path> deniedAtStart;
+	private final BiPredicate<Path, Path> isSettled;
 
 	/**
 	 * Creates a search.
@@ -90,11 +92,13 @@ public final class SessionRepositorySearch
 	 *                          {@code parentEnvironment}
 	 * @param clock             tells the time by which the search must end
 	 * @param limits            how much one search may do
-	 * @param deniedAtStart     the real paths that the session has been denied reading since its start
-	 * @throws NullPointerException if any argument is null or {@code deniedAtStart} contains null
+	 * @param isSettled         indicates whether the search can leave out the content of a path, given the real path of
+	 *                          a denied file or folder and a real path that is it or lies below it, such as because the
+	 *                          session has never been able to read that path
+	 * @throws NullPointerException if any argument is null
 	 */
 	public SessionRepositorySearch(Path project, Map<String, String> parentEnvironment, ExecutableFiles executables,
-		Platform platform, Clock clock, Limits limits, Collection<Path> deniedAtStart)
+		Platform platform, Clock clock, Limits limits, BiPredicate<Path, Path> isSettled)
 	{
 		requireThat(project, "project").isNotNull();
 		requireThat(parentEnvironment, "parentEnvironment").isNotNull();
@@ -102,6 +106,7 @@ public final class SessionRepositorySearch
 		requireThat(platform, "platform").isNotNull();
 		requireThat(clock, "clock").isNotNull();
 		requireThat(limits, "limits").isNotNull();
+		requireThat(isSettled, "isSettled").isNotNull();
 
 		this.project = project;
 		this.parentEnvironment = parentEnvironment;
@@ -110,7 +115,7 @@ public final class SessionRepositorySearch
 		this.ignoresCase = platform.isMacos() || platform.isWindows();
 		this.clock = clock;
 		this.limits = limits;
-		this.deniedAtStart = List.copyOf(deniedAtStart);
+		this.isSettled = isSettled;
 	}
 
 	/**
@@ -119,8 +124,8 @@ public final class SessionRepositorySearch
 	 * result names only what it found up to then. With no place and no denied file, nothing is searched.
 	 *
 	 * @param places      the places of the repository to look at
-	 * @param deniedFiles the files and folders that the resume denies the session reading and did not deny since its
-	 *                    start, whose content is looked for
+	 * @param deniedFiles the files and folders that the resume newly denies the session reading, whose content is looked
+	 *                    for
 	 * @param withheld    places of the session's project that the start withheld from the session, whose files'
 	 *                    content is not looked for
 	 * @return what the repository holds
@@ -146,7 +151,7 @@ public final class SessionRepositorySearch
 				SearchableRepository.requireOwnSettings(git, project, gitFolders);
 				for (String gitFolder : gitFolders)
 					requireReadableHistory(git, gitFolder);
-				Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, withheld, deniedAtStart,
+				Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, withheld, isSettled,
 					deadline);
 				findObjects(git, places, deniedById, findings);
 				// Git lists every entry of an index that it is given no path for

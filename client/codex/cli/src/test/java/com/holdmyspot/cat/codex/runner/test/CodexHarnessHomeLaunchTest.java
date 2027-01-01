@@ -1446,6 +1446,129 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume is refused that denies again a file outside the project that the start denied, an earlier
+	 * resume let the session read and the session then committed to its project repository.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesFileAllowedInBetween() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path secret = Files.writeString(launch.root.resolve("outside.secret"), "the outside secret\n");
+			launch.deniedReads = List.of(secret);
+			Path project = startResumable(launch, workspace).resolve("project");
+			launch.deniedReads = List.of();
+			launch.start(launch.fakeCodex(true), workspace).close();
+			Launch.endOwner(project.getParent());
+			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+				"--quiet", "--message", "notes");
+
+			launch.deniedReads = List.of(secret);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			requireThat(refusal.getMessage(), "message").contains(secret.toString()).
+				contains("holds its content in its project's repository");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused whose login first names a key file of the project that the session's repository
+	 * holds, although the start's {@code --cat-folder-deny-read} named a folder that holds the project. A session can be
+	 * given paths to read inside a folder that CAT names, so the start's record does not count it.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesKeyUnderCatFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.unsandboxedInOwnHome = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			Path codexFolder = launch.sourceHome.resolve(".codex");
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			launch.catFolders = List.of(launch.root);
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "keys/late.key");
+			Files.delete(project.resolve("keys/late.key"));
+			Files.createDirectories(launch.project.resolve("keys"));
+			Path key = CodexSourceHomes.secret(launch.project.resolve("keys/late.key"));
+
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(key.toString(), launch.project));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("Start a new session");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused whose login first names a key file that the session committed in its own
+	 * project, although the start's {@code --deny-read} named a folder that holds the session's folder: the session
+	 * reads its own folder whatever holds it.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesOwnKeyUnderDenial() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.unsandboxedInOwnHome = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			Path codexFolder = launch.sourceHome.resolve(".codex");
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			launch.deniedReads = List.of(Files.createDirectories(launch.results));
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "keys/late.key");
+			Path key = project.resolve("keys/late.key");
+			// A command's key file that others can read is refused for that reason alone
+			Files.setPosixFilePermissions(key, PosixFilePermissions.fromString("rw-------"));
+
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(key.toString(), launch.project));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("Start a new session");
+		}
+	}
+
+	/**
 	 * Verifies that a resume is refused that denies a file of the session's project that the start left out of the
 	 * project but that the workspace supplied.
 	 *

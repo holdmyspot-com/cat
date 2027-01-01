@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 
 import static java.nio.file.FileVisitResult.CONTINUE;
@@ -34,25 +35,25 @@ final class DeniedBlobs
 	private static final Pattern OBJECT_ID = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
 	/**
-	 * Computes the blob IDs of the denied files that exist and that the session has not been denied since its start. A
-	 * denied folder stands for the regular files below it, and a link for the file that it leads to; a folder that a link
-	 * below a denied folder leads to is not entered. An empty file has no content to find, and a file in the session's
-	 * project at a place that the start withheld is the session's own, so neither is hashed. Nothing at or below a path
-	 * of {@code deniedAtStart} is read.
+	 * Computes the blob IDs of the denied files that exist. A denied folder stands for the regular files below it, and a
+	 * link for the file that it leads to; a folder that a link below a denied folder leads to is not entered. An empty
+	 * file has no content to find, and a file in the session's project at a place that the start withheld is the
+	 * session's own, so neither is hashed. Nothing at or below a path that the search can leave out is read.
 	 *
-	 * @param git           runs Git on the session's project
-	 * @param project       the session's project folder
-	 * @param deniedFiles   the files and folders that the resume denies the session reading
-	 * @param withheld      places of the session's project that the start withheld
-	 * @param deniedAtStart the real paths that the session has been denied reading since its start
-	 * @param deadline      the time by which the search must end
+	 * @param git         runs Git on the session's project
+	 * @param project     the session's project folder
+	 * @param deniedFiles the files and folders that the resume denies the session reading
+	 * @param withheld    places of the session's project that the start withheld
+	 * @param isSettled   indicates whether the search can leave out a path, given the real path of the file or folder of
+	 *                    {@code deniedFiles} and a real path that is it or lies below it
+	 * @param deadline    the time by which the search must end
 	 * @return the denied path of {@code deniedFiles} by the ID of each blob that it holds
 	 * @throws SearchRefusal if a denied file cannot be read or hashed, or the search's time ends; its message names the
 	 *                       path of {@code deniedFiles}, never an entry below it
 	 * @throws IOException   if the session's project cannot be resolved
 	 */
 	static Map<String, Path> findIds(SearchGit git, Path project, Collection<Path> deniedFiles,
-		Collection<String> withheld, Collection<Path> deniedAtStart, SearchDeadline deadline) throws IOException
+		Collection<String> withheld, BiPredicate<Path, Path> isSettled, SearchDeadline deadline) throws IOException
 	{
 		Path realProject = project.toRealPath();
 		Map<String, Path> deniedById = new HashMap<>();
@@ -60,7 +61,7 @@ final class DeniedBlobs
 		{
 			try
 			{
-				addDeniedIds(git, denied, realProject, withheld, deniedAtStart, deadline, deniedById);
+				addDeniedIds(git, denied, realProject, withheld, isSettled, deadline, deniedById);
 			}
 			catch (SearchRefusal e)
 			{
@@ -78,30 +79,31 @@ final class DeniedBlobs
 	/**
 	 * Computes the blob IDs of the files of one denied path.
 	 *
-	 * @param git           runs Git on the session's project
-	 * @param denied        the denied file or folder
-	 * @param realProject   the real path of the session's project
-	 * @param withheld      places of the session's project that the start withheld
-	 * @param deniedAtStart the real paths that the session has been denied reading since its start
-	 * @param deadline      the time by which the search must end
-	 * @param deniedById    receives {@code denied} under the ID of each file's blob
+	 * @param git         runs Git on the session's project
+	 * @param denied      the denied file or folder
+	 * @param realProject the real path of the session's project
+	 * @param withheld    places of the session's project that the start withheld
+	 * @param isSettled   indicates whether the search can leave out a path
+	 * @param deadline    the time by which the search must end
+	 * @param deniedById  receives {@code denied} under the ID of each file's blob
 	 * @throws SearchRefusal if a file cannot be read or hashed, or the search's time ends
 	 * @throws IOException   if a folder cannot be listed or a file cannot be examined
 	 */
 	private static void addDeniedIds(SearchGit git, Path denied, Path realProject, Collection<String> withheld,
-		Collection<Path> deniedAtStart, SearchDeadline deadline, Map<String, Path> deniedById) throws IOException
+		BiPredicate<Path, Path> isSettled, SearchDeadline deadline, Map<String, Path> deniedById) throws IOException
 	{
 		if (Files.notExists(denied))
 			return;
 		if (!Files.exists(denied))
 			throw refuseUnreadable(denied);
 		List<Path> files = new ArrayList<>(FILES_PER_COMMAND);
-		Files.walkFileTree(denied.toRealPath(), new SimpleFileVisitor<>()
+		Path target = denied.toRealPath();
+		Files.walkFileTree(target, new SimpleFileVisitor<>()
 		{
 			@Override
 			public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attributes)
 			{
-				if (isAtOrBelowAny(folder, deniedAtStart))
+				if (isSettled.test(target, folder))
 					return SKIP_SUBTREE;
 				return CONTINUE;
 			}
@@ -110,7 +112,7 @@ final class DeniedBlobs
 			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException
 			{
 				deadline.remaining();
-				if (isAtOrBelowAny(file, deniedAtStart) || !isHashed(file, denied, realProject, withheld, deniedAtStart))
+				if (isSettled.test(target, file) || !isHashed(file, denied, target, realProject, withheld, isSettled))
 					return CONTINUE;
 				files.add(file);
 				if (files.size() == FILES_PER_COMMAND)
@@ -124,7 +126,7 @@ final class DeniedBlobs
 			@Override
 			public FileVisitResult visitFileFailed(Path file, IOException failure) throws IOException
 			{
-				if (isAtOrBelowAny(file, deniedAtStart))
+				if (isSettled.test(target, file))
 					return CONTINUE;
 				throw refuseUnreadable(denied);
 			}
@@ -134,32 +136,21 @@ final class DeniedBlobs
 	}
 
 	/**
-	 * Indicates whether a path is one of some paths or lies below one.
-	 *
-	 * @param path    the path
-	 * @param folders the other paths
-	 * @return {@code true} if {@code path} is at or below a path of {@code folders}
-	 */
-	private static boolean isAtOrBelowAny(Path path, Collection<Path> folders)
-	{
-		return folders.stream().anyMatch(path::startsWith);
-	}
-
-	/**
 	 * Indicates whether the content of an entry below a denied path is hashed.
 	 *
-	 * @param file          the entry
-	 * @param denied        the denied path that holds the entry
-	 * @param realProject   the real path of the session's project
-	 * @param withheld      places of the session's project that the start withheld
-	 * @param deniedAtStart the real paths that the session has been denied reading since its start
+	 * @param file        the entry
+	 * @param denied      the denied path that holds the entry, as the resume names it
+	 * @param target      the real path of {@code denied}
+	 * @param realProject the real path of the session's project
+	 * @param withheld    places of the session's project that the start withheld
+	 * @param isSettled   indicates whether the search can leave out a path
 	 * @return {@code true} if the entry is, or leads to, a file with content that is not the session's own and that the
-	 *         session has not been denied since its start
+	 *         search cannot leave out
 	 * @throws SearchRefusal if the entry cannot be read
 	 * @throws IOException   if the entry's link cannot be followed or its size cannot be read
 	 */
-	private static boolean isHashed(Path file, Path denied, Path realProject, Collection<String> withheld,
-		Collection<Path> deniedAtStart) throws IOException
+	private static boolean isHashed(Path file, Path denied, Path target, Path realProject, Collection<String> withheld,
+		BiPredicate<Path, Path> isSettled) throws IOException
 	{
 		// A link that leads nowhere
 		if (Files.notExists(file))
@@ -168,7 +159,7 @@ final class DeniedBlobs
 			throw refuseUnreadable(denied);
 		if (!Files.isRegularFile(file) || Files.size(file) == 0)
 			return false;
-		if (Files.isSymbolicLink(file) && isAtOrBelowAny(file.toRealPath(), deniedAtStart))
+		if (Files.isSymbolicLink(file) && isSettled.test(target, file.toRealPath()))
 			return false;
 		if (!file.startsWith(realProject))
 			return true;

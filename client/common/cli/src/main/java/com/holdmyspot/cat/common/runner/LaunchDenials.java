@@ -206,6 +206,31 @@ public final class LaunchDenials
 	}
 
 	/**
+	 * Returns the files and folders that a launch lets the session read even below a folder that it denies: the session's
+	 * own folder, the evidence that these denials do not keep from the session, and the link targets that the launch
+	 * grants.
+	 *
+	 * @param sessionFolder    the folder of the launch's session
+	 * @param readOnlyEvidence the evidence directories and files that the launch's caller lets the session read
+	 * @param grantedTargets   the link targets that the launch grants the session
+	 * @return the files and folders
+	 * @throws NullPointerException if any argument is null or a list contains null
+	 * @throws IOException          if a symbolic link in a path cannot be read
+	 */
+	public List<Path> findOpened(Path sessionFolder, List<Path> readOnlyEvidence, List<Path> grantedTargets)
+		throws IOException
+	{
+		requireThat(sessionFolder, "sessionFolder").isNotNull();
+		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
+		requireThat(grantedTargets, "grantedTargets").isNotNull();
+		List<Path> opened = new ArrayList<>();
+		opened.add(sessionFolder);
+		opened.addAll(uncovered(readOnlyEvidence));
+		opened.addAll(grantedTargets);
+		return List.copyOf(opened);
+	}
+
+	/**
 	 * Finds a denial that reading a path, with everything below it, would undo.
 	 *
 	 * @param path a file or directory

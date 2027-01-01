@@ -828,7 +828,7 @@ public final class SessionRepositorySearchTest
 		String home = root.resolve("user-home").toString();
 		return new SessionRepositorySearch(root.resolve("project"),
 			Map.of("PATH", System.getenv("PATH"), "HOME", home, "USERPROFILE", home), executables, platform, clock,
-			limits, List.of());
+			limits, (_, _) -> false);
 	}
 
 	/**

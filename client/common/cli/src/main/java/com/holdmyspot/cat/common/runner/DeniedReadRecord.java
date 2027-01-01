@@ -1,0 +1,282 @@
+package com.holdmyspot.cat.common.runner;
+
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * What every launch of a nested session so far has denied it reading, so that a resume searches the session's
+ * repository only for what the session may have read before.
+ * <p>
+ * The record starts with the denials of the session's start, and each later launch narrows it to what that launch
+ * denies too. A denied folder covers what lies below it, apart from the paths below it that a launch let the session
+ * read nonetheless, such as its evidence. All paths are real paths. A denied file can lie anywhere on the machine, so
+ * the record holds absolute paths.
+ *
+ * @param enforcesReads {@code true} if at every launch the session's commands could not read what the launch denied
+ * @param denied        the files and folders that every launch denied the session reading
+ * @param absent        the paths that a launch did not deny only because nothing was there, and that every other
+ *                      launch denied
+ * @param readable      the files and folders that a launch let the session read, also below a folder that it denied
+ */
+record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absent, Set<Path> readable)
+{
+	/**
+	 * A record that covers no path.
+	 */
+	static final DeniedReadRecord NOTHING = new DeniedReadRecord(false, Set.of(), Set.of(), Set.of());
+	/**
+	 * The version of the record's JSON form.
+	 */
+	private static final int FORMAT_VERSION = 1;
+
+	/**
+	 * Creates a record.
+	 *
+	 * @param enforcesReads {@code true} if at every launch the session's commands could not read what the launch denied
+	 * @param denied        the files and folders that every launch denied the session reading
+	 * @param absent        the paths that a launch did not deny only because nothing was there, and that every other
+	 *                      launch denied
+	 * @param readable      the files and folders that a launch let the session read
+	 * @throws NullPointerException if any argument is null or contains null
+	 */
+	DeniedReadRecord
+	{
+		requireThat(denied, "denied").isNotNull();
+		requireThat(absent, "absent").isNotNull();
+		requireThat(readable, "readable").isNotNull();
+		denied = Set.copyOf(denied);
+		absent = Set.copyOf(absent);
+		readable = Set.copyOf(readable);
+	}
+
+	/**
+	 * Returns the record of one launch.
+	 *
+	 * @param denied          the files and folders that the launch denies the session reading whether or not anything
+	 *                        is there
+	 * @param deniedIfPresent the files and folders that the launch denies the session reading only if something is there
+	 * @param readable        the files and folders that the launch lets the session read
+	 * @param enforcesReads   {@code true} if the session's commands cannot read what the launch denies
+	 * @return the record
+	 * @throws IOException if a symbolic link in a path cannot be read
+	 */
+	static DeniedReadRecord of(Collection<Path> denied, Collection<Path> deniedIfPresent, Collection<Path> readable,
+		boolean enforcesReads) throws IOException
+	{
+		Set<Path> present = new LinkedHashSet<>();
+		for (Path path : denied)
+			present.add(resolve(path));
+		Set<Path> absent = new LinkedHashSet<>();
+		for (Path path : deniedIfPresent)
+		{
+			Path real = resolve(path);
+			if (Files.notExists(real, NOFOLLOW_LINKS))
+				absent.add(real);
+			else
+				present.add(real);
+		}
+		absent.removeAll(present);
+		Set<Path> opened = new LinkedHashSet<>();
+		for (Path path : readable)
+			opened.add(resolve(path));
+		return new DeniedReadRecord(enforcesReads, present, absent, opened);
+	}
+
+	/**
+	 * Returns the real path of a path.
+	 *
+	 * @param path the path
+	 * @return the real path
+	 * @throws IOException if a symbolic link in the path cannot be read
+	 */
+	private static Path resolve(Path path) throws IOException
+	{
+		return RealPaths.resolve(path.toAbsolutePath());
+	}
+
+	/**
+	 * Reads a record from its JSON form.
+	 *
+	 * @param text the JSON form
+	 * @return the record, or empty if {@code text} is not one that {@link #toJson} returns
+	 */
+	static Optional<DeniedReadRecord> parse(String text)
+	{
+		try
+		{
+			JsonNode content = JsonMapper.builder().build().readTree(text);
+			JsonNode version = content.path("format_version");
+			JsonNode enforcesReads = content.path("enforces_reads");
+			List<JsonNode> lists = Stream.of("paths", "absent_paths", "readable_paths").map(content::path).toList();
+			boolean isRecord = content.size() == 5 && version.isInt() && version.intValue() == FORMAT_VERSION &&
+				enforcesReads.isBoolean() && lists.stream().allMatch(DeniedReadRecord::isPathList);
+			if (!isRecord)
+				return Optional.empty();
+			return Optional.of(new DeniedReadRecord(enforcesReads.booleanValue(), toPaths(lists.get(0)),
+				toPaths(lists.get(1)), toPaths(lists.get(2))));
+		}
+		catch (JacksonException | InvalidPathException _)
+		{
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Indicates whether a JSON value is a list of strings.
+	 *
+	 * @param node the value
+	 * @return {@code true} if the value is an array that holds only strings
+	 */
+	private static boolean isPathList(JsonNode node)
+	{
+		return node.isArray() && node.valueStream().allMatch(JsonNode::isString);
+	}
+
+	/**
+	 * Returns the paths of a list of strings.
+	 *
+	 * @param node the list
+	 * @return the paths
+	 * @throws InvalidPathException if a string is not a path
+	 */
+	private static Set<Path> toPaths(JsonNode node)
+	{
+		Set<Path> paths = new LinkedHashSet<>();
+		node.valueStream().forEach(entry -> paths.add(Path.of(entry.stringValue())));
+		return paths;
+	}
+
+	/**
+	 * Returns the record's JSON form: an object with a {@code format_version} of {@code 1}, the boolean
+	 * {@code enforces_reads} and the arrays {@code paths}, {@code absent_paths} and {@code readable_paths}, whose paths
+	 * are written as the platform writes them.
+	 *
+	 * @return the JSON form
+	 */
+	String toJson()
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		ObjectNode content = json.createObjectNode().put("format_version", FORMAT_VERSION).
+			put("enforces_reads", enforcesReads);
+		addPaths(content.putArray("paths"), denied);
+		addPaths(content.putArray("absent_paths"), absent);
+		addPaths(content.putArray("readable_paths"), readable);
+		return json.writeValueAsString(content);
+	}
+
+	/**
+	 * Adds paths to a JSON array.
+	 *
+	 * @param array the array
+	 * @param paths the paths
+	 */
+	private static void addPaths(ArrayNode array, Set<Path> paths)
+	{
+		paths.stream().map(Path::toString).sorted().forEach(array::add);
+	}
+
+	/**
+	 * Returns the record of the launches that this record covers and of one more launch.
+	 *
+	 * @param launch the record of the other launch
+	 * @return the record
+	 */
+	DeniedReadRecord narrowedBy(DeniedReadRecord launch)
+	{
+		Set<Path> stillDenied = new LinkedHashSet<>();
+		for (Path path : denied)
+		{
+			if (isDenied(path, launch.denied, launch.readable))
+				stillDenied.add(path);
+		}
+		for (Path path : launch.denied)
+		{
+			if (isDenied(path, denied, readable))
+				stillDenied.add(path);
+		}
+		Set<Path> stillAbsent = new LinkedHashSet<>();
+		for (Path path : absent)
+		{
+			if (launch.absent.contains(path) || isDenied(path, launch.denied, launch.readable))
+				stillAbsent.add(path);
+		}
+		for (Path path : launch.absent)
+		{
+			if (absent.contains(path) || isDenied(path, denied, readable))
+				stillAbsent.add(path);
+		}
+		stillAbsent.removeAll(stillDenied);
+		Set<Path> opened = new LinkedHashSet<>(readable);
+		opened.addAll(launch.readable);
+		return new DeniedReadRecord(enforcesReads && launch.enforcesReads, stillDenied, stillAbsent, opened);
+	}
+
+	/**
+	 * Indicates whether a search for what a resume denies can leave a path out. It can if every launch so far denied the
+	 * session reading the path and everything below it, or if nothing was there at a launch that did not deny it and
+	 * nothing is there now. It also can if the resume itself lets the session read the path, inside the path that it
+	 * denies.
+	 *
+	 * @param target        the real path that the resume denies
+	 * @param path          the real path, which is {@code target} or lies below it
+	 * @param stillReadable the real paths of the files and folders that the resume lets the session read
+	 * @return {@code true} if the search can leave {@code path} out
+	 */
+	boolean isSettled(Path target, Path path, Collection<Path> stillReadable)
+	{
+		// What the resume opens inside the path that it denies stays open, so what an earlier launch let the session read
+		// there needs no search either
+		List<Path> openInside = stillReadable.stream().filter(open -> isBelow(open, target)).toList();
+		if (RealPaths.isInsideAny(path, openInside))
+			return true;
+		if (absent.contains(path) && Files.notExists(path, NOFOLLOW_LINKS))
+			return true;
+		List<Path> opened = readable.stream().filter(open -> !RealPaths.isInsideAny(open, openInside)).toList();
+		return isDenied(path, denied, opened) && opened.stream().noneMatch(open -> isBelow(open, path));
+	}
+
+	/**
+	 * Indicates whether denied folders cover a path.
+	 *
+	 * @param path   the real path
+	 * @param denied the real paths of the denied files and folders
+	 * @param opened the real paths that the session reads also below a denied folder
+	 * @return {@code true} if {@code path} is or lies below a path of {@code denied}, and no path of {@code opened} below
+	 *   that one holds {@code path}
+	 */
+	private static boolean isDenied(Path path, Collection<Path> denied, Collection<Path> opened)
+	{
+		return denied.stream().anyMatch(folder -> path.startsWith(folder) &&
+			opened.stream().noneMatch(open -> isBelow(open, folder) && path.startsWith(open)));
+	}
+
+	/**
+	 * Indicates whether a path lies below a folder.
+	 *
+	 * @param path   the path
+	 * @param folder the folder
+	 * @return {@code true} if {@code path} lies below {@code folder} and is not {@code folder} itself
+	 */
+	private static boolean isBelow(Path path, Path folder)
+	{
+		return path.startsWith(folder) && !path.equals(folder);
+	}
+}
