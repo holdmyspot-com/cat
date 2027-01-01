@@ -13608,6 +13608,168 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** the passage states each outcome for the state that produces it.
 - **Status:** not started.
 
+**Paths in WI-500 to WI-506:** line numbers are those of 3aa5025b17.
+- `<common>` is `client/common/cli/src/main/java/com/holdmyspot/cat/common`.
+- `<common-test>` is `client/common/cli/src/test/java/com/holdmyspot/cat/common`.
+- `<claude>` is `client/claude/cli/src/main/java/com/holdmyspot/cat/claude`.
+- `<codex>` is `client/codex/cli/src/main/java/com/holdmyspot/cat/codex`.
+
+**Every brief states** what WI-450's "Brief must state" lists.
+
+### WI-500 — CAT's hooks write nothing through a link that a session planted
+
+- **Outcome:** whatever a sandboxed session puts in the place of a file or folder below the project, a CAT hook creates and changes files only in the real `.cat/sessions/<id>/` and in the project's own `.gitignore`. This item can be fixed and released alone.
+- **Problem (read from code, not run):** hooks run outside the sandbox and write by path below a folder that the session can change.
+	- `rules.md` and `subagents/<agent>.md` are written with `Files.writeString`, which follows a link and replaces the target's content: `<claude>/ClaudeRuleInjectionHook.java:162-163` and `<codex>/CodexRuleInjectionHook.java:230-231`. The text includes the project's rules, which a session can likely edit. So a session could put lines of its choice in any file that the user can write.
+	- `<common>/RelativeRuleReference.java:122-132` writes its list in the same way.
+	- A link in place of `.cat`, `.cat/sessions`, `<id>`, `temp`, `subagents` or a folder of `rule-copies` is followed by `<common>/SessionDirectory.java:173` and `:269-293`, and by `<common>/ProjectRuleLoader.java:1955-1967` and `:2043-2063`. `Files.createDirectories` accepts a last part that is a link to a folder (JDK 27+20 source).
+	- `<codex>/CodexPostToolUseHook.java:420-431` creates a record file in `temp/`.
+	- `<common>/SessionIgnore.java:237` opens `.gitignore` without `NOFOLLOW_LINKS`. The text is fixed, so the harm is smaller.
+	- A hard link in place of `rules.md` has the same effect as a symbolic link, where the sandbox allows creating one.
+- **Change:**
+	1. Add one class in `<common>`, beside `SessionDirectory`, that owns creating, replacing and reading below a project (proposed name `LinkFreeFolder`). It resolves the project folder once, so a project reached through a link keeps working. Each part below must be a real folder; `RealPaths.findPassedLink` decides what a link is, so Windows short names, ProjFS and cloud folders stay allowed.
+	2. To write a file, it creates a new temporary file in the folder and moves it over the target. A symbolic or hard link there is replaced, not written through. Check whether `FileReplacer` can supply the retries on Windows.
+	3. On Linux and macOS, it works relative to open folders through `SecureDirectoryStream`, opening each part with `NOFOLLOW_LINKS`. A folder that is swapped after the check then has no effect. That class cannot create a folder, so CAT creates it by path, opens it relative to its parent and checks it. A swap at that moment can leave an empty folder elsewhere, never content. Read an entry's type before opening it, because opening a named pipe can block.
+	4. On Windows, which has no such stream, create the temporary file empty and keep it open. Check its real path, and only then write and move it.
+	5. `SessionDirectory` gains methods that write the rules file, a subagent's rules file, a rule copy, the reference list and the cut record. The hooks call them instead of writing to a path. Keep the marker's contract: an existing one is never replaced.
+	6. From `<id>` downwards, remove a link, leave its target alone, create the real folder and name the link in the user notice. Refuse a link at `.cat` or `.cat/sessions`.
+	7. Report a refusal as `design.md` §4.1 states for a home-folder project. Today Claude Code gets `{}` and the user learns nothing (`ClaudeRuleInjectionHook.java:185-191`).
+	8. Open `.gitignore` with `NOFOLLOW_LINKS`, and require one hard link (`FileLinks.linkCount`).
+- **Probe (share it with WI-450 probe 5; it blocks nothing on Linux):**
+	- Does macOS return a `SecureDirectoryStream`? JDK source suggests yes. If not, macOS takes step 4's route.
+	- On Windows, does an open file stop the folders above it from being renamed or replaced by a junction? If yes, no swap is possible while the file is open. If no, `docs/security-model.md` states the remaining window. Closing it would need new native code, which the user excluded.
+- **Tests first,** in `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `CodexSubagentStartHookTest`, `CodexPostToolUseHookTest`, `SessionDirectoryTest`, `ProjectRuleLoaderTest`, `RelativeRuleReferenceTest`, `SessionIgnoreTest` and a new test class for the new type:
+
+	| Planted before the hook runs | Required result | Today |
+	|---|---|---|
+	| `rules.md` links to an outside file; also to a missing file (Claude Code and Codex, main agent and subagent) | The target is unchanged or still missing; `rules.md` is a regular file with the rules | Fails |
+	| `rules.md` is a hard link to an outside file | The outside file is unchanged | Fails |
+	| `subagents`, `rule-copies`, a folder below it, `temp` or `<id>` links to an outside folder | Nothing is created there; the real folder holds the files; the notice names the link | Fails |
+	| `.cat` or `.cat/sessions` links to an outside folder | Nothing is created there; the refusal names the link | Fails |
+	| `relative-rule-references.md` links to an outside file | The target is unchanged | Fails |
+	| `temp` is a link when Codex cuts a result | No record appears at the target | Fails |
+	| `.gitignore` is a link, or has a second hard link | The other file is unchanged; the notice gives the line to add | Fails |
+	| A folder is swapped for a link between the check and the write | No content appears at the target | Fails; first add a way to act between the two, without changing behavior |
+	| The folder rows again with a Windows junction (`WindowsJunctions`) | As above | Expected to fail |
+	| Ordinary project; project reached through a link or a Windows short name | Rules load as today | Passes; keep as a guard |
+
+- **Documents:** `docs/security-model.md`, `design.md` §4.1 and the release notes.
+- **Gate:**
+	- `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli,claude/cli -am verify`; gate 1; hosted Build on both Windows platforms.
+	- Live check on Linux with Claude Code: a sandboxed command replaces `subagents` with a link to a folder that it may not write, then a subagent starts. Run it on the current release first. If nothing appears in that folder there, record which sandbox rule stopped it.
+	- `security-*` and `requirements-*` reviews approve.
+- **Tier and dependencies:** `executor-xhigh`, one owner. Needs nothing: a linked `.cat` or `.cat/sessions` is refused under the "Security Gaps" decision.
+- **Status:** not started.
+
+### WI-501 — One definition of "link", which recognizes Windows junctions
+
+- **Outcome:** every CAT check asks one method whether an entry is a link, and the build refuses another definition.
+- **Problem (read from code and JDK 27+20 source, not run):** on JDK 27 a junction is "other" and not a directory.
+	- `client/common/installer/src/main/java/com/holdmyspot/cat/common/installer/engine/LinkSafeDeletion.java:114` needs both, so it never matches a junction. Its comment at `:113` and the one at `VersionFolders.java:179` are wrong. Deletion inside a tree stays safe (`:170`).
+	- `<common>/runner/policy/RealPaths.java:274` (`findLinkFolders`) sees only symbolic links. `ParentPolicy.java:518,630,687,762,830,897`, `HarnessHomeAccess.java:216`, `CommandPaths.java:338` and `RequesterProjectFiles.java:663,792` use it to refuse a path whose link the requester can change. They miss a junction.
+	- `RealPaths.isLink:301-314` counts ProjFS and cloud folders as links, and `isPassedLink:157-185` does not.
+	- Checks that test only `isSymbolicLink` on a parent folder miss junctions, such as `<common>/delegation/Replay.java:649` and `<common>/build/BuildAdmission.java:999`.
+- **Change:**
+	- Make the definition of `findPassedLink` the only one, used by `isLink` and `LinkSafeDeletion`. The policy package is already exported to the installers.
+	- `findLinkFolders` reports the folder of a junction and goes on from the junction's real path. Java cannot read a junction's target as a link. If the real path does not resolve it, refuse.
+	- Replace each link test on a path that CAT then follows, in `<common>`, `<claude>`, `<codex>` and the three installer modules. Code that copies a symbolic link as a link keeps its own test.
+	- Replace the copies of `isInsideAny` at `<claude>/policy/ClaudePolicyComputation.java:1150` and `client/codex/installer/.../CodexIntegration.java:1345`.
+	- Add a PMD rule to `client/config/pmd.xml` that refuses `isSymbolicLink` and `isOther` outside `RealPaths`, except in a named list of classes that copy links.
+- **Tests first:**
+	- `RealPathsTest` on Windows: the folder that holds a junction is reported. Fails today.
+	- `RealPathsTest` on Windows: a junction whose target cannot be resolved is refused.
+	- One test for each changed caller that checks only a parent folder, with a junction. Expected to fail.
+	- `LinkSafeDeletionTest` on Windows: a junction above the deleted path is refused and its target keeps its files. This may pass today, because line 77 also compares the real path; then keep it as a guard.
+- **Gate:** `client/mvnw -q -f client/pom.xml -pl common/cli,common/installer,claude/cli,claude/installer,codex/cli,codex/installer -am verify`; a temporary forbidden call makes the build fail; gate 1; hosted Build on both Windows platforms; `security-*` and `requirements-*` reviews approve.
+- **Tier and dependencies:** `executor-high`. Needs nothing. Do not run it beside WI-450, which changes the same runner classes. It closes WI-446 item 5's point that junctions are not recognized.
+- **Status:** not started.
+
+### WI-502 — CAT deletes nothing through a link that a session planted
+
+- **Outcome:** removing old sessions, worktrees, rules files and saved output deletes only inside the real `.cat/sessions/` of the project.
+- **Problem (read from code, not run):**
+	- The removal of old sessions lists `<session>/optimizer` through a link (`<common>/SessionDirectory.java:784-815`). `GitWorktreeRegistrar.remove` (`<common>/optimizer/workspace/GitWorktreeRegistrar.java:135-146`) then deletes `<target>/<name>/worktree`. A session can create such a folder with an old marker itself.
+	- `remove` also does not check whether `worktree` is a link. One that leads to another worktree of the same repository can make `git worktree remove --force` delete that worktree with its uncommitted work.
+	- `WorktreeService.refusal` (`<common>/runner/WorktreeService.java:116-142`) checks every part, but the removal at session start does not go through it.
+	- `<codex>/CodexPostToolUseHook.java:259-264` and `:505-541` take the path from the command's own output. `CodexRunPart.isSavedOutput:874-887` checks the last folder and its files but no folder above. A planted parent can empty a marked `run-part-*` folder elsewhere, such as another project's.
+	- `GitWorktreeRegistrar.repair:162-164` writes two files by path after its check.
+- **Change:**
+	- The class from WI-500 also deletes: below the project, no part may be a link, and links inside a tree are deleted without being followed.
+	- Move the check from `WorktreeService.refusal` into `GitWorktreeRegistrar`, so every caller passes it.
+	- Prefer deleting the worktree's files through that class and then running `git worktree prune` over `git worktree remove`, which opens the path again by name. First show with a test that `prune` drops the registration.
+	- `repair` and the Codex deletion use the class too.
+- **Tests first:**
+	- `SessionSweepTest`: `optimizer` of an old session is a link; the files at the target stay. Fails today.
+	- `SessionSweepTest` or `WorktreeTest`: `worktree` links to another worktree of the repository; that worktree and an uncommitted file in it stay. Expected to fail.
+	- `CodexPostToolUseHookTest`: `temp` is a link and the command prints the closing line; the saved output at the target stays. Fails today.
+	- `SessionDirectoryTest`: `<id>` is a link when the session ends; `rule-copies` at the target stays. WI-500 makes this pass; keep it as a guard.
+	- A folder is swapped for a link during a deletion; nothing at the target is deleted (Linux, macOS).
+	- The Windows junction form of each.
+	- The existing `removesCampaignWorktreesFirst` and `failedWorktreeKeepsSession` still pass.
+- **Accepted limit to record:** `git worktree add` opens its path by name, so a swap between CAT's check and Git's use remains possible.
+- **Gate:** as WI-500, without the live check.
+- **Tier and dependencies:** `executor-xhigh`. Needs WI-500. Release it with WI-500 or next.
+- **Status:** not started.
+
+### WI-503 — The request server uses only the session's real folder
+
+- **Outcome:** the server reads requests from, and writes responses to, `<real project>/.cat/sessions/<id>/` only, also when a folder above is replaced while the server runs.
+- **Problem (read from code, not run):** `<common>/runner/RequestServer.java:1066` resolves the session folder with `toRealPath()`, so it accepts whatever a link there leads to. `<common>/runner/ResponseFolder.java:46-72` checks the response area, the responses folder and the request's folder, but not `<id>`, `sessions` or `.cat`. The comment at `SessionRequestBroker.java:1771-1774` says that no session-controlled folder is on the way to an archive, which is wrong.
+- **Change:** the server takes the folder that `SessionDirectory` checked and refuses any other real path. Each read of a request and each write of a response checks every part below the project, through the class from WI-500. Correct the comment. If WI-450 step 6 has shipped, only the requests folder needs this.
+- **Tests first:**
+	- New `ResponseFolderTest`: `<id>` is replaced by a link to a folder that holds a real `responses/<request>/`; no response is written there. Fails today.
+	- `RequestServerTest`: `<id>` is replaced while the server runs; a request at the link's target is not taken. Expected to fail.
+	- `RequestServerTest`: a link at `<id>` or `.cat/sessions` at the start. WI-500 covers this; keep it as a guard.
+	- `RequestServerTest.passesRealFoldersThroughLinkedProject` still passes.
+- **Gate:** `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli,claude/cli -am verify`; gate 1; hosted Build on both Windows platforms; `security-*` and `requirements-*` reviews approve.
+- **Tier and dependencies:** `executor-high`. Needs WI-500. Do not run it beside WI-450 steps 5 to 11. WI-446 item 7 keeps the transcript and the temporary files of `SessionRequestCli`.
+- **Status:** not started.
+
+### WI-504 — Project rules are read only from the project's real rules folder
+
+- **Outcome:** no file outside `<project>/.cat/rules` reaches a session as a project rule, an include or a rule copy.
+- **Problem (read from code, not run):** `<common>/ProjectRuleLoader.java:660-661, 674-675, 1630-1631, 1868-1869` compare path text. `:1126-1145` and `:1229-1245` check only the listed folder and the final file. `:1036-1056` reads files without a link check, for their header only. `<common>/MarkdownIncludes.java:48-63` has the same gap. A linked folder such as `.cat/rules/include` makes a hook outside the sandbox read a Markdown file that the session may be denied, and copy it into the session's folder.
+- **Change:** read project rules through the class from WI-500, starting at the project. Keep the wording style of today's refusals. Leave the user's rules under `~/.cat/rules` as they are, so a linked folder there keeps working. Check whether `RelativeRuleReference` and other readers of project rules need the same change.
+- **Tests first,** in `ProjectRuleLoaderTest`:
+	- `.cat/rules/include` links outside and a rule names a file in it, as a lazy load and, in a second case, as an include: the outside text is in neither the rules nor a copy. Fails today.
+	- `.cat/rules` itself is a link: refused, naming the link. Fails today.
+	- A linked `.md` file below `include`: its header is not read. Expected to fail.
+	- The Windows junction form of the first two.
+	- A linked folder below `~/.cat/rules` still loads. Guard.
+- **Gate:** as WI-503.
+- **Tier and dependencies:** `executor-high`. Needs WI-500. A linked `.cat/rules`, or a linked folder below it, is refused under the "Security Gaps" decision.
+- **Status:** not started.
+
+### WI-505 — One check of the parts of a relative path
+
+- **Outcome:** delegation, build admission and request archives accept a relative path by one shared check, which refuses every spelling of Git's own folder.
+- **Problem (read from code, not run):** four checks refuse only `.git` in any letter case: `<common>/delegation/Replay.java:440-465, 495-499, 633-653`, `<common>/build/BuildAdmission.java:1018-1037, 1057-1060`, `<common>/delegation/Plan.java:382-398` and `<common>/delegation/SourceSnapshot.java:525-545`. They accept `git~1`, `.git.` and names with characters that HFS+ ignores, all of which `<common>/git/GitDirectoryName.java:19-36` recognizes. `<common>/runner/RequestArchive.java:1213-1227` has its own list.
+- **Change:**
+	1. First record which of these run outside the sandbox on input that a session writes. That sets the order of the work, not its content.
+	2. Add the check in `<common>`, beside `PortablePaths`. Everywhere it refuses an empty part, `.`, `..`, a separator, NUL and whatever `GitDirectoryName.matches` accepts. On Windows it also refuses a colon and the other reserved characters, device names, and a trailing dot or space. A legitimate Linux name with a colon stays allowed on Linux.
+	3. Keep one named variant that allows exactly `.git` as an excluded root, for `Plan` and `BuildAdmission`.
+	4. Parent folders are tested for links through WI-501's method.
+- **Tests first:**
+	- `ReplayTest`, `BuildAdmissionTest`, `SourceSnapshotTest` and the test of `Plan`: `git~1/hooks/x`, `.git./config` and `.g`+U+200C+`it/config` are refused. Fails today.
+	- `RequestArchiveUnpackTest` on Windows: an entry named `NUL`, and one with a trailing dot, are refused. Expected to fail.
+	- `a:b` on Linux, a name with a space and a non-Latin name are accepted outside archives. Guard.
+- **Gate:** as WI-503.
+- **Tier and dependencies:** `executor-high`. Needs WI-501 for step 4 only.
+- **Status:** not started.
+
+### WI-506 — The build refuses a new unchecked write
+
+- **Outcome:** a class that runs outside the sandbox cannot create, change, move or delete files by path unless a review put it on a list with its reason.
+- **Problem:** a text search found 981 such calls in 214 main source files. This gap was fixed one place at a time (WI-446 item 7, WI-483) and then found again in the hooks.
+- **Change:**
+	1. Sort the 214 files into four groups: uses the class from WI-500; runs only inside the sandbox; writes only where no session can write; has a gap. Start with those that the inventory did not examine: the optimizer's writes, `EventSink`, `DraftDirectory`, `FileCampaignStore`, `Delivery`, `ForkTree`, `ResultsCopy`, `ResultProjectLinks`, `OutputTranscript`, and the login and distribution code.
+	2. Add a PMD rule to `client/config/pmd.xml` that refuses the writing methods of `Files`, `FileChannel.open` and `TemporaryDirectories` in main classes outside a list. Each entry states its group. Test packages are exempt.
+	3. Fix each gap with a failing test. A gap that needs its own design becomes a work item.
+- **Evidence:** a temporary direct write in a hook class makes the build fail, and removing it makes the build pass. Record both in the hand-back. Add no test that reads source files.
+- **Gate:** `client/mvnw -q -f client/pom.xml verify`; gate 1; hosted Build; a `security-*` review approves the list.
+- **Tier and dependencies:** `executor-xhigh`. Needs WI-500, WI-502, WI-503 and WI-504. Sorting the files can start now.
+- **Status:** not started.
+
 ## 6. Dependency order
 
 A work item starts once every work item it needs is integrated. A premise gate listed in [§4](#4-premise-gates-wi-0)
@@ -13863,6 +14025,13 @@ blocks only the part of a work item that it names.
 | WI-477 | Nothing |
 | WI-478 | Nothing. Do not run it beside WI-450, WI-459 or WI-470, which change the same classes. |
 | WI-479 | Nothing |
+| WI-500 | Nothing. First of this group, and releasable alone. |
+| WI-501 | Nothing. Do not run it beside WI-450, which changes the same runner classes. |
+| WI-502 | WI-500. Same release as WI-500, or the next. |
+| WI-503 | WI-500. Do not run it beside WI-450 steps 5 to 11. |
+| WI-504 | WI-500. |
+| WI-505 | WI-501, for its link test only. |
+| WI-506 | WI-500, WI-502, WI-503, WI-504. Sorting the files can start now. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
