@@ -13,6 +13,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import tools.jackson.core.JacksonException;
@@ -249,6 +251,62 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 		allowedAgain.addAll(launch.reallowed);
 		return new DeniedReadRecord(enforcesReads && launch.enforcesReads, stillDenied, stillAbsent, stillHidden, opened,
 			allowedAgain);
+	}
+
+	/**
+	 * Returns the record as a resume goes by it when the sandbox of the session that asks for the resume denies reading
+	 * files and folders. What this record says about a path below one of those folders is left out, because the resume's
+	 * outcome would otherwise show that session whether the folder holds a file under a name that it chose. Where this
+	 * record says that a launch let the session read such a path, the returned record says that a launch let the session
+	 * read that denied folder, so that no denial of the folder, or of a folder above it, counts as one that every launch
+	 * made. What this record says about a path that the resume lets the session read stays. Which files exist is not
+	 * looked at.
+	 *
+	 * @param deniedFolders the real paths of what the asking session's sandbox denies reading
+	 * @param stillReadable the real paths of the files and folders that the resume lets the session read
+	 * @return the record
+	 */
+	DeniedReadRecord ignoringEntriesBelow(Collection<Path> deniedFolders, Collection<Path> stillReadable)
+	{
+		Set<Path> read = findRead();
+		Set<Path> foldersReadInside = deniedFolders.stream().
+			filter(folder -> read.stream().anyMatch(open -> isBelowDenial(open, List.of(folder), stillReadable))).
+			collect(Collectors.toCollection(LinkedHashSet::new));
+		Predicate<Path> isKept = path -> !isBelowDenial(path, deniedFolders, stillReadable);
+		Predicate<Path> isStillDenial = isKept.and(path -> !foldersReadInside.contains(path));
+		Set<Path> allowedAgain = findMatching(reallowed, isKept);
+		allowedAgain.addAll(foldersReadInside);
+		return new DeniedReadRecord(enforcesReads, findMatching(denied, isStillDenial),
+			findMatching(absent, isStillDenial), findMatching(hidden, isStillDenial), findMatching(readable, isKept),
+			allowedAgain);
+	}
+
+	/**
+	 * Indicates whether a path lies below a folder that the asking session's sandbox denies and is not one that the
+	 * resume lets the session read. A resume does not go by the name of such a path, only by what the folder holds.
+	 *
+	 * @param path          the real path
+	 * @param deniedFolders the real paths of what the asking session's sandbox denies reading
+	 * @param stillReadable the real paths of the files and folders that the resume lets the session read
+	 * @return {@code true} if {@code path} lies below a path of {@code deniedFolders}, is not that path itself, and is
+	 *   neither a path of {@code stillReadable} nor inside one
+	 */
+	static boolean isBelowDenial(Path path, Collection<Path> deniedFolders, Collection<Path> stillReadable)
+	{
+		return deniedFolders.stream().anyMatch(folder -> isBelow(path, folder)) &&
+			!RealPaths.isInsideAny(path, stillReadable);
+	}
+
+	/**
+	 * Returns the paths of a set that pass a test.
+	 *
+	 * @param paths the paths
+	 * @param test  the test
+	 * @return a new, modifiable set
+	 */
+	private static Set<Path> findMatching(Set<Path> paths, Predicate<Path> test)
+	{
+		return paths.stream().filter(test).collect(Collectors.toCollection(LinkedHashSet::new));
 	}
 
 	/**

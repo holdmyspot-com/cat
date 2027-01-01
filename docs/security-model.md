@@ -1328,13 +1328,24 @@ session.
 	example, you add a read denial of the project's `notes.txt` to your settings after the session started, and the
 	start committed that file: the resume is refused.
 
+	Below a folder that this sandbox denies, CAT does not go by single names, so that the asking session cannot learn
+	which files the folder holds by naming one with `--deny-read` or `--cat-deny-read`, or by writing one into the record.
+	What the record says about a path below such a folder is not counted, unless the resume lets the session read that
+	path. Where the record says that a launch let the session read a path below the folder, that launch counts as one that
+	let the session read the folder, so the resume searches the whole folder. A path below the folder that
+	`--cat-deny-read` or `--cat-folder-deny-read` names is searched as part of the folder. For example, an earlier launch
+	let the session read `~/keys/note` and your settings now deny `~/keys`: the resume is refused if `~/keys` holds any
+	file that the asking session may not read, whichever names you or that session give. A name below the folder that is a
+	link leading outside it still counts as what it leads to.
+
 	CAT never reads or hashes a file that the asking session's own sandbox does not let that session read. Otherwise the
 	session could learn whether its guess of the file's content is right: it could name the file with `--cat-deny-read`,
 	or remove it from the record of what earlier launches denied, put the guess in the repository, and see whether CAT
 	refuses the resume. So when a resume would have to compare the content of such a file, CAT refuses it before it
 	searches the repository, with the same message whatever the repository holds, unless the next paragraph applies. This
 	holds for a file that `--deny-read`, `--cat-deny-read`, CAT's login denials or that sandbox names, also for an empty
-	file. A file that the record lists as denied at every earlier launch is not read and does not refuse the resume. For
+	file. A file that the record lists as denied at every earlier launch is not read and does not refuse the resume, unless
+	it lies below a folder that the asking session's sandbox denies and that some earlier launch did not deny. For
 	example, you add a read denial of `~/notes.txt` to your settings after a sandboxed session started a nested session:
 	when the first session asks to resume the nested one, CAT refuses, even if the nested session never held that content,
 	and the way on is to start a new session. A nested session that asks for a resume can read its own folder, also where

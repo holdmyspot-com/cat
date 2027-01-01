@@ -1427,6 +1427,11 @@ public final class NestedSessionManager
 	 * launches of which one enforced no read denial counts for nothing when the resume enforces them, and so does a
 	 * record that is missing or cannot be read.
 	 * <p>
+	 * What the record says about a path below a folder that that sandbox denies, and that the resume does not let the
+	 * session read, is not counted, so that the outcome does not show the asking session whether the folder holds a file
+	 * under a name that it chose. Where the record says that a launch let the session read such a path, that launch
+	 * counts as one that let the session read the folder.
+	 * <p>
 	 * A copy holds what is denied if it has a file or link at a place at which the folder that the copy was made from is
 	 * newly denied, also below a denial that holds that whole folder. A place counts unless that sandbox allows it
 	 * again, the session's start left it out, the copy of its folder never takes it, every launch so far denied it, or it
@@ -1455,8 +1460,9 @@ public final class NestedSessionManager
 
 		Path folder = nestedSession.directory();
 		Path control = folder.resolve(CONTROL_DIRECTORY);
-		DeniedReadRecord earlierLaunches = findEarlierLaunches(readDeniedReads(control), enforcesReads);
 		List<Path> stillReadable = findStillReadable(openedPaths, launchDenials);
+		DeniedReadRecord earlierLaunches = findEarlierLaunches(
+			readDeniedReadsForResume(control, launchDenials, stillReadable), enforcesReads);
 		List<Path> newlyDenied = launchDenials.findPolicyReads().stream().
 			filter(denial -> !earlierLaunches.isSettled(denial, denial, stillReadable)).toList();
 		if (newlyDenied.isEmpty())
@@ -1599,6 +1605,24 @@ public final class NestedSessionManager
 	}
 
 	/**
+	 * Reads the record of what every launch of a session so far denied it reading, as a resume goes by it: without what
+	 * the record says about paths below what the asking session's sandbox denies, as
+	 * {@link DeniedReadRecord#ignoringEntriesBelow} describes.
+	 *
+	 * @param control       the nested session's control folder
+	 * @param launchDenials the resume's denials
+	 * @param stillReadable the real paths of the files and folders that the resume lets the session read
+	 * @return the record, or empty if there is no readable one
+	 * @throws IOException if the record cannot be read
+	 */
+	private Optional<DeniedReadRecord> readDeniedReadsForResume(Path control, LaunchDenials launchDenials,
+		Collection<Path> stillReadable) throws IOException
+	{
+		return readDeniedReads(control).
+			map(record -> record.ignoringEntriesBelow(launchDenials.findPolicyReads(), stillReadable));
+	}
+
+	/**
 	 * Refuses a resume if the repository of the session's project holds a file that the resume newly denies the session
 	 * reading, which the session could then show through Git. By the record that {@link #recordDeniedAtStart} wrote and
 	 * {@link #narrowRecordedDenials} narrowed, a path is newly denied, wherever it lies, unless every launch so far
@@ -1609,7 +1633,11 @@ public final class NestedSessionManager
 	 * searched.
 	 * <p>
 	 * A denial of the sandbox of the session that asks for the resume is newly denied in the same way, except for what
-	 * that sandbox allows again.
+	 * that sandbox allows again. So that the outcome does not show that session whether a folder that its sandbox denies
+	 * holds a file under a name that it chose, what the record says about a path below such a folder is counted only as
+	 * {@link #requireNewPolicyReadsNotCopied} describes, and a path of {@code catDenials} below such a folder is searched
+	 * as part of that folder, not on its own. A refusal that comes from comparing file content names the folder, not a
+	 * path below it.
 	 * <p>
 	 * CAT reads the content of no file that the asking session may not read itself, as its sandbox decides, because that
 	 * session could otherwise learn from the refusal whether its guess of the content is in the repository. That
@@ -1674,12 +1702,12 @@ public final class NestedSessionManager
 
 		Path folder = nestedSession.directory();
 		Path control = folder.resolve(CONTROL_DIRECTORY);
-		Optional<DeniedReadRecord> recorded = readDeniedReads(control);
-		DeniedReadRecord earlierLaunches = findEarlierLaunches(recorded, enforcesReads);
 		List<Path> opened = new ArrayList<>();
 		for (Path path : openedPaths)
 			opened.add(RealPaths.resolve(path.toAbsolutePath()));
 		List<Path> stillReadable = findStillReadable(openedPaths, launchDenials);
+		Optional<DeniedReadRecord> recorded = readDeniedReadsForResume(control, launchDenials, stillReadable);
+		DeniedReadRecord earlierLaunches = findEarlierLaunches(recorded, enforcesReads);
 		List<Path> denied = new ArrayList<>();
 		for (Path named : Stream.concat(namedReads.stream(), loginFiles.stream()).toList())
 		{
@@ -1691,16 +1719,18 @@ public final class NestedSessionManager
 		Set<Path> policyDenied = launchDenials.findPolicyReads().stream().
 			filter(denial -> !earlierLaunches.isSettled(denial, denial, stillReadable)).
 			collect(Collectors.toCollection(LinkedHashSet::new));
-		for (Path path : denied)
-			policyDenied.remove(RealPaths.resolve(path.toAbsolutePath()));
-		// A resumed session that enforces no read denial reads what CAT's options name, whatever its repository holds
+		// A resumed session that enforces no read denial reads what CAT's options name, whatever its repository holds.
+		// What they name below a folder that the asking session's sandbox denies is searched as part of that folder: a
+		// search of its own would show the asking session whether the file exists
 		List<Path> catDenied = new ArrayList<>();
 		if (enforcesReads)
 		{
 			for (Path named : catDenials.paths())
 			{
 				Path real = RealPaths.resolve(named.toAbsolutePath());
-				if (!earlierLaunches.isHidden(real, real, opened))
+				boolean isPartOfPolicySearch = DeniedReadRecord.isBelowDenial(real, launchDenials.findPolicyReads(),
+					stillReadable);
+				if (!isPartOfPolicySearch && !earlierLaunches.isHidden(real, real, opened))
 					catDenied.add(named);
 			}
 		}
@@ -1763,8 +1793,14 @@ public final class NestedSessionManager
 		for (Path path : denied)
 			catTargets.remove(RealPaths.resolve(path.toAbsolutePath()));
 		catTargets.removeAll(policyDenied);
-		List<Path> deniedContent = new ArrayList<>(denied);
-		deniedContent.addAll(policyDenied);
+		// The asking session's denials come first, so that a refusal names the folder that its sandbox denies and not a
+		// file inside it that the resume names, which would show the asking session that the file exists
+		List<Path> deniedContent = new ArrayList<>(policyDenied);
+		for (Path path : denied)
+		{
+			if (!policyDenied.contains(RealPaths.resolve(path.toAbsolutePath())))
+				deniedContent.add(path);
+		}
 		Map<Boolean, List<Path>> catContent = catDenied.stream().
 			collect(Collectors.partitioningBy(catDenials.soleFolders()::contains));
 		SessionRepositorySearch search = new SessionRepositorySearch(sessionProject, parentEnvironment, executables,
