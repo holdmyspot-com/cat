@@ -8,12 +8,12 @@ import java.util.Set;
 
 /**
  * What the paths that a launch denies reading change about the copies of its session: what the copies leave out, and
- * whether they may walk into a junction. {@link NestedSessionManager#findCopyDenials} finds this once for a launch.
+ * whether they refuse a junction. {@link NestedSessionManager#findCopyDenials} finds this once for a launch.
  */
 public final class CopyDenials
 {
 	/**
-	 * The copies of a launch that denies nothing: they leave nothing out for a denial and walk into junctions.
+	 * The copies of a launch that denies nothing: they leave nothing out for a denial and refuse no junction.
 	 */
 	public static final CopyDenials NONE = new CopyDenials(Set.of(), Set.of(), ProjectTree.JunctionPolicy.FOLLOW,
 		false);

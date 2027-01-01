@@ -2505,6 +2505,7 @@ public final class NestedSessionManager
 				boolean isLeftOut = leftOut.contains(realWorkspace.resolve(normalized.relativize(file)));
 				if (isLeftOut || SandboxPlaceholders.isAbsent(file, attributes, nullDevice))
 					return CONTINUE;
+				denials.junctionPolicy().requireAllowed(normalized, file, attributes);
 				Path copy = destination.resolve(normalized.relativize(file));
 				Path parent = RealPaths.resolve(copy.getParent());
 				Path target = parent.resolve(copy.getFileName());

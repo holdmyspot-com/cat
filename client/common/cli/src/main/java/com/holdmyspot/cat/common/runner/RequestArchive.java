@@ -703,6 +703,7 @@ public final class RequestArchive
 			{
 				if (skipped.contains(realSource.resolve(source.relativize(file))))
 					return FileVisitResult.CONTINUE;
+				junctionPolicy.requireAllowed(source, file, attributes);
 				if (links && attributes.isSymbolicLink())
 					packLink(file);
 				else if (!SandboxPlaceholders.isAbsent(file, attributes, nullDevice))

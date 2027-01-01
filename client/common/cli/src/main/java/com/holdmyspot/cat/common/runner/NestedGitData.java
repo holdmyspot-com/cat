@@ -224,7 +224,8 @@ final class NestedGitData
 				}
 				if (folder.isNeverCopied(directory))
 					return SKIP_SUBTREE;
-				// The walk enters a Windows junction, which is a link
+				// A directory that is also "other" can be a link, which the walk must not enter. A Windows junction
+				// reaches visitFile instead
 				if (attributes.isOther())
 				{
 					searchEntry(root, directory);

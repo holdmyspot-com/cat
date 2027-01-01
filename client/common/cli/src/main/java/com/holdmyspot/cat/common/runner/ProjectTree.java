@@ -68,8 +68,7 @@ final class ProjectTree
 
 	/**
 	 * Passes each entry of a project to a writer: each directory before its contents, each file, and each link, which
-	 * stays a link. A Windows junction is no symbolic link: {@code junctionPolicy} decides whether the copy holds what
-	 * one leads to.
+	 * stays a link. A Windows junction is no symbolic link: {@code junctionPolicy} decides whether the copy refuses one.
 	 *
 	 * @param project        the absolute, normalized project directory, which is not a symbolic link
 	 * @param nullDevice     the null device, which a sandbox mounts over each file that the session may not read; the
@@ -110,6 +109,7 @@ final class ProjectTree
 				Path relative = project.relativize(file);
 				if (excluded.test(realProject.resolve(relative)))
 					return CONTINUE;
+				junctionPolicy.requireAllowed(project, file, attributes);
 				if (attributes.isSymbolicLink())
 					copyLink(project, realProject, relative, nullDevice, excluded, writer);
 				else if (!SandboxPlaceholders.isAbsent(file, attributes, nullDevice))
@@ -638,8 +638,8 @@ final class ProjectTree
 	enum JunctionPolicy
 	{
 		/**
-		 * The copy walks into the junction and holds what it leads to. This applies to a launch that denies reading no
-		 * path.
+		 * The copy does not refuse the junction. On Windows the walk passes a junction as a file rather than walking
+		 * into it, and copying it as a file fails. This applies to a launch that denies reading no path.
 		 */
 		FOLLOW,
 		/**
@@ -649,21 +649,23 @@ final class ProjectTree
 		REFUSE;
 
 		/**
-		 * Checks that a copy may walk into a directory.
+		 * Checks that a copy may take an entry that its walk has reached.
 		 *
 		 * @param root       the folder that is copied, as the walk starts at it
-		 * @param directory  the directory that the walk has reached
-		 * @param attributes the attributes of {@code directory}, not following it
-		 * @throws SessionRefusedException if this policy is {@link #REFUSE} and {@code directory} is a junction below
+		 * @param entry      the directory or file that the walk has reached
+		 * @param attributes the attributes of {@code entry}, not following it
+		 * @throws SessionRefusedException if this policy is {@link #REFUSE} and {@code entry} is a junction below
 		 *                                 {@code root}
 		 */
-		void requireAllowed(Path root, Path directory, BasicFileAttributes attributes) throws SessionRefusedException
+		void requireAllowed(Path root, Path entry, BasicFileAttributes attributes) throws SessionRefusedException
 		{
-			// A walk that does not follow links reaches a Windows junction as a directory that is also "other"
-			boolean isJunctionBelowRoot = attributes.isOther() && !directory.equals(root);
+			// A walk that does not follow links reaches a Windows junction as "other" and passes it to visitFile. A
+			// device, a pipe and a socket are "other" too, but following one of them reaches no directory
+			boolean isJunctionBelowRoot = attributes.isOther() && !entry.equals(root) &&
+				(attributes.isDirectory() || Files.isDirectory(entry));
 			if (this == REFUSE && isJunctionBelowRoot)
 			{
-				throw new SessionRefusedException("CAT cannot copy " + directory + ", because it is a junction, which " +
+				throw new SessionRefusedException("CAT cannot copy " + entry + ", because it is a junction, which " +
 					"can lead to a path that the session is denied reading. Remove the junction, or launch without " +
 					"--deny-read.");
 			}
